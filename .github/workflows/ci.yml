@@ -103,13 +103,20 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - uses: astral-sh/setup-uv@v4
       - name: Python dependency audit
-        # --skip-editable excludes recon-engine-backend itself. `uv sync` installs
-        # the project editable, pip-audit looks it up on PyPI, finds nothing, and
-        # --strict turns "could not be audited" into a failure. It narrows the gate
-        # only by the one package that has no upstream advisory feed to check.
+        # Audit the exported lockfile, not the installed environment.
+        #
+        # pip-audit's --strict means "fail if any dependency could not be audited";
+        # it does not affect vulnerability detection, which always exits non-zero.
+        # recon-engine-backend is unauditable either way: audited, it is not on
+        # PyPI; --skip-editable, and --strict fails it as skipped. Exporting the
+        # lockfile with --no-emit-project drops it by construction, so --strict
+        # keeps its full meaning for every dependency that actually has an
+        # upstream advisory feed.
         run: |
           uv sync --all-extras --dev
-          uv run --with pip-audit pip-audit --strict --skip-editable
+          uv export --all-extras --no-emit-project --no-hashes \
+            --format requirements-txt -o requirements-audit.txt
+          uv run --with pip-audit pip-audit --strict -r requirements-audit.txt
         working-directory: backend
       - uses: actions/setup-node@v4
         with:
