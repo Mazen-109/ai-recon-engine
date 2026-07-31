@@ -1,0 +1,22 @@
+title = "AI Recon Engine — secret scan configuration"
+
+# Inherit every default gitleaks rule; this file only ever subtracts specific
+# known-synthetic values, never whole paths. A real credential committed to an
+# allowlisted file must still be caught.
+[extend]
+useDefault = true
+
+[allowlist]
+description = """
+Synthetic credential-shaped fixtures in tests/unit/test_log_redaction.py. That
+suite proves the structured-logging filter scrubs anything that *looks* like a
+credential, so it necessarily contains strings that look like credentials. The
+JWT below is the stock jwt.io example: payload {"sub":"1234567890"}, signature
+literally "abcdefghij". It authenticates nothing.
+
+Allowlisted by exact value rather than by path on purpose — if a genuine secret
+is ever pasted into this file, gitleaks still fails the build.
+"""
+regexes = [
+  '''eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\.eyJzdWIiOiIxMjM0NTY3ODkwIn0\.abcdefghij''',
+]

@@ -38,7 +38,9 @@ jobs:
       DATABASE_URL: postgresql+asyncpg://recon_app:recon_app_pw@localhost:5432/recon
       AUTH_DATABASE_URL: postgresql+asyncpg://recon_auth:recon_auth_pw@localhost:5432/recon
       REDIS_URL: redis://localhost:6379/0
-      SECRET_KEY: ci-only-key
+      # Must satisfy the >=16-character validator in src/core/config.py. The
+      # original `ci-only-key` was 11 and aborted collection before any test ran.
+      SECRET_KEY: ci-only-insecure-key-never-used-outside-github-actions
       EMAIL_ADAPTER: console
       HIBP_ENABLED: "false"
     steps:
