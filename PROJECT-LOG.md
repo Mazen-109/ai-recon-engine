@@ -9,7 +9,7 @@ records *what happened and what we learned* — especially decisions that were r
 assumptions that turned out wrong, and bugs that only surfaced under real infrastructure.
 Those are the things a task list cannot carry and the next person most needs.
 
-**Last updated**: 2026-07-30 · **Spec**: 001 Project Foundation
+**Last updated**: 2026-07-31 · **Spec**: 001 Project Foundation
 
 ---
 
@@ -40,18 +40,30 @@ Those are the things a task list cannot carry and the next person most needs.
 
 ### Verification state
 
-| Check | Result |
-|---|---|
-| Backend tests | **567 passed, 0 skipped, 0 failed** |
-| Frontend tests | **160 passed** |
-| `ruff check` / `ruff format --check` | clean — **101 files formatted**, CI's Lint step passes end to end |
-| `mypy --strict` | clean (49 source files) |
-| `eslint` / `tsc` | clean (0 errors) |
-| Coverage gates | backend **94.27%** · frontend **94.47%** (floor 80%, both exit 0) |
-| Migrations | `0001` → `0006`, applied and exercised |
-| `/ready` on a healthy service | **200 `ready`** — returned 503 in every environment until US5 |
-| API operations | **24 of 24 documented operations implemented** |
-| Cross-tenant matrix | **5 generated cases, running** — was silently generating zero |
+Everything below is now measured **by CI on a clean Linux checkout**, not only on a
+developer machine. The distinction was not available before 2026-07-31; see
+[First CI run](#2026-07-31--first-ci-run).
+
+| Check | Result | Verified by |
+|---|---|---|
+| Backend tests | **567 passed, 0 skipped, 0 failed** | CI ✅ |
+| Frontend tests | **160 passed** in 14 files | CI ✅ |
+| `ruff check` / `ruff format --check` | clean — **101 files formatted**, CI's Lint step passes end to end | CI ✅ |
+| `mypy --strict` | clean (49 source files) | CI ✅ |
+| `eslint` / `tsc` | clean (0 errors) | CI ✅ |
+| Coverage gates | backend **87.10%** · frontend **94.47%** (floor 80%, both exit 0) | CI ✅ |
+| Migrations | `0001` → `0006`, applied and exercised | CI ✅ |
+| Cross-tenant / security suite | **52 passed** against a real Linux Postgres | CI ✅ |
+| `pip-audit` | **no known vulnerabilities** | CI ✅ |
+| `npm audit --audit-level=high` | **11 vulnerabilities — gate red** | CI ❌ |
+| `/ready` on a healthy service | **200 `ready`** — returned 503 in every environment until US5 | local |
+| API operations | **24 of 24 documented operations implemented** | local |
+
+**Backend coverage was recorded here as 94.27% and is actually 87.10%** — a seven-point
+overstatement that stood unchallenged because nothing independent had ever measured it. Both
+figures clear the 80% floor, so no gate was ever wrong; the dashboard was. Frontend's 94.47%
+was accurate to the decimal. This is the failure mode this file warns about in its own closing
+section, found in this file.
 
 **Both skips are now gone.** The contract reconciliation test cleared itself when US4 landed the
 last six operations — all 24 are implemented. The other was the cross-tenant matrix reporting "no
@@ -669,6 +681,82 @@ here — so no push, no pull request, and no pipeline has ever run. The workflow
 aspirational since T010. Local gate runs are the only feedback available until that changes, and
 `ruff check` passing is not the same as the Lint step passing.
 
+> **Resolved 2026-07-31.** The repository now exists and the pipeline runs. The paragraph above
+> is left standing because its prediction was exactly right: the first run found three defects,
+> all of them in `ci.yml` itself.
+
+### 2026-07-31 — First CI run
+
+The project was committed to git and pushed to a private GitHub repository
+(`Mazen-109/ai-recon-engine`). Every entry above this one was written without a pipeline. This
+is what happened when one finally ran.
+
+**Nothing was wrong with the application code.** All three failures were in the workflow file,
+which had been carried since T010 and never executed. A workflow that has never run is not a
+gate; it is a plan for a gate.
+
+| # | Failure | Cause |
+|---|---|---|
+| 1 | Backend job, 0 tests executed | `SECRET_KEY: ci-only-key` is 11 characters; the validator requires 16 |
+| 2 | Secret scan, 22 findings | 21 false positives from generated graph output, 1 synthetic test fixture |
+| 3 | Dependency audit | `pip-audit --strict` refusing to audit the project's own package |
+
+**1 — an invalid env var became a collection error, not a test failure.** This is the part worth
+remembering. `test_schema_guard.py` and `test_cross_tenant.py` import `src.main` at module
+scope, and `src/main.py:202` calls `create_app()` at import time, which constructs `Settings()`.
+So an 11-character secret did not fail a test — it aborted *collection*, exiting pytest with
+code 2 after 3.92 seconds with **zero tests run**. The job reported failure without ever
+executing the suite it exists to run. Had the value been merely wrong rather than invalid,
+nothing would have caught it at all.
+
+**2 — the secret scanner mostly found the knowledge graph.** 21 of 22 findings were content
+hashes in `graphify-out/cache/stat-index.json` read as `generic-api-key`. `graphify-out/` is now
+untracked: it regenerates 240 files on every `graphify update .`, and this is a
+single-developer repository, so nothing is lost by rebuilding it on a fresh clone. The 22nd was
+`test_log_redaction.py:70` — the stock jwt.io example token, one of five credential-shaped
+fixtures that exist precisely to prove the logging filter scrubs them. A suite that tests
+redaction must contain things that look like secrets. It is allowlisted in `.gitleaks.toml` **by
+exact value rather than by path**, so a genuine secret pasted into that file still fails the
+build.
+
+**3 — `--strict` does not mean what the name suggests.** In `pip-audit` it governs *unauditable*
+dependencies only; vulnerability detection is unconditional and exits non-zero either way. The
+project's own package is unauditable in both directions: audited, it is not on PyPI; skipped
+with `--skip-editable`, `--strict` fails it as skipped. Two pushes were spent learning that.
+The fix audits the exported lockfile with `--no-emit-project`, which removes the package by
+construction and leaves `--strict` at full force for everything with a real advisory feed.
+
+#### What CI verified that nothing had verified before
+
+567 backend tests and the 52-test security suite against a real Linux Postgres and Redis;
+`ruff`, `mypy --strict`, `eslint`, `tsc`; both coverage gates; migrations `0001`→`0006` applied
+from empty. The backend numbers matched local exactly. **Backend coverage did not**: recorded
+here as 94.27%, actually 87.10%.
+
+#### The finding that is not a configuration bug
+
+`npm audit` had never run in this project's life. It reports **11 vulnerabilities — 2 moderate,
+7 high, 2 critical** — and every one requires a major version bump; `npm audit fix` without
+`--force` resolves none of them.
+
+| Severity | Packages | Fix | Ships to production? |
+|---|---|---|---|
+| 2 critical | `vitest`, `@vitest/coverage-v8` (^2.1.8) | 4.1.10 — two majors | No — dev only |
+| 7 high | `eslint` (^9.17.0) and its tree | 10.8.0 — one major | No — dev only |
+| 2 moderate | `react-router-dom` (^6.28.0), `react-router` | v7 — one major | **Yes** |
+
+**The gate is calibrated backwards, and only running it could reveal that.**
+`--audit-level=high` fails the build on nine dev-tooling advisories that never reach a user —
+the critical one requires the Vitest *UI server* to be listening, and CI runs `vitest run`
+headless. Meanwhile the two that do ship are rated moderate and **would not trip the gate at
+all**: an open redirect via backslash in `<Link>`/`useNavigate`, and constructor injection via
+`deserializeErrors()`. An open redirect is not a generic advisory for this project — this is an
+authentication system with a signed-out-visitor redirect flow (US3 scenario 5).
+
+Deferred to Phase 8 rather than fixed in passing: three major upgrades across 160 frontend
+tests, a lint config, and the router are not a drive-by change, and doing them badly under
+time pressure is how a green pipeline starts lying again.
+
 ---
 
 ## First real test run
@@ -888,10 +976,12 @@ report, or the first customer behind a corporate proxy.**
 
 ## Open items
 
-Carried deliberately, none blocking Phase 5.
+Carried deliberately. One of them — the npm advisories — now holds CI red, so it blocks the
+Phase 8 release gate rather than merely waiting in line.
 
 | Item | Note |
 |---|---|
+| **`npm audit` is red: 11 advisories, 9 of them dev-only** ⛔ | The only two that reach production (`react-router` open redirect and constructor injection) are rated moderate and do **not** trip `--audit-level=high`; the nine that do trip it never ship. All eleven need major bumps — vitest 2→4, eslint 9→10, react-router 6→7. Needs a Phase 8 task, and the gate's threshold needs rethinking alongside it: a gate that fires on test tooling while ignoring an auth-relevant open redirect is miscalibrated, not strict. |
 | **`password_changed_at` is written but never read** | `password_reset.py` opens by claiming it "invalidates refresh tokens by comparison". Nothing compares it — revocation is explicit, so nothing is broken. Either wire it as the belt-and-braces check the docstring describes, or delete the column and the claim. Belongs with US5's session work; **decide, don't leave a third state.** |
 | **`auth.py` module docstring still carries the disproved pre-auth claim** | Lines 10–14 say the unscoped registration and reset paths are safe because "RLS still matches nothing, so these paths address rows by primary key only". That is bug #1's exact reasoning and it is wrong for writes — `WITH CHECK` refused the insert. The artifact reconciliation on 2026-07-30 fixed this claim in `data-model.md`, `plan.md` and `research.md` and missed this copy. Comment-only fix. |
 | **`Retry-After ≈ 900` in T064/T143 task text** | The implementation asserts `880–900`; the task text still says "≈". |
@@ -903,6 +993,10 @@ Carried deliberately, none blocking Phase 5.
 here across three entries as prose, and a note is a thing nobody is assigned to do. The quickstart
 Definition-of-Done coverage wording is corrected (T172). Both went from warning to checkbox via
 converge and from checkbox to code via implement, which is the whole loop working.
+
+**Also closed**: *"no pipeline has ever run here"*, carried since the Phase 2–4 audit and repeated
+in three entries. It closed by building the thing rather than by noting it again — which is the
+same lesson SC-001 taught: a warning nobody owns stays a warning.
 
 ---
 
@@ -918,9 +1012,14 @@ cd backend && .venv/Scripts/python.exe -m pytest tests -q
 cd frontend && npx vitest run
 ```
 
-Verification gates, in the order they catch things. **Run all six** — three have now been
-found red long after the fact because a green `pytest` was mistaken for a green pipeline, and
-no CI run has ever happened here (there is no git repository, so no push and no pull request).
+Verification gates, in the order they catch things. **Run all six** — three were found red long
+after the fact because a green `pytest` was mistaken for a green pipeline.
+
+Since 2026-07-31 these are no longer the last word: pushing to
+`github.com/Mazen-109/ai-recon-engine` runs all of them on a clean Linux checkout, plus three
+the list below never covered — `pip-audit`, `npm audit`, and a gitleaks secret scan. Run them
+locally for fast feedback; trust CI for the verdict. The local six missed a seven-point coverage
+overstatement and eleven npm advisories.
 
 ```bash
 cd backend && .venv/Scripts/python.exe -m ruff check .
