@@ -106,7 +106,10 @@ function CompleteForm({ token }: { token: string }): JSX.Element {
     setBreached(false);
     try {
       await confirmPasswordReset(token, password);
-      navigate('/sign-in', { replace: true });
+      // `void`, not `await` — see the note on the same call in SignIn.tsx. react-router 7
+      // returns a promise here; awaiting it would defer `finally` past this component's
+      // unmount and turn a navigation rejection into a reset failure.
+      void navigate('/sign-in', { replace: true });
     } catch (err) {
       setBreached(problemCode(err) === 'password_compromised');
       setError(describeProblem(err));

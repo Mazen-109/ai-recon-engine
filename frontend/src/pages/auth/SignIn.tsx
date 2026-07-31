@@ -51,7 +51,12 @@ export function SignInPage(): JSX.Element {
       await signIn(email, password);
       // Return the user where they were headed before the guard intercepted them.
       const from = (location.state as { from?: string } | null)?.from ?? '/';
-      navigate(from, { replace: true });
+      // `void`, not `await`: react-router 7 returns a promise from navigate() where 6
+      // returned void. Awaiting it would hold `finally` open until the navigation
+      // settles — by which point this component is unmounted — and would route a
+      // navigation rejection into the catch block above, reporting it as a sign-in
+      // failure. Fire-and-forget is the v6 behaviour this code was written against.
+      void navigate(from, { replace: true });
     } catch (err) {
       const code = problemCode(err);
       if (code === 'email_not_confirmed') {
