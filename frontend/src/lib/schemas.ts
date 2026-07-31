@@ -1,0 +1,177 @@
+/**
+ * T052 — Zod schemas mirroring `contracts/openapi.yaml`.
+ *
+ * These are runtime validators, not just types. Parsing responses means a contract
+ * drift surfaces at the boundary with a clear message, rather than as
+ * `undefined is not an object` three components deeper.
+ */
+
+import { z } from 'zod';
+
+// ── Problem details (RFC 9457) ────────────────────────────────────────────────
+
+export const problemSchema = z.object({
+  type: z.string(),
+  title: z.string(),
+  status: z.number(),
+  detail: z.string().optional(),
+  instance: z.string().optional(),
+  error_code: z.string().optional(),
+  request_id: z.string().optional(),
+  errors: z
+    .array(
+      z.object({
+        field: z.string(),
+        code: z.string(),
+        message: z.string().optional(),
+      }),
+    )
+    .optional(),
+});
+export type Problem = z.infer<typeof problemSchema>;
+
+// ── Auth ──────────────────────────────────────────────────────────────────────
+
+export const tokenResponseSchema = z.object({
+  access_token: z.string(),
+  token_type: z.literal('Bearer'),
+  expires_in: z.number(),
+});
+export type TokenResponse = z.infer<typeof tokenResponseSchema>;
+
+/**
+ * Composition policy (FR-002, clarified 2026-07-29): minimum 8 characters with at
+ * least one uppercase letter, one lowercase letter, one digit, and one symbol. The
+ * upper bound mirrors the server's DoS control — Argon2id cost scales with length.
+ *
+ * Each rule is a separate refinement so the user is told the *specific* requirement
+ * they have not met. Collapsing these into one regex would produce a single "invalid
+ * password" against four independent rules, which is how people end up guessing their
+ * way to `Password1!`.
+ *
+ * This mirrors the server but does not replace it: the breach-corpus screen only
+ * exists server-side, so a password can pass every check here and still be refused as
+ * compromised. That is expected — see `password_policy.py`.
+ */
+const SYMBOL_PATTERN = /[^A-Za-z0-9]/;
+
+export const passwordSchema = z
+  .string()
+  .min(8, 'Use at least 8 characters.')
+  .max(128, 'Passwords are limited to 128 characters.')
+  .refine((v) => /[A-Z]/.test(v), 'Include at least one uppercase letter.')
+  .refine((v) => /[a-z]/.test(v), 'Include at least one lowercase letter.')
+  .refine((v) => /[0-9]/.test(v), 'Include at least one digit.')
+  .refine((v) => SYMBOL_PATTERN.test(v), 'Include at least one symbol, such as ! ? @ or #.');
+
+export const registerSchema = z.object({
+  email: z.string().email('Enter a valid email address.').max(254),
+  password: passwordSchema,
+  display_name: z.string().max(100).optional(),
+  organization_name: z.string().max(100).optional(),
+});
+
+export const loginSchema = z.object({
+  email: z.string().email('Enter a valid email address.').max(254),
+  password: z.string().min(1, 'Enter your password.').max(128),
+});
+
+// ── Account ───────────────────────────────────────────────────────────────────
+
+export const currentUserSchema = z.object({
+  id: z.string().uuid(),
+  email: z.string().email(),
+  display_name: z.string().nullable().optional(),
+  status: z.enum(['pending_confirmation', 'active', 'suspended']),
+  timezone: z.string(),
+  last_login_at: z.string().nullable().optional(),
+  created_at: z.string(),
+  organization: z.object({
+    id: z.string().uuid(),
+    name: z.string(),
+    slug: z.string(),
+    // Only `owner` exists in Spec 001; further roles arrive in Spec 009.
+    role: z.literal('owner'),
+  }),
+});
+export type CurrentUser = z.infer<typeof currentUserSchema>;
+
+export const sessionSummarySchema = z.object({
+  id: z.string().uuid(),
+  is_current: z.boolean(),
+  device_description: z.string().nullable().optional(),
+  approximate_location: z.string().nullable().optional(),
+  auth_factors: z.array(z.string()).optional(),
+  issued_at: z.string(),
+  last_active_at: z.string(),
+  expires_at: z.string(),
+});
+export type SessionSummary = z.infer<typeof sessionSummarySchema>;
+
+export const securityActivitySchema = z.object({
+  id: z.string().uuid(),
+  action: z.string(),
+  outcome: z.enum(['success', 'failure']),
+  approximate_location: z.string().nullable().optional(),
+  device_description: z.string().nullable().optional(),
+  occurred_at: z.string(),
+});
+export type SecurityActivityEntry = z.infer<typeof securityActivitySchema>;
+
+// ── Projects ──────────────────────────────────────────────────────────────────
+
+export const projectSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  description: z.string().nullable().optional(),
+  status: z.enum(['active', 'archived']),
+  archived_at: z.string().nullable().optional(),
+  created_by: z
+    .object({ id: z.string().uuid(), display_name: z.string().nullable().optional() })
+    .optional(),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+export type Project = z.infer<typeof projectSchema>;
+
+export const projectListSchema = z.object({
+  items: z.array(projectSchema),
+  next_cursor: z.string().nullable(),
+  total_count: z.number(),
+});
+
+export const projectFormSchema = z.object({
+  name: z.string().trim().min(1, 'Give the project a name.').max(120),
+  description: z.string().max(2000).optional(),
+});
+
+// ── Dashboard ─────────────────────────────────────────────────────────────────
+
+/**
+ * A panel whose data source does not exist yet.
+ *
+ * Note there is **no count field** — deliberately. FR-023: rendering `0` for
+ * findings would read as "no vulnerabilities found", a claim the platform has not
+ * earned and cannot support. Absent capability and empty result are different
+ * things and must look different.
+ */
+export const unavailablePanelSchema = z.object({
+  state: z.literal('unavailable'),
+  reason: z.literal('not_yet_implemented'),
+  available_in: z.string().optional(),
+});
+export type UnavailablePanel = z.infer<typeof unavailablePanelSchema>;
+
+export const dashboardSummarySchema = z.object({
+  projects: z.object({
+    state: z.literal('available'),
+    total: z.number(),
+    active: z.number(),
+    archived: z.number(),
+    recent: z.array(projectSchema),
+  }),
+  recent_activity: z.array(securityActivitySchema),
+  scans: unavailablePanelSchema,
+  findings: unavailablePanelSchema,
+});
+export type DashboardSummary = z.infer<typeof dashboardSummarySchema>;

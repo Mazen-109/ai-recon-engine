@@ -1,0 +1,376 @@
+/**
+ * T098 — project flow tests against a mocked API.
+ *
+ * Focused on the behaviours specific to this product rather than generic form mechanics:
+ * the 64-character counter, the typed-name delete confirmation, the restore conflict, and
+ * the duplicate-name message. Each is a place where a plausible simplification would make
+ * the UI misreport what the server did.
+ */
+
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { ConfirmDelete } from '../src/components/ConfirmDelete';
+import { ProjectsPage } from '../src/pages/projects/Projects';
+import * as projectsApi from '../src/services/projects';
+
+vi.mock('../src/services/projects', async () => {
+  const actual = await vi.importActual<typeof projectsApi>('../src/services/projects');
+  return {
+    ...actual,
+    listProjects: vi.fn(),
+    createProject: vi.fn(),
+    updateProject: vi.fn(),
+    archiveProject: vi.fn(),
+    restoreProject: vi.fn(),
+    deleteProject: vi.fn(),
+  };
+});
+
+const mocked = projectsApi as unknown as {
+  listProjects: ReturnType<typeof vi.fn>;
+  createProject: ReturnType<typeof vi.fn>;
+  updateProject: ReturnType<typeof vi.fn>;
+  archiveProject: ReturnType<typeof vi.fn>;
+  restoreProject: ReturnType<typeof vi.fn>;
+  deleteProject: ReturnType<typeof vi.fn>;
+};
+
+function project(overrides: Partial<projectsApi.Project> = {}): projectsApi.Project {
+  return {
+    id: '11111111-1111-1111-1111-111111111111',
+    name: 'Acme Corp Engagement',
+    description: 'Q3 external assessment',
+    status: 'active',
+    archived_at: null,
+    created_at: '2026-07-30T10:00:00Z',
+    updated_at: '2026-07-30T10:00:00Z',
+    ...overrides,
+  };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocked.listProjects.mockResolvedValue({ items: [], next_cursor: null });
+});
+
+afterEach(() => vi.restoreAllMocks());
+
+function renderPage() {
+  return render(
+    <MemoryRouter>
+      <ProjectsPage />
+    </MemoryRouter>,
+  );
+}
+
+describe('empty state', () => {
+  it('invites the user to create their first project', async () => {
+    renderPage();
+    expect(await screen.findByText(/no projects yet/i)).toBeInTheDocument();
+  });
+});
+
+describe('name length', () => {
+  it('counts against the 64-character limit', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText(/no projects yet/i);
+
+    await user.type(screen.getByLabelText(/^name$/i), 'Acme');
+    expect(screen.getByText(/4 \/ 64/)).toBeInTheDocument();
+  });
+
+  it('disables submit past the limit', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText(/no projects yet/i);
+
+    await user.type(screen.getByLabelText(/^name$/i), 'a'.repeat(65));
+    expect(screen.getByRole('button', { name: /create project/i })).toBeDisabled();
+    expect(screen.getByText(/too long/i)).toBeInTheDocument();
+  });
+
+  it('accepts exactly 64 characters', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText(/no projects yet/i);
+
+    await user.type(screen.getByLabelText(/^name$/i), 'a'.repeat(64));
+    expect(screen.getByRole('button', { name: /create project/i })).toBeEnabled();
+  });
+});
+
+describe('creating', () => {
+  it('sends the trimmed name', async () => {
+    const user = userEvent.setup();
+    mocked.createProject.mockResolvedValue(project());
+    renderPage();
+    await screen.findByText(/no projects yet/i);
+
+    await user.type(screen.getByLabelText(/^name$/i), '  Acme Corp  ');
+    await user.click(screen.getByRole('button', { name: /create project/i }));
+
+    await waitFor(() =>
+      { expect(mocked.createProject).toHaveBeenCalledWith({
+        name: 'Acme Corp',
+        description: null,
+      }); },
+    );
+  });
+
+  it('explains a duplicate name rather than showing a raw conflict', async () => {
+    const user = userEvent.setup();
+    mocked.createProject.mockRejectedValue({ error_code: 'conflict', detail: 'Conflict' });
+    renderPage();
+    await screen.findByText(/no projects yet/i);
+
+    await user.type(screen.getByLabelText(/^name$/i), 'Duplicate');
+    await user.click(screen.getByRole('button', { name: /create project/i }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/already have a project/i);
+  });
+});
+
+describe('archive and restore', () => {
+  it('offers Restore for an archived project', async () => {
+    mocked.listProjects.mockResolvedValue({
+      items: [project({ status: 'archived', archived_at: '2026-07-30T11:00:00Z' })],
+      next_cursor: null,
+    });
+    renderPage();
+    expect(await screen.findByRole('button', { name: /restore/i })).toBeInTheDocument();
+  });
+
+  it('explains a restore conflict in the user’s terms', async () => {
+    const user = userEvent.setup();
+    mocked.listProjects.mockResolvedValue({
+      items: [project({ status: 'archived', archived_at: '2026-07-30T11:00:00Z' })],
+      next_cursor: null,
+    });
+    mocked.restoreProject.mockRejectedValue({ error_code: 'conflict', detail: 'Conflict' });
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: /restore/i }));
+
+    // The user needs to know the resolution, not just that it failed.
+    expect(await screen.findByRole('alert')).toHaveTextContent(/rename it, then restore/i);
+  });
+});
+
+describe('delete confirmation', () => {
+  it('keeps the destructive button unreachable until the name matches', async () => {
+    const user = userEvent.setup();
+    render(
+      <ConfirmDelete projectName="Acme Corp" onConfirm={vi.fn()} onCancel={vi.fn()} />,
+    );
+
+    const confirm = screen.getByRole('button', { name: /delete permanently/i });
+    expect(confirm).toBeDisabled();
+
+    await user.type(screen.getByLabelText(/type/i), 'Acme Cor');
+    expect(confirm).toBeDisabled();
+
+    await user.type(screen.getByLabelText(/type/i), 'p');
+    expect(confirm).toBeEnabled();
+  });
+
+  it('rejects a case-mismatched name', async () => {
+    const user = userEvent.setup();
+    render(
+      <ConfirmDelete projectName="Acme Corp" onConfirm={vi.fn()} onCancel={vi.fn()} />,
+    );
+    await user.type(screen.getByLabelText(/type/i), 'acme corp');
+    expect(screen.getByRole('button', { name: /delete permanently/i })).toBeDisabled();
+  });
+
+  it('tolerates surrounding whitespace, matching the server', async () => {
+    const user = userEvent.setup();
+    render(
+      <ConfirmDelete projectName="Acme Corp" onConfirm={vi.fn()} onCancel={vi.fn()} />,
+    );
+    await user.type(screen.getByLabelText(/type/i), '  Acme Corp  ');
+    expect(screen.getByRole('button', { name: /delete permanently/i })).toBeEnabled();
+  });
+
+  it('points the user at archiving as the non-destructive option', () => {
+    render(
+      <ConfirmDelete projectName="Acme Corp" onConfirm={vi.fn()} onCancel={vi.fn()} />,
+    );
+    expect(screen.getByText(/archive/i)).toBeInTheDocument();
+    expect(screen.getByText(/cannot be undone/i)).toBeInTheDocument();
+  });
+
+  it('passes the typed name to the caller', async () => {
+    const user = userEvent.setup();
+    const onConfirm = vi.fn();
+    render(
+      <ConfirmDelete projectName="Acme Corp" onConfirm={onConfirm} onCancel={vi.fn()} />,
+    );
+    await user.type(screen.getByLabelText(/type/i), 'Acme Corp');
+    await user.click(screen.getByRole('button', { name: /delete permanently/i }));
+    expect(onConfirm).toHaveBeenCalledWith('Acme Corp');
+  });
+});
+
+describe('renaming', () => {
+  it('opens a rename form prefilled with the current name', async () => {
+    const user = userEvent.setup();
+    mocked.listProjects.mockResolvedValue({ items: [project()], next_cursor: null });
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: /rename/i }));
+    expect(screen.getByLabelText(/new name/i)).toHaveValue('Acme Corp Engagement');
+  });
+
+  it('sends the trimmed new name', async () => {
+    const user = userEvent.setup();
+    mocked.listProjects.mockResolvedValue({ items: [project()], next_cursor: null });
+    mocked.updateProject.mockResolvedValue(project({ name: 'Renamed' }));
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: /rename/i }));
+    const field = screen.getByLabelText(/new name/i);
+    await user.clear(field);
+    await user.type(field, '  Renamed  ');
+    await user.click(screen.getByRole('button', { name: /^save$/i }));
+
+    await waitFor(() =>
+      { expect(mocked.updateProject).toHaveBeenCalledWith(project().id, { name: 'Renamed' }); },
+    );
+  });
+
+  it('explains a rename conflict', async () => {
+    const user = userEvent.setup();
+    mocked.listProjects.mockResolvedValue({ items: [project()], next_cursor: null });
+    mocked.updateProject.mockRejectedValue({ error_code: 'conflict', detail: 'Conflict' });
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: /rename/i }));
+    await user.click(screen.getByRole('button', { name: /^save$/i }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/already uses that name/i);
+  });
+
+  it('can be cancelled without saving', async () => {
+    const user = userEvent.setup();
+    mocked.listProjects.mockResolvedValue({ items: [project()], next_cursor: null });
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: /rename/i }));
+    await user.click(screen.getByRole('button', { name: /cancel/i }));
+
+    expect(screen.queryByLabelText(/new name/i)).not.toBeInTheDocument();
+    expect(mocked.updateProject).not.toHaveBeenCalled();
+  });
+
+  it('disables save for an over-long name', async () => {
+    const user = userEvent.setup();
+    mocked.listProjects.mockResolvedValue({ items: [project()], next_cursor: null });
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: /rename/i }));
+    const field = screen.getByLabelText(/new name/i);
+    await user.clear(field);
+    await user.type(field, 'a'.repeat(65));
+
+    expect(screen.getByRole('button', { name: /^save$/i })).toBeDisabled();
+  });
+});
+
+describe('archiving', () => {
+  it('archives an active project', async () => {
+    const user = userEvent.setup();
+    mocked.listProjects.mockResolvedValue({ items: [project()], next_cursor: null });
+    mocked.archiveProject.mockResolvedValue(project({ status: 'archived' }));
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: /archive/i }));
+    await waitFor(() => { expect(mocked.archiveProject).toHaveBeenCalledWith(project().id); });
+  });
+
+  it('surfaces an unexpected archive failure', async () => {
+    const user = userEvent.setup();
+    mocked.listProjects.mockResolvedValue({ items: [project()], next_cursor: null });
+    mocked.archiveProject.mockRejectedValue({ detail: 'Service unavailable.' });
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: /archive/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/service unavailable/i);
+  });
+});
+
+describe('status filter', () => {
+  it('requests archived projects when the filter changes', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText(/no projects yet/i);
+
+    await user.click(screen.getByRole('radio', { name: 'archived' }));
+    await waitFor(() =>
+      { expect(mocked.listProjects).toHaveBeenCalledWith({ status: 'archived' }); },
+    );
+  });
+
+  it('uses a filter-specific empty message', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText(/no projects yet/i);
+
+    await user.click(screen.getByRole('radio', { name: 'archived' }));
+    expect(await screen.findByText(/no archived projects/i)).toBeInTheDocument();
+  });
+});
+
+describe('list failures', () => {
+  it('reports a failed load instead of showing an empty list', async () => {
+    mocked.listProjects.mockRejectedValue({ detail: 'Could not load projects.' });
+    renderPage();
+    // An empty list would read as "you have no projects", which is a different claim.
+    expect(await screen.findByRole('alert')).toHaveTextContent(/could not load/i);
+  });
+});
+
+describe('deleting from the list', () => {
+  it('completes the delete with the typed name', async () => {
+    const user = userEvent.setup();
+    mocked.listProjects.mockResolvedValue({ items: [project()], next_cursor: null });
+    mocked.deleteProject.mockResolvedValue(undefined);
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: /^delete$/i }));
+    await user.type(screen.getByLabelText(/type/i), 'Acme Corp Engagement');
+    await user.click(screen.getByRole('button', { name: /delete permanently/i }));
+
+    await waitFor(() =>
+      { expect(mocked.deleteProject).toHaveBeenCalledWith(project().id, 'Acme Corp Engagement'); },
+    );
+  });
+
+  it('surfaces a server-side confirmation mismatch', async () => {
+    const user = userEvent.setup();
+    mocked.listProjects.mockResolvedValue({ items: [project()], next_cursor: null });
+    mocked.deleteProject.mockRejectedValue({ detail: 'The name you typed does not match.' });
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: /^delete$/i }));
+    await user.type(screen.getByLabelText(/type/i), 'Acme Corp Engagement');
+    await user.click(screen.getByRole('button', { name: /delete permanently/i }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/does not match/i);
+  });
+
+  it('can be dismissed without deleting', async () => {
+    const user = userEvent.setup();
+    mocked.listProjects.mockResolvedValue({ items: [project()], next_cursor: null });
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: /^delete$/i }));
+    await user.click(screen.getByRole('button', { name: /cancel/i }));
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(mocked.deleteProject).not.toHaveBeenCalled();
+  });
+});

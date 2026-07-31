@@ -1,0 +1,202 @@
+"""T038 / T020 — application factory, middleware wiring, and startup assertions.
+
+Two startup checks refuse to serve traffic rather than degrade quietly:
+
+* **Row-level security** (T019) — every tenant table must have RLS enabled *and*
+  forced. Without this assertion a misconfigured migration would leave the
+  cross-tenant test suite passing for the wrong reason.
+* **Schema revision** (FR-033, research.md R9) — the database must be at the revision
+  this build expects. Migrations run as a separate deployment step and never at boot:
+  with several replicas starting at once, auto-migration races against one database.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
+
+import structlog
+from fastapi import FastAPI, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
+
+from src.api import health
+from src.api.errors import register_exception_handlers
+from src.core import metrics
+from src.core.config import get_settings
+from src.core.correlation import CorrelationMiddleware
+from src.core.db import assert_row_level_security, dispose_engines
+from src.core.logging import configure_logging
+from src.core.rate_limit import close_redis
+from src.services.readiness import DependencyStatus, check_schema_version
+
+log = structlog.get_logger(__name__)
+
+
+class StartupCheckError(RuntimeError):
+    """Raised when the service must not begin serving traffic."""
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    settings = get_settings()
+
+    if getattr(app.state, "run_startup_checks", True):
+        await assert_row_level_security()
+
+        if await check_schema_version() is DependencyStatus.FAILING:
+            # Loud failure beats operating on a schema the code does not understand.
+            # The detail is in the log; the probe body stays uninformative.
+            raise StartupCheckError(
+                "Database schema revision does not match this build. "
+                "Run `alembic upgrade head` before starting the service."
+            )
+
+        log.info("startup_checks_passed", environment=settings.environment)
+
+    try:
+        yield
+    finally:
+        await close_redis()
+        await dispose_engines()
+
+
+def create_app(*, run_startup_checks: bool = True) -> FastAPI:
+    configure_logging()
+    settings = get_settings()
+
+    app = FastAPI(
+        title="AI Recon Engine API",
+        version="1.0.0-spec001",
+        description="Spec 001 — Project Foundation",
+        lifespan=lifespan,
+        docs_url="/docs" if not settings.is_production else None,
+        redoc_url=None,
+        openapi_url="/openapi.json" if not settings.is_production else None,
+    )
+    app.state.run_startup_checks = run_startup_checks
+
+    # ── Middleware order ──────────────────────────────────────────────────────
+    #
+    # `add_middleware` **inserts at position 0**, so the *last* one registered is the
+    # *outermost*. Registration below therefore reads inside-out, which is the opposite
+    # of how it reads at a glance — and it was wrong until US5.
+    #
+    # Phase 2 registered correlation first with a comment saying it was outermost. It
+    # was innermost: the real order was observability → CORS → correlation, so the
+    # per-request log line ran *outside* the middleware that binds `correlation_id` and
+    # came out without one. `BaseHTTPMiddleware` runs the downstream app in a child
+    # task, and a contextvar bound in the child does not propagate back to the parent,
+    # so the outer middleware could never see it.
+    #
+    # Now: correlation (outermost) → CORS → observability (innermost, sees the bound
+    # contextvars). Verified by `test_correlation_propagation.py`, which asserts the
+    # request log carries the identifier rather than trusting this comment.
+
+    @app.middleware("http")
+    async def _observability(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        started = time.perf_counter()
+        response: Response = await call_next(request)
+        elapsed_ms = (time.perf_counter() - started) * 1000.0
+
+        route = request.scope.get("route")
+        path = getattr(route, "path", "unmatched")
+        labels = {"method": request.method, "path": path, "status": str(response.status_code)}
+
+        metrics.increment(metrics.HTTP_REQUESTS, labels=labels)
+        metrics.observe(metrics.HTTP_REQUEST_DURATION, elapsed_ms, labels=labels)
+        if response.status_code >= 500:
+            metrics.increment(metrics.HTTP_ERRORS, labels=labels)
+
+        # T126 — one structured line per request (FR-031, SC-007).
+        #
+        # **Added during US5, which is the phase that verifies this surface, because the
+        # surface was not there.** Phase 2 shipped the correlation middleware and the
+        # metrics registry, but nothing emitted a log record for a completed request: the
+        # metric observations log at DEBUG and the level is INFO outside development, so
+        # a successful request produced *no output at all*. FR-031 requires a
+        # machine-readable log for every request and SC-007 requires an operator to trace
+        # one end to end by its identifier — neither is satisfiable with an empty stream.
+        #
+        # `correlation_id` arrives via `merge_contextvars` — the correlation middleware
+        # is outside this one, so its binding is already in this task's context.
+        #
+        # The **actor** cannot arrive the same way. `current_principal` binds
+        # `organization_id` and `user_id` inside the route handler, which
+        # `BaseHTTPMiddleware` runs in a *child* task; a contextvar set in a child does
+        # not propagate back to its parent, so by the time this line executes those
+        # bindings are gone. They are read from `request.state` instead, which is backed
+        # by the ASGI `scope` and therefore is shared. Constitution VI asks for both
+        # fields on log records where applicable, and "where applicable" is precisely the
+        # authenticated requests this recovers.
+        principal = getattr(request.state, "principal", None)
+        actor = (
+            {
+                "organization_id": str(principal.organization_id),
+                "user_id": str(principal.user_id),
+            }
+            if principal is not None
+            else {}
+        )
+
+        # The **matched route template** is logged, never `request.url`. A raw URL carries
+        # the query string, and this line is the one thing written for every request
+        # including the ones carrying a reset token in a link the user pasted.
+        log.info(
+            "request_completed",
+            method=request.method,
+            path=path,
+            status=response.status_code,
+            duration_ms=round(elapsed_ms, 2),
+            **actor,
+        )
+        return response
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_credentials=True,  # the refresh cookie must travel
+        allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
+        expose_headers=["X-Request-ID"],
+    )
+    # Registered last, therefore outermost: every downstream log line and error body
+    # carries the identifier, including responses produced by the exception handlers.
+    app.add_middleware(CorrelationMiddleware)
+
+    register_exception_handlers(app)
+
+    # Unversioned operational surface.
+    app.include_router(health.router)
+
+    # Versioned application API. Routers are attached as their user stories land;
+    # the contract in contracts/openapi.yaml is the complete intended surface.
+    _include_v1_routers(app)
+
+    return app
+
+
+def _include_v1_routers(app: FastAPI) -> None:
+    """Attach `/api/v1` routers that exist in this build.
+
+    Imported lazily and tolerantly so the foundational phase is runnable before the
+    user-story routers are written — Phase 2 must be independently verifiable.
+    """
+    from importlib import import_module
+
+    for module_name, prefix in (
+        ("src.api.v1.auth", "/api/v1/auth"),
+        ("src.api.v1.account", "/api/v1"),
+        ("src.api.v1.projects", "/api/v1/projects"),
+        ("src.api.v1.dashboard", "/api/v1/dashboard"),
+    ):
+        try:
+            module = import_module(module_name)
+        except ModuleNotFoundError:
+            continue
+        app.include_router(module.router, prefix=prefix)
+
+
+app = create_app()

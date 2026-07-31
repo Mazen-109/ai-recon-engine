@@ -1,0 +1,113 @@
+# T010 — Constitution "Development Workflow & Quality Gates", gate 4.
+# A red pipeline is never merged and hooks are never bypassed.
+
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend — lint, types, tests, coverage
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: recon
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s
+          --health-timeout 3s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s
+          --health-timeout 3s --health-retries 10
+    env:
+      MIGRATION_DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/recon
+      DATABASE_URL: postgresql+asyncpg://recon_app:recon_app_pw@localhost:5432/recon
+      AUTH_DATABASE_URL: postgresql+asyncpg://recon_auth:recon_auth_pw@localhost:5432/recon
+      REDIS_URL: redis://localhost:6379/0
+      SECRET_KEY: ci-only-key
+      EMAIL_ADAPTER: console
+      HIBP_ENABLED: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
+      - run: uv sync --all-extras --dev
+        working-directory: backend
+      - name: Lint
+        run: uv run ruff check . && uv run ruff format --check .
+        working-directory: backend
+      - name: Type check (strict)
+        run: uv run mypy src
+        working-directory: backend
+      - name: Migrate
+        run: uv run alembic upgrade head
+        working-directory: backend
+      - name: Tests + coverage gate
+        run: uv run pytest --cov=src --cov-report=term-missing --cov-fail-under=80
+        working-directory: backend
+      - name: Cross-tenant isolation suite (SC-005 — zero exceptions permitted)
+        run: uv run pytest tests/security -v
+        working-directory: backend
+
+  frontend:
+    name: Frontend — lint, types, tests, coverage
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+        working-directory: frontend
+      - run: npm run lint
+        working-directory: frontend
+      - run: npm run typecheck
+        working-directory: frontend
+      # T049 — the 80% floor applies to frontend/src too: it holds the in-memory
+      # token store and the refresh interceptor.
+      - run: npm run test:coverage
+        working-directory: frontend
+
+  security:
+    name: Dependency and secret scanning
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Secret scan
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: astral-sh/setup-uv@v4
+      - name: Python dependency audit
+        run: |
+          uv sync --all-extras --dev
+          uv run --with pip-audit pip-audit --strict
+        working-directory: backend
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: npm audit (fails on high or critical)
+        run: npm audit --audit-level=high
+        working-directory: frontend

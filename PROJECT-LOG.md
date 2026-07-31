@@ -1,0 +1,964 @@
+# AI Recon Engine — Project Log
+
+A running record of what has been built, what was decided and why, and what is still
+open. Maintained alongside the code: **every completed phase and every substantive edit
+gets an entry here.**
+
+This is deliberately not a summary of `tasks.md`. That file tracks *what to do*; this one
+records *what happened and what we learned* — especially decisions that were reversed,
+assumptions that turned out wrong, and bugs that only surfaced under real infrastructure.
+Those are the things a task list cannot carry and the next person most needs.
+
+**Last updated**: 2026-07-30 · **Spec**: 001 Project Foundation
+
+---
+
+## Current status
+
+| Phase | Tasks | State |
+|---|---|---|
+| 1 — Setup (shared infrastructure) | 12/12 | ✅ complete |
+| 2 — Foundational (tenancy, audit, observability) | 41/41 | ✅ complete |
+| 2R — Clarification remediation | 12/12 | ✅ complete |
+| 3 — US1 Get an account and sign in 🎯 **MVP** | 29/29 | ✅ complete |
+| 3R — Post-analysis remediation | 6/6 | ✅ complete |
+| 3V — Verification repairs | 8/8 | ✅ complete |
+| 4 — US2 Organize work into projects | 18/18 | ✅ complete |
+| 5 — US3 See the state of the workspace | 13/13 | ✅ complete |
+| 6 — US4 Manage profile and settings | 14/14 | ✅ complete |
+| 7 — US5 Operate and monitor the service | 7/7 | ✅ complete |
+| 8 — Polish & release gates | 0/11 | ⬅ next |
+| 9 — Convergence | 6/6 | ✅ complete |
+
+**166 / 177 tasks complete (94%).** All five user stories are done; only Phase 8 remains.
+
+> **A note on the word "phase".** These are implementation phases *inside* Spec 001. The
+> twelve-phase list in the root `plan.md` is the product roadmap, where one phase means one
+> whole specification — roadmap Phase 1 **is** Spec 001, all of the above. `specs/` holds
+> only `001-project-foundation` because nothing else has been specified yet, and
+> Principle I forbids starting Spec 002 before this one is deployable.
+
+### Verification state
+
+| Check | Result |
+|---|---|
+| Backend tests | **567 passed, 0 skipped, 0 failed** |
+| Frontend tests | **160 passed** |
+| `ruff check` / `ruff format --check` | clean — **101 files formatted**, CI's Lint step passes end to end |
+| `mypy --strict` | clean (49 source files) |
+| `eslint` / `tsc` | clean (0 errors) |
+| Coverage gates | backend **94.27%** · frontend **94.47%** (floor 80%, both exit 0) |
+| Migrations | `0001` → `0006`, applied and exercised |
+| `/ready` on a healthy service | **200 `ready`** — returned 503 in every environment until US5 |
+| API operations | **24 of 24 documented operations implemented** |
+| Cross-tenant matrix | **5 generated cases, running** — was silently generating zero |
+
+**Both skips are now gone.** The contract reconciliation test cleared itself when US4 landed the
+last six operations — all 24 are implemented. The other was the cross-tenant matrix reporting "no
+tenant-scoped routes exist yet", which had stopped being true two phases earlier; a skip nobody
+re-reads is indistinguishable from a pass.
+
+### What actually works today
+
+A user can register, receive a confirmation email, confirm, sign in, stay signed in across
+token rotation, sign out, and recover a forgotten password. They can then create projects,
+rename them, archive and restore them, and delete them by typing the name — all on a
+tenant boundary enforced by forced row-level security, with an append-only audit trail and
+health, readiness, and metrics endpoints.
+
+Signing in now lands on a real dashboard: project counts that partition into active and archived,
+the five most recently updated projects, their own recent security activity, and honest
+`unavailable` panels where scans and findings will go — carrying no zero, because a zero would read
+as "nothing found" rather than "not built".
+
+Three independently deployable increments, and the tenant boundary is now verified by a generated
+matrix that actually runs.
+
+---
+
+## Stack
+
+Fixed by the constitution; deviations require a Complexity Tracking entry in `plan.md`.
+
+- **Backend** — Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2.x async, Alembic
+- **Database** — PostgreSQL 16, forced RLS on all six tenant tables
+- **Cache / throttle** — Redis
+- **Frontend** — React 18, TypeScript strict, Vite, TanStack Query, Zod
+- **Auth** — Argon2id (64 MiB, t=3, p=4); 15-minute access tokens; opaque, rotating,
+  reuse-detecting refresh tokens
+- **Tests** — pytest + testcontainers (real Postgres and Redis; never SQLite, because
+  RLS has no SQLite equivalent and a passing SQLite suite would prove nothing), Vitest
+
+### One accepted deviation
+
+Celery and the worker fleet are **not** introduced in Spec 001. Email sends
+synchronously on the request path. Spec 001 has no background work, and standing up a
+broker to send three kinds of email would be rewritten the moment Spec 003 lands. The
+`EmailSender` port keeps the swap to a queued adapter a one-file change. Recorded in
+`plan.md` Complexity Tracking with its trigger.
+
+---
+
+## Timeline
+
+### Before this log began — Phases 1 and 2
+
+The specification set (`spec.md`, `plan.md`, `research.md` with 13 decisions,
+`data-model.md`, `contracts/openapi.yaml`, `quickstart.md`, `tasks.md`) and the first 53
+tasks were already complete: repository skeleton, toolchain, CI, and the whole
+foundational layer — role separation, forced RLS with a startup assertion, the
+append-only audit trail, structured logging with correlation IDs, health and readiness,
+and the test harness including a cross-tenant matrix generated from the route table.
+
+Critically, **none of the database-backed tests had ever run** — Docker was unavailable —
+so Phase 2 was complete on the strength of type-checking, linting, and the unit tier
+only. That mattered later; see [First real test run](#first-real-test-run).
+
+### 2026-07-29 — Clarification
+
+Five underspecified values were resolved and written into `spec.md`:
+
+| Decision | Value |
+|---|---|
+| Password policy | ≥ 8 chars with upper + lower + digit + symbol, ≤ 128, breach-screened |
+| Session idle timeout | 30 minutes (30-day absolute cap) |
+| Confirmation link expiry | 24 hours |
+| Password-reset link expiry | 1 hour |
+| Failed sign-in throttle | 5 failures / 15-min window → flat 15-min throttle, per account **and** per source |
+| Project name length | 1–64 characters after trim |
+
+### 2026-07-29 — Plan reconciliation
+
+The design artifacts predated those clarifications, so three of the five contradicted
+work already written:
+
+| Clarified | Prior artifact state | Action |
+|---|---|---|
+| Password ≥ 8 + composition | research R3, data-model, and the contract all specified **≥ 12, no composition** (NIST) | Reversed in all three; the superseded option kept in R3's alternatives with a revisit trigger |
+| Session idle 30 min | R1 had access 15 min / refresh 14 days and **no idle rule at all** | Value supplied; the contradictory 14-day figure removed |
+| Throttle 5 / 15 min | R6 had exponential backoff and **20 failures/15 min per source** | Flattened to 5/15 on both tiers |
+| Project name ≤ 64 | data-model and contract said **1–120** (4 sites) | Narrowed; boundary tests added |
+| Link expiry 24 h / 1 h | R8 already matched | No change |
+
+### 2026-07-29 — Task regeneration (Phase 2R created)
+
+`tasks.md` was **not** regenerated. 53 tasks were already marked complete and the
+implementation cites task IDs in docstrings (`password_policy.py` opens with "T024"), so
+renumbering would have broken live references. Instead the file was extended: new tasks
+append from T141 and group into remediation phases that execute out of numeric order.
+The trade is explicit — non-sequential IDs cost a moment's confusion, renumbering costs
+correctness.
+
+### 2026-07-29 — Phase 2R: clarification remediation
+
+The clarifications landed *after* Phase 2 shipped, so the running code still enforced the
+superseded rules. Fixed test-first: composition enforcement in `password_policy.py`, flat
+throttle in `rate_limit.py`, a new `session_policy.py` for the idle/absolute window, and
+all six constants moved to configuration.
+
+A drift source worth remembering: config defaults alone changed nothing, because a local
+`.env` — gitignored and invisible to code search — still pinned the old values.
+
+### 2026-07-29 — Phase 3: US1, the MVP
+
+14 test files written and observed failing first (Principle IV is non-negotiable for
+auth), then 4 models, migration `0003_identity`, five services, 8 routes, and four
+frontend pages.
+
+### 2026-07-30 — Phase 3R: post-analysis remediation
+
+A cross-artifact analysis found six issues in the fresh Phase 3 code. Four were fixed:
+
+- **Rate limits the contract promised but nothing delivered.** `429` was documented on
+  six endpoints; only sign-in throttled. `check_fixed_window`, built in T037, had **zero
+  callers**, and two rate-limit settings were dead. Every mail-sending endpoint was an
+  unbounded way to make the platform email a stranger — the spec's own
+  "requests confirmation or reset emails repeatedly" edge case.
+- **Rotation was recorded as `logout`**, so every refresh wrote a sign-out the user never
+  performed. Added a distinct `rotated` reason.
+- **Dead code** — a `NotImplementedError` stub, a pointless re-export, and an unread
+  `audit` parameter that one caller was passing `audit=False` to, expecting an effect.
+
+### 2026-07-30 — First real test run
+
+Docker became available. The 124 previously-skipped tests ran for the first time, and
+migrations `0003`/`0004` executed for the first time. See the next section — this is the
+most important entry in the log.
+
+---
+
+### 2026-07-30 — Artifact reconciliation
+
+A fourth analysis pass found that the verification repairs had left the **code more correct than
+the documents**. Four artifacts described mechanisms that were true when written and no longer
+were, and one of them had already caused a bug:
+
+| Fixed | Was |
+|---|---|
+| `data-model.md` pre-auth section | Still asserted *"RLS does not apply to it for this narrow read"* — the exact false claim behind bug #2, with no mention of the `0004` policies that make it true now. A reader would again conclude no policy was needed. |
+| `plan.md` Constitution Check gate III | Claimed pre-auth was handled *"rather than by weakening a policy"*. Migration `0004` adds precisely such a policy. The compliance record misdescribed what shipped. Now records the exception and its four bounds. |
+| `research.md` R1 + `data-model.md` | Described refresh tokens as bare 256-bit random values; they are `<organization_id>.<secret>`, and the ordering constraint that forced it was undocumented. |
+| `research.md` R5 + `plan.md` gate VI | Stated audits are always same-transaction. Now records the inversion: **an audit entry shares the fate of a successful action and outlives a failed one.** |
+
+Also caught a collision that would have broken Phase 4 on its first command: **T091 specified
+migration `0004_projects.py`, and `0004_preauth_policies.py` already exists.** Two revisions on one
+number leaves Alembic with two heads it cannot resolve. Renumbered to `0005`.
+
+And recorded the verification repairs as **Phase 3V (T159–T166)**. They were substantial, unplanned
+work with no task entries at all, so `tasks.md` had been understating what was built — the worst
+place for a traceability gap is the fixes nobody planned.
+
+**Lesson worth keeping**: a design document that confidently describes a mechanism which does not
+exist is more expensive than one that says nothing. The pre-auth claim was read, believed, built
+against, and only the database disagreed.
+
+### 2026-07-30 — Plan re-validation
+
+`/speckit-plan` re-run. Phases 0 and 1 were already complete and were **not** regenerated — the
+artifacts had just been carefully reconciled, and regenerating would have discarded that. All five
+counts the plan asserts were checked against the files and are accurate: 13 research decisions,
+7 cross-cutting risks, 6 entities, 24 contract operations, 9 quickstart scenarios.
+
+What had drifted was the plan's own metadata:
+
+- The Phase Status table still called `tasks.md` stale. It was, once; Phase 2R fixed that and the
+  file is now current at 168 tasks.
+- The Project Structure tree predated ten modules that now exist (`preauth.py`,
+  `session_policy.py`, `revocation.py`, `tokens.py`, `password_reset.py`, and more) and listed
+  migrations conceptually rather than the four that exist plus the fifth pending. Rebuilt from the
+  real tree, with `⧗` marking what belongs to which upcoming story.
+- The Constitution Check gained a third re-evaluation — the first where the answers are
+  **evidenced by tests against real infrastructure** rather than reasoned about.
+
+Also added an explicit note that implementation status does not live in `plan.md`. Two files
+tracking the same progress disagree within a week; `tasks.md` holds the per-task record and this log
+holds the narrative.
+
+One gate answer improved rather than merely held: gate VI originally accepted that "a revoked
+session dies within one access-token lifetime", which FR-009 and quickstart Scenario 6 both
+contradict. The revocation cache plus Phase 3V's revoke-by-id make session revocation immediate and
+exact.
+
+### 2026-07-30 — Phase 4: US2, projects
+
+18 tasks. Nine test files first, then model, migration `0005`, schemas, repository, service,
+router, and the frontend. Projects are the first durable user-owned data in the platform,
+so this is the phase where the tenant boundary stops being theoretical: the cross-tenant
+matrix finally has real routes to generate cases from, and backend tests went 280 → 399.
+
+**Three bugs the tests caught**, none visible to the type checker:
+
+| Bug | Cause |
+|---|---|
+| `MissingGreenlet` on every update path | `updated_at` carries `onupdate=now()`, which SQLAlchemy resolves server-side and then marks expired. Reading it to render the response triggered a lazy load — which under async is a crash, not a slow query. Now refreshed explicitly after flush. |
+| Concurrent delete returned `204` **twice** | Both transactions read the row, and an ORM delete of an already-removed row succeeds silently, so both tabs were told they deleted it. Replaced with a conditional delete that reports whether *this* call did the removing. |
+| A US1 test that was only correct while US2 did not exist | `test_no_project_actions_leak_into_this_spec` asserted *globally* that no `project.*` audit action existed. Once projects shipped, other tests in the shared database broke it for a reason unrelated to the identity flows. Now scoped to the organization under test. |
+
+That third one is the second time a global assertion over a shared database has aged badly
+— the `family_id` query in Phase 3V was the first. Worth a standing habit: **scope
+assertions to the tenant or user under test, even when the scope looks redundant today.**
+
+Also **closed finding C2** from the earlier analysis. FR-021 (record who created each
+project and when it was last modified) had no verifying task; its assertions are now folded
+into `test_project_lifecycle.py` rather than given a task of their own, because lifecycle is
+where modification metadata actually matters and a standalone test would duplicate the
+setup.
+
+---
+
+### 2026-07-30 — Audit of Phases 2–4
+
+Asked to check whether Phases 2, 3 and 4 actually followed the rules. **They did not.** Two CI
+gates had never been executed, and both were red.
+
+| Gate | State | Now |
+|---|---|---|
+| ≥80% coverage on `frontend/src` (Principle IV, T049, T131) | **58.22%** | **93.58%** |
+| Lint must pass (Workflow gate 4) | **49 eslint errors**, 30 in Phase 3/4 source | **0** |
+
+Phase 2 was clean. Phases 3 and 4 both shipped without either gate being run — I had been checking
+`tsc` and `vitest` and treating that as sufficient.
+
+**The coverage gate was hiding a production bug.** `App.tsx` never rendered `AuthProvider`, while
+`SignIn.tsx` calls `useAuth()` — so **`/sign-in` threw in the real application**. Every page test
+mocked `useAuth`, and no test rendered the real router, so the two files that would have caught it
+were precisely the two sitting at 0% coverage: `App.tsx` and `routes.tsx`. The root cause was
+duplication — `App` tracked auth state with its own `useState`, `bootstrap()` and `onAuthChange`
+subscription while `AuthProvider` did all three and was never mounted. There is now one owner, and
+a test renders the real shell.
+
+`ResetPassword.tsx` was also at **0%** — the account-takeover primitive, shipped untested.
+
+**What this changes about how I work here:** a green `tsc` and a green test run are not the gate.
+The gate is what CI runs, and the only way to know is to run it. Four new test files
+(`reset-password`, `projects-service`, `auth-service`, `shell`) and 61 new frontend tests.
+
+On performance, availability and scalability specifically: no violations found. The list query uses
+the `(organization_id, status, updated_at DESC)` index with a row-value cursor comparison, name
+lookups match the partial unique index, and connection pooling and the Argon2 semaphore are sized
+for the stated scale. Two things are *measured* nowhere yet and remain Phase 8 work — the SC-001 and
+SC-002 timings, and the Argon2 load test (T136). `readiness.py` sits at 36% coverage, which is the
+weakest spot for availability; its degraded paths are US5's tests (T124, T128) in Phase 7.
+
+---
+
+### 2026-07-30 — First convergence run
+
+Asked whether Phases 1–4 had been through the full nine-step speckit cycle. Seven of the nine
+are **spec-scoped, not phase-scoped** — one spec, one pass — and all seven had run: constitution,
+specify, clarify, plan, checklist, tasks, analyze (three times, which is where every remediation
+phase came from). `implement` is the only per-phase step. **`converge` had never run at all.**
+
+It found six gaps, two of them CRITICAL, and appended them as Phase 9 (T167–T172).
+
+**Four metrics were defined and never emitted.** `AUTH_LOGIN_ATTEMPTS`,
+`AUTH_THROTTLE_TRIPS`, `SESSION_REUSE_DETECTED` and `AUDIT_WRITE_DURATION` exist as constants in
+`metrics.py` with **zero call sites** anywhere in `src` or `tests`. Only the HTTP and email
+metrics are ever recorded. T041 is marked complete and names "audit-write latency, throttle
+trips" among its deliverables.
+
+The consequence is operational: `/metrics` cannot report a throttle trip or a detected refresh-token
+reuse. Those are the two signals you reach for *during* a credential-stuffing attack, and both read
+zero forever. The reuse counter is the stolen-token alarm — the same event the audit trail records
+correctly, so the incident is reconstructable afterward but invisible while it happens.
+
+**This is the second time a "defined but never called" defect has shipped here.** Phase 3R caught
+`check_fixed_window` with zero callers; this is the same shape in Phase 2, and neither `mypy` nor
+`ruff` objects to a module-level string constant nobody reads. T167 therefore adds a test that
+asserts every constant in `metrics.py` has an emission site, so the *category* fails the build
+rather than this instance being fixed one more time.
+
+**Cache keys are not tenant-namespaced**, which Constitution III states as a flat MUST.
+`revoked:session:` and `revoked:user-before:` are the real gap — the organization is known at both
+write and read, and they simply omit it. There is no exploitable collision today because the ids
+are UUIDs; what is missing is the backstop, in exactly the layer where this project has already
+decided once that application correctness alone is insufficient. The five pre-auth throttle keys
+cannot carry an organization id — no tenant is resolved before authentication — but that reasoning
+lived nowhere, so a reviewer reads five MUST violations and no explanation. T170 records it.
+
+Also: SC-001 and SC-002 finally have tasks. They had been carried as a ⚠️ prose note *inside*
+Phase 3R since the second analysis pass — visible, acknowledged, and structurally unable to be
+picked up by `/speckit-implement`, which reads checkboxes. A warning that is not a task does not
+get done.
+
+**Lesson worth keeping**: `analyze` compares the documents to each other; `converge` compares the
+documents to the code. Running the first three times did not substitute for running the second once
+— every finding above sat in a phase that analyze had already passed.
+
+### 2026-07-30 — Phase 9: convergence remediation
+
+All six tasks. Backend 399 → **418 passed**, frontend 91 → **94**, backend coverage 88.48% →
+**89.02%**, frontend held at 93.58%.
+
+**The four dead metrics now have call sites**, each placed where the event actually is rather
+than where it was convenient:
+
+| Metric | Where | Why there |
+|---|---|---|
+| `AUTH_THROTTLE_TRIPS` | `rate_limit.py`, both tiers | On the **transition** (`==` threshold, not `>=`), so it counts one trip per lockout. Counting every subsequent rejection would conflate "how many accounts locked out" with "how hard the attacker kept pushing"; the first is the alertable number. |
+| `AUTH_LOGIN_ATTEMPTS` | `v1/auth.py`, once after `authenticate` returns | One increment covering all four outcomes rather than one per exit branch, so a fifth branch cannot be added without being counted. Label derived from the `AuthFailure` enum, not a literal. |
+| `SESSION_REUSE_DETECTED` | `v1/auth.py`, the reuse branch | Emitted *before* the durable audit write, so a failure there still leaves the counter. The audit row makes the incident reconstructable afterward; this makes it visible while it is happening. |
+| `AUDIT_WRITE_DURATION` | `audit.py`, around the flush | R5 calls the same-transaction write an accepted cost on the critical path. This is what keeps it observed rather than assumed. |
+
+The guard test is the point, not the four fixes. `test_metrics_emission.py` parses `metrics.py`
+for declared constants and scans `src/` for emission sites — a source scan, deliberately, because
+a runtime assertion would only catch metrics on paths the suite happens to exercise, which is the
+same blind spot that let this ship. It also asserts it parsed at least nine constants, so a silent
+parse failure cannot make every case vacuously pass.
+
+**A tenth metric was added**, `TENANT_REQUESTS` (T171), emitted from `current_principal` *after*
+`bind_request_context` and deliberately **without** an organization label. A label would put one
+registry key per tenant in `_registry.counters` and grow without bound — the classic way a metrics
+layer becomes the memory leak. The dimension is not lost: `increment` logs a record, and the
+contextvars already carry `organization_id`, so per-tenant usage is aggregatable from the log
+stream where cardinality is free.
+
+**Revocation keys are tenant-namespaced** and every caller already held the organization, so it
+cost a parameter. While rewriting the class, `clear_user` turned out to have **zero callers** and
+was removed — the third instance of that shape in this project, after `check_fixed_window` and the
+four metrics above. Worth naming as a pattern: this codebase keeps growing well-written functions
+nobody invokes, and neither `mypy` nor `ruff` objects to any of them.
+
+**SC-001 and SC-002 finally measured.** The honest limit is recorded in both files: these are
+human-task-time criteria and a harness has no typing speed. What the tests pin is what actually
+puts the budgets at risk — the **step count** (three mandatory round trips for first-run; fewer
+than four interactions for a first project) and the machine time as a bounded share of the budget.
+A flow that grows a required field or an interstitial is the realistic regression, and it regresses
+invisibly. The frontend test also asserts the create form is reachable with *no* interaction, since
+a "New project" button gating it would silently spend a third of SC-002's allowance.
+
+**A third CI gate was found red.** `ruff format --check` — the second half of CI's Lint step —
+failed on **27 files**, and always had. Same class as the eslint and coverage gates the Phase 2–4
+audit found, and the same cause: nobody ran what CI runs. Fixed separately from the security work
+rather than folded into it; see the next entry.
+
+### 2026-07-30 — US5: operate and monitor
+
+7 tasks. Backend 515 → **567**, coverage 89.8% → **94.27%** (`readiness.py` 36% → 93%,
+`correlation.py` → 100%). This story adds almost no product code — it *verifies* the
+operational surface Phase 2 shipped. It found that surface substantially broken.
+
+**`/ready` returned 503 in every environment, always — and the service could not boot.**
+`check_schema_version()` reads `alembic_version` over the ordinary application connection,
+and `recon_app` was never granted `SELECT` on it. Every call raised
+`InsufficientPrivilegeError`, was swallowed by the `except`, and returned `FAILING`.
+Readiness is the conjunction of its dependencies, so a perfectly healthy service reported
+`not_ready` and **no orchestrator honouring the probe would ever have routed traffic to
+it**. Worse, `lifespan` raises `StartupCheckError` on the same condition, so
+`uvicorn src.main:app` — `create_app()` defaults to `run_startup_checks=True` — would have
+refused to start against a correctly migrated database.
+
+Migration `0006` grants the read. The grant is one row of one column holding a revision
+string, no tenant data, and `SELECT` only — the alternative was letting the running
+service hold owner credentials to answer a health probe.
+
+**Why nothing caught it for four phases**, which is the part worth keeping:
+
+- Phase 2 was built before Docker was available, so `/ready` was only ever asserted for
+  its *shape*, never its value.
+- Every test builds the app with `run_startup_checks=False`, so the startup guard never
+  ran in the suite.
+- `readiness_schema_unreadable` was logged at WARNING on every single probe. It was
+  visible the whole time. Nobody read it.
+- The failure looked exactly like the expected state — "not ready" is what a
+  half-configured environment says.
+
+`test_a_correct_schema_passes_the_guard` is the assertion that closes this class: **a
+guard that always fires is indistinguishable from a guard that works** until something
+asserts it stays quiet when it should.
+
+**FR-031 was unmet: no request produced a log line at all.** The correlation middleware
+assigned and echoed identifiers correctly, but nothing logged a completed request — metric
+observations log at DEBUG and the level is INFO outside development. SC-007 promises an
+operator can trace a request end to end by its identifier; the trace was an empty grep.
+`main._observability` now emits one `request_completed` record per request.
+
+**And the middleware order was the reverse of its own comment.** `add_middleware` inserts
+at position 0, so the *last* registered is outermost. Phase 2 registered correlation first
+with a comment saying it was outermost; it was innermost, and the real order was
+observability → CORS → correlation. The new log line therefore came out with no
+`correlation_id` — `BaseHTTPMiddleware` runs downstream in a child task, and a contextvar
+bound in the child cannot propagate back to the parent. Reordered so the comment is true.
+
+The same task boundary explains why `organization_id` and `user_id` are read from
+`request.state` rather than contextvars: `current_principal` binds them inside the route
+handler, one level further down, and those bindings are gone by the time the middleware
+logs. `request.state` is backed by the ASGI `scope`, which is shared.
+
+**No credential leaks found.** `test_log_leakage.py` drives every auth flow with
+distinctive secrets and asserts the actual values never appear in rendered stdout —
+scanned against known values rather than patterns, because a regex for "token-shaped
+things" is a guess about shape that misses whatever the next release logs. The redaction
+processor holds.
+
+`docs/operations.md` is the runbook: probe semantics, schema-mismatch recovery including
+the `0006` footgun, log fields, what each metric means, and how to tell a mistyping user
+from credential stuffing from the known NAT false positive.
+
+### 2026-07-30 — US4: profile, password, sessions, activity
+
+14 tasks. Backend 450 → **515**, frontend 123 → **160**. All **24 contract operations** are now
+implemented, which cleared the last skip in the suite. Like US3, this story needed **no migration** —
+`users.display_name` and `users.timezone` shipped in `0003`.
+
+**FR-026 is an asymmetry, and it has to hold in two places.** A password change ends every session
+*except* the caller's. Both simplifications are wrong in opposite directions: revoking all of them
+signs the user out of the tab they are standing in, right after a deliberate security action, which
+reads as the change having failed; revoking none leaves the stolen session they changed their
+password to evict still working. So `revoke_all_for_user` gained `except_session_id`, **and** the
+revocation cache is driven by explicit session ids rather than `revoke_user_before` — the cutoff
+variant is right for a *reset*, where no session is privileged, and would kill the caller's own
+token here. Every test asserting a foreign session died is paired with one asserting the caller's
+survived, because an implementation can satisfy either alone.
+
+**Three latent defects surfaced, and one of them was live.**
+
+**1. The breach screen had never run on any request path.** `PasswordPolicy.validate()` — the only
+method that consults the corpus — had **zero production callers**. Registration enforced
+`check_composition` only, through a Pydantic field validator, because a field validator is
+synchronous and the lookup is a network call. Verified by constructing a `RegisterRequest`:
+**`Password123!` was accepted.**
+
+That is the exact scenario this log already flagged as load-bearing — composition admits
+`Password123!`, which satisfies every stated rule and is among the most breached passwords in
+existence — and the clarified FR-002 says "≥ 8 chars … **breach-screened**". So it was a
+requirement gap, not missing hardening. `assert_password_acceptable` now runs on all three paths
+that accept a new password: registration, reset completion, and change. Composition still runs in
+the Pydantic layer, so malformed input is rejected before any outbound request.
+
+**2. `tzdata` was not a dependency.** Windows ships no system tz database, so
+`zoneinfo.available_timezones()` returned an **empty set** and every `ZoneInfo(...)` raised. CI runs
+`ubuntu-latest` and has one, so this would have passed CI and failed on every developer machine —
+and FR-025 wants timestamps rendered in the user's zone, which needs the database at runtime too.
+Added to `pyproject.toml` with the reason, because "it works in CI" is exactly how this hides.
+
+**3. `password_changed_at` is written and never read.** `password_reset.py` opens by claiming it
+"invalidates refresh tokens by comparison"; nothing compares it. Session revocation is done
+explicitly, so nothing is broken — the docstring simply describes a mechanism that does not exist,
+which this log has now caught four times. Recorded in Open items rather than fixed blind: deciding
+whether to wire it or delete it is a real choice, and it belongs with US5's session work.
+
+**Scoping is per-user, not per-tenant, and only one layer enforces that.** RLS confines
+`sessions` and `audit_entries` to the organization and stops there. Spec 001 puts one user in each
+organization, so a dropped `user_id` predicate changes nothing observable *today* and becomes every
+colleague reading each other's sign-in history the moment Spec 009 adds team members. Both security
+tests therefore assert against a second user inserted directly into the caller's organization,
+because the public API cannot yet produce one. They test the predicate rather than the outcome, on
+purpose.
+
+**`Placeholder` is gone from `routes.tsx`.** US4 replaced the last route using it. The component
+was a scaffold and a hazard: a placeholder shares its heading with the page it stands in for, so
+asserting the heading never distinguished them — `shell.test.tsx` asserts the placeholder's *body
+text* is absent instead.
+
+**The mocked-module coverage hole appeared again, and was caught in the same pass.** `account.ts`
+sat at **26%** after the page tests, because every one of them mocks it and the Zod parses never
+ran — identical to `dashboard.ts` last phase. Two new files close it and cover T121's
+involuntary-vs-deliberate decision, which lives in `api.ts` control flow no page test reaches.
+`account.ts` is now at 96.7%.
+
+### 2026-07-30 — Phase 5: US3, the dashboard
+
+13 tasks. Backend 418 → **450**, frontend 94 → **123**. The dashboard **owns no table and no
+migration** — it is a read model over `projects` and `audit_entries`, and every read goes through
+`ProjectRepository` (which cannot be constructed without an `OrganizationContext`) and
+`AuditService.list_for_user`. No new query was written, so there is no new place for a forgotten
+tenant predicate to hide.
+
+**FR-023 is enforced by shape, not by discipline.** `UnavailablePanel` has no count field and no
+optional one to leave unset, so neither layer can express a number for a capability that does not
+exist. The reason is worth restating: `Findings · 0` renders perfectly and reads as *"we looked and
+found no vulnerabilities"* — a claim this platform has not earned. `test_dashboard_empty_state.py`
+therefore asserts no numeric value exists **anywhere** in the panel, including nested and
+string-encoded ones, and the frontend test scans the rendered panel for `\d`.
+
+That rule caught something during implementation. `describeAvailability()` was going to render the
+contract's `available_in` field as "Arrives in Spec 3" — a digit, inside a findings panel, one
+careless glance from "Findings · 3". The server still sends `available_in`; the UI states the *when*
+in words. The function was deleted rather than left unused.
+
+**Three bugs the phase surfaced, none of them in the dashboard.**
+
+**1. The cross-tenant matrix had been generating zero test cases since Phase 3.** This is the
+serious one. `discover_tenant_routes()` walked `app.routes`, but routers attached with
+`include_router` appear there as opaque `_IncludedRouter` entries with `path is None` — so the walk
+returned an empty list, the parametrized test was skipped with the reassuring message
+*"no tenant-scoped routes exist yet (Phase 2)"*, and **SC-005 — the criterion that admits no
+exceptions — was enforced by nothing while two user stories of tenant routes shipped.** The Phase 4
+entry in this log claiming the matrix "finally has real routes to generate cases from" was false.
+
+Two things had to be broken for it to stay green. Fixing discovery revealed that
+`tenant_client_factory`, the fixture the test asks for, **had never been written** — nobody noticed
+a missing fixture because the test never ran. `tests/contract/conftest.py` had already hit the
+identical `app.routes` trap and documented it in a docstring; this file never got the fix.
+
+The matrix now generates 5 cases and they all pass, so no IDOR existed — the routes were correctly
+scoped all along. The gate was inert, not the code wrong. The generator's own guard test was also
+strengthened: it asserted `app.routes` was non-empty, which a bare FastAPI app satisfies with seven
+entries. "Some routes exist" cannot detect "no *tenant* routes were found".
+
+**2. `ResetPassword.tsx` produced an unhandled promise rejection.** `void requestPasswordReset(email).finally(...)`
+— `.finally` re-throws rather than handling, so a transport failure or a 429 rejected into nothing.
+The comment above it read *"Resolves the same way for every address, so there is nothing to catch"*,
+which conflated the server answering identically with the promise never rejecting. In the browser
+that is a console error on a failed reset; in CI it is a **non-zero exit from `npm run test:coverage`**,
+which means the frontend CI job has been red as well. I had reported that gate as passing earlier
+today on the strength of the coverage percentage without checking the exit code — that was wrong,
+and it is the fourth gate condition found unenforced.
+
+**3. `services/dashboard.ts` sat at 33% coverage** after the page and route tests were written,
+because every one of them mocks the module. The only thing it does — validate the response against
+`dashboardSummarySchema` — was never executed. Same shape as the `AuthProvider` bug: a mocked module
+is a module nobody tested. `dashboard-service.test.ts` now exercises the parse directly, including
+that a payload carrying `{"state":"unavailable","total":0}` is rejected at the boundary.
+
+**T174 was worth appending.** `/` rendered `<Placeholder title="Dashboard" />`, and the placeholder
+had the same heading as the real page — so asserting the heading would have passed either way. The
+shell test now asserts the placeholder's text is *absent* and that the summary fetch fired.
+
+### 2026-07-30 — Plan gate for Phase 5
+
+`/speckit-plan` re-run before entering US3. **Phases 0 and 1 were verified, not regenerated** — the
+same call as the previous plan run, for the same reason: the artifacts have been reconciled by hand
+twice and regenerating discards that. `setup-plan.ps1` was checked before running for exactly this
+risk; it skips the template copy when `plan.md` exists, so it was safe.
+
+**US3 needs no new research and no new design artifacts.** Everything is already specified:
+`GET /dashboard/summary` with `DashboardSummary` and `UnavailablePanel` in the contract, Scenario 5
+in the quickstart, five acceptance scenarios and FR-022/023/024 in the spec. The frontend Zod
+schemas were written ahead of the backend and match the contract field-for-field, `available_in`
+included — so the response shape is already pinned from the client side, and the backend must
+conform to it rather than the reverse.
+
+Three things the check surfaced that the task list does not say:
+
+- **US3 owns no table and no migration.** It is a read model over `projects` and `audit_entries`.
+  `data-model.md` having no dashboard section is correct, and worth recording so nobody later
+  "fixes" the omission.
+- **`SecurityActivityEntry` is shared with US4.** The dashboard's `recent_activity` and
+  `GET /me/security-activity` return the same schema. `tasks.md` says US4 "can run in parallel
+  with US2/US3", which is now imprecise — whichever lands first owns that schema and the other
+  reuses it. `AuditService.list_for_user` already exists from Phase 2, so neither has to build it.
+- **Acceptance scenario 3 is already satisfied.** "Paginated, stable ordering" is `GET /projects`
+  with its row-value cursor from Phase 4; the dashboard's `recent` is capped at five and is not a
+  paginated surface. T102 is therefore a regression test, not a feature test — it should pass on
+  the first run, and that passing means nothing was broken rather than something was built.
+
+Only `plan.md` changed: the Project Structure tree (stale at "through Phase 3V" — it still marked
+US2's router, service, model, schema and migration as pending), the task count, the progress line,
+and a fifth Constitution Check re-evaluation recording the gate answers for the US3 increment
+specifically.
+
+### 2026-07-30 — Phase 5 task refinement
+
+`/speckit-tasks` run. **Not regenerated** — the same call as 2026-07-29, and the reasoning has only
+strengthened: 132 tasks are marked complete and docstrings now cite IDs across seven phases
+(`rate_limit.py` → T037/T149, `revocation.py` → T168, `test_metrics_emission.py` → T167).
+Regenerating discards the completion record and breaks every reference. `setup-tasks.ps1` was read
+first and turned out to be read-only, so running it was safe; the *skill* is what would have
+overwritten the file.
+
+Refined Phase 5 instead. The plan gate had just validated the design, so this pass checked the ten
+existing tasks against it and found **three gaps, all of the same kind — the dashboard would have
+been built and never reached**:
+
+| New | Gap |
+|---|---|
+| **T173** | No task created `frontend/src/services/dashboard.ts`. T106 built the page; nothing gave it an API client, so it would either inline its own fetching or have none. |
+| **T174** | **No task touched `routes.tsx`.** `/` renders `<Placeholder title="Dashboard" />` and would have kept doing so with the real page sitting unmounted beside it. |
+| **T175** | US3 scenario 5 (signed-out visitor redirected, then returned) had no verifying task. |
+
+T174 is the one worth remembering. It is the **`AuthProvider` bug again** — a component written,
+never wired, in the same two files (`App.tsx`, `routes.tsx`) that were at 0% coverage when
+`/sign-in` shipped broken. That defect was found by a coverage gate months of tests had missed;
+this time it was found by reading the route table before writing the code. The tasks now say to
+delete the placeholder explicitly rather than leaving "mount it" as something the implementer is
+assumed to infer.
+
+Four descriptions were also sharpened: T101 gains the reason it exists alongside the cross-tenant
+matrix (**a leaked count is not a leaked row**, and the generated matrix only sees routes), T102 is
+labelled a regression test over US2's shipped surface so passing on the first run is not mistaken
+for building something, T103 names `SecurityActivityEntry` as shared with US4, and T104 says to
+reuse `AuditService.list_for_user` rather than write a second audit query.
+
+Phase 5 is now 13 tasks. Nothing in Phases 1–4 or 9 was touched.
+
+### 2026-07-30 — Formatter gate
+
+`ruff format --check` now passes on all **101** files, so CI's `ruff check . && ruff format --check .`
+succeeds end to end for the first time.
+
+**The config was not the problem — checked before changing anything.** Running the check at
+88/90/92/96/100 characters gave 74/64/56/35/**27** files needing changes, so the configured
+`line-length = 100` was already the closest fit and no width made the existing code clean. Hand
+wrapping does not converge on a formatter's output; there was no one-line escape. The code had
+simply never been formatted.
+
+So the 27 files were reformatted (10 source and migration, 17 test — Phase 2, 3 and 4 alike). The
+diff is entirely cosmetic: the code sat at roughly 92 characters against a 100-character setting,
+so almost every hunk **joins** a wrapped call back onto one line.
+
+Verified rather than assumed, because "the formatter cannot break anything" is exactly the belief
+that makes a broken thing hard to find: `ruff check` clean, `mypy --strict` clean on 49 files,
+**418 passed / 2 skipped**, coverage **89.02%** — every number identical to the pre-format run.
+
+**Why this keeps happening.** Three CI gates have now been found red long after the phases they
+guard shipped: frontend coverage and eslint in the Phase 2–4 audit, and this one. Each was
+introduced in Phase 1's `ci.yml` and never executed locally, because there is no git repository
+here — so no push, no pull request, and no pipeline has ever run. The workflow file has been
+aspirational since T010. Local gate runs are the only feedback available until that changes, and
+`ruff check` passing is not the same as the Lint step passing.
+
+---
+
+## First real test run
+
+Six genuine bugs, four of them in code marked complete. None was visible to `mypy`,
+`ruff`, or the unit tier. Recorded in full because each represents a category of mistake
+this project is prone to.
+
+### 1. Row-level security made registration impossible
+
+*237 errors.* Phase 3 used an unscoped session for registration on the reasoning that
+"RLS still matches nothing, so these paths address rows by primary key only."
+
+**That is wrong for writes.** `WITH CHECK` on a `FORCE ROW LEVEL SECURITY` table applies
+to `INSERT`, so a session with no tenant context cannot write the very first row that
+would give it one. Not "sees zero rows" — refused outright.
+
+**Fix**: the tenant context is now bound to the organization id *before* the first insert.
+That is not a bypass — the context is the tenant the request is creating.
+
+### 2. The pre-authentication role could never have worked
+
+`research.md` R2 states *"RLS does not apply to it for this narrow read; that is the
+entire reason the role exists."* Migration `0001` creates that role **`NOBYPASSRLS`**.
+
+The column grant restricts which **columns** `recon_auth` may read. RLS independently
+restricts which **rows** — to zero, absent a tenant context. Sign-in could never have
+resolved an address to a user. The design intent and the migration contradicted each
+other, and nothing caught it because the test that would have was skipped.
+
+**Fix**: migration `0004_preauth_policies` adds role-scoped permissive policies —
+`SELECT` on `users`, `SELECT`/`UPDATE` on `one_time_tokens`, for `recon_auth` only.
+`BYPASSRLS` would have been one line but is a permanent, table-wide, all-operations
+privilege that would also lift RLS on `projects`, `sessions`, and `audit_entries` the
+moment anyone granted this role access to them. A policy is reviewable in `pg_policies`
+and cannot silently widen.
+
+**Consequence for refresh**: `sessions` is deliberately unreadable by the pre-auth role,
+and refresh must work when the access token has already expired — so there was nothing
+left to resolve a context from. Refresh tokens are now shaped
+`<organization_id>.<secret>`. The prefix is not a secret (the same id travels in every
+access token's `org` claim) and is not the credential (the digest covers the whole
+string, so editing the prefix invalidates the token rather than redirecting it).
+
+### 3. The error handler crashed inside itself
+
+`structlog.stdlib.add_logger_name` reads `logger.name` unconditionally, which is only
+safe behind a stdlib logger factory. This service uses `PrintLoggerFactory`, whose
+loggers have no `name`.
+
+So the unhandled-exception handler's `log.exception` call raised `AttributeError`,
+**discarded the real cause**, and returned the wrong failure. It masked bug #1 for the
+entire first run. An error handler that fails is worse than no error handler.
+
+### 4. Failure audits were rolled back by the failures they recorded
+
+`research.md` R5 writes audit entries in the same transaction as the action, so a
+rolled-back action leaves no misleading record. That is right for **successes** and
+exactly wrong for **failures**: a rejected sign-in, a tripped throttle, and a detected
+token replay all end with the handler raising, which rolls the transaction back and takes
+the evidence with it.
+
+The three records an incident responder reaches for first were the three never written.
+Worse, the **reuse-detection family revocation** was rolled back too — a detected stolen
+refresh token stayed live.
+
+**Fix**: `db.durable_tenant_transaction` — a tenant-scoped transaction that commits
+independently of the request. RLS still applies; only the commit boundary differs.
+
+### 5. Access-token revocation was one second too coarse
+
+Revocation compared each token's JWT `iat` against a cutoff. `iat` is defined at
+one-second resolution, so a token issued in the same second as a password change survived
+the change meant to end it. Rare in production, trivially reproducible in a test.
+
+**Fix**: `revoke_all_for_user` now returns the revoked session ids and each is revoked
+explicitly by id. The cutoff is retained as well, to catch sessions created concurrently
+with the transaction.
+
+### 6. `error_code=` collided with the handler's own argument
+
+Passing `error_code` as an extra meant `problem_response` received it twice and raised
+`TypeError` *inside the exception handler*, turning every deliberate 400 into an opaque
+500. Now consumed as a first-class field.
+
+### Tests that were wrong, not the code
+
+Worth listing so nobody "fixes" the code to match a bad assertion later:
+
+- `SameSite=Strict` — Starlette renders the value lowercase; the attribute is
+  case-insensitive.
+- A `SELECT DISTINCT family_id FROM sessions` saw every other test's rows, because the
+  owner connection is a superuser and RLS does not confine superusers.
+- An email-case assertion ignored `EmailStr` lowercasing the domain — correct per RFC
+  1035, domains are case-insensitive. The **local part** is what must survive.
+- A credential scan flagged `auth_factors: ["password"]`, which names the authentication
+  method and is explicitly allowlisted. Narrowed to check keys and secret-shaped values.
+- `min()` over an async generator expression is not awaitable.
+- A throttle test tripped the **source** tier and blamed the account tier. A successful
+  sign-in deliberately does not clear the source counter — otherwise an attacker holding
+  one valid account could reset their budget at will.
+- The `audit_immutable` tests inserted audit rows against fabricated organization ids,
+  which the new foreign key correctly refuses. They now seed a real tenant.
+
+---
+
+## Load-bearing decisions
+
+Things that will look arbitrary later and are not.
+
+**Tenant isolation is three layers, not one.** A repository base that requires an
+`OrganizationContext`, `SET LOCAL` (never `SET`, which would persist on a pooled
+connection), and forced RLS as the backstop. A startup assertion refuses to serve traffic
+unless every tenant table reports both `relrowsecurity` and `relforcerowsecurity`.
+
+**`NULLIF` in the RLS policy is not tidiness.** A GUC set with
+`set_config(..., is_local => true)` reverts to the *empty string* on commit, not NULL, and
+`''::uuid` raises. Without the `NULLIF`, the first tenant-scoped transaction on a pooled
+connection poisons it — the fail-closed path then fails loudly and wrongly instead of
+quietly and correctly.
+
+**A guard that always fires is indistinguishable from a broken one.** The schema-revision
+check returned `FAILING` on every healthy environment for four phases because nothing
+asserted it stayed *quiet* when it should. Every negative-path test passed; the positive
+path had no test at all. The same shape produced the inert cross-tenant matrix. Whenever
+something exists to refuse, assert both directions — the refusal, and the silence.
+
+**Cross-tenant coverage is generated, not written** — from `app.openapi()`, **never** from
+`app.routes`. A newly added endpoint cannot silently escape the matrix, but only because of the
+source it reads: `include_router` puts opaque entries in `app.routes` with `path is None`, and
+walking those returned zero routes for two phases while the suite stayed green. The generated
+schema flattens them and is also what clients consume. The 404 matrix covers **id-addressed** routes
+only; a collection route has no foreign identifier to falsify, so its isolation is the different
+property "your list contains none of their rows", asserted in `test_project_isolation.py` and
+`test_dashboard_counts.py`.
+
+**An aggregate leaks a number, not a row.** `SELECT count(*)` with a missing tenant predicate
+returns a 200 containing no foreign identifier, so the cross-tenant matrix passes it while the
+response tells the caller how much data the rest of the platform holds. Every count on the dashboard
+therefore has an explicit two-tenant test; the matrix is not sufficient for aggregates and never
+was.
+
+**The HIBP breach check is load-bearing, not hardening.** Composition rules admit
+`Password123!` — it satisfies every requirement and is one of the most breached passwords
+in existence. Under this policy the corpus check is what actually catches weak-but-
+compliant passwords, so disabling `HIBP_ENABLED` materially weakens the policy rather than
+just removing a network call. The two rejection reasons must stay distinguishable, or a
+user whose password meets every stated rule reads "invalid format" as a bug and retries
+variations of the same breached password.
+
+⚠️ **This entry described a control that was not wired for five phases.** `validate()` had no
+production callers until US4; only `check_composition` ran, so `Password123!` was accepted at
+registration the entire time. The claim above was *true as a design statement and false as a
+description of the running system* — the most expensive kind of note in this file, because it reads
+as verification. It is now enforced by `assert_password_acceptable` on all three password paths.
+**The lesson generalises**: a docstring asserting that something is load-bearing is worth a grep
+for its callers, not a nod.
+
+**Forbidden responses are indistinguishable from missing ones.** A 403 confirms
+existence. Cross-tenant access returns 404.
+
+**Registration, resend, and reset-request return one constant response.** Whether the
+address exists only chooses which email is sent. Timing is equalized with a dummy hash,
+because a constant-shape response with variable timing still leaks.
+
+**The per-address mail cap is keyed on the target, not the source.** The harm is using
+the platform to mail a third party, and the victim is the address; a per-source limit
+alone is walked around by rotating IPs. The budget is shared across all three
+mail-sending endpoints, or an attacker simply alternates.
+
+**Audit actions are an enum, asserted by enumeration.** A count passes when one action is
+dropped and another duplicated. All 16 CR-Audit actions are pinned against the list.
+
+**The database arbitrates name collisions; the application only explains them.** Project
+creation pre-checks for a duplicate *and* catches the unique-index violation. Both halves
+are needed: pre-checking alone loses the concurrent case, and catching alone produces a
+message with no useful detail. The partial unique index is the only thing that actually
+guarantees one winner.
+
+**Project uniqueness is scoped, case-insensitive, and active-only** — three separate
+choices. Scoped, because two tenants may both have an "Acme Corp" and a global index would
+leak that a name is taken elsewhere. Case- and whitespace-insensitive, because users expect
+names they cannot visually distinguish to collide. Active-only, because archiving must free
+the name — otherwise a project the user can no longer see permanently squats a name they
+want back, with nothing on screen to explain why.
+
+**Interior whitespace is significant; edge whitespace is not.** "Acme  Corp" stays distinct
+from "Acme Corp", and both are trimmed. Collapsing interior runs would silently merge names
+the user considers different; not trimming the edges would reject a valid 64-character name
+for a trailing space the user cannot see.
+
+**Deletion asks the user to type the name, not to click OK.** The failure mode is not
+"didn't realise delete deletes" — it is deleting the wrong project. Reproducing the name
+forces attention onto *which* one. The confirm button is unreachable until it matches, and
+the server checks again regardless.
+
+**Restore refuses rather than resolving.** If the name was taken while archived, there are
+two reasonable fixes — rename either project — and only the user can choose. A 409 with the
+resolution spelled out beats picking one silently.
+
+**`auth_factors` ships now.** FR-035 requires the session model not to preclude a second
+factor. The column costs nothing today; adding it later means migrating a live sessions
+table.
+
+**Session expiry is two independent limits.** 30-minute idle from `last_active_at`, and a
+30-day absolute cap from `issued_at` that rotation does not extend. Without the cap,
+refreshing inside every idle window keeps a stolen session alive indefinitely, and "idle
+timeout" bounds nothing.
+
+**⚠️ The source-tier throttle at 5 is aggressive for shared egress.** Five colleagues
+behind one office IP each mistyping once trip a shared 15-minute throttle. Research R6
+proposed 20 for exactly this reason and 20 remains the NAT-safe value to raise to. It is
+configuration, so that is a settings change. **Revisit on the first unexplained-lockout
+report, or the first customer behind a corporate proxy.**
+
+---
+
+## Open items
+
+Carried deliberately, none blocking Phase 5.
+
+| Item | Note |
+|---|---|
+| **`password_changed_at` is written but never read** | `password_reset.py` opens by claiming it "invalidates refresh tokens by comparison". Nothing compares it — revocation is explicit, so nothing is broken. Either wire it as the belt-and-braces check the docstring describes, or delete the column and the claim. Belongs with US5's session work; **decide, don't leave a third state.** |
+| **`auth.py` module docstring still carries the disproved pre-auth claim** | Lines 10–14 say the unscoped registration and reset paths are safe because "RLS still matches nothing, so these paths address rows by primary key only". That is bug #1's exact reasoning and it is wrong for writes — `WITH CHECK` refused the insert. The artifact reconciliation on 2026-07-30 fixed this claim in `data-model.md`, `plan.md` and `research.md` and missed this copy. Comment-only fix. |
+| **`Retry-After ≈ 900` in T064/T143 task text** | The implementation asserts `880–900`; the task text still says "≈". |
+| **T016 describes grants that migration 0001 cannot make** | The role is created in `0001`, granted in `0003`, and given row visibility in `0004`. Cosmetic, but it is a task marked complete against a description its migration never satisfied. |
+| **MFA has no owning specification** | FR-035 keeps the door open and `auth_factors` ships, but the work is unscheduled across all twelve phases. Schedule before real customer data. |
+| **Quickstart Scenarios 3 and 4 not yet run by hand** | US2 passes 399 automated tests; the manual walkthrough is a Phase 8 gate (T138). |
+
+**Closed since the last entry**: SC-001 and SC-002 are **measured** (T169) — they had been carried
+here across three entries as prose, and a note is a thing nobody is assigned to do. The quickstart
+Definition-of-Done coverage wording is corrected (T172). Both went from warning to checkbox via
+converge and from checkbox to code via implement, which is the whole loop working.
+
+---
+
+## Running it
+
+```bash
+docker compose up -d
+```
+```bash
+cd backend && .venv/Scripts/python.exe -m pytest tests -q
+```
+```bash
+cd frontend && npx vitest run
+```
+
+Verification gates, in the order they catch things. **Run all six** — three have now been
+found red long after the fact because a green `pytest` was mistaken for a green pipeline, and
+no CI run has ever happened here (there is no git repository, so no push and no pull request).
+
+```bash
+cd backend && .venv/Scripts/python.exe -m ruff check .
+```
+```bash
+cd backend && .venv/Scripts/python.exe -m ruff format --check .
+```
+```bash
+cd backend && .venv/Scripts/python.exe -m mypy src
+```
+```bash
+cd backend && .venv/Scripts/python.exe -m pytest --cov=src --cov-fail-under=80
+```
+```bash
+cd frontend && npm run lint && npm run typecheck
+```
+```bash
+cd frontend && npm run test:coverage
+```
+
+Note `ruff check` and `ruff format --check` are **two** gates; CI runs both in one step and
+the first passing says nothing about the second. Both coverage commands enforce the 80% floor
+— plain `pytest` and plain `vitest run` do not.
+
+`specs/001-project-foundation/quickstart.md` holds nine end-to-end scenarios and the
+Definition of Done for Spec 001.
+
+---
+
+## Maintaining this file
+
+Add an entry when a phase completes or a substantive change lands. Keep the status table
+and verification numbers current — a stale dashboard is worse than none, because it gets
+trusted.
+
+What earns an entry: a decision and its rationale, a reversal and what forced it, a bug
+that infrastructure revealed, a test that was wrong. What does not: routine task
+completion already visible in `tasks.md`.
+
+Record the reasoning, not just the change. Every entry above that has since proved useful
+did so because it explained *why*.

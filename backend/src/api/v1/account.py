@@ -1,0 +1,211 @@
+"""T118 — the six account operations (FR-025 to FR-028).
+
+Mounted by `main._include_v1_routers` at `/api/v1`, so the paths here are `/me/...`.
+
+Every route is scoped to the **calling user**, not merely the calling organization. RLS
+confines these tables to the tenant and stops there; Spec 001 puts one user in each
+organization, so the difference is invisible today and becomes every colleague reading
+each other's sessions and sign-in history the moment Spec 009 adds team members. The
+`user_id` predicate lives in the service queries for that reason, and
+`tests/security/test_session_isolation.py` and `test_activity_scoping.py` assert it
+against a second user rather than a second tenant.
+
+`DELETE /me/sessions/{id}` answers **404 for a session that is not the caller's**, never
+403 — a 403 confirms the identifier is real and turns the endpoint into an oracle for
+enumerating live sessions (FR-012).
+"""
+
+from __future__ import annotations
+
+from typing import Annotated
+from uuid import UUID
+
+import structlog
+from fastapi import APIRouter, Query, Response, status
+
+from src.api.dependencies import ClientIP, CurrentPrincipal, TenantSession, UserAgent
+from src.api.errors import NotFoundError, UnauthenticatedError
+from src.api.pagination import Cursor, normalize_limit
+from src.models.organization import Organization
+from src.models.session import Session
+from src.models.user import User
+from src.schemas.account import (
+    AccountUpdateRequest,
+    CurrentUser,
+    OrganizationSummary,
+    PasswordChangeRequest,
+    SecurityActivityPage,
+    SessionList,
+    SessionSummary,
+)
+from src.schemas.auth import SimpleMessage
+from src.schemas.dashboard import SecurityActivityEntry
+from src.services.audit import AuditService
+from src.services.profile import CurrentPasswordIncorrectError, ProfileService
+from src.services.sessions import SessionService, describe_device
+
+log = structlog.get_logger(__name__)
+
+# No prefix here: `main._include_v1_routers` mounts this module at `/api/v1`.
+router = APIRouter(tags=["account"])
+
+
+def _service(
+    session: TenantSession, principal: CurrentPrincipal, ip: ClientIP, ua: UserAgent
+) -> ProfileService:
+    return ProfileService(
+        session,
+        organization_id=principal.organization_id,
+        actor_user_id=principal.user_id,
+        session_id=principal.session_id,
+        ip_address=ip,
+        user_agent=ua,
+    )
+
+
+def _render_user(user: User, organization: Organization) -> CurrentUser:
+    return CurrentUser(
+        id=user.id,
+        email=user.email,
+        display_name=user.display_name,
+        status=user.status.value,
+        timezone=user.timezone,
+        last_login_at=user.last_login_at,
+        created_at=user.created_at,
+        organization=OrganizationSummary(
+            id=organization.id, name=organization.name, slug=organization.slug
+        ),
+    )
+
+
+def _render_session(row: Session, *, current_session_id: UUID) -> SessionSummary:
+    return SessionSummary(
+        id=row.id,
+        is_current=row.id == current_session_id,
+        device_description=describe_device(row.user_agent),
+        # Coarse geolocation needs a provider this specification does not introduce.
+        # Reported as unknown rather than derived from the raw IP, which would put a
+        # network address on screen and call it a location.
+        approximate_location=None,
+        auth_factors=list(row.auth_factors),
+        issued_at=row.issued_at,
+        last_active_at=row.last_active_at,
+        expires_at=row.expires_at,
+    )
+
+
+@router.get("/me", response_model=CurrentUser, summary="Get the current user")
+async def get_me(
+    session: TenantSession, principal: CurrentPrincipal, ip: ClientIP, ua: UserAgent
+) -> CurrentUser:
+    user, organization = await _service(session, principal, ip, ua).load()
+    return _render_user(user, organization)
+
+
+@router.patch("/me", response_model=CurrentUser, summary="Update display name or time zone")
+async def update_me(
+    payload: AccountUpdateRequest,
+    session: TenantSession,
+    principal: CurrentPrincipal,
+    ip: ClientIP,
+    ua: UserAgent,
+) -> CurrentUser:
+    user, organization = await _service(session, principal, ip, ua).update(
+        display_name=payload.display_name,
+        timezone=payload.timezone,
+        fields_set=set(payload.model_fields_set),
+    )
+    return _render_user(user, organization)
+
+
+@router.post("/me/password", response_model=SimpleMessage, summary="Change password")
+async def change_password(
+    payload: PasswordChangeRequest,
+    session: TenantSession,
+    principal: CurrentPrincipal,
+    ip: ClientIP,
+    ua: UserAgent,
+) -> SimpleMessage:
+    try:
+        await _service(session, principal, ip, ua).change_password(
+            current_password=payload.current_password,
+            new_password=payload.new_password,
+        )
+    except CurrentPasswordIncorrectError as exc:
+        # The failed attempt is already audited durably — this 401 rolls the request
+        # transaction back, so a same-transaction write would have vanished with it.
+        raise UnauthenticatedError(
+            "That current password is incorrect.", error_code="invalid_credentials"
+        ) from exc
+
+    return SimpleMessage(message="Your password has been changed. Other sessions were signed out.")
+
+
+@router.get("/me/sessions", response_model=SessionList, summary="List active sessions")
+async def list_sessions(session: TenantSession, principal: CurrentPrincipal) -> SessionList:
+    rows = await SessionService(session).list_active_for_user(principal.user_id)
+    return SessionList(
+        items=[_render_session(row, current_session_id=principal.session_id) for row in rows]
+    )
+
+
+@router.delete(
+    "/me/sessions/{session_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Revoke one session",
+)
+async def revoke_session(
+    session_id: UUID,
+    session: TenantSession,
+    principal: CurrentPrincipal,
+    ip: ClientIP,
+    ua: UserAgent,
+) -> Response:
+    revoked = await _service(session, principal, ip, ua).revoke_session(session_id)
+    if not revoked:
+        # Not found, already revoked, or someone else's — one answer for all three.
+        raise NotFoundError("That session does not exist.")
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get(
+    "/me/security-activity",
+    response_model=SecurityActivityPage,
+    summary="List recent security activity",
+)
+async def security_activity(
+    session: TenantSession,
+    principal: CurrentPrincipal,
+    cursor: Annotated[str | None, Query()] = None,
+    limit: Annotated[int | None, Query()] = None,
+) -> SecurityActivityPage:
+    page_size = normalize_limit(limit)
+    decoded = Cursor.decode(cursor) if cursor else None
+
+    # One extra row decides whether there is a next page, without a second count query.
+    rows = await AuditService(session).list_for_user(
+        user_id=principal.user_id,
+        limit=page_size + 1,
+        cursor=(decoded.occurred_at, decoded.row_id) if decoded else None,
+    )
+
+    has_more = len(rows) > page_size
+    page = rows[:page_size]
+    next_cursor = (
+        Cursor(occurred_at=page[-1].occurred_at, row_id=page[-1].id).encode()
+        if has_more and page
+        else None
+    )
+
+    return SecurityActivityPage(
+        items=[
+            SecurityActivityEntry(
+                id=row.id,
+                action=row.action.value,
+                outcome=row.outcome.value,
+                occurred_at=row.occurred_at,
+            )
+            for row in page
+        ],
+        next_cursor=next_cursor,
+    )

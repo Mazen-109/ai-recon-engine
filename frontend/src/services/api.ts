@@ -1,0 +1,206 @@
+/**
+ * T051 — API client with an in-memory access token and a refresh interceptor.
+ *
+ * research.md R11: the access token lives in a module-scoped variable and **never**
+ * in `localStorage` or `sessionStorage`. Web storage is readable by any injected
+ * script, so persisting a token there is the standard XSS token-theft path. The
+ * refresh token is an `HttpOnly` cookie the browser sends automatically and script
+ * cannot read at all.
+ *
+ * The cost is that a page reload loses the access token — which is why `bootstrap()`
+ * silently exchanges the cookie for a fresh one on startup.
+ */
+
+import type { Problem, TokenResponse } from '@/lib/schemas';
+import { problemSchema, tokenResponseSchema } from '@/lib/schemas';
+
+const API_BASE = '/api/v1';
+
+let accessToken: string | null = null;
+let refreshInFlight: Promise<boolean> | null = null;
+
+type Listener = (authenticated: boolean) => void;
+const listeners = new Set<Listener>();
+
+type SessionEndedListener = () => void;
+const sessionEndedListeners = new Set<SessionEndedListener>();
+
+export function onAuthChange(listener: Listener): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+/**
+ * T121 — fires when a session ends **involuntarily**: the refresh cookie was rejected
+ * because the session was revoked elsewhere, or it expired past recovery.
+ *
+ * Deliberately separate from `onAuthChange(false)`, which also fires on a deliberate
+ * sign-out. The two need opposite handling and conflating them produces one of two bad
+ * outcomes: a user who clicked "sign out" is told their session was ended remotely and
+ * wonders what happened, or a user whose session really was revoked mid-edit is dropped
+ * on the sign-in page with no explanation and their work gone.
+ */
+export function onSessionEnded(listener: SessionEndedListener): () => void {
+  sessionEndedListeners.add(listener);
+  return () => sessionEndedListeners.delete(listener);
+}
+
+function notify(authenticated: boolean): void {
+  for (const listener of listeners) listener(authenticated);
+}
+
+function notifySessionEnded(): void {
+  for (const listener of sessionEndedListeners) listener();
+}
+
+export function setAccessToken(token: string | null): void {
+  accessToken = token;
+  notify(token !== null);
+}
+
+export function getAccessToken(): string | null {
+  return accessToken;
+}
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly problem: Problem,
+  ) {
+    super(problem.detail ?? problem.title);
+    this.name = 'ApiError';
+  }
+
+  get code(): string | undefined {
+    return this.problem.error_code;
+  }
+}
+
+/**
+ * Exchange the refresh cookie for a new access token.
+ *
+ * Concurrent 401s must not each fire their own refresh: the server rotates the
+ * refresh token on every use and treats a replayed one as theft, revoking the whole
+ * session family (research.md R1). Two parallel refreshes would look exactly like
+ * that attack. Hence the single in-flight promise.
+ */
+async function refresh(): Promise<boolean> {
+  refreshInFlight ??= (async () => {
+    try {
+      const response = await fetch(`${API_BASE}/auth/refresh`, {
+        method: 'POST',
+        credentials: 'include',
+      });
+      if (!response.ok) {
+        setAccessToken(null);
+        return false;
+      }
+      const parsed = tokenResponseSchema.safeParse(await response.json());
+      if (!parsed.success) {
+        setAccessToken(null);
+        return false;
+      }
+      setAccessToken(parsed.data.access_token);
+      return true;
+    } catch {
+      setAccessToken(null);
+      return false;
+    } finally {
+      refreshInFlight = null;
+    }
+  })();
+  return refreshInFlight;
+}
+
+/** Restore a session after a page reload, using only the HttpOnly cookie. */
+export async function bootstrap(): Promise<boolean> {
+  return refresh();
+}
+
+interface RequestOptions {
+  method?: string;
+  body?: unknown;
+  // `| undefined` is required under `exactOptionalPropertyTypes`: the retry path
+  // forwards the caller's signal verbatim, which may legitimately be undefined.
+  signal?: AbortSignal | undefined;
+  /** Internal: prevents an infinite refresh loop. */
+  retryOnUnauthorized?: boolean;
+}
+
+export async function request<T>(
+  path: string,
+  { method = 'GET', body, signal, retryOnUnauthorized = true }: RequestOptions = {},
+): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+
+  const init: RequestInit = {
+    method,
+    headers,
+    credentials: 'include',
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    ...(signal ? { signal } : {}),
+  };
+
+  const response = await fetch(`${API_BASE}${path}`, init);
+
+  if (response.status === 401 && retryOnUnauthorized) {
+    // Whether we were authenticated *before* the retry decides what this means. A 401 on
+    // a request that carried no token is an ordinary "please sign in"; a 401 on one that
+    // did, whose refresh then failed, is a session that ended under the user's feet.
+    const wasAuthenticated = accessToken !== null;
+
+    const refreshed = await refresh();
+    if (refreshed) {
+      return request<T>(path, { method, body, signal, retryOnUnauthorized: false });
+    }
+
+    // The session is genuinely gone — revoked elsewhere (a password change in another
+    // tab, or "sign out this device" from settings), or expired past refresh.
+    setAccessToken(null);
+    if (wasAuthenticated) notifySessionEnded();
+  }
+
+  if (response.status === 204) return undefined as T;
+
+  const payload: unknown = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    const parsed = problemSchema.safeParse(payload);
+    throw new ApiError(
+      response.status,
+      parsed.success
+        ? parsed.data
+        : { type: 'about:blank', title: 'Request Failed', status: response.status },
+    );
+  }
+
+  return payload as T;
+}
+
+export const api = {
+  get: <T>(path: string, signal?: AbortSignal) =>
+    request<T>(path, signal ? { signal } : {}),
+  post: <T>(path: string, body?: unknown) => request<T>(path, { method: 'POST', body }),
+  patch: <T>(path: string, body?: unknown) => request<T>(path, { method: 'PATCH', body }),
+  delete: <T>(path: string, body?: unknown) => request<T>(path, { method: 'DELETE', body }),
+};
+
+export async function login(email: string, password: string): Promise<TokenResponse> {
+  const result = await request<TokenResponse>('/auth/login', {
+    method: 'POST',
+    body: { email, password },
+    retryOnUnauthorized: false,
+  });
+  setAccessToken(result.access_token);
+  return result;
+}
+
+export async function logout(): Promise<void> {
+  try {
+    await request<undefined>('/auth/logout', { method: 'POST', retryOnUnauthorized: false });
+  } finally {
+    setAccessToken(null);
+  }
+}

@@ -1,0 +1,160 @@
+/**
+ * Application shell and routing (US1, US3 scenario 5).
+ *
+ * `App.tsx` and `routes.tsx` were both at **0% coverage** — never rendered by any test,
+ * which the constitution's 80% frontend gate caught. They carry two behaviours that matter:
+ *
+ * * the cold-load restore, because the access token lives in memory only, so every page
+ *   reload starts unauthenticated and must silently exchange the refresh cookie;
+ * * the route guard, which sends an anonymous visitor to sign-in and remembers where they
+ *   were headed (US3 scenario 5).
+ *
+ * The guard is a usability control, not a security one — the server authorizes every
+ * request regardless — so these assert redirect behaviour, not protection.
+ */
+
+import { render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { App } from '../src/App';
+import { AppRoutes } from '../src/routes';
+import * as apiModule from '../src/services/api';
+import { AuthProvider } from '../src/services/auth';
+import * as dashboardModule from '../src/services/dashboard';
+
+vi.mock('../src/services/api', async () => {
+  const actual = await vi.importActual<typeof apiModule>('../src/services/api');
+  return {
+    ...actual,
+    bootstrap: vi.fn(),
+    onAuthChange: vi.fn(() => () => undefined),
+    getAccessToken: vi.fn(() => null),
+  };
+});
+
+// T174 — the dashboard is now a real page behind `/`, so rendering the router
+// authenticated would otherwise reach the network.
+vi.mock('../src/services/dashboard', async () => {
+  const actual = await vi.importActual<typeof dashboardModule>('../src/services/dashboard');
+  return { ...actual, fetchDashboardSummary: vi.fn() };
+});
+
+const mockedDashboard = dashboardModule as unknown as {
+  fetchDashboardSummary: ReturnType<typeof vi.fn>;
+};
+
+const EMPTY_SUMMARY = {
+  projects: { state: 'available' as const, total: 0, active: 0, archived: 0, recent: [] },
+  recent_activity: [],
+  scans: { state: 'unavailable' as const, reason: 'not_yet_implemented' as const },
+  findings: { state: 'unavailable' as const, reason: 'not_yet_implemented' as const },
+};
+
+const mocked = apiModule as unknown as {
+  bootstrap: ReturnType<typeof vi.fn>;
+  onAuthChange: ReturnType<typeof vi.fn>;
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocked.bootstrap.mockResolvedValue(false);
+  mocked.onAuthChange.mockReturnValue(() => undefined);
+  mockedDashboard.fetchDashboardSummary.mockResolvedValue(EMPTY_SUMMARY);
+});
+
+afterEach(() => vi.restoreAllMocks());
+
+describe('App shell', () => {
+  it('attempts to restore a session on mount', async () => {
+    render(<App />);
+    await waitFor(() => { expect(mocked.bootstrap).toHaveBeenCalledTimes(1); });
+  });
+
+  it('subscribes to auth changes so a revoked session updates the UI', async () => {
+    render(<App />);
+    await waitFor(() => { expect(mocked.onAuthChange).toHaveBeenCalled(); });
+  });
+
+  it('renders something rather than a blank page while restoring', () => {
+    // `bootstrap` never settles here, holding the shell in its restoring state.
+    mocked.bootstrap.mockReturnValue(new Promise(() => undefined));
+    const { container } = render(<App />);
+    expect(container.textContent.length).toBeGreaterThan(0);
+  });
+
+  it('renders the real router without a missing-provider crash', async () => {
+    // The regression this guards: App did not render AuthProvider while SignIn calls
+    // useAuth, so the real /sign-in page threw. Mocking useAuth in page tests hid it.
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: /sign in/i })).toBeInTheDocument();
+  });
+});
+
+describe('route guard', () => {
+  function renderRoutes(path: string, authenticated: boolean) {
+    // Wrapped in AuthProvider because that is how the real shell renders them — pages
+    // like SignIn read `useAuth`. Rendering the routes bare is what let the missing
+    // provider reach production unnoticed.
+    return render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={[path]}>
+          <AppRoutes authenticated={authenticated} />
+        </MemoryRouter>
+      </AuthProvider>,
+    );
+  }
+
+  it('sends an anonymous visitor from the dashboard to sign-in', () => {
+    renderRoutes('/', false);
+    expect(screen.getByRole('heading', { name: /sign in/i })).toBeInTheDocument();
+  });
+
+  it('sends an anonymous visitor from projects to sign-in', () => {
+    renderRoutes('/projects', false);
+    expect(screen.getByRole('heading', { name: /sign in/i })).toBeInTheDocument();
+  });
+
+  it('lets an authenticated user reach projects', () => {
+    renderRoutes('/projects', true);
+    expect(screen.getByRole('heading', { name: /^projects$/i })).toBeInTheDocument();
+  });
+
+  it('serves the real dashboard at / for an authenticated user, not a placeholder', async () => {
+    // T174. The regression this guards is subtler than a crash: `/` rendered
+    // `<Placeholder title="Dashboard" />`, so a fully built and unit-tested DashboardPage
+    // could sit unreachable while every one of its own tests passed. Asserting the
+    // heading alone would not catch it — the placeholder had the same heading.
+    renderRoutes('/', true);
+
+    expect(await screen.findByRole('heading', { name: /^dashboard$/i })).toBeInTheDocument();
+    expect(screen.queryByText(/this view arrives with its user story/i)).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(mockedDashboard.fetchDashboardSummary).toHaveBeenCalled();
+    });
+  });
+
+  it('leaves the public auth routes reachable without a session', () => {
+    renderRoutes('/register', false);
+    expect(screen.getByRole('heading', { name: /create an account/i })).toBeInTheDocument();
+  });
+
+  it('serves the reset-password route anonymously', () => {
+    renderRoutes('/reset-password', false);
+    expect(screen.getByRole('heading', { name: /reset your password/i })).toBeInTheDocument();
+  });
+
+  it('serves the confirm-email route anonymously', () => {
+    renderRoutes('/confirm-email', false);
+    // Without a token the page asks for an address to resend to.
+    expect(screen.getByRole('heading')).toBeInTheDocument();
+  });
+
+  it('renders a not-found route rather than a blank page', async () => {
+    renderRoutes('/no-such-page', true);
+    // The catch-all redirects to `/`, which since T174 is a real page that loads
+    // asynchronously — awaiting it is what keeps the settle inside `act`.
+    expect(await screen.findByRole('heading', { name: /^dashboard$/i })).toBeInTheDocument();
+    expect(document.body.textContent.length).toBeGreaterThan(0);
+  });
+});

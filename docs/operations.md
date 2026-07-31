@@ -1,0 +1,218 @@
+# Operations runbook — Spec 001
+
+What an operator needs at 3am. Written for someone who did not build this and is reading
+it under pressure, so each section leads with the decision, not the background.
+
+Scope is Spec 001: identity, projects, the dashboard, account settings, and the
+operational surface. There are no workers, no queue, and no scan tooling yet — if a
+symptom points at one of those, you are reading the wrong runbook for the wrong release.
+
+---
+
+## 1. The two probes mean different things
+
+| Endpoint | Question | Considers dependencies | Failure means |
+|---|---|---|---|
+| `GET /health` | Is this process alive? | **No** | The process is wedged. Restart it. |
+| `GET /ready` | Should traffic come here? | **Yes** | Drain this replica. Do **not** restart it. |
+
+Both are unauthenticated and deliberately uninformative — dependency **classes** only, no
+hostname, port, driver error, or version string. If you need detail, it is in the logs.
+
+**Never wire liveness to dependency checks.** During a database blip every replica would
+fail liveness at once, the orchestrator would restart all of them, and nothing would be
+left to serve when the database returns — plus you lose the processes you wanted to
+inspect. `tests/integration/test_liveness_independent.py` exists to keep them apart.
+
+A `/ready` body looks like this and never grows under failure:
+
+```json
+{"status":"not_ready","dependencies":{"database":{"status":"ok"},"cache":{"status":"ok"},"schema_version":{"status":"failing"}}}
+```
+
+### `database: failing`
+
+PostgreSQL is unreachable or refusing connections from `recon_app`. The replica has already
+removed itself from rotation. Check the database first, connection limits second, then
+credentials. Sign-in and every tenant-scoped read will be failing.
+
+### `cache: failing`
+
+Redis is unreachable. **This is not cosmetic.** Redis holds the sign-in throttle and the
+session-revocation cache, so while it is down:
+
+- failed sign-in attempts are not counted, which removes the brute-force bound;
+- revoked access tokens are not recognised until they expire (up to 15 minutes), so
+  "sign out this device" and the session termination on password change both degrade from
+  immediate to eventual.
+
+Treat a prolonged Redis outage as a security event, not just an availability one.
+
+### `schema_version: failing`
+
+See §2 — it has its own procedure and its own historical footgun.
+
+---
+
+## 2. Schema mismatch
+
+**Symptom**: `/ready` reports `schema_version: failing`, or the process refuses to start
+with `Database schema revision does not match this build. Run 'alembic upgrade head'
+before starting the service.`
+
+**Meaning**: the migration head this build was compiled against is not the revision
+recorded in `alembic_version`. The guard is deliberate — operating on a schema the code
+does not understand is worse than not starting, because it accepts writes that land
+against columns meaning something else and the damage surfaces later in data instead of
+immediately in a log.
+
+**Procedure**
+
+1. Find both revisions in the log. The response body never contains them; the log line
+   does:
+   ```
+   {"event":"schema_revision_mismatch","expected":"0006_alembic_version_grant","actual":"0005_projects"}
+   ```
+2. If `actual` is *behind* `expected`, the migration step was skipped. Run it:
+   ```bash
+   cd backend && uv run alembic upgrade head
+   ```
+3. If `actual` is *ahead* of `expected`, an older build is being rolled out over a newer
+   schema. **Do not downgrade to fix a rollout.** Roll the application forward to the
+   matching build; a downgrade discards whatever the newer migration added.
+4. Restart the replicas. Migrations run before application rollout by policy, so a healthy
+   deploy never reaches this state.
+
+> **Known historical cause — fixed in `0006`.** Before that migration, `recon_app` had no
+> `SELECT` grant on `alembic_version`. The check raised `InsufficientPrivilegeError` on
+> every call, was swallowed, and returned `failing` — so `/ready` answered 503 on a
+> perfectly healthy service and `uvicorn src.main:app` refused to boot. If you are running
+> a build older than `0006` and this symptom appears against a database you know is
+> migrated, that is the cause. Confirm with:
+> ```bash
+> psql -U recon_app -c "SELECT version_num FROM alembic_version"
+> ```
+> A permission error rather than a revision means you have this bug.
+
+---
+
+## 3. Log fields
+
+One structured JSON record per completed request, plus records for notable events. Every
+line carries `event`, `level`, `timestamp`, and `logger`.
+
+| Field | On | Meaning |
+|---|---|---|
+| `correlation_id` | every request | The trace key. Echoed to the client as `X-Request-ID`. |
+| `organization_id` | authenticated requests | Tenant. Present once the principal resolves. |
+| `user_id` | authenticated requests | Actor. |
+| `method` · `path` · `status` · `duration_ms` | `request_completed` | `path` is the **route template**, not the URL — query strings are never logged. |
+
+**Tracing one request end to end**: take the `X-Request-ID` from the client's response
+headers and grep it. If the caller supplied a well-formed UUID in `X-Request-ID`, it is
+reused, so a trace can span an upstream hop. A malformed value is replaced rather than
+propagated — accepting arbitrary caller text would be a log-injection vector.
+
+**Secrets are never logged.** A redaction processor runs last in the chain, so it sees the
+final event dict and cannot be bypassed by a call site. `tests/security/test_log_leakage.py`
+exercises every auth flow and asserts the actual secret values never appear. If you find a
+credential in a log, that is a P1 and a test gap, not a configuration problem.
+
+---
+
+## 4. Metrics
+
+In-process registry emitting a structured log record per observation; `snapshot()` exposes
+the current values. There is no scrape endpoint in Spec 001 — that is a deployment
+concern and can wrap `snapshot()` without changing this code.
+
+| Metric | Read it as |
+|---|---|
+| `http_requests_total` | Traffic, labelled by method/path/status. |
+| `http_request_duration_ms` | Latency. The Argon2id verification on sign-in is deliberately ~100ms — that is the hash cost, not a fault. |
+| `http_errors_total` | 5xx only. Any sustained non-zero rate is actionable. |
+| `auth_login_attempts_total` | Labelled by outcome: `success`, `invalid_credentials`, `email_not_confirmed`, `throttled`. A rising `invalid_credentials` with flat `success` is credential stuffing. |
+| `auth_throttle_trips_total` | Labelled `account` or `source`. Counts **lockouts**, one per trip — not rejected attempts. See §5. |
+| `session_reuse_detected_total` | **Any non-zero value deserves a look.** A rotated refresh token was replayed, which means either a stolen credential or a client bug. The whole session family is revoked automatically. |
+| `tenant_authenticated_requests_total` | Per-tenant usage. Unlabelled in the registry on purpose — the tenant is on the log record, where cardinality is free. |
+| `audit_write_duration_ms` | Audit writes are on the request's critical path by design. This is how that stays an observed cost rather than an assumed one. |
+| `email_send_duration_ms` · `email_send_failures_total` | Email is synchronous until Spec 003 supplies a queue, so its latency is part of the request. |
+
+---
+
+## 5. Throttle trips
+
+**Symptom**: users report being locked out of sign-in; `auth_throttle_trips_total` rising.
+
+Two independent tiers, both flat 15-minute lockouts, neither permanent:
+
+| Tier | Trigger | Cleared by |
+|---|---|---|
+| `account` | 5 failures against one address in 15 minutes | A successful sign-in, or expiry |
+| `source` | 5 failures from one IP in 15 minutes across all accounts | Expiry only |
+
+Lockout is always temporal. A permanent lock triggered by failed logins would be a
+denial-of-service primitive against any known email address.
+
+**Deciding what you are looking at**
+
+- Trips labelled `account`, one address, one source → that user is mistyping. Nothing to do;
+  it clears in 15 minutes. `Retry-After` on the 429 tells them when.
+- Trips labelled `source`, many addresses, one IP → credential stuffing. The throttle is
+  working. Consider blocking upstream if it persists.
+- Trips labelled `source`, **few addresses, one IP, several users complaining together** →
+  ⚠️ **this is the known false positive.** An office or VPN behind one egress IP shares the
+  source budget, so five colleagues each mistyping once lock out the whole building.
+
+**Response to the false positive**: raise the source tier. It is configuration, not a code
+change:
+
+```bash
+LOGIN_MAX_FAILURES_PER_SOURCE=20
+```
+
+20 is the NAT-safe value `research.md` R6 originally proposed and is the documented
+destination for this setting. The account tier stays at 5 — it is the one that actually
+bounds brute force against a single address.
+
+Related limits, same shape: `EMAIL_DISPATCH_MAX_PER_ADDRESS_PER_HOUR` (default 3, shared
+across registration, resend, and reset-request so an attacker cannot alternate between
+them) and `REGISTRATION_MAX_PER_SOURCE_PER_MINUTE` (default 5).
+
+---
+
+## 6. Session revocation is immediate, and depends on Redis
+
+A revoked session stops working within one Redis round trip, not within one access-token
+lifetime. Both `sign out this device` and the automatic termination on password change
+write to the revocation cache, and `current_principal` checks it on every authenticated
+request.
+
+If Redis is down this degrades to "within 15 minutes" — the access-token lifetime. That is
+the failure mode to explain to a customer asking why a device they just signed out is
+still working.
+
+A password *change* spares the session performing it and ends every other one. A password
+*reset* ends all of them, including the one completing the reset — whoever is resetting may
+not be the person holding the live sessions.
+
+---
+
+## 7. Quick reference
+
+```bash
+docker compose up -d
+```
+```bash
+cd backend && uv run alembic upgrade head
+```
+```bash
+curl -sS localhost:8000/health
+```
+```bash
+curl -sS -o /dev/null -w '%{http_code}\n' localhost:8000/ready
+```
+
+Full verification gates are listed in `PROJECT-LOG.md` under "Running it" — all six, not
+just the test run. Setup and the nine end-to-end scenarios are in
+`specs/001-project-foundation/quickstart.md`.

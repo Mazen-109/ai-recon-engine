@@ -1,0 +1,305 @@
+"""T045 — test fixtures.
+
+Two tiers, deliberately separated:
+
+* ``_baseline_env`` (autouse) sets just enough configuration for modules to import
+  and for the app factory to build. **No Docker.** Unit and contract tests run on it
+  alone, so the fastest tests in the suite stay fast and runnable anywhere.
+* ``configured_environment`` (opt-in) starts real PostgreSQL and Redis containers and
+  migrates through Alembic. Only tests that request it pay that cost.
+
+That split matters more than it looks: an autouse container fixture silently skips
+*every* test when Docker is unavailable, including the ones that never needed it —
+a green-looking run that asserted nothing.
+
+**SQLite is not an option for the DB tier.** Row-level security is the isolation
+mechanism (research.md R2) and SQLite has no equivalent, so a SQLite-backed suite
+would pass while the actual defense went untested — worse than no tests, because it
+produces confidence instead of doubt. The schema is migrated exactly as production
+migrates it, through Alembic as the owner role, so the tests exercise real grants,
+policies, and triggers rather than a ``create_all()`` approximation.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+import sys
+from collections.abc import AsyncIterator, Iterator
+from pathlib import Path
+from typing import Any
+from uuid import UUID, uuid4
+
+import pytest
+import pytest_asyncio
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+BACKEND_ROOT = Path(__file__).resolve().parents[1]
+
+APP_ROLE_PW = "recon_app_pw"
+AUTH_ROLE_PW = "recon_auth_pw"
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _baseline_env() -> Iterator[None]:
+    """Minimal configuration so imports and the app factory work without Docker."""
+    os.environ.setdefault("ENVIRONMENT", "test")
+    os.environ.setdefault("DEBUG", "false")
+    os.environ.setdefault("SECRET_KEY", "test-secret-key-not-used-anywhere-real")
+    os.environ.setdefault("EMAIL_ADAPTER", "console")
+    os.environ.setdefault("HIBP_ENABLED", "false")
+    # Placeholders — never connected to unless a test opts into containers.
+    os.environ.setdefault(
+        "DATABASE_URL", "postgresql+asyncpg://recon_app:x@127.0.0.1:1/placeholder"
+    )
+    os.environ.setdefault(
+        "AUTH_DATABASE_URL", "postgresql+asyncpg://recon_auth:x@127.0.0.1:1/placeholder"
+    )
+    os.environ.setdefault(
+        "MIGRATION_DATABASE_URL", "postgresql+asyncpg://postgres:x@127.0.0.1:1/placeholder"
+    )
+    yield
+
+
+def _require_docker() -> None:
+    try:
+        subprocess.run(["docker", "info"], capture_output=True, check=True, timeout=20)
+    except (subprocess.CalledProcessError, FileNotFoundError, subprocess.TimeoutExpired):
+        pytest.skip("Docker is required for database-backed tests", allow_module_level=True)
+
+
+@pytest.fixture(scope="session")
+def postgres_container() -> Iterator[object]:
+    _require_docker()
+    from testcontainers.postgres import PostgresContainer
+
+    with PostgresContainer("postgres:16-alpine", driver="asyncpg") as container:
+        yield container
+
+
+@pytest.fixture(scope="session")
+def redis_container() -> Iterator[object]:
+    _require_docker()
+    from testcontainers.redis import RedisContainer
+
+    with RedisContainer("redis:7-alpine") as container:
+        yield container
+
+
+@pytest.fixture(scope="session")
+def database_urls(postgres_container: object) -> dict[str, str]:
+    host = postgres_container.get_container_host_ip()  # type: ignore[attr-defined]
+    port = postgres_container.get_exposed_port(5432)  # type: ignore[attr-defined]
+    db = postgres_container.dbname  # type: ignore[attr-defined]
+    return {
+        "owner": postgres_container.get_connection_url(),  # type: ignore[attr-defined]
+        "app": f"postgresql+asyncpg://recon_app:{APP_ROLE_PW}@{host}:{port}/{db}",
+        "auth": f"postgresql+asyncpg://recon_auth:{AUTH_ROLE_PW}@{host}:{port}/{db}",
+    }
+
+
+@pytest.fixture(scope="session")
+def configured_environment(
+    database_urls: dict[str, str], redis_container: object
+) -> Iterator[None]:
+    """Point settings at real containers, then migrate exactly as production does."""
+    redis_url = (
+        f"redis://{redis_container.get_container_host_ip()}:"  # type: ignore[attr-defined]
+        f"{redis_container.get_exposed_port(6379)}/0"  # type: ignore[attr-defined]
+    )
+
+    os.environ.update(
+        {
+            "MIGRATION_DATABASE_URL": database_urls["owner"],
+            "DATABASE_URL": database_urls["app"],
+            "AUTH_DATABASE_URL": database_urls["auth"],
+            "REDIS_URL": redis_url,
+            # Keep the suite fast. Argon2 parameters are exercised for correctness
+            # here, not for cost; T136 load-tests the production values separately.
+            "ARGON2_MEMORY_COST_KIB": "8192",
+            "ARGON2_TIME_COST": "1",
+        }
+    )
+
+    from src.core.config import get_settings
+
+    get_settings.cache_clear()
+
+    result = subprocess.run(
+        [sys.executable, "-m", "alembic", "upgrade", "head"],
+        cwd=BACKEND_ROOT,
+        capture_output=True,
+        text=True,
+        env=os.environ.copy(),
+        check=False,
+    )
+    if result.returncode != 0:
+        pytest.fail(f"alembic upgrade head failed:\n{result.stdout}\n{result.stderr}")
+
+    yield
+
+    get_settings.cache_clear()
+
+
+@pytest_asyncio.fixture
+async def owner_session(database_urls: dict[str, str]) -> AsyncIterator[AsyncSession]:
+    """Owner connection — arranges fixtures that predate a tenant context."""
+    engine = create_async_engine(database_urls["owner"])
+    maker = async_sessionmaker(engine, expire_on_commit=False)
+    async with maker() as session:
+        yield session
+    await engine.dispose()
+
+
+@pytest_asyncio.fixture
+async def app_session(configured_environment: None) -> AsyncIterator[AsyncSession]:
+    """Application-role session with **no** tenant context bound.
+
+    RLS therefore matches nothing on tenant tables. Tests that need scoping call
+    ``set_org_context`` explicitly, which keeps the binding visible in the test rather
+    than hidden in a fixture.
+    """
+    from src.core.db import get_sessionmaker
+
+    maker = get_sessionmaker()
+    async with maker() as session:
+        yield session
+        await session.rollback()
+
+
+@pytest_asyncio.fixture
+async def auth_role_session(configured_environment: None) -> AsyncIterator[AsyncSession]:
+    """Session on the narrowly-privileged pre-authentication role (T034)."""
+    from src.core.db import get_auth_sessionmaker
+
+    maker = get_auth_sessionmaker()
+    async with maker() as session:
+        yield session
+        await session.rollback()
+
+
+@pytest.fixture
+def organization_a() -> UUID:
+    return uuid4()
+
+
+# ── Phase 3 (US1) — HTTP-level fixtures ───────────────────────────────────────
+
+
+@pytest_asyncio.fixture
+async def api_client(configured_environment: None) -> AsyncIterator[Any]:
+    """HTTP client bound to the ASGI app, exercising the real middleware stack.
+
+    In-process rather than over a socket: the correlation, error-handling, and
+    authentication middleware all run, which is what the contract tests are actually
+    asserting about, without the flakiness of binding a port.
+
+    **Throttle state is cleared per test.** Every in-process request resolves to the
+    same client address, so the per-source limits would otherwise accumulate across the
+    whole session and start failing tests that have nothing to do with rate limiting —
+    a test failing because of what an earlier test did is worse than no test. Cases
+    that exercise throttling deliberately flush and count within their own body.
+    """
+    import httpx
+
+    from src.core.rate_limit import get_redis
+    from src.main import create_app
+
+    await get_redis().flushdb()
+
+    app = create_app(run_startup_checks=False)
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        yield client
+
+
+@pytest_asyncio.fixture
+async def clean_redis(configured_environment: None) -> AsyncIterator[None]:
+    """Flush throttle and revocation state between tests.
+
+    Throttle counters are the one piece of state that survives a database rollback,
+    so without this a test that trips a lockout silently poisons the next one.
+    """
+    from src.core.rate_limit import get_redis
+
+    await get_redis().flushdb()
+    yield
+    await get_redis().flushdb()
+
+
+@pytest.fixture
+def unique_email() -> str:
+    return f"user-{uuid4().hex[:12]}@example.com"
+
+
+#: A password satisfying the clarified composition policy (FR-002). Centralised so a
+#: future policy change is one edit rather than a hunt through every test file.
+VALID_PASSWORD = "Recon!Engine7"
+OTHER_VALID_PASSWORD = "Different!Pass8"
+
+#: Matches the 256-bit URL-safe tokens minted by ``core.security.generate_token``.
+TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{40,}")
+
+
+class RecordingEmailSender:
+    """Captures outbound mail so tests can follow a link the way a user would.
+
+    Preferred over reaching into ``one_time_tokens`` directly: tokens are stored as
+    digests, so the database cannot yield the plaintext, and asserting against the
+    *email* is what actually proves the user can complete the flow.
+    """
+
+    def __init__(self) -> None:
+        self.outbox: list[Any] = []
+
+    async def send(self, message: Any) -> None:
+        self.outbox.append(message)
+
+    def tokens_for(self, address: str) -> list[str]:
+        found: list[str] = []
+        for message in self.outbox:
+            if message.to.lower() == address.lower():
+                found.extend(TOKEN_PATTERN.findall(message.text_body))
+        return found
+
+    def latest_token(self, address: str) -> str:
+        tokens = self.tokens_for(address)
+        if not tokens:
+            raise AssertionError(f"no token was emailed to {address}")
+        return tokens[-1]
+
+    def clear(self) -> None:
+        self.outbox.clear()
+
+
+@pytest.fixture
+def outbox(configured_environment: None) -> Iterator[RecordingEmailSender]:
+    from src.services.email.adapters import set_email_sender
+
+    sender = RecordingEmailSender()
+    set_email_sender(sender)  # type: ignore[arg-type]
+    yield sender
+    set_email_sender(None)
+
+
+@pytest_asyncio.fixture
+async def confirmed_user(api_client: Any, outbox: RecordingEmailSender, unique_email: str) -> str:
+    """A registered, email-confirmed account, created through the public endpoints.
+
+    Going through the real flow rather than seeding rows means a fixture cannot
+    accidentally construct a user state the application itself can never produce.
+    """
+    await api_client.post(
+        "/api/v1/auth/register", json={"email": unique_email, "password": VALID_PASSWORD}
+    )
+    token = outbox.latest_token(unique_email)
+    response = await api_client.post("/api/v1/auth/confirm-email", json={"token": token})
+    assert response.status_code == 200, f"confirmation failed: {response.text}"
+    outbox.clear()
+    return unique_email
+
+
+@pytest.fixture
+def organization_b() -> UUID:
+    return uuid4()

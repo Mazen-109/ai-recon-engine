@@ -1,0 +1,112 @@
+[project]
+name = "recon-engine-backend"
+version = "0.1.0"
+description = "AI Recon Engine — Spec 001 Project Foundation"
+requires-python = ">=3.12"
+
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "pydantic[email]>=2.9",
+    "pydantic-settings>=2.6",
+    "sqlalchemy[asyncio]>=2.0.36",
+    "asyncpg>=0.30",
+    "alembic>=1.14",
+    "argon2-cffi>=23.1",
+    "pyjwt>=2.10",
+    "structlog>=24.4",
+    "redis>=5.2",
+    "httpx>=0.28",
+    "aiosmtplib>=3.0",
+    # T113/T115 — the IANA time zone database. Not optional and not a dev convenience:
+    # Windows ships no system tz database, so `zoneinfo.available_timezones()` returns an
+    # empty set there and every `ZoneInfo(...)` raises. Without this, time-zone validation
+    # and any timestamp rendered in the user's zone (FR-025) behave differently on a
+    # developer machine than in CI — which runs ubuntu-latest and has one — and the
+    # constitution requires every service to run identically in dev, CI, and production.
+    "tzdata>=2024.2",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "pytest-cov>=6.0",
+    "testcontainers[postgres,redis]>=4.9",
+    "ruff>=0.8",
+    "mypy>=1.13",
+    "pyyaml>=6.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src"]
+
+# ── T006: lint and type checking ──────────────────────────────────────────────
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "N", "UP", "B", "A", "C4", "DTZ", "T20", "SIM", "RUF", "S"]
+ignore = [
+    "S101",  # assert — required by pytest
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["src", "tests", "migrations"]
+
+[tool.ruff.lint.per-file-ignores]
+# Ephemeral container credentials and a `docker` lookup on PATH are fine in tests.
+"tests/**" = ["S105", "S106", "S311", "S607"]
+# Migrations build DDL from module-level role-name constants, never from user input.
+"migrations/**" = ["N806", "S608"]
+# Audit action names contain the word "password"; they are enum labels, not secrets.
+"src/models/audit_entry.py" = ["S105"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_unreachable = true
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = ["testcontainers.*", "argon2.*"]
+ignore_missing_imports = true
+
+# ── T008: tests and the coverage gate ─────────────────────────────────────────
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+# One event loop for the whole session. The database engines are module-level
+# singletons bound to the loop that created them; a fresh loop per test would make
+# an engine created in one test unusable in the next.
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+testpaths = ["tests"]
+addopts = "-q --strict-markers"
+markers = [
+    "contract: contract tests derived from contracts/openapi.yaml",
+    "integration: tests requiring real PostgreSQL and Redis",
+    "security: tenant-isolation and privilege-boundary tests",
+]
+
+[tool.coverage.run]
+source = ["src"]
+branch = true
+omit = ["src/__init__.py"]
+
+[tool.coverage.report]
+# Constitution Principle IV: >=80% on src/. CI runs with --cov-fail-under=80.
+fail_under = 80
+show_missing = true
+exclude_lines = [
+    "pragma: no cover",
+    "if TYPE_CHECKING:",
+    "raise NotImplementedError",
+]

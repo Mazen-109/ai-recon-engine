@@ -1,0 +1,137 @@
+"""T041 — operating metrics.
+
+Constitution Principle VI: every phase ships with the metrics needed to operate it.
+"Add monitoring later" is not an acceptable plan entry, which is why this module is
+in the foundational phase rather than alongside US5.
+
+Implemented as an in-process registry that emits a structured log record per
+observation. Two reasons for that shape rather than a Prometheus client:
+
+* It adds no dependency and no HTTP surface, so ``contracts/openapi.yaml`` stays the
+  complete description of what this service exposes.
+* Log-based metrics work identically once Spec 003 introduces workers, where the
+  interesting counters (queue depth, job latency) are emitted from a process that is
+  not serving HTTP at all.
+
+A scrape endpoint is a deployment concern and can wrap ``snapshot()`` without any
+change here.
+"""
+
+from __future__ import annotations
+
+import time
+from collections import defaultdict
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from threading import Lock
+from typing import Any
+
+import structlog
+
+log = structlog.get_logger("metrics")
+
+
+@dataclass
+class _Histogram:
+    count: int = 0
+    total_ms: float = 0.0
+    max_ms: float = 0.0
+
+    def observe(self, ms: float) -> None:
+        self.count += 1
+        self.total_ms += ms
+        self.max_ms = max(self.max_ms, ms)
+
+    @property
+    def mean_ms(self) -> float:
+        return self.total_ms / self.count if self.count else 0.0
+
+
+@dataclass
+class _Registry:
+    counters: dict[str, int] = field(default_factory=lambda: defaultdict(int))
+    histograms: dict[str, _Histogram] = field(default_factory=dict)
+    lock: Lock = field(default_factory=Lock)
+
+
+_registry = _Registry()
+
+
+def _key(name: str, labels: dict[str, str] | None) -> str:
+    if not labels:
+        return name
+    rendered = ",".join(f"{k}={v}" for k, v in sorted(labels.items()))
+    return f"{name}{{{rendered}}}"
+
+
+def increment(name: str, *, labels: dict[str, str] | None = None, by: int = 1) -> None:
+    with _registry.lock:
+        _registry.counters[_key(name, labels)] += by
+    log.debug("metric_counter", metric=name, value=by, **(labels or {}))
+
+
+def observe(name: str, milliseconds: float, *, labels: dict[str, str] | None = None) -> None:
+    k = _key(name, labels)
+    with _registry.lock:
+        hist = _registry.histograms.setdefault(k, _Histogram())
+        hist.observe(milliseconds)
+    log.debug("metric_timing", metric=name, ms=round(milliseconds, 2), **(labels or {}))
+
+
+@contextmanager
+def timed(name: str, *, labels: dict[str, str] | None = None) -> Iterator[None]:
+    started = time.perf_counter()
+    try:
+        yield
+    finally:
+        observe(name, (time.perf_counter() - started) * 1000.0, labels=labels)
+
+
+def snapshot() -> dict[str, Any]:
+    with _registry.lock:
+        return {
+            "counters": dict(_registry.counters),
+            "histograms": {
+                k: {"count": h.count, "mean_ms": round(h.mean_ms, 2), "max_ms": round(h.max_ms, 2)}
+                for k, h in _registry.histograms.items()
+            },
+        }
+
+
+def reset() -> None:
+    """Test hook only."""
+    with _registry.lock:
+        _registry.counters.clear()
+        _registry.histograms.clear()
+
+
+# ── Metric names ──────────────────────────────────────────────────────────────
+# Named constants so a typo is an import error rather than a silently-missing series.
+
+HTTP_REQUESTS = "http_requests_total"
+HTTP_REQUEST_DURATION = "http_request_duration_ms"
+HTTP_ERRORS = "http_errors_total"
+
+AUTH_LOGIN_ATTEMPTS = "auth_login_attempts_total"
+AUTH_THROTTLE_TRIPS = "auth_throttle_trips_total"
+SESSION_REUSE_DETECTED = "session_reuse_detected_total"
+
+#: T171 — Constitution VI names per-tenant usage among the metrics every phase must
+#: ship. Deliberately emitted **without** an organization label: a label would put one
+#: registry key per tenant in `_registry.counters`, which grows without bound and is
+#: the classic way a metrics layer becomes the memory leak. The dimension is not lost —
+#: `increment` logs a record, and by the time this fires `bind_request_context` has
+#: already put `organization_id` and `user_id` in the structlog contextvars, so every
+#: emission carries the tenant in the log stream where cardinality is free.
+TENANT_REQUESTS = "tenant_authenticated_requests_total"
+
+#: Audit writes are on the request's critical path by design (research.md R5). That
+#: is an accepted trade, and this is how it stays visible rather than assumed.
+AUDIT_WRITE_DURATION = "audit_write_duration_ms"
+
+#: Email is sent synchronously until Spec 003 supplies a queue, so its latency is
+#: part of the request. This instruments the SC-003/SC-004 coupling recorded in
+#: plan.md instead of leaving it as a claim.
+EMAIL_SEND_DURATION = "email_send_duration_ms"
+EMAIL_SEND_FAILURES = "email_send_failures_total"

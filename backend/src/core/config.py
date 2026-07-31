@@ -1,0 +1,162 @@
+"""T013 — typed application settings.
+
+Fails fast on missing or malformed configuration. A service that starts with a bad
+secret and discovers it on the first sign-in is worse than one that refuses to start.
+"""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+from typing import Literal
+
+from pydantic import Field, SecretStr, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+EmailAdapter = Literal["smtp", "console", "filesystem"]
+Environment = Literal["development", "test", "staging", "production"]
+
+_BACKEND_ROOT = Path(__file__).resolve().parents[2]
+_REPO_ROOT = _BACKEND_ROOT.parent
+
+#: quickstart.md puts `.env` at the repository root, but the backend is normally run
+#: from `backend/` (and Alembic always is). Resolve both, absolutely, so the working
+#: directory stops mattering. Later entries win, so a backend-local file can override.
+_ENV_FILES = (_REPO_ROOT / ".env", _BACKEND_ROOT / ".env")
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=_ENV_FILES,
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    environment: Environment = "development"
+    debug: bool = False
+
+    # ── Database ──────────────────────────────────────────────────────────────
+    # Two roles by design (research.md R2). `database_url` is RLS-bound; the auth
+    # URL exists solely so pre-authentication lookups do not require weakening a
+    # tenant policy.
+    database_url: str
+    auth_database_url: str
+    migration_database_url: str
+    db_pool_size: int = 10
+    db_max_overflow: int = 5
+
+    redis_url: str = "redis://localhost:6379/0"
+
+    secret_key: SecretStr
+
+    # ── Token and session lifetimes (research.md R1, R8) ──────────────────────
+    access_token_ttl_seconds: int = 900
+    # A session dies after this much *inactivity* (FR-008, clarified 2026-07-29).
+    # `last_active_at` advances on refresh, so the clock costs no extra write on the
+    # hot path. This replaces the former 14-day refresh lifetime outright — that was
+    # a different rule, not a looser form of this one, and keeping both would leave
+    # two expiry semantics in one codebase with no way to tell which governs.
+    session_idle_timeout_seconds: int = 1_800
+    refresh_token_absolute_ttl_seconds: int = 2_592_000
+    email_confirmation_ttl_seconds: int = 86_400
+    password_reset_ttl_seconds: int = 3_600
+    token_clock_skew_leeway_seconds: int = 30
+
+    # ── Argon2id (research.md R3) ─────────────────────────────────────────────
+    argon2_time_cost: int = 3
+    argon2_memory_cost_kib: int = 65_536
+    argon2_parallelism: int = 4
+    argon2_max_concurrent: int = 8
+
+    # ── Password policy (FR-002, clarified 2026-07-29) ────────────────────────
+    # Composition-based, superseding the earlier length-only rule. Note the trade
+    # recorded in research.md R3: composition rules admit `Password123!`, so the HIBP
+    # screen below is the control that actually catches weak-but-compliant passwords.
+    # It is load-bearing here, not optional hardening.
+    password_min_length: int = 8
+    password_max_length: int = 128
+    password_require_uppercase: bool = True
+    password_require_lowercase: bool = True
+    password_require_digit: bool = True
+    password_require_symbol: bool = True
+    hibp_enabled: bool = True
+    hibp_timeout_seconds: float = 2.0
+
+    # ── Rate limiting (FR-010, research.md R6, clarified 2026-07-29) ──────────
+    # Flat policy on both tiers: 5 failures inside a 15-minute sliding window trip a
+    # 15-minute throttle. Replaces the earlier exponential backoff.
+    #
+    # ⚠️ The source tier at 5 is aggressive for shared egress addresses: five
+    # colleagues behind one office IP each mistyping once trip a shared throttle, and
+    # the fifth is locked out by the other four. Research R6 proposed 20 for exactly
+    # this reason and 20 remains the NAT-safe value to raise to. These are settings
+    # rather than literals so that is a configuration change, not a deploy.
+    login_max_failures_per_account: int = 5
+    login_max_failures_per_source: int = 5
+    login_throttle_duration_seconds: int = 900
+    login_source_window_seconds: int = 900
+    registration_max_per_source_per_minute: int = 5
+    password_reset_max_per_account_per_hour: int = 3
+    #: Cap on messages any single address can be made to receive per hour, across
+    #: registration, resend, and reset-request. Keyed on the *target address* rather
+    #: than the source, because the harm here is not brute force — it is using the
+    #: platform to mail a third party who never asked for it (spec Edge Cases). A
+    #: per-source limit alone is walked around by rotating IPs.
+    email_dispatch_max_per_address_per_hour: int = 3
+
+    # ── Projects (FR-017, clarified 2026-07-29) ───────────────────────────────
+    project_name_max_length: int = 64
+
+    # ── Email (research.md R7) ────────────────────────────────────────────────
+    email_adapter: EmailAdapter = "console"
+    email_from: str = "no-reply@recon.local"
+    email_from_name: str = "AI Recon Engine"
+    smtp_host: str = "localhost"
+    smtp_port: int = 1025
+    smtp_username: str = ""
+    smtp_password: SecretStr = SecretStr("")
+    smtp_use_tls: bool = False
+    email_timeout_seconds: float = 5.0
+    mail_output_dir: str = ".mail"
+
+    public_app_url: str = "http://localhost:5173"
+    cors_allowed_origins: str = "http://localhost:5173"
+
+    @field_validator("secret_key")
+    @classmethod
+    def _reject_dev_secret_outside_local(cls, v: SecretStr) -> SecretStr:
+        if len(v.get_secret_value()) < 16:
+            msg = "SECRET_KEY must be at least 16 characters"
+            raise ValueError(msg)
+        return v
+
+    @field_validator("password_max_length")
+    @classmethod
+    def _cap_password_length(cls, v: int) -> int:
+        # Argon2id cost scales with input length, so an unbounded password is a
+        # cheap way to burn server CPU. This is a DoS control, not a policy.
+        if v > 1024:
+            msg = "PASSWORD_MAX_LENGTH above 1024 is a denial-of-service risk"
+            raise ValueError(msg)
+        return v
+
+    @property
+    def cors_origins(self) -> list[str]:
+        return [o.strip() for o in self.cors_allowed_origins.split(",") if o.strip()]
+
+    @property
+    def is_production(self) -> bool:
+        return self.environment == "production"
+
+    @property
+    def cookie_secure(self) -> bool:
+        return self.environment != "development"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()  # values are supplied by the environment / .env
+
+
+settings_field = Field  # re-export to keep import surface small
