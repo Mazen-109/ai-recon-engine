@@ -51,8 +51,8 @@ function summary(overrides: Record<string, unknown> = {}) {
   return {
     projects: { state: 'available' as const, total: 0, active: 0, archived: 0, recent: [] },
     recent_activity: [],
-    scans: { ...UNAVAILABLE, available_in: 'spec-003' },
-    findings: { ...UNAVAILABLE, available_in: 'spec-005' },
+    scans: { ...UNAVAILABLE, available_in: 'spec-004' },
+    findings: { ...UNAVAILABLE, available_in: 'spec-006' },
     ...overrides,
   };
 }
@@ -101,7 +101,7 @@ describe('unavailable panels (FR-023)', () => {
     renderPage();
     await screen.findByRole('heading', { name: /^scans$/i });
 
-    expect(screen.queryByText(/spec-003/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/spec-004/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/spec 3/i)).not.toBeInTheDocument();
   });
 });

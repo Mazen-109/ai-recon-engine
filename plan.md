@@ -39,9 +39,35 @@ Users can:
 
 ---
 
-# Phase 2 — Target Management
+# Phase 2 — UI Design Foundation
 
-## Spec 002 - Target Management
+## Spec 002 - UI Design Foundation
+
+### Objective
+
+Define the product's calm, distinctive SaaS interface before target-management work expands the
+number of screens.
+
+### Features
+
+- Light and dark appearance modes
+- Mineral/cartographic visual language
+- Reusable design system and component patterns
+- Responsive layouts for current and future workflows
+- Accessibility and data-density rules
+- High-fidelity design handoff for the foundation, targets, scans, findings, and reports
+
+### Deliverable
+
+An approved design handoff that can be implemented consistently, without AI, chatbot,
+neon-hacker, or terminal-emulator visual motifs. This is a design gate; Target Management
+remains Spec 003.
+
+---
+
+# Phase 3 — Target Management
+
+## Spec 003 - Target Management
 
 ### Objective
 
@@ -63,9 +89,9 @@ Users can organize and manage all scan targets.
 
 ---
 
-# Phase 3 — Scan Engine
+# Phase 4 — Scan Engine
 
-## Spec 003 - Scan Engine
+## Spec 004 - Scan Engine
 
 ### Objective
 
@@ -88,9 +114,9 @@ Users can launch scans that execute asynchronously.
 
 ---
 
-# Phase 4 — Recon Pipeline
+# Phase 5 — Recon Pipeline
 
-## Spec 004 - Recon Pipeline
+## Spec 005 - Recon Pipeline
 
 ### Objective
 
@@ -131,9 +157,9 @@ End-to-end automated reconnaissance pipeline.
 
 ---
 
-# Phase 5 — Results Engine
+# Phase 6 — Results Engine
 
-## Spec 005 - Results Engine
+## Spec 006 - Results Engine
 
 ### Objective
 
@@ -158,9 +184,9 @@ A professional dashboard displaying all collected reconnaissance data.
 
 ---
 
-# Phase 6 — AI Analysis
+# Phase 7 — AI Analysis
 
-## Spec 006 - AI Analysis
+## Spec 007 - AI Analysis
 
 ### Objective
 
@@ -181,9 +207,9 @@ An AI assistant capable of analyzing and explaining reconnaissance results.
 
 ---
 
-# Phase 7 — Reporting
+# Phase 8 — Reporting
 
-## Spec 007 - Reporting
+## Spec 008 - Reporting
 
 ### Objective
 
@@ -204,9 +230,9 @@ Professional reports suitable for clients and internal security teams.
 
 ---
 
-# Phase 8 — Continuous Monitoring
+# Phase 9 — Continuous Monitoring
 
-## Spec 008 - Continuous Monitoring
+## Spec 009 - Continuous Monitoring
 
 ### Objective
 
@@ -228,9 +254,9 @@ Continuous attack surface monitoring.
 
 ---
 
-# Phase 9 — Team Collaboration
+# Phase 10 — Team Collaboration
 
-## Spec 009 - Team Collaboration
+## Spec 010 - Team Collaboration
 
 ### Objective
 
@@ -251,9 +277,9 @@ Organizations can collaborate securely within the platform.
 
 ---
 
-# Phase 10 — Integrations
+# Phase 11 — Integrations
 
-## Spec 010 - Integrations
+## Spec 011 - Integrations
 
 ### Objective
 
@@ -274,9 +300,9 @@ Users can integrate AI Recon Engine into existing workflows.
 
 ---
 
-# Phase 11 — Enterprise Features
+# Phase 12 — Enterprise Features
 
-## Spec 011 - Enterprise
+## Spec 012 - Enterprise
 
 ### Objective
 
@@ -299,9 +325,9 @@ Enterprise-ready deployment.
 
 ---
 
-# Phase 12 — Plugin Marketplace
+# Phase 13 — Plugin Marketplace
 
-## Spec 012 - Plugin System
+## Spec 013 - Plugin System
 
 ### Objective
 
@@ -327,27 +353,29 @@ A fully extensible reconnaissance platform.
 ```text
 001 Foundation
         ↓
-002 Target Management
+002 UI Design Foundation
         ↓
-003 Scan Engine
+003 Target Management
         ↓
-004 Recon Pipeline
+004 Scan Engine
         ↓
-005 Results Engine
+005 Recon Pipeline
         ↓
-006 AI Analysis
+006 Results Engine
         ↓
-007 Reporting
+007 AI Analysis
         ↓
-008 Continuous Monitoring
+008 Reporting
         ↓
-009 Team Collaboration
+009 Continuous Monitoring
         ↓
-010 Integrations
+010 Team Collaboration
         ↓
-011 Enterprise
+011 Integrations
         ↓
-012 Plugin Marketplace
+012 Enterprise
+        ↓
+013 Plugin Marketplace
 ```
 
 ---

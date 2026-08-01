@@ -730,7 +730,7 @@ components:
             role:
               type: string
               enum: [owner]
-              description: Only `owner` exists in Spec 001. Further roles arrive in Spec 009.
+              description: Only `owner` exists in Spec 001. Further roles arrive in Spec 010.
 
     Project:
       type: object
@@ -819,7 +819,7 @@ components:
         reason: { type: string, enum: [not_yet_implemented] }
         available_in:
           type: string
-          description: The specification that will supply this data, e.g. `spec-003`.
+          description: The specification that will supply this data, e.g. `spec-004`.
 
     ReadinessResponse:
       type: object

@@ -243,19 +243,19 @@ a filesystem/console sink (development and test). Provider selection is configur
 is **synchronous in Spec 001**: the request awaits the send with a short timeout, and a failure
 returns an actionable error.
 
-**Rationale**: Spec 001 predates the worker fleet (Spec 003), so there is no queue infrastructure
+**Rationale**: Spec 001 predates the worker fleet (Spec 004), so there is no queue infrastructure
 to hand a background job to. Building a bespoke retry mechanism now, only to delete it when Celery
 arrives, is waste. The port keeps the provider swappable and keeps tests off the network (SC-004
 verification, and the constitution's "no test touches a real third-party host").
 
-**Follow-up, explicitly recorded**: when Spec 003 introduces Celery, email dispatch moves to a
+**Follow-up, explicitly recorded**: when Spec 004 introduces Celery, email dispatch moves to a
 queued task with retry. Until then, transient provider failures surface to the user as a retry
 prompt.
 
 **Alternatives considered**:
 - *Provider SDK directly (SendGrid, SES)* — faster to write, harder to swap, couples Spec 001 to a
   vendor.
-- *Introduce Celery early just for email* — pulls Spec 003 infrastructure into Spec 001 and
+- *Introduce Celery early just for email* — pulls Spec 004 infrastructure into Spec 001 and
   violates Principle I.
 
 ---
@@ -319,7 +319,7 @@ threaded manually will be dropped somewhere. Redaction placed last means it sees
 dict and cannot be circumvented by an earlier processor.
 
 The `X-Request-ID` pass-through is what will make tracing work across the API→queue→worker hop
-in Spec 003.
+in Spec 004.
 
 **Alternatives considered**:
 - *Standard-library `logging` with a JSON formatter* — workable, but context propagation is
@@ -379,7 +379,7 @@ falls out of date on the first busy week.
 | Scale | 1,000 organizations, 5,000 users, 50 projects/org at the close of Phase 1 | Early-stage SaaS; single Postgres instance is comfortable well past this |
 | Concurrency | 100 concurrent authenticated users | Follows from the scale figure |
 | Auth latency budget | Argon2id verify ~100 ms by design | R3; deliberate cost, excluded from the CRUD p95 target |
-| Availability | Single region, no HA requirement in Spec 001 | HA is Spec 011 per `plan.md` |
+| Availability | Single region, no HA requirement in Spec 001 | HA is Spec 012 per `plan.md` |
 | Data retention | Audit ≥ 1 year; consumed tokens purged after 30 days; expired sessions after 30 days | Spec Assumptions |
 | Failed sign-in throttle | 5 failures / 15 min sliding window → 15 min throttle, per account **and** per source | R6; clarified 2026-07-29 |
 | Other rate limits | 5/min registration per source; 3/hour password reset per account | R6 |
@@ -396,7 +396,7 @@ falls out of date on the first busy week.
 |---|---|
 | RLS believed active but not enforced, giving false confidence | `FORCE ROW LEVEL SECURITY`; a startup assertion verifies every tenant table has RLS enabled and refuses to start otherwise; the generated cross-tenant suite would fail loudly |
 | `SET` used instead of `SET LOCAL`, leaking context across pooled connections | Single `TenantSession` dependency is the only place the setting is issued; an integration test asserts a connection returned to the pool carries no residual `app.current_org_id` |
-| Synchronous email makes registration fragile (R7) | Short timeout, actionable error, resend endpoint; migrates to a queued task in Spec 003 |
+| Synchronous email makes registration fragile (R7) | Short timeout, actionable error, resend endpoint; migrates to a queued task in Spec 004 |
 | Audit write on the critical path (R5) | Accepted deliberately; monitored via the audit-write latency metric |
 | Argon2id memory cost under concurrent sign-ins | 64 MiB × concurrent verifications is bounded by a semaphore around the verifier; load test before launch |
 | HIBP unavailable | Fail-open with a logged event (R3). Note this is load-bearing under the composition password policy — see R3 |

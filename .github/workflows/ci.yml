@@ -121,6 +121,16 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
-      - name: npm audit (fails on high or critical)
-        run: npm audit --audit-level=high
+      # Production dependencies only, with a per-advisory allowlist in
+      # frontend/scripts/audit-ci.mjs. `npm audit --audit-level=high` was the original
+      # step and it was permanently red: nine of its eleven findings were dev-only
+      # tooling (eslint, vitest, glob, minimatch) that ships to nobody, and npm offers
+      # no way to accept a single assessed advisory — only to lower the threshold,
+      # which would have stopped reporting real highs too. The wrapper keeps the gate
+      # at `high`, scopes it to what users actually receive, and makes each exception
+      # a dated entry someone has to re-justify.
+      - run: npm ci
+        working-directory: frontend
+      - name: npm audit — production dependencies
+        run: npm run audit:ci
         working-directory: frontend

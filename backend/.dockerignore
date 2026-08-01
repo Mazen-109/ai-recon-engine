@@ -1,0 +1,35 @@
+# T137 — the API image builds with `backend/` as its context, so the repository
+# root .dockerignore does not apply here. Everything below either cannot work
+# inside the image or must never enter it.
+
+# Rebuilt inside the image from uv.lock. Copying a host .venv in would ship
+# Windows/macOS binaries into a Linux layer.
+.venv/
+venv/
+
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# Tests are not part of the runtime image. They also pull testcontainers, which
+# would need a Docker socket from inside the container.
+tests/
+
+# Secrets never enter a layer, even a discarded build stage — layers are
+# extractable from the image regardless of what a later stage does.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+Dockerfile*
+.dockerignore
+*.log
+.DS_Store

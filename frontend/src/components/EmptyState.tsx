@@ -51,7 +51,7 @@ export function UnavailableCapability({ label }: UnavailableCapabilityProps): JS
       <h3 id={`${slug}-panel-heading`}>{label}</h3>
       {/*
         No count, no placeholder dash, no skeleton bar shaped like a number — and no
-        version reference either. The server sends `available_in` ("spec-003"), but
+        version reference either. The server sends `available_in` ("spec-004"), but
         rendering it as "Arrives in Spec 3" would put a digit in this panel, and
         "Scans · 3" is one careless glance from "Scans · arrives in Spec 3". The copy
         below states a reason and a rough when, in words.

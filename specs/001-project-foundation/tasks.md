@@ -136,7 +136,7 @@ correctly is the user-facing story; having it at all is a foundation.
 
 - [X] T035 [P] Implement RFC 9457 problem responses and exception handlers in `backend/src/api/errors.py`, guaranteeing no stack trace, SQL, or dependency identity reaches a response body (FR-034)
 - [X] T036 [P] Implement the cursor pagination helper in `backend/src/api/pagination.py` with stable ordering (FR-024)
-- [X] T037 [P] Implement the Redis client and the two-tier rate limiter in `backend/src/core/rate_limit.py` (per-account exponential backoff, per-source sliding window; research.md R6)
+- [X] T037 [P] Implement the Redis client and the two-tier rate limiter in `backend/src/core/rate_limit.py` (per-account exponential backoff, per-source sliding window; research.md R6). ⚠️ **Superseded by T149**: the clarification session flattened both tiers to 5 failures / 15 min → a fixed 15-minute lockout. The exponential backoff described here is no longer what the code does
 - [X] T038 Create the FastAPI application factory in `backend/src/main.py` wiring middleware, exception handlers, routers, and startup assertions
 
 ### Operational surface (Principle VI — must precede any deployable increment)
@@ -244,7 +244,7 @@ with the new password — with no other feature present.
 - [X] T061 [P] [US1] Integration test in `backend/tests/integration/test_token_clock_skew.py`: a token remains valid within the configured leeway when the client and server clocks disagree, and is rejected beyond it (spec Edge Cases)
 - [X] T062 [P] [US1] Integration test in `backend/tests/integration/test_session_rotation.py`: refresh rotates the token, and replaying a rotated token revokes the whole family and writes a reuse-detected audit entry (research.md R1)
 - [X] T062a [P] [US1] Integration test in `backend/tests/integration/test_session_idle_expiry.py`: a session idle for 31 minutes cannot refresh, one idle for 29 minutes still can, `last_active_at` advances on refresh rather than on every request, and the 30-day absolute cap holds even for a continuously active session (FR-008, clarified 2026-07-29 — depends on T146)
-- [X] T063 [P] [US1] Integration test in `backend/tests/integration/test_password_reset_revokes.py`: completing a reset invalidates every existing session by `issued_at` comparison (FR-009)
+- [X] T063 [P] [US1] Integration test in `backend/tests/integration/test_password_reset_revokes.py`: completing a reset invalidates every existing session (FR-009). ⚠️ **Superseded by T165**: this originally said "by `issued_at` comparison", which is what shipped and what turned out to be wrong — the comparison resolves to one second, so a token issued in the same second as the password change survived it. Revocation is now by session id
 - [X] T064 [P] [US1] Integration test in `backend/tests/integration/test_login_throttling.py`: the 5th failure within 15 minutes trips a 15-minute throttle on both the account and source tiers, returning `429` with `Retry-After` ≈ 900 and writing an `auth.throttled` audit entry (FR-010, clarified 2026-07-29 — depends on T149)
 - [X] T065 [P] [US1] Integration test in `backend/tests/integration/test_unconfirmed_login.py`: an unconfirmed account cannot sign in and receives `email_not_confirmed`
 - [X] T066 [P] [US1] Audit-coverage test in `backend/tests/integration/test_audit_auth.py` asserting entries for **each of the eleven** identity actions in the spec's CR-Audit table — items 1–11: registration, email confirmed, sign-in succeeded, sign-in failed, sign-out, authentication throttled, password changed, password reset requested, password reset completed, session revoked, refresh-token reuse detected. Assert against the enumerated list, not a count
@@ -464,17 +464,45 @@ reports not-ready without leaking internals, and trace one request by its correl
 
 ## Phase 8: Polish & Cross-Cutting Concerns
 
-- [ ] T130 [P] Verify the generated matrix in `backend/tests/security/test_cross_tenant.py` now covers every tenant-scoped route and reports zero failures (SC-005 — no exceptions permitted)
-- [ ] T131 [P] Confirm both coverage gates pass at ≥80% (`backend/src` and `frontend/src`); add unit tests for any uncovered branch in `backend/tests/unit/`
-- [ ] T132 [P] Verify every one of the **16** CR-Audit actions produces an entry, via `backend/tests/integration/test_audit_completeness.py`, asserting against the spec's enumerated table rather than a count (SC-006)
-- [ ] T133 [P] Add a migration round-trip test in `backend/tests/integration/test_migration_downgrade.py` running `alembic downgrade base` then `upgrade head` against a seeded database (research.md R9 requires a working `downgrade()` per migration; an untested rollback is how a bad deploy becomes an outage)
-- [ ] T134 [P] Implement the retention purge job for expired sessions and consumed tokens in `backend/src/services/maintenance.py`, running under a role distinct from `recon_app`
-- [ ] T135 [P] Add accessibility checks (keyboard navigation, labels, contrast) to `frontend/tests/a11y.test.tsx`
-- [ ] T136 [P] Load-test the Argon2id semaphore under 100 concurrent sign-ins and tune in `backend/src/core/security.py` (research.md risk register)
-- [ ] T137 [P] Add `backend/Dockerfile` (non-root user) and the production build config in `frontend/vite.config.ts`
-- [ ] T138 Run every scenario in `specs/001-project-foundation/quickstart.md` end to end against a clean environment and fix each undocumented step (SC-010)
-- [ ] T139 Verify the Definition of Done checklist in `specs/001-project-foundation/quickstart.md` — all nine items
-- [ ] T140 [P] Review error responses from `backend/src/api/errors.py` across all 24 operations in `specs/001-project-foundation/contracts/openapi.yaml` for internal-detail leakage (FR-034)
+- [X] T130 [P] Verify the generated matrix in `backend/tests/security/test_cross_tenant.py` now covers every tenant-scoped route and reports zero failures (SC-005 — no exceptions permitted) — **6 of 6** id-addressed tenant routes (`/me/sessions/{id}`, and the five `/projects/{id}...` operations), zero failures. `test_route_discovery_is_wired` ties the generator to the served surface, so an inert matrix can no longer report success
+- [X] T131 [P] Confirm both coverage gates pass at ≥80% (`backend/src` and `frontend/src`); add unit tests for any uncovered branch in `backend/tests/unit/` — **backend 94.4%, frontend 94.5%**, both well clear. No uncovered branch needed a new unit test
+- [X] T132 [P] Verify every one of the **16** CR-Audit actions produces an entry, via `backend/tests/integration/test_audit_completeness.py`, asserting against the spec's enumerated table rather than a count (SC-006). **Extended beyond the brief**: the existing audit tests compare the code against itself (`IDENTITY_ACTIONS`/`PROJECT_ACTIONS` are derived from the enum), so a row added to CR-Audit with no enum member would leave every test green. This file parses `spec.md`'s table and `data-model.md`'s action list and asserts the enum matches both
+- [X] T133 [P] Add a migration round-trip test in `backend/tests/integration/test_migration_downgrade.py` running `alembic downgrade base` then `upgrade head` against a seeded database (research.md R9 requires a working `downgrade()` per migration; an untested rollback is how a bad deploy becomes an outage). Runs against its **own** container: `0001.downgrade()` drops `recon_app`/`recon_auth`, which are cluster-wide, so sharing the suite's database would delete the roles every other test connects as. Asserts RLS comes back **forced**, not merely that the tables return
+- [X] T134 [P] Implement the retention purge job for expired sessions and consumed tokens in `backend/src/services/maintenance.py`, running under a role distinct from `recon_app` — `recon_maint`, added in migration `0007_maintenance_role` with `SELECT`/`DELETE` on two tables, a **column-scoped** `UPDATE` on `sessions.previous_session_id` only, and no privilege at all on `audit_entries`
+- [X] T135 [P] Add accessibility checks (keyboard navigation, labels, contrast) to `frontend/tests/a11y.test.tsx` — axe-core over all nine surfaces plus the delete dialog, zero WCAG 2.1 AA violations. ⚠️ **Contrast is not asserted and cannot be**: `frontend/src` ships no stylesheet, and jsdom has no layout for axe's `color-contrast` rule to evaluate. The rule is disabled explicitly and a test asserts *why*, so the question reopens the day a stylesheet lands
+- [X] T136 [P] Load-test the Argon2id semaphore under 100 concurrent sign-ins and tune in `backend/src/core/security.py` (research.md risk register) — `backend/tests/integration/test_argon2_load.py`. Measured at the default: 512 MiB peak ceiling, ~11.6 s to drain, ~116 ms amortised. Kept at 8, with the trade recorded in `security.py`
+- [X] T137 [P] Add `backend/Dockerfile` (non-root user) and the production build config in `frontend/vite.config.ts` — verified end to end: the image runs as uid 10001 under `--read-only` and serves all 24 operations against real PostgreSQL and Redis
+- [X] T138 Run every scenario in `specs/001-project-foundation/quickstart.md` end to end against a clean environment and fix each undocumented step (SC-010) — run against a database created empty by `docker compose down -v`. **Four defects found, all fixed**: (1) `docker compose logs api` names a service that does not exist — the guide's own First Run starts the API on the host; (2) the Scenario 8 leak grep false-positives on `api.pwnedpasswords.com`, the "Reset your password" subject, and the `/password-reset/request` path, so it reports a leak on a clean system; (3) Scenario 2 trips the *source* throttle and blocks Scenarios 3–8, making the printed order unrunnable; (4) **a code bug** — see T176
+- [X] T139 Verify the Definition of Done checklist in `specs/001-project-foundation/quickstart.md` — all nine items — **all nine checked by execution**, not by inspection; each now records the evidence beside it
+- [X] T140 [P] Review error responses from `backend/src/api/errors.py` across all 24 operations in `specs/001-project-foundation/contracts/openapi.yaml` for internal-detail leakage (FR-034) — pinned by `backend/tests/security/test_error_leakage.py` as a **sweep over the contract**, not a fixed list, so a new endpoint is covered the day it is added. The seam it guards is `problem_response(**extra)`, which merges keyword arguments into the body verbatim: one careless raise site ships a driver message to the caller without touching `errors.py`
+
+---
+
+## Phase 8V: Verification Repairs (Polish)
+
+**Purpose**: record the code defect that running the quickstart by hand (T138) surfaced.
+IDs continue from T175 for the same reason every earlier phase did — implementation
+docstrings cite task IDs, so renumbering would break live references.
+
+- [X] T176 **Audit the source-tier throttle trip.** `AuthenticationService._record_failure` in `backend/src/services/authentication.py` consulted only `check_account` when deciding whether to write `AuditAction.AUTH_THROTTLED`, so a **source**-tier lockout produced no audit entry at all. Now checks both tiers and records which one fired in `metadata.scope`. Regression test: `TestSourceTierAuditing` in `backend/tests/integration/test_login_throttling.py`
+
+**Why this survived two audit-coverage tests**, which is the part worth keeping:
+
+| Test | Attack shape it uses | Why it could not catch this |
+|---|---|---|
+| T066 / T132 (`test_audit_auth.py`, `test_audit_completeness.py`) | Many failures against **one** account | Trips the *account* tier — the tier that was always audited correctly |
+| `TestUnknownAddresses` (`test_login_throttling.py`) | Few failures against **many** addresses — the right shape | Uses *unregistered* addresses, which resolve to no user and therefore no organization, so nothing is audited on that path by design |
+
+Each test covered one half of the real case and neither covered both: the
+credential-stuffing *shape* against *known* accounts. The gap mattered because spec.md
+bolds CR-Audit item 6 precisely on the grounds that "a throttle trip is the signature of a
+credential-stuffing attempt" — and credential stuffing is the attack that trips the source
+tier rather than the account tier. **SC-006 was reported as met by a test that measured
+the other tier.**
+
+The general lesson is not "add more tests". It is that two tests can each be correct,
+pass, and jointly assert nothing about the case that matters, and that a suite cannot
+report this about itself — only running the system did.
 
 ---
 
@@ -500,8 +528,9 @@ reports not-ready without leaking internals, and trace one request by its correl
 
 ```text
 Setup → Foundational → 2R → US1 ─┬→ US2 → US3 ─┐
-        ✅ complete        ↑      ├→ US4 ────────┼→ Polish
-                     you are here └→ US5 ────────┘
+  ✅        ✅          ✅    ✅   ├→ US4 ────────┼→ Polish
+                                 └→ US5 ────────┘   ↑
+                                              you are here
 ```
 
 US1 is the bottleneck, not because of arbitrary sequencing but because every other story needs an
@@ -562,29 +591,39 @@ Task: "Session rotation and reuse detection in backend/tests/integration/test_se
 
 1. Phase 1 (Setup) — T001–T012 — ✅ complete
 2. Phase 2 (Foundational) — T013–T053 — ✅ complete — **critical, blocks everything, and makes the result operable**
-3. **Phase 2R (Remediation) — T141–T152 — ⬅ start here**
-4. Phase 3 (US1) — T054–T081, plus T062a
-5. **STOP and validate**: Quickstart Scenarios 1, 2, and 7 pass; `/health` and `/ready` respond; metrics emit
+3. Phase 2R (Remediation) — T141–T152 — ✅ complete
+4. Phase 3 (US1) — T054–T081, plus T062a — ✅ complete
+5. **STOP and validate**: Quickstart Scenarios 1, 2, and 7 pass; `/health` and `/ready` respond; metrics emit — ✅ done in Phase 3V, against a real database
 6. Deploy — a working account system on a proven tenant boundary, with liveness, readiness, and observability in place
 
-MVP is **94 tasks** (81 original + 12 remediation + T062a), of which **53 are already done**.
-Phase 2 is large relative to the story because tenant isolation, audit immutability, the
-observability spine, and the operational surface are built once and paid for by every later
-specification in the roadmap.
+MVP was **94 tasks** (81 original + 12 remediation + T062a). ✅ **Shipped.** Phase 2 is large
+relative to the story because tenant isolation, audit immutability, the observability spine,
+and the operational surface are built once and paid for by every later specification in the
+roadmap.
 
-**Remaining to MVP: 41 tasks** — 12 in Phase 2R, 29 in US1.
+**Current position (2026-08-01): all five user stories are complete.** The remaining work is
+Phase 8 — see the checkboxes there for what is still open.
 
 ### Incremental delivery
 
 | Increment | Tasks | Delivers |
 |---|---|---|
 | Setup + Foundational | T001–T053 | Nothing user-visible; the isolation, audit, and operational substrate |
-| + US1 | T054–T081 | Accounts and sign-in — **MVP, deployable** |
-| + US2 | T082–T098 | Projects |
-| + US3 | T099–T108 | Dashboard |
+| + Remediation | T141–T152 (Phase 2R) | Clarified password, throttle, and session constants |
+| + US1 | T054–T081, T062a | Accounts and sign-in — **MVP, deployable** |
+| + US1 repairs | T153–T166 (Phases 3R, 3V) | Mail-bomb cap; the six bugs the first real database run surfaced |
+| + US2 | T082–T098, T084a | Projects |
+| + US3 | T099–T108, T173–T175 | Dashboard |
 | + US4 | T109–T122 | Profile and settings |
 | + US5 | T123–T129 | Verified operability and runbook |
-| + Polish | T130–T140 | Spec 001 complete; ready for Spec 002 |
+| + Convergence | T167–T172 (Phase 9) | Dead metrics, cache namespacing, SC-001/SC-002 coverage |
+| + Polish | T130–T140 | Spec 001 complete; ready for **Spec 003** (targets) |
+
+**178 tasks across 12 phases.** The non-sequential numbering is deliberate throughout — see
+Revision 2 at the top of this file for why renumbering was rejected each time. The count
+includes the letter-suffixed additions (`T062a`, `T084a`) that the earlier figure of 177
+missed — suffixing avoids renumbering, but it also means the total has to be recounted
+rather than incremented.
 
 ### Constitution gates to re-check before merge
 

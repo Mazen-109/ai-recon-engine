@@ -9,7 +9,7 @@ observation. Two reasons for that shape rather than a Prometheus client:
 
 * It adds no dependency and no HTTP surface, so ``contracts/openapi.yaml`` stays the
   complete description of what this service exposes.
-* Log-based metrics work identically once Spec 003 introduces workers, where the
+* Log-based metrics work identically once Spec 004 introduces workers, where the
   interesting counters (queue depth, job latency) are emitted from a process that is
   not serving HTTP at all.
 
@@ -130,7 +130,7 @@ TENANT_REQUESTS = "tenant_authenticated_requests_total"
 #: is an accepted trade, and this is how it stays visible rather than assumed.
 AUDIT_WRITE_DURATION = "audit_write_duration_ms"
 
-#: Email is sent synchronously until Spec 003 supplies a queue, so its latency is
+#: Email is sent synchronously until Spec 004 supplies a queue, so its latency is
 #: part of the request. This instruments the SC-003/SC-004 coupling recorded in
 #: plan.md instead of leaving it as a claim.
 EMAIL_SEND_DURATION = "email_send_duration_ms"

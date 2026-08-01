@@ -39,6 +39,7 @@ BACKEND_ROOT = Path(__file__).resolve().parents[1]
 
 APP_ROLE_PW = "recon_app_pw"
 AUTH_ROLE_PW = "recon_auth_pw"
+MAINT_ROLE_PW = "recon_maint_pw"
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -96,6 +97,9 @@ def database_urls(postgres_container: object) -> dict[str, str]:
         "owner": postgres_container.get_connection_url(),  # type: ignore[attr-defined]
         "app": f"postgresql+asyncpg://recon_app:{APP_ROLE_PW}@{host}:{port}/{db}",
         "auth": f"postgresql+asyncpg://recon_auth:{AUTH_ROLE_PW}@{host}:{port}/{db}",
+        # T134 — the retention purge role. Present here so migration 0007 derives the
+        # same password the tests connect with, exactly as 0001 does for the other two.
+        "maintenance": f"postgresql+asyncpg://recon_maint:{MAINT_ROLE_PW}@{host}:{port}/{db}",
     }
 
 
@@ -114,6 +118,7 @@ def configured_environment(
             "MIGRATION_DATABASE_URL": database_urls["owner"],
             "DATABASE_URL": database_urls["app"],
             "AUTH_DATABASE_URL": database_urls["auth"],
+            "MAINTENANCE_DATABASE_URL": database_urls["maintenance"],
             "REDIS_URL": redis_url,
             # Keep the suite fast. Argon2 parameters are exercised for correctness
             # here, not for cost; T136 load-tests the production values separately.

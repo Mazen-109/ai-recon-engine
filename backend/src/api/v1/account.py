@@ -5,7 +5,7 @@ Mounted by `main._include_v1_routers` at `/api/v1`, so the paths here are `/me/.
 Every route is scoped to the **calling user**, not merely the calling organization. RLS
 confines these tables to the tenant and stops there; Spec 001 puts one user in each
 organization, so the difference is invisible today and becomes every colleague reading
-each other's sessions and sign-in history the moment Spec 009 adds team members. The
+each other's sessions and sign-in history the moment Spec 010 adds team members. The
 `user_id` predicate lives in the service queries for that reason, and
 `tests/security/test_session_isolation.py` and `test_activity_scoping.py` assert it
 against a second user rather than a second tenant.

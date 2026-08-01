@@ -211,7 +211,7 @@ class SessionService:
         lookup, so there is no window in which the row is loaded and acted on before
         ownership is established. RLS confines this to the caller's organization; it does
         **not** confine it to the caller, because a tenant may hold many users — so this
-        predicate is the only thing standing between two colleagues once Spec 009 lands.
+        predicate is the only thing standing between two colleagues once Spec 010 lands.
 
         The boolean is what lets the router answer 404 for "not yours" and "not there"
         identically (FR-012). Loading the row first and branching would make the two

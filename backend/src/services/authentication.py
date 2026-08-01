@@ -149,7 +149,25 @@ class AuthenticationService:
                     metadata={"reason": reason},
                 )
 
+                # **Both tiers, not just the account.** This originally checked only
+                # `check_account`, which meant a source-tier lockout produced no
+                # `auth.throttled` entry at all — and the source tier is the one that
+                # trips under credential stuffing, where an attacker spreads a few
+                # attempts across many accounts and no single account ever reaches its
+                # own threshold. CR-Audit item 6 is bolded in spec.md precisely because
+                # "a throttle trip is the signature of a credential-stuffing attempt",
+                # so the tier that detects that attack was the tier not being recorded.
+                #
+                # Missed by T066 and T132 because both walk one account and therefore
+                # trip the account tier, which was always audited correctly. Found by
+                # running quickstart Scenario 2 against a real service (T138).
+                #
+                # Account first: when both have tripped, the narrower scope is the more
+                # useful attribution, and `scope` carries which one fired.
                 tripped = await self._throttle.check_account(normalized_email)
+                if tripped.allowed and ip_address:
+                    tripped = await self._throttle.check_source(ip_address)
+
                 if not tripped.allowed:
                     await audit.record(
                         action=AuditAction.AUTH_THROTTLED,

@@ -136,7 +136,7 @@ concern and can wrap `snapshot()` without changing this code.
 | `session_reuse_detected_total` | **Any non-zero value deserves a look.** A rotated refresh token was replayed, which means either a stolen credential or a client bug. The whole session family is revoked automatically. |
 | `tenant_authenticated_requests_total` | Per-tenant usage. Unlabelled in the registry on purpose — the tenant is on the log record, where cardinality is free. |
 | `audit_write_duration_ms` | Audit writes are on the request's critical path by design. This is how that stays an observed cost rather than an assumed one. |
-| `email_send_duration_ms` · `email_send_failures_total` | Email is synchronous until Spec 003 supplies a queue, so its latency is part of the request. |
+| `email_send_duration_ms` · `email_send_failures_total` | Email is synchronous until Spec 004 supplies a queue, so its latency is part of the request. |
 
 ---
 
@@ -198,7 +198,42 @@ not be the person holding the live sessions.
 
 ---
 
-## 7. Quick reference
+## 7. The retention purge runs as its own role, with its own credential
+
+`python -m src.services.maintenance` deletes expired sessions and spent one-time tokens.
+It connects as `recon_maint` (migration `0007`), never as `recon_app` — the API role has
+no privilege to delete those rows and should not acquire one to serve a nightly job.
+
+**Export `MAINTENANCE_DATABASE_URL` before running `alembic upgrade head` in any
+environment that matters.** Migration `0007` derives the role's password from that URL,
+and falls back to a literal published in this repository when the variable is absent.
+The fallback exists because `.env.example`, the test fixtures, and CI all rely on it;
+in production it means a role that can delete every session row in every tenant is
+created with a password anyone can read.
+
+If the migration has already run without it, rotate rather than re-run:
+
+```bash
+psql "$MIGRATION_DATABASE_URL" -c "ALTER ROLE recon_maint PASSWORD '<new secret>'"
+```
+
+then set `MAINTENANCE_DATABASE_URL` to match. The purge is the only consumer, so
+rotating it cannot interrupt request serving.
+
+The job is safe to run repeatedly and reports what it removed:
+
+```bash
+cd backend && uv run python -m src.services.maintenance
+```
+
+A run that finds nothing logs `retention_purge_completed` with zeroes. A run that cannot
+find its credential raises `MaintenanceNotConfiguredError` and exits non-zero rather than
+succeeding silently — a purge that quietly does nothing is indistinguishable from a clean
+database until the table is months too large.
+
+---
+
+## 8. Quick reference
 
 ```bash
 docker compose up -d

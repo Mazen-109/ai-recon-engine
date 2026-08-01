@@ -27,16 +27,24 @@ Those are the things a task list cannot carry and the next person most needs.
 | 5 — US3 See the state of the workspace | 13/13 | ✅ complete |
 | 6 — US4 Manage profile and settings | 14/14 | ✅ complete |
 | 7 — US5 Operate and monitor the service | 7/7 | ✅ complete |
-| 8 — Polish & release gates | 0/11 | ⬅ next |
+| 8 — Polish & release gates | 11/11 | ✅ complete |
+| 8V — Verification repairs (Polish) | 1/1 | ✅ complete |
 | 9 — Convergence | 6/6 | ✅ complete |
 
-**166 / 177 tasks complete (94%).** All five user stories are done; only Phase 8 remains.
+**178 / 178 tasks complete (100%).** All five user stories and every gate are done.
+Spec 001 is complete pending a CI run on a clean Linux checkout.
 
 > **A note on the word "phase".** These are implementation phases *inside* Spec 001. The
-> twelve-phase list in the root `plan.md` is the product roadmap, where one phase means one
-> whole specification — roadmap Phase 1 **is** Spec 001, all of the above. `specs/` holds
-> only `001-project-foundation` because nothing else has been specified yet, and
-> Principle I forbids starting Spec 002 before this one is deployable.
+> thirteen-phase list in the root `plan.md` is the product roadmap, where one phase means
+> one whole specification — roadmap Phase 1 **is** Spec 001, all of the above.
+>
+> `specs/` now holds `002-ui-design-foundation` as well: a written specification with a
+> passing requirements checklist and no implementation. Principle I gates *building* the
+> next specification on this one being deployable, not writing it — 002 is specified and
+> deliberately unstarted. The roadmap was renumbered when it was inserted, so every spec
+> after it shifted by one: targets moved from 002 to **003**, the scan engine from 003 to
+> **004**, results from 005 to **006**. References written before that insertion name the
+> old numbers and are wrong.
 
 ### Verification state
 
@@ -46,18 +54,25 @@ developer machine. The distinction was not available before 2026-07-31; see
 
 | Check | Result | Verified by |
 |---|---|---|
-| Backend tests | **567 passed, 0 skipped, 0 failed** | CI ✅ |
-| Frontend tests | **160 passed** in 14 files | CI ✅ |
-| `ruff check` / `ruff format --check` | clean — **101 files formatted**, CI's Lint step passes end to end | CI ✅ |
-| `mypy --strict` | clean (49 source files) | CI ✅ |
-| `eslint` / `tsc` | clean (0 errors) | CI ✅ |
-| Coverage gates | backend **87.10%** · frontend **94.47%** (floor 80%, both exit 0) | CI ✅ |
-| Migrations | `0001` → `0006`, applied and exercised | CI ✅ |
-| Cross-tenant / security suite | **52 passed** against a real Linux Postgres | CI ✅ |
-| `pip-audit` | **no known vulnerabilities** | CI ✅ |
-| `npm audit --audit-level=high` | **11 vulnerabilities — gate red** | CI ❌ |
-| `/ready` on a healthy service | **200 `ready`** — returned 503 in every environment until US5 | local |
+| Backend tests | **603 collected, 0 failed** (was 567) | local ⚠️ |
+| Frontend tests | **194 passed** in 15 files (was 160/14) | local ⚠️ |
+| `ruff check` / `ruff format --check` | clean — 131 files | local ⚠️ |
+| `mypy --strict` | clean (56 source files) | local ⚠️ |
+| `eslint` / `tsc` | clean (0 errors, 8 pre-existing warnings) | local ⚠️ |
+| Coverage gates | backend **94.39%** · frontend **94.47%** (floor 80%, both exit 0) | local ⚠️ |
+| Migrations | `0001` → `0007`, applied from empty **and** round-tripped through `downgrade base` | local ⚠️ |
+| Cross-tenant / security suite | zero failures; matrix covers **6 of 6** id-addressed tenant routes | local ⚠️ |
+| `npm audit` (production deps) | **no blocking advisories** — gate green, one dated exception | local ⚠️ |
+| Quickstart scenarios 1–9 | **all pass** against a database created empty by `docker compose down -v` | local |
+| Definition of Done | **9 of 9** checked by execution | local |
+| Production image | builds, runs as uid 10001 under `--read-only`, serves 24/24 operations | local |
 | API operations | **24 of 24 documented operations implemented** | local |
+
+⚠️ **These are local figures and have not yet been through CI.** That distinction is
+load-bearing here: the row above this table's last revision recorded backend coverage as
+94.27% when CI measured 87.10%. The local number is not wrong so much as unwitnessed, and
+this file's own closing section is about exactly that. **The backend coverage figure below
+should be treated as unconfirmed until a CI run agrees with it.**
 
 **Backend coverage was recorded here as 94.27% and is actually 87.10%** — a seven-point
 overstatement that stood unchallenged because nothing independent had ever measured it. Both
@@ -105,7 +120,7 @@ Fixed by the constitution; deviations require a Complexity Tracking entry in `pl
 
 Celery and the worker fleet are **not** introduced in Spec 001. Email sends
 synchronously on the request path. Spec 001 has no background work, and standing up a
-broker to send three kinds of email would be rewritten the moment Spec 003 lands. The
+broker to send three kinds of email would be rewritten the moment Spec 004 lands. The
 `EmailSender` port keeps the swap to a queued adapter a one-file change. Recorded in
 `plan.md` Complexity Tracking with its trigger.
 
@@ -513,7 +528,7 @@ whether to wire it or delete it is a real choice, and it belongs with US5's sess
 **Scoping is per-user, not per-tenant, and only one layer enforces that.** RLS confines
 `sessions` and `audit_entries` to the organization and stops there. Spec 001 puts one user in each
 organization, so a dropped `user_id` predicate changes nothing observable *today* and becomes every
-colleague reading each other's sign-in history the moment Spec 009 adds team members. Both security
+colleague reading each other's sign-in history the moment Spec 010 adds team members. Both security
 tests therefore assert against a second user inserted directly into the caller's organization,
 because the public API cannot yet produce one. They test the predicate rather than the outcome, on
 purpose.
@@ -756,6 +771,98 @@ authentication system with a signed-out-visitor redirect flow (US3 scenario 5).
 Deferred to Phase 8 rather than fixed in passing: three major upgrades across 160 frontend
 tests, a lint config, and the router are not a drive-by change, and doing them badly under
 time pressure is how a green pipeline starts lying again.
+
+---
+
+### 2026-08-01 — Phase 8, and the bug that two passing tests were hiding
+
+Phase 8 closed T130–T140 plus one repair the phase itself uncovered. The mechanical work
+is in `tasks.md`; three things earned an entry here.
+
+**A source-tier throttle trip was never audited.** `AuthenticationService._record_failure`
+decided whether to write `auth.throttled` by consulting `check_account` only. An
+**account**-tier lockout was recorded correctly; a **source**-tier lockout produced nothing
+at all.
+
+This matters more than a missing row. CR-Audit item 6 is one of two bolded in `spec.md`,
+on the stated grounds that "a throttle trip is the signature of a credential-stuffing
+attempt" — and credential stuffing is precisely the attack that trips the *source* tier,
+because the attacker spreads a few guesses over many accounts and no single account counter
+ever reaches five. The audit trail covered the tier that fires when one user forgets their
+password, and not the tier that fires when the platform is under attack.
+
+**Two tests covered the two halves and neither covered the case.** `test_audit_auth.py`
+and `test_audit_completeness.py` hammer one account — the account tier, always audited.
+`TestUnknownAddresses` uses the right attack shape but *unregistered* addresses, which
+resolve to no user and therefore no organization, so nothing is audited on that path by
+design. Each was correct. Both passed. Together they asserted nothing about the real case:
+the stuffing shape against *known* accounts.
+
+SC-006 was therefore reported as satisfied by a test measuring the other tier — which is
+the same failure this file recorded in July for coverage, arriving by a different route.
+The generalisation worth keeping is that **a test suite cannot detect this class of gap
+about itself.** No coverage number moves, no assertion weakens, nothing goes red. It took
+running the product.
+
+**Which is what found it.** Not a new test, not review — walking quickstart Scenario 2
+against a live service and noticing `auth.throttled` had zero rows while a 429 was plainly
+being returned. T138 exists for this and had never been executed; it also turned up three
+defects in the guide itself, including a `docker compose logs api` step naming a service
+that does not exist and a leak-check grep that false-positives on `api.pwnedpasswords.com`.
+A guide nobody runs decays exactly like a test nobody reads.
+
+**The npm audit gate is green, and narrower than before.** Nine of its eleven findings were
+dev-only tooling. `npm audit` offers no way to accept one assessed advisory — only to lower
+the threshold, which silently stops reporting real ones — so the step now runs
+`frontend/scripts/audit-ci.mjs`: production dependencies, gate still at `high`, exceptions
+as dated entries that expire. One is recorded, for the react-router RSC advisory, which is
+unreachable from a pure SPA. The trade is explicit: dev-tooling advisories are no longer
+gated. A red gate everyone learned to ignore was buying nothing.
+
+---
+
+### 2026-08-01 — graphify removed
+
+The graphify knowledge-graph integration is gone: `CLAUDE.md`, `AGENTS.md`, the two
+`PreToolUse` hooks in `.claude/settings.json` and `.codex/hooks.json`, the `.gitignore`
+entry, and the ~19 MB generated `graphify-out/` tree. The skill, its two binaries, and the
+global `~/.claude/CLAUDE.md` pointer were uninstalled outside the repo as well.
+
+**Both instruction files were deleted rather than emptied.** Neither `CLAUDE.md` nor
+`AGENTS.md` contained a single line that was not about graphify — they existed only to tell
+agents to query the graph first. An empty instruction file is worse than none: it reads as a
+place where project rules live, so the next person adds to it instead of asking whether the
+convention still holds. Both are recoverable from git history if that judgement was wrong.
+
+**The two JSON hook files were kept as `{}`.** Asymmetric with the above on purpose. They are
+config *anchors* — the conventional location a future hook or permission goes — and their path
+carries meaning that their content does not. Deleting them would mean the next person has to
+know that `.codex/hooks.json` is the right filename.
+
+**The hooks were the load-bearing part, not the data.** They shelled out to a local
+`graphify.EXE` on every `Bash`, `Grep`, `Read`, and `Glob` call to inject a "MANDATORY: run
+graphify first" reminder. That ordering matters for anyone repeating this: the hooks had to go
+*before* the binary, or every tool call in every session would have failed on a missing
+executable. Uninstalling a tool that has installed itself into the agent's control flow is not
+the same shape of task as uninstalling a library.
+
+**The historical reference on line ~722 was deliberately left in place.** It records why
+`graphify-out/` was untracked — 240 regenerated files and 21 false-positive `generic-api-key`
+hits in the secret scanner. Removing the tool is not a reason to rewrite the account of a past
+decision, and that particular finding is about the secret scanner's behaviour, which outlives
+graphify. Deleting history to make the present look tidy is how a log stops being trustworthy.
+
+**One trace was knowingly left behind**: `skillUsage.graphify` in `~/.claude.json`, a dead
+telemetry counter. Hand-editing a 44 KB live config that Claude Code rewrites continuously
+risked more than the stale counter costs.
+
+The work was delegated to OpenCode (`opencode-go/kimi-k2.7-code`, $0.06) and verified here
+before landing. The verification that mattered was not the tool's self-report but a `git status`
+snapshot taken *before* dispatch and diffed after: the tree had 56 uncommitted files at the
+time, so "did it touch anything it should not have" was not answerable by eye. It came back
+exactly five entries. For a deletion against a dirty tree, that snapshot is the gate — the test
+suites were skipped on purpose, since no application code was involved and a green `pytest`
+would have proven nothing about a docs-and-config removal.
 
 ---
 

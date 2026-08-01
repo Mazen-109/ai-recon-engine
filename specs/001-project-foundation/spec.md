@@ -321,12 +321,19 @@ internal details; trace one request through the logs by its correlation identifi
   (FR-012, FR-015). Anonymous requests reach only registration, sign-in, password reset, and the
   health endpoints.
 - **CR-Scanning**: N/A — this specification dispatches no traffic to any third-party target.
-  Target management is Spec 002 and scan execution is Spec 003; the authorization-attestation
+  Target management is Spec 003 and scan execution is Spec 004; the authorization-attestation
   controls required by the constitution attach there. No scanning capability may ship in this
   specification.
 - **CR-Audit**: The following **16** actions are each written to an append-only audit trail that
-  the application cannot modify or delete (FR-032, US5). This list is the authoritative source;
-  design and task artifacts must match it exactly.
+  the application cannot modify or delete (US5 scenario 4, SC-006). This list is the authoritative
+  source; design and task artifacts must match it exactly, and `test_audit_completeness.py`
+  asserts that they do by parsing this table.
+
+  *(Corrected 2026-08-01: this previously cited FR-032, which forbids recording credential
+  material and says nothing about immutability. No FR mandates the audit trail itself — it is
+  required by Constitution Principle VI and specified here, in US5 scenario 4, and in SC-006.
+  Left as a citation fix rather than a new requirement, because adding an FR is a specification
+  change and belongs to whoever owns the spec, not to a polish pass.)*
 
   | # | Action | # | Action |
   |---|---|---|---|
@@ -342,7 +349,7 @@ internal details; trace one request through the logs by its correlation identifi
   Items 6 and 11 are bolded because they are the two an incident responder reaches for first: a
   throttle trip is the signature of a credential-stuffing attempt, and a refresh-token replay is
   the signature of a stolen session.
-- **CR-AI**: N/A — this specification makes no model calls. AI analysis is Spec 006. No prompt,
+- **CR-AI**: N/A — this specification makes no model calls. AI analysis is Spec 007. No prompt,
   model client, or AI-derived content appears in this increment.
 
 ### Key Entities
@@ -392,8 +399,8 @@ internal details; trace one request through the logs by its correlation identifi
 - **Open self-serve registration** *(confirmed 2026-07-29)*: Anyone may register without an
   invitation, waitlist, or operator approval. There is no pending-account state and no approval
   surface in this specification. The platform's protection against abusive use is not the signup
-  gate but the target-authorization attestation in Spec 002 and the reserved-range denylist and
-  rate limits in Spec 003 — both mandated by Principle II of the constitution. Those controls are
+  gate but the target-authorization attestation in Spec 003 and the reserved-range denylist and
+  rate limits in Spec 004 — both mandated by Principle II of the constitution. Those controls are
   therefore load-bearing, not optional hardening.
 - **No multi-factor authentication in this specification** *(confirmed 2026-07-29)*: Sign-in is
   password-only. FR-035 requires the design to leave room for a second factor, but no enrollment,
@@ -402,15 +409,15 @@ internal details; trace one request through the logs by its correlation identifi
   customer data.
 - **Personal organization by default**: Registration silently creates a single-member organization
   for the new user. Multi-member organizations, invitations, roles beyond owner, and team
-  management are Phase 9 (Spec 009) and are explicitly out of scope here.
+  management are Phase 9 (Spec 010) and are explicitly out of scope here.
 - **Email delivery is an external dependency**: A transactional email provider is available for
   confirmation, password-reset, and security-notification messages. Choosing the provider is a
   planning concern; this specification only requires that delivery is observable and retryable.
-- **Password-based authentication only**: Single-sign-on and SCIM are Phase 11 (Spec 011) and are
+- **Password-based authentication only**: Single-sign-on and SCIM are Phase 11 (Spec 012) and are
   out of scope. The account model must not preclude adding them later.
 - **English-only interface**: Localization is not in scope for this specification.
 - **Projects are containers only**: A project holds no targets, scans, or findings in this
-  specification, because those entities do not yet exist. Targets arrive in Spec 002.
+  specification, because those entities do not yet exist. Targets arrive in Spec 003.
 - **Dashboard shows only what exists**: Scan, asset, and finding areas of the dashboard are
   reserved with explanatory empty states, not built with placeholder data.
 - **Standard retention**: Audit entries are retained for at least one year; expired sessions and
@@ -431,17 +438,17 @@ internal details; trace one request through the logs by its correlation identifi
 
 Explicitly deferred, with the specification that owns each:
 
-- Targets, target validation, and target metadata — Spec 002
-- Scan creation, queueing, workers, and lifecycle — Spec 003
-- Reconnaissance tooling and pipeline execution — Spec 004
-- Findings, assets, technologies, ports, and vulnerability storage — Spec 005
-- AI analysis, summarization, and prioritization — Spec 006
-- Report generation and export — Spec 007
-- Scheduled scans, monitoring, and alerting — Spec 008
-- Teams, invitations, roles beyond owner, and shared organizations — Spec 009
-- Third-party integrations, webhooks, and the public API — Spec 010
-- Single-sign-on, SCIM, advanced RBAC, and compliance features — Spec 011
-- Plugins and the extension marketplace — Spec 012
+- Targets, target validation, and target metadata — Spec 003
+- Scan creation, queueing, workers, and lifecycle — Spec 004
+- Reconnaissance tooling and pipeline execution — Spec 005
+- Findings, assets, technologies, ports, and vulnerability storage — Spec 006
+- AI analysis, summarization, and prioritization — Spec 007
+- Report generation and export — Spec 008
+- Scheduled scans, monitoring, and alerting — Spec 009
+- Teams, invitations, roles beyond owner, and shared organizations — Spec 010
+- Third-party integrations, webhooks, and the public API — Spec 011
+- Single-sign-on, SCIM, advanced RBAC, and compliance features — Spec 012
+- Plugins and the extension marketplace — Spec 013
 - Multi-factor authentication — **no owning specification yet**; see Assumptions. FR-035 keeps the
   door open, but the work is unscheduled.
 - Signup gating (waitlist, approval queue, invitations) — not planned; see Assumptions.

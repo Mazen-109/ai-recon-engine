@@ -43,6 +43,11 @@ class Settings(BaseSettings):
     database_url: str
     auth_database_url: str
     migration_database_url: str
+    # T134 — the retention purge connects as `recon_maint`, which may delete expired
+    # sessions and spent tokens and nothing else. Optional because the API never needs
+    # it: the purge is a separate process, and a running service that cannot find this
+    # URL should start normally rather than refuse to serve.
+    maintenance_database_url: str | None = None
     db_pool_size: int = 10
     db_max_overflow: int = 5
 
@@ -63,11 +68,26 @@ class Settings(BaseSettings):
     password_reset_ttl_seconds: int = 3_600
     token_clock_skew_leeway_seconds: int = 30
 
+    # ── Retention (T134; spec Assumptions, "Standard retention") ──────────────
+    # Grace periods measured from the moment the row became useless, not from when
+    # it was created. Sessions keep a longer tail than tokens because the session
+    # list (FR-027) and any "where was I signed in from" question read that table;
+    # a spent one-time token answers nothing once redeemed.
+    session_retention_days: int = 30
+    one_time_token_retention_days: int = 7
+
     # ── Argon2id (research.md R3) ─────────────────────────────────────────────
     argon2_time_cost: int = 3
     argon2_memory_cost_kib: int = 65_536
     argon2_parallelism: int = 4
-    argon2_max_concurrent: int = 8
+    # Per **process**, not per container. `backend/Dockerfile` runs uvicorn with
+    # `--workers 4`, and each worker builds its own PasswordHashService with its own
+    # semaphore, so the container ceiling is `workers x this x argon2_memory_cost_kib`.
+    # At 2 that is 4 x 2 x 64 MiB = 512 MiB, which is the budget security.py argues
+    # for. This was 8 while the Dockerfile said 4 workers, i.e. 2 GiB — twice the
+    # figure that same comment rejects as too much. Change this and the worker count
+    # together, or tests/integration/test_argon2_load.py fails on the product.
+    argon2_max_concurrent: int = 2
 
     # ── Password policy (FR-002, clarified 2026-07-29) ────────────────────────
     # Composition-based, superseding the earlier length-only rule. Note the trade

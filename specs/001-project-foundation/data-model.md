@@ -87,9 +87,20 @@ uniqueness is enforced on the normalized form. Normalization lowercases and trim
 per provider, change without notice, and getting them wrong locks a legitimate user out of an
 address they own.
 
-**Password change invalidates sessions** by comparison, not deletion: any session whose
-`issued_at` precedes `password_changed_at` is rejected. This satisfies FR-009 without a bulk
-delete and cannot miss a session created concurrently with the password change.
+**Password change invalidates sessions by revoking each one by id**, not by deletion and not
+by timestamp comparison.
+
+⚠️ **Corrected during implementation (T165).** This section previously described the
+mechanism as "any session whose `issued_at` precedes `password_changed_at` is rejected".
+That is what shipped, and it was wrong in a way that only appears under load: both
+timestamps resolve to one second, so an access token issued *in the same second* as the
+password change compared equal rather than earlier and survived the change meant to end it.
+The window is small and entirely attacker-reachable — changing a password is exactly what a
+user does after a compromise, and the racing session is the attacker's.
+
+`revoke_all_for_user` now returns the revoked session ids and each is revoked explicitly, so
+correctness no longer depends on clock resolution. `password_changed_at` is still recorded; it
+is evidence, not the enforcement point.
 
 **RLS**: enabled and forced. Policy: `organization_id = current_setting('app.current_org_id')::uuid`.
 
@@ -272,11 +283,11 @@ arbitrary request body — and a unit test asserts that no credential-shaped key
 ```text
 [registered] ──> pending_confirmation ──(valid token)──> active
                         │                                  │
-                        └──(token expired, resend)──┘      └──(admin action, Spec 011)──> suspended
+                        └──(token expired, resend)──┘      └──(admin action, Spec 012)──> suspended
 ```
 
 `pending_confirmation` cannot sign in (FR-004). `suspended` is defined here but has no
-transition into it in this specification — the enum value exists so Spec 011 does not migrate it.
+transition into it in this specification — the enum value exists so Spec 012 does not migrate it.
 
 **Project**
 

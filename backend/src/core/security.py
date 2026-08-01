@@ -58,6 +58,37 @@ class PasswordHashService:
         )
         # 64 MiB per verification multiplied by unbounded concurrency is a
         # self-inflicted denial of service. The semaphore bounds it.
+        #
+        # **This semaphore is per process, and the container runs four of them.**
+        # `backend/Dockerfile` starts uvicorn with `--workers 4`; each worker builds
+        # its own PasswordHashService, so the number that describes the container is
+        #
+        #     workers x argon2_max_concurrent x argon2_memory_cost_kib
+        #
+        # not the limit alone. T136 measured one process at limit 8 (64 MiB, t=3, 100
+        # concurrent verifications): 512 MiB peak in that process, ~11.6 s to drain,
+        # ~116 ms amortised per sign-in. Read as a container figure that was 4 x 512
+        # MiB = 2 GiB — twice the 1 GiB this comment used to reject as too expensive,
+        # arrived at by a route nobody had multiplied out.
+        #
+        # So the limit is 2 per worker, holding the container at 512 MiB. What that
+        # trade buys and costs:
+        #
+        #   * 512 MiB of hashing memory is affordable beside a web service's own
+        #     footprint. The alternative — keeping 8 and sizing the container for
+        #     2 GiB — spends real money to absorb wrong passwords.
+        #   * Aggregate concurrency across the container is unchanged (4 x 2 = 8), so
+        #     throughput under load is comparable; what changes is that a single
+        #     worker now drains its share in smaller batches.
+        #   * The cost is still tail latency, and it is still the *right* failure: a
+        #     slow sign-in under a credential-stuffing burst beats an OOM-killed
+        #     container, and the two-tier throttle (rate_limit.py) is what stops the
+        #     burst from arriving repeatedly.
+        #
+        # Tune via ARGON2_MAX_CONCURRENT, and change the worker count in the same
+        # breath — tests/integration/test_argon2_load.py asserts the three-way product
+        # against a 1 GiB container budget, so moving either factor alone re-opens this
+        # decision rather than letting it drift.
         self._semaphore = asyncio.Semaphore(s.argon2_max_concurrent)
         # Verifying against this when the user does not exist keeps the "unknown
         # address" path the same cost as the "wrong password" path (research.md R4).

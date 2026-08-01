@@ -7,7 +7,7 @@ to be passed explicitly gets dropped somewhere, and the trace goes cold exactly 
 you need it.
 
 Accepting a well-formed inbound ``X-Request-ID`` is what will make traces span the
-API → queue → worker hop when Spec 003 adds workers.
+API → queue → worker hop when Spec 004 adds workers.
 """
 
 from __future__ import annotations

@@ -144,7 +144,7 @@ async def _guard_email_dispatch(email: str, source_ip: str | None) -> None:
 async def _send(message: object) -> None:
     """Deliver, converting a provider failure into a logged event.
 
-    Email is synchronous until Spec 003 supplies a queue (research.md R7). A delivery
+    Email is synchronous until Spec 004 supplies a queue (research.md R7). A delivery
     failure must not roll back a completed registration — the account exists, and the
     resend endpoint is the recovery path.
     """

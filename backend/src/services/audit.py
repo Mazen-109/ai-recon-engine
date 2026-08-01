@@ -139,7 +139,7 @@ class AuditService:
         members of the same organization. Spec 001 creates exactly one user per
         organization, so dropping that predicate today would change nothing observable —
         and would become every colleague reading each other's sign-in history the moment
-        Spec 009 adds team members. `tests/security/test_activity_scoping.py` asserts it
+        Spec 010 adds team members. `tests/security/test_activity_scoping.py` asserts it
         against a directly-inserted second user for that reason.
 
         **The cursor is a row value, replacing an `id < before_id` filter that had no

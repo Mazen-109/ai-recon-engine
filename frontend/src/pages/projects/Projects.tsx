@@ -3,7 +3,7 @@
  *
  * A single page rather than a list plus a detail route: in Spec 001 a project holds
  * nothing but a name, a description, and a lifecycle state, so a detail view would be an
- * empty page with two fields on it. Targets arrive in Spec 002 and are what will justify
+ * empty page with two fields on it. Targets arrive in Spec 003 and are what will justify
  * splitting this up.
  *
  * The name field shows a live character count against the 64-character limit and
