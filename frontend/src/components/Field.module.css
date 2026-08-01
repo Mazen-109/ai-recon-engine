@@ -1,0 +1,69 @@
+/*
+ * T022 — form field states, per contracts/component-states.md.
+ */
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.label {
+  color: var(--text-primary);
+  font-size: var(--size-sm);
+  font-weight: var(--weight-medium);
+}
+
+.input {
+  padding: var(--space-3);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  background-color: var(--surface-raised);
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  font-size: var(--size-md);
+}
+
+.input::placeholder {
+  color: var(--text-muted);
+}
+
+.input:hover:not(:disabled) {
+  border-color: var(--border-strong);
+}
+
+.input:focus-visible {
+  border-color: var(--border-focus);
+  outline: 2px solid var(--border-focus);
+  outline-offset: 1px;
+}
+
+/* Still 3:1 on its boundary, and still visibly a control. */
+.input:disabled {
+  border-color: var(--border-default);
+  background-color: var(--surface-sunken);
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+/*
+ * Error thickens the boundary as well as recolouring it. Border weight survives
+ * greyscale, print, and colour-vision differences; hue on its own does not.
+ */
+.input[aria-invalid='true'] {
+  border-color: var(--status-danger);
+  border-width: 2px;
+}
+
+.hint {
+  color: var(--text-muted);
+  font-size: var(--size-xs);
+}
+
+.error {
+  display: flex;
+  align-items: flex-start;
+  color: var(--status-danger);
+  font-size: var(--size-xs);
+  gap: var(--space-2);
+}

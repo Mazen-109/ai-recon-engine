@@ -1,0 +1,86 @@
+/*
+ * T021 — button states, per contracts/component-states.md.
+ *
+ * Tokens only; a literal colour here is a value the contrast gate never sees.
+ */
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-3) var(--space-5);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  font-family: var(--font-ui);
+  font-size: var(--size-sm);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-tight);
+  gap: var(--space-2);
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--easing-standard);
+}
+
+/*
+ * Never inherited. A browser default ring routinely vanishes against a filled button,
+ * and accepting it is a decision made by omission.
+ */
+.button:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+/*
+ * Disabled keeps a 3:1 boundary and stays discoverable. A control the user cannot see is
+ * worse than one they can see is unavailable — the affordance disappears entirely.
+ */
+.button:disabled {
+  border-color: var(--border-default);
+  background-color: var(--action-disabled);
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+.primary {
+  background-color: var(--action-primary);
+  color: var(--text-inverse);
+}
+
+.primary:hover:not(:disabled) {
+  background-color: var(--action-primary-hover);
+}
+
+.primary:active:not(:disabled) {
+  background-color: var(--action-primary-active);
+}
+
+.secondary {
+  border-color: var(--border-default);
+  background-color: var(--action-secondary);
+  color: var(--text-primary);
+}
+
+.secondary:hover:not(:disabled) {
+  background-color: var(--action-secondary-hover);
+}
+
+.secondary:active:not(:disabled) {
+  background-color: var(--action-secondary-active);
+}
+
+/*
+ * Destructive carries the token *and* the caller supplies a word naming the consequence.
+ * Colour alone is not a warning — it is invisible to a screen reader and to anyone who
+ * cannot separate the hue.
+ */
+.destructive {
+  background-color: var(--action-destructive);
+  color: var(--text-inverse);
+}
+
+.destructive:hover:not(:disabled) {
+  background-color: var(--action-destructive-hover);
+}
+
+.destructive:active:not(:disabled) {
+  background-color: var(--action-destructive-active);
+}
