@@ -1081,6 +1081,71 @@ report, or the first customer behind a corporate proxy.**
 
 ---
 
+## Spec 002 Phases 1–2 — the token layer, and making contrast measurable
+
+`0c306d9`, 2026-08-01. The application shipped with **no CSS whatsoever** — no stylesheet, no
+styling dependency, no `className` beyond one line in `App.tsx`. Every screen rendered in
+user-agent defaults. This phase lands the token layer that every later screen is written
+against.
+
+### The spec would never have produced CSS
+
+Worth recording because it nearly shipped that way. Spec 002's Out of Scope originally
+excluded *"implementing styles, changing application code"*, making its entire deliverable a
+set of documents. Principle I requires each specification to produce a working increment a
+user can exercise end to end, and a handoff nobody can open in a browser is not one. The
+amendment (`6d7f85f`) pulled implementation into scope and added FR-016 and FR-017. Without
+it the phase would have closed "complete" with the sign-in page still unstyled.
+
+A second contradiction surfaced during planning: `spec.md` forbade touching "routing" while
+FR-007 required discoverable global navigation the app does not have. Read literally, both
+could not hold — the navigation has to render somewhere. Clarified in `258a6a1` to mean
+paths, the auth guard, and redirects, not composing unchanged routes inside a layout. Caught
+before implementation rather than during it, which is the only reason T025 is not now blocked.
+
+### The contrast test is the actual deliverable
+
+`a11y.test.tsx` has been titled "WCAG 2.1 AA" since Spec 001 while being structurally
+incapable of measuring contrast: jsdom implements no layout or paint, so axe's
+`color-contrast` rule short-circuits to "incomplete". Its own header note said so honestly and
+disabled the rule rather than letting it short-circuit silently — good practice that
+nonetheless left contrast unverified for the whole of Spec 001.
+
+`contrast.test.ts` closes that. It **parses the shipped `tokens.css`** and computes WCAG 2.1
+relative luminance from the declarations it finds. The rejected alternative was re-declaring
+the palette in TypeScript, which is easier and worthless: a test holding its own copy of the
+values only ever proves the copy agrees with itself, and it would still pass the day someone
+edits the CSS and forgets the test.
+
+**The gate was verified by mutation, not by watching it pass.** Degrading `--text-muted` made
+it fail naming the token and the ratio (1.71:1 against three surfaces); deleting one dark
+token made it fail naming that token as one-sided; both also tripped the byte-identity and
+light-drift checks. Restored afterwards. A contrast test that cannot fail is worse than none,
+because it gets trusted — the same false-assurance failure mode FR-023 exists to prevent on
+the dashboard.
+
+### One deliberate exemption
+
+`--border-subtle` sits at 2.1–2.8:1, under the 3:1 boundary floor. This is not an oversight
+and not a rounding. Its role is a divider between rows *already separated by spacing* — never
+a sole boundary, which is the exact condition `contracts/design-tokens.md` attaches to it.
+Forcing it to 3:1 makes it visually identical to `--border-default` and collapses two distinct
+roles into one, leaving later specs no way to express "quiet divider". The exemption is
+asserted in the test at a visibility floor, so it lives in code rather than in a reviewer's
+memory.
+
+### Numbers
+
+194 pre-existing frontend tests still pass with **no assertion weakened**; 226 total with the
+new gate's 32. Backend untouched at 603. Typecheck and lint clean. No new dependency — CSS
+custom properties and CSS Modules are native to Vite.
+
+T008 narrowed the old contrast test rather than deleting it: its original assertion, that no
+authored stylesheet exists, recorded *why* contrast was unmeasurable, and half that reason is
+now obsolete. The surviving half is what it pins now.
+
+---
+
 ## Open items
 
 Carried deliberately. One of them — the npm advisories — now holds CI red, so it blocks the
