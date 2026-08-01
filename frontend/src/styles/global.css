@@ -86,16 +86,64 @@ a:active {
 
 /* ---------------------------------------------------------------- form elements */
 
+/*
+ * Form controls must carry a surface as well as a colour.
+ *
+ * `color: inherit` alone is a trap: it takes `--text-primary` from the body while the
+ * control keeps the user-agent's white background, so in dark appearance the text a user
+ * types is near-white on white — about 1.1:1, invisible. The control looks fine until
+ * someone tries to use it, which is the worst kind of broken.
+ *
+ * These are element-level defaults, not the styled field. `Field.module.css` (T022) owns
+ * the designed input; this exists so every control is *usable* in both appearances before
+ * and after that lands, including any control no component wraps.
+ */
 button,
 input,
 select,
 textarea {
   font: inherit;
-  color: inherit;
+}
+
+input,
+select,
+textarea {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  background-color: var(--surface-raised);
+  color: var(--text-primary);
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--text-muted);
+}
+
+input:disabled,
+select:disabled,
+textarea:disabled {
+  background-color: var(--surface-sunken);
+  color: var(--text-muted);
+  cursor: not-allowed;
 }
 
 button {
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  background-color: var(--action-secondary);
+  color: var(--text-primary);
   cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  background-color: var(--action-secondary-hover);
+}
+
+button:disabled {
+  background-color: var(--action-disabled);
+  color: var(--text-muted);
 }
 
 button:disabled {
