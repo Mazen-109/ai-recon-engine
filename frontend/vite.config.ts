@@ -19,9 +19,14 @@ export default defineConfig(({ mode }) => ({
     port: 5173,
     proxy: {
       // Same-origin in dev so the HttpOnly, SameSite=Strict refresh cookie is sent.
-      '/api': { target: 'http://localhost:8000', changeOrigin: true },
-      '/health': { target: 'http://localhost:8000', changeOrigin: true },
-      '/ready': { target: 'http://localhost:8000', changeOrigin: true },
+      //
+      // `127.0.0.1` rather than `localhost` on purpose. Node resolves `localhost`
+      // to `::1` first, so any other process holding IPv6 :8000 — a WSL port relay
+      // is the usual one — silently answers the proxy instead of uvicorn, and the
+      // auth calls fail against a stranger's 404 rather than our API.
+      '/api': { target: 'http://127.0.0.1:8000', changeOrigin: true },
+      '/health': { target: 'http://127.0.0.1:8000', changeOrigin: true },
+      '/ready': { target: 'http://127.0.0.1:8000', changeOrigin: true },
     },
   },
   // T137 — production build.

@@ -129,7 +129,13 @@ Claude MUST deliver:
 - Inventing metrics, scan results, vulnerability counts, or sample claims that could be mistaken for real security evidence.
 - Rebranding the product name, purchasing a logo, or producing marketing-site collateral.
 - Changing functional behaviour: validation rules, authorization boundaries, request/response
-  contracts, routing, or the meaning of any empty state. Restyling is presentation only.
+  contracts, routing behaviour, or the meaning of any empty state. Restyling is presentation only.
+
+  "Routing behaviour" means the paths themselves, the authenticated-route guard, and the
+  redirects — none of which may change. It does **not** forbid composing the existing protected
+  routes inside a layout element: FR-007 requires discoverable global navigation, the application
+  has none today, and chrome that renders *around* an unchanged route is presentation. A change
+  that alters which path renders which page, or who is allowed to reach it, is out of scope.
 
 ### Amended 2026-08-01 — implementation is in scope
 

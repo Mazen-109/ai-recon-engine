@@ -28,8 +28,10 @@ is the one the React app imports, so the handoff cannot drift from the implement
 
 **Language/Version**: TypeScript strict (frontend) — per constitution. No backend change.
 
-**Primary Dependencies**: React 19, React Router 7.18.2, Vite 6.4.3 — all existing. **No new
+**Primary Dependencies**: React 18.3.1, React Router 7.18.2, Vite 6.4.3 — all existing. **No new
 runtime or build dependency is added.** CSS Modules and CSS custom properties are native to Vite.
+(An earlier draft of this line read "React 19"; `frontend/package.json` pins `^18.3.1`, and this
+phase adds no dependency, so no upgrade is implied or permitted here.)
 
 **Storage**: Appearance preference in `localStorage` (client-only, non-tenant, no PII). No
 database change, no migration, no new table.
