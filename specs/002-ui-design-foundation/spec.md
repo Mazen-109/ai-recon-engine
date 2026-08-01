@@ -125,8 +125,34 @@ Claude MUST deliver:
 
 ## Out of Scope
 
-- Implementing styles, changing application code, or changing current functional behaviour.
 - Creating targets, scans, workers, findings, reports, or AI analysis.
 - Inventing metrics, scan results, vulnerability counts, or sample claims that could be mistaken for real security evidence.
 - Rebranding the product name, purchasing a logo, or producing marketing-site collateral.
+- Changing functional behaviour: validation rules, authorization boundaries, request/response
+  contracts, routing, or the meaning of any empty state. Restyling is presentation only.
+
+### Amended 2026-08-01 — implementation is in scope
+
+This specification originally excluded *"implementing styles, changing application code"*, making
+its whole deliverable a set of documents. The plan gate rejected that: Principle I requires each
+specification to produce a working increment a user can exercise end to end, and a handoff nobody
+can open in a browser is not one.
+
+Two further facts settled it. The application currently has **no CSS at all** — no stylesheets, no
+styling dependencies, no `className` usage — so every screen renders in the browser's default
+user-agent styles. And Spec 003 adds target-management screens; a design that is documented but
+unapplied would have those built unstyled too, then restyled later in bulk, which is precisely the
+per-phase redesign FR-003 and SC-005 exist to prevent.
+
+So the deliverable is the handoff **and** its application to the FR-008 screens. SC-006 already
+described this outcome — *"existing account, project, and settings flows can be restyled without
+changing their behaviour"* — it simply had no phase that produced it.
+
+**FR-016**: The visual system MUST be applied to the FR-008 screens, changing presentation only.
+The existing backend and frontend suites MUST remain green with no assertion weakened to
+accommodate markup changes.
+
+**FR-017**: Users MUST be able to choose light, dark, or system appearance, and the choice MUST
+persist across reloads. This is the one new behaviour this specification adds; it exists because
+FR-007 requires a discoverable appearance control, which implies something to control.
 
