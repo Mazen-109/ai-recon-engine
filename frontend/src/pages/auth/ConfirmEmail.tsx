@@ -12,7 +12,12 @@ import { useEffect, useState } from 'react';
 import type { JSX } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 
+import { Button } from '../../components/Button';
+import { Field } from '../../components/Field';
 import { confirmEmail, describeProblem, resendConfirmation } from '../../services/auth';
+
+import { AuthScreen } from './AuthScreen';
+import styles from './auth.module.css';
 
 type Status = 'working' | 'confirmed' | 'failed' | 'missing';
 
@@ -44,54 +49,50 @@ export function ConfirmEmailPage(): JSX.Element {
   }, [token]);
 
   if (status === 'working') {
-    return (
-      <main>
-        <h1>Confirming your email…</h1>
-      </main>
-    );
+    return <AuthScreen title="Confirming your email…" />;
   }
 
   if (status === 'confirmed') {
     return (
-      <main>
-        <h1>Email confirmed</h1>
-        <p>Your account is active.</p>
-        <p>
-          <Link to="/sign-in">Sign in</Link>
-        </p>
-      </main>
+      <AuthScreen
+        title="Email confirmed"
+        lede="Your account is active."
+        footer={<Link to="/sign-in">Sign in</Link>}
+      />
     );
   }
 
   return (
-    <main>
-      <h1>That link did not work</h1>
-      <p role="alert">
+    <AuthScreen title="That link did not work">
+      <p className={styles.alert} role="alert">
         {error ?? 'This page needs a confirmation link from your email.'} Links work once and
         expire after 24 hours.
       </p>
 
       {resent ? (
-        <p>If that address is eligible, a new link is on its way.</p>
+        <p className={styles.lede}>If that address is eligible, a new link is on its way.</p>
       ) : (
         <form
+          className={styles.form}
           onSubmit={(e) => {
             e.preventDefault();
             void resendConfirmation(email).then(() => { setResent(true); });
           }}
         >
-          <label htmlFor="email">Send a new link to</label>
-          <input
+          <Field
             id="email"
+            label="Send a new link to"
             type="email"
             autoComplete="email"
             value={email}
             onChange={(e) => { setEmail(e.target.value); }}
             required
           />
-          <button type="submit">Send a new link</button>
+          <Button type="submit" variant="primary" className={styles.submit}>
+            Send a new link
+          </Button>
         </form>
       )}
-    </main>
+    </AuthScreen>
   );
 }

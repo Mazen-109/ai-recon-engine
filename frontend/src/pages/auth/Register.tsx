@@ -19,6 +19,7 @@ import { Button } from '../../components/Button';
 import { Field } from '../../components/Field';
 import { describeProblem, problemCode, register } from '../../services/auth';
 
+import { AuthScreen } from './AuthScreen';
 import styles from './auth.module.css';
 
 interface Rule {
@@ -65,26 +66,30 @@ export function RegisterPage(): JSX.Element {
     // Deliberately the same confirmation whether or not the address was already
     // registered — the server says nothing either way, and neither does this.
     return (
-      <main className={styles.screen}>
-        <div className={styles.card}>
-          <h1 className={styles.title}>Check your inbox</h1>
-          <p className={styles.lede}>
+      <AuthScreen
+        title="Check your inbox"
+        lede={
+          <>
             If that address is eligible, we have sent a confirmation link to <b>{email}</b>. The
             link works once and expires in 24 hours.
-          </p>
-          <div className={styles.footer}>
-            <Link to="/sign-in">Back to sign in</Link>
-          </div>
-        </div>
-      </main>
+          </>
+        }
+        footer={<Link to="/sign-in">Back to sign in</Link>}
+      />
     );
   }
 
   return (
-    <main className={styles.screen}>
-      <div className={styles.card}>
-        <h1 className={styles.title}>Create an account</h1>
-        <form className={styles.form} onSubmit={(e) => void onSubmit(e)} noValidate>
+    <AuthScreen
+      title="Create an account"
+      lede="You will get a confirmation link by email. It works once and expires in 24 hours."
+      footer={
+        <span>
+          Already have an account? <Link to="/sign-in">Sign in</Link>
+        </span>
+      }
+    >
+      <form className={styles.form} onSubmit={(e) => void onSubmit(e)} noValidate>
           <Field
             id="email"
             label="Email address"
@@ -134,13 +139,6 @@ export function RegisterPage(): JSX.Element {
             {busy ? 'Creating account…' : 'Create account'}
           </Button>
         </form>
-
-        <div className={styles.footer}>
-          <span>
-            Already have an account? <Link to="/sign-in">Sign in</Link>
-          </span>
-        </div>
-      </div>
-    </main>
+    </AuthScreen>
   );
 }

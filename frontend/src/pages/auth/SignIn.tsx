@@ -18,6 +18,7 @@ import { Button } from '../../components/Button';
 import { Field } from '../../components/Field';
 import { describeProblem, problemCode, resendConfirmation, useAuth } from '../../services/auth';
 
+import { AuthScreen } from './AuthScreen';
 import styles from './auth.module.css';
 
 function useCountdown(seconds: number | null): number {
@@ -78,10 +79,18 @@ export function SignInPage(): JSX.Element {
   const locked = waitFor > 0;
 
   return (
-    <main className={styles.screen}>
-      <div className={styles.card}>
-        <h1 className={styles.title}>Sign in</h1>
-        <form className={styles.form} onSubmit={(e) => void onSubmit(e)} noValidate>
+    <AuthScreen
+      title="Sign in"
+      footer={
+        <>
+          <Link to="/reset-password">Forgot your password?</Link>
+          <span>
+            No account yet? <Link to="/register">Create one</Link>
+          </span>
+        </>
+      }
+    >
+      <form className={styles.form} onSubmit={(e) => void onSubmit(e)} noValidate>
           <Field
             id="email"
             label="Email address"
@@ -139,14 +148,6 @@ export function SignInPage(): JSX.Element {
             {busy ? 'Signing in…' : 'Sign in'}
           </Button>
         </form>
-
-        <div className={styles.footer}>
-          <Link to="/reset-password">Forgot your password?</Link>
-          <span>
-            No account yet? <Link to="/register">Create one</Link>
-          </span>
-        </div>
-      </div>
-    </main>
+    </AuthScreen>
   );
 }

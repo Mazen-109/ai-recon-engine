@@ -33,16 +33,30 @@
   gap: var(--space-6);
 }
 
+/* Separated from the heading by a rule: identity above, task below. */
+.brand {
+  padding-bottom: var(--space-5);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.headings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
 .title {
   margin: 0;
   font-size: var(--size-2xl);
   font-weight: var(--weight-semibold);
+  letter-spacing: -0.015em;
   line-height: var(--leading-tight);
 }
 
 .lede {
   color: var(--text-secondary);
   font-size: var(--size-sm);
+  line-height: var(--leading-relaxed);
 }
 
 .form {

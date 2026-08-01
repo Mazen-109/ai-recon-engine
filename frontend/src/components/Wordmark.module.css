@@ -1,0 +1,36 @@
+.wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  user-select: none;
+}
+
+/*
+ * A small mineral block, cut at one corner. Geometric and quiet — it reads as a mark
+ * rather than an icon, and it carries no metaphor to be wrong about.
+ */
+.mark {
+  display: block;
+  border-radius: var(--radius-sm);
+  background-color: var(--action-primary);
+  clip-path: polygon(0 0, 100% 0, 100% 62%, 62% 100%, 0 100%);
+  inline-size: var(--space-5);
+  block-size: var(--space-5);
+}
+
+.name {
+  color: var(--text-primary);
+  font-size: var(--size-lg);
+  font-weight: var(--weight-semibold);
+  letter-spacing: -0.01em;
+}
+
+/*
+ * The second half is lighter, not a different hue. Two colours in a wordmark start an
+ * argument with whatever the page is already doing; weight separates the words without
+ * spending a colour on it.
+ */
+.nameAccent {
+  color: var(--text-secondary);
+  font-weight: var(--weight-regular);
+}
