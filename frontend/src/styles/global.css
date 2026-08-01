@@ -1,0 +1,160 @@
+/*
+ * T005 — base element styles.
+ *
+ * Deliberately small. This file styles *elements*, not components: a component that needs
+ * a look gets a CSS Module, so its styles travel with it and cannot leak. Everything here
+ * references tokens; there are no literal colours below this comment, which is the rule
+ * `contracts/design-tokens.md` makes greppable.
+ *
+ * The reset is minimal rather than a vendored normalize. The application renders in
+ * evergreen browsers only, and most of what a full reset corrects is either irrelevant
+ * here or actively unwanted — user-agent defaults for form controls carry accessibility
+ * behaviour that is easy to destroy and expensive to rebuild.
+ */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  /* Not `scroll-behavior: smooth` unconditionally — see the reduced-motion block. */
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background-color: var(--surface-base);
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  font-size: var(--size-md);
+  font-weight: var(--weight-regular);
+  line-height: var(--leading-normal);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ---------------------------------------------------------------- headings */
+
+h1,
+h2,
+h3,
+h4 {
+  margin: 0;
+  color: var(--text-primary);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-tight);
+}
+
+h1 {
+  font-size: var(--size-2xl);
+}
+
+h2 {
+  font-size: var(--size-xl);
+}
+
+h3 {
+  font-size: var(--size-lg);
+}
+
+h4 {
+  font-size: var(--size-md);
+}
+
+p {
+  margin: 0;
+}
+
+/* ---------------------------------------------------------------- links */
+
+a {
+  color: var(--action-primary);
+  text-decoration: underline;
+  /* Underline is kept, not removed. Colour alone is not a link affordance — the same
+     rule that governs status pills governs links (FR-005). */
+  text-underline-offset: 0.15em;
+}
+
+a:hover {
+  color: var(--action-primary-hover);
+}
+
+a:active {
+  color: var(--action-primary-active);
+}
+
+/* ---------------------------------------------------------------- form elements */
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+/* ---------------------------------------------------------------- focus */
+
+/*
+ * The universal focus ring. `:focus-visible` rather than `:focus` so a mouse user does not
+ * see a ring on click while a keyboard user always does.
+ *
+ * There is no `outline: none` anywhere in this codebase without a replacement in the same
+ * rule, and this is the one place the ring is defined, so removing it is a visible edit
+ * rather than an accident inherited from a reset.
+ */
+:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+/* ---------------------------------------------------------------- technical values */
+
+code,
+kbd,
+samp,
+pre {
+  color: var(--text-technical);
+  font-family: var(--font-mono);
+  font-size: 0.9375em;
+}
+
+/* ---------------------------------------------------------------- app shell */
+
+/*
+ * `App.tsx` renders this while the session is being restored. It is a real page state,
+ * not a spinner overlay: it owns the viewport until the auth check resolves, so it is
+ * centred rather than pinned to the top-left where it would read as a broken render.
+ */
+.app-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  padding: var(--space-6);
+  color: var(--text-secondary);
+  font-size: var(--size-sm);
+}
+
+/* ---------------------------------------------------------------- reduced motion */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

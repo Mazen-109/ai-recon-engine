@@ -1,0 +1,261 @@
+/*
+ * T003 — the design token layer for Spec 002.
+ *
+ * This file is a published contract. `contracts/design-tokens.md` fixes the names and
+ * roles; this file fixes the values. Adding a token is compatible. Renaming or removing
+ * one breaks every screen that references it and follows the constitution's deprecation
+ * discipline — the fact that this contract is CSS rather than JSON does not lower the bar.
+ *
+ * ## Two copies, deliberately
+ *
+ * `specs/002-ui-design-foundation/design/tokens.css` and `frontend/src/styles/tokens.css`
+ * are byte-identical, and `frontend/tests/contrast.test.ts` fails if they ever diverge.
+ * The prototype must be reviewable as static files with no server (research.md R5) while
+ * the application imports the same values through Vite. Copying is the only mechanism that
+ * satisfies both without a build step, so the drift is guarded by a test instead of a habit.
+ *
+ * ## Light and dark are peers
+ *
+ * Dark values are chosen, not computed by inverting lightness. An inverted palette produces
+ * the muddy, over-saturated dark mode that reads as an afterthought. Every colour token is
+ * declared in both appearances; a token defined in only one is a test failure by name.
+ *
+ * ## Contrast
+ *
+ * Every pair below clears its WCAG 2.1 floor with margin — 4.5:1 for text (including
+ * `--text-muted`, which is *not* exempt), 4.5:1 for `--text-inverse` on an action fill,
+ * and 3:1 for UI boundaries. The ratios are computed from this file by `contrast.test.ts`,
+ * not asserted in a comment, because a comment cannot fail.
+ *
+ * `--border-subtle` is the one deliberate exception, at ~2.1–2.8:1. Its role is a divider
+ * between rows that are *also* separated by spacing, never a sole boundary, which is the
+ * conditional the contract states ("3:1 where it is the only boundary"). Forcing it to 3:1
+ * would make it visually identical to `--border-default` and collapse two distinct roles
+ * into one. If you need a boundary that carries meaning on its own, use `--border-default`.
+ */
+
+:root {
+  /* ---- Space: 4px base scale. A missing step means amending the scale, not bypassing it. ---- */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 28px;
+  --space-8: 32px;
+  --space-9: 36px;
+  --space-10: 40px;
+  --space-11: 44px;
+  --space-12: 48px;
+
+  /* ---- Radius ---- */
+  --radius-sm: 3px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --radius-full: 9999px;
+
+  /* ---- Typography ---- */
+  --font-ui: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue',
+    Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono',
+    monospace;
+
+  --size-xs: 0.75rem;
+  --size-sm: 0.875rem;
+  --size-md: 1rem;
+  --size-lg: 1.125rem;
+  --size-xl: 1.375rem;
+  --size-2xl: 1.75rem;
+  --size-3xl: 2.25rem;
+
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+
+  --leading-tight: 1.25;
+  --leading-normal: 1.5;
+  --leading-relaxed: 1.7;
+
+  /* ---- Motion. Paired with prefers-reduced-motion in global.css. ---- */
+  --duration-fast: 120ms;
+  --duration-base: 200ms;
+  --easing-standard: cubic-bezier(0.2, 0, 0.2, 1);
+
+  /* ==== LIGHT APPEARANCE ==== */
+
+  --surface-base: #f5f7f9;
+  --surface-raised: #ffffff;
+  --surface-sunken: #e8ecf0;
+  --surface-overlay: #ffffff;
+  --surface-scrim: rgba(15, 22, 32, 0.55);
+
+  --text-primary: #16212c;
+  --text-secondary: #48545f;
+  --text-muted: #59636e;
+  --text-inverse: #ffffff;
+  --text-technical: #1d2a36;
+
+  --border-subtle: #9aa4ae;
+  --border-default: #7b8691;
+  --border-strong: #5a6570;
+  --border-focus: #1b6ca8;
+
+  --action-primary: #9c4620;
+  --action-primary-hover: #853b1b;
+  --action-primary-active: #6e3116;
+  --action-secondary: #e7ebef;
+  --action-secondary-hover: #d8dee4;
+  --action-secondary-active: #c9d1d9;
+  --action-destructive: #992a22;
+  --action-destructive-hover: #82231c;
+  --action-destructive-active: #6b1c17;
+  --action-disabled: #dfe4e9;
+
+  --status-verified: #1e6b5e;
+  --status-pending: #7a5a12;
+  --status-warning: #8a5a0b;
+  --status-danger: #992a22;
+  --status-neutral: #59636e;
+  --status-unavailable: #615c6b;
+
+  /* Elevation. In light appearance shadow does the work. */
+  --shadow-sm: 0 1px 2px rgba(15, 22, 32, 0.08);
+  --shadow-md: 0 2px 6px rgba(15, 22, 32, 0.1), 0 1px 2px rgba(15, 22, 32, 0.06);
+  --shadow-lg: 0 8px 24px rgba(15, 22, 32, 0.14), 0 2px 6px rgba(15, 22, 32, 0.08);
+}
+
+/*
+ * Dark by system preference, unless the user explicitly chose light.
+ * `:not([data-appearance='light'])` is what makes an explicit light choice win on a
+ * dark-mode machine — the direction that is usually missed.
+ */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-appearance='light']) {
+    --surface-base: #0f1620;
+    --surface-raised: #182230;
+    --surface-sunken: #0a1018;
+    --surface-overlay: #1d2836;
+    --surface-scrim: rgba(4, 8, 13, 0.65);
+
+    --text-primary: #e8edf2;
+    --text-secondary: #b3bec9;
+    --text-muted: #9aa6b2;
+    --text-inverse: #0f1620;
+    --text-technical: #dce4ec;
+
+    --border-subtle: #5c6875;
+    --border-default: #6f7c8a;
+    --border-strong: #8d9aa8;
+    --border-focus: #5fa9dc;
+
+    --action-primary: #d97847;
+    --action-primary-hover: #e28a5e;
+    --action-primary-active: #c56737;
+    --action-secondary: #26323f;
+    --action-secondary-hover: #2f3d4c;
+    --action-secondary-active: #1e2833;
+    --action-destructive: #d9584c;
+    --action-destructive-hover: #e26e63;
+    --action-destructive-active: #c4463b;
+    --action-disabled: #232e3b;
+
+    --status-verified: #4fbfa8;
+    --status-pending: #d0a63c;
+    --status-warning: #e0a050;
+    --status-danger: #e8756a;
+    --status-neutral: #9aa6b2;
+    --status-unavailable: #a79cc0;
+
+    /* Elevation is carried by surface value here; shadow only deepens the edge.
+       Shadows alone are near-invisible on dark backgrounds, which is how dark
+       themes end up flat. */
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+    --shadow-md: 0 2px 6px rgba(0, 0, 0, 0.5), 0 1px 2px rgba(0, 0, 0, 0.4);
+    --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.6), 0 2px 6px rgba(0, 0, 0, 0.45);
+  }
+}
+
+/* An explicit dark choice wins over a light system preference. */
+:root[data-appearance='dark'] {
+  --surface-base: #0f1620;
+  --surface-raised: #182230;
+  --surface-sunken: #0a1018;
+  --surface-overlay: #1d2836;
+  --surface-scrim: rgba(4, 8, 13, 0.65);
+
+  --text-primary: #e8edf2;
+  --text-secondary: #b3bec9;
+  --text-muted: #9aa6b2;
+  --text-inverse: #0f1620;
+  --text-technical: #dce4ec;
+
+  --border-subtle: #5c6875;
+  --border-default: #6f7c8a;
+  --border-strong: #8d9aa8;
+  --border-focus: #5fa9dc;
+
+  --action-primary: #d97847;
+  --action-primary-hover: #e28a5e;
+  --action-primary-active: #c56737;
+  --action-secondary: #26323f;
+  --action-secondary-hover: #2f3d4c;
+  --action-secondary-active: #1e2833;
+  --action-destructive: #d9584c;
+  --action-destructive-hover: #e26e63;
+  --action-destructive-active: #c4463b;
+  --action-disabled: #232e3b;
+
+  --status-verified: #4fbfa8;
+  --status-pending: #d0a63c;
+  --status-warning: #e0a050;
+  --status-danger: #e8756a;
+  --status-neutral: #9aa6b2;
+  --status-unavailable: #a79cc0;
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 2px 6px rgba(0, 0, 0, 0.5), 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.6), 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+
+/* An explicit light choice wins over a dark system preference. */
+:root[data-appearance='light'] {
+  --surface-base: #f5f7f9;
+  --surface-raised: #ffffff;
+  --surface-sunken: #e8ecf0;
+  --surface-overlay: #ffffff;
+  --surface-scrim: rgba(15, 22, 32, 0.55);
+
+  --text-primary: #16212c;
+  --text-secondary: #48545f;
+  --text-muted: #59636e;
+  --text-inverse: #ffffff;
+  --text-technical: #1d2a36;
+
+  --border-subtle: #9aa4ae;
+  --border-default: #7b8691;
+  --border-strong: #5a6570;
+  --border-focus: #1b6ca8;
+
+  --action-primary: #9c4620;
+  --action-primary-hover: #853b1b;
+  --action-primary-active: #6e3116;
+  --action-secondary: #e7ebef;
+  --action-secondary-hover: #d8dee4;
+  --action-secondary-active: #c9d1d9;
+  --action-destructive: #992a22;
+  --action-destructive-hover: #82231c;
+  --action-destructive-active: #6b1c17;
+  --action-disabled: #dfe4e9;
+
+  --status-verified: #1e6b5e;
+  --status-pending: #7a5a12;
+  --status-warning: #8a5a0b;
+  --status-danger: #992a22;
+  --status-neutral: #59636e;
+  --status-unavailable: #615c6b;
+
+  --shadow-sm: 0 1px 2px rgba(15, 22, 32, 0.08);
+  --shadow-md: 0 2px 6px rgba(15, 22, 32, 0.1), 0 1px 2px rgba(15, 22, 32, 0.06);
+  --shadow-lg: 0 8px 24px rgba(15, 22, 32, 0.14), 0 2px 6px rgba(15, 22, 32, 0.08);
+}
