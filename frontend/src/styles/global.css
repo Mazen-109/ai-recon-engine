@@ -1,0 +1,277 @@
+/**
+ * T006 — global styles: the reset, the type faces, and the rules that hold everywhere.
+ *
+ * Everything here references `tokens.css` and never a literal colour;
+ * `frontend/scripts/check-direction.mjs` enforces that over this file too, since the
+ * token layer is the only sanctioned home for a colour value.
+ *
+ * Loaded after `tokens.css` — see `src/main.tsx`. The order matters: these rules consume
+ * custom properties that file declares.
+ */
+
+/* ------------------------------------------------------------------
+ * The type faces.
+ *
+ * One variable file serves both registers through Recursive's MONO axis (0 = sans,
+ * 1 = mono). `handoff-note.md` records why the other three axes were pinned out.
+ *
+ * `font-display: swap` is a binding obligation from design-brief.md §7, paired with the
+ * requirement that the design must degrade to a system monospace **without collapsing**.
+ * The metric-override faces below are how that obligation is met rather than asserted:
+ * measured from the shipped file with fontTools —
+ *
+ *   unitsPerEm 1000 · hhea ascent 950 · descent -250 · lineGap 0 · advance('0') 600
+ *
+ * so Recursive's line box is 0.95em above the baseline and 0.25em below, and its mono
+ * advance is 0.6em. Each fallback face restates those metrics in its own units, which is
+ * what keeps a failed font load from reflowing the page.
+ *
+ * `size-adjust` matches the **advance width**, not the x-height, and that is the
+ * deliberate trade: this product's columns are domains, hashes and addresses, so keeping
+ * tabular alignment is worth a fallback that renders very slightly large.
+ *
+ * Order is load-bearing. Where two faces of one family match equally the last declared
+ * wins, and the UA falls back to an earlier one when a `local()` source is absent — so
+ * the Consolas face, which needs the largest correction, is declared last.
+ * ------------------------------------------------------------------ */
+
+@font-face {
+  font-family: 'Recursive';
+  src: url('/fonts/recursive-mono-sans.woff2') format('woff2');
+  font-weight: 300 1000;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* macOS and Linux: advance 1233/2048 = 0.60205em, already within half a percent. */
+@font-face {
+  font-family: 'Recursive Fallback';
+  src: local('Menlo'), local('DejaVu Sans Mono'), local('Liberation Mono'),
+    local('Courier New');
+  size-adjust: 99.66%;
+  ascent-override: 95.32%;
+  descent-override: 25.09%;
+  line-gap-override: 0%;
+}
+
+/* Windows: Consolas' advance is 1126/2048 = 0.5498em, nine percent narrow. */
+@font-face {
+  font-family: 'Recursive Fallback';
+  src: local('Consolas');
+  size-adjust: 109.13%;
+  ascent-override: 87.05%;
+  descent-override: 22.91%;
+  line-gap-override: 0%;
+}
+
+/* ------------------------------------------------------------------
+ * Reset — minimal on purpose.
+ *
+ * Deliberately absent: a global list reset. Removing `list-style` strips list semantics
+ * in Safari/VoiceOver, and the password-rules lists on the register and reset screens are
+ * exactly the markup that would lose them.
+ * ------------------------------------------------------------------ */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body,
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+p,
+figure,
+blockquote,
+dl,
+dd {
+  margin: 0;
+}
+
+img,
+svg,
+video,
+canvas {
+  display: block;
+  max-width: 100%;
+}
+
+/* Form controls do not inherit type from the document by default, and this product sets
+ * its own face on `body`. Without this the one place a technical value is *typed* would
+ * render in a different face from everywhere it is displayed. */
+input,
+button,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+/* ------------------------------------------------------------------
+ * Appearance plumbing.
+ *
+ * `color-scheme` is what makes the user agent's own surfaces — scrollbars, native form
+ * control chrome, the canvas behind an overscroll — follow the chosen appearance. Without
+ * it a dark workspace keeps a white scrollbar, which is the detail that makes a themed
+ * app look painted rather than designed. The attribute overrides mirror `tokens.css`
+ * exactly, including the `system` case falling through to `light dark`.
+ * ------------------------------------------------------------------ */
+
+:root {
+  color-scheme: light dark;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+:root[data-appearance='light'] {
+  color-scheme: light;
+}
+
+:root[data-appearance='dark'] {
+  color-scheme: dark;
+}
+
+/* ------------------------------------------------------------------
+ * Base elements.
+ * ------------------------------------------------------------------ */
+
+body {
+  min-height: 100vh;
+  background-color: var(--surface-base);
+  color: var(--text-primary);
+
+  /* Mono is the product default, not the exception: the direction promotes the
+   * monospace from label face to display face, and technical values are what this
+   * interface is mostly made of. */
+  font-family: var(--font-mono);
+  font-variation-settings: var(--font-axis-mono);
+  font-size: var(--size-md);
+  font-weight: var(--weight-regular);
+  line-height: var(--leading-normal);
+
+  /* Tabular figures keep a column of timestamps and counts aligned even in the sans
+   * register and even in the fallback face. */
+  font-variant-numeric: tabular-nums;
+
+  -webkit-font-smoothing: antialiased;
+}
+
+/* The sans register, for long-form prose. One hook rather than a second family token
+ * used on its own: a family without its axis renders the wrong register, so the two
+ * always travel together. */
+[data-register='sans'] {
+  font-family: var(--font-ui);
+  font-variation-settings: var(--font-axis-sans);
+}
+
+/* Headings carry no intrinsic size. Hierarchy in this direction comes from scale, weight
+ * and tracking chosen per pattern, so a component decides — an `h2` is a document
+ * structure claim, not a type size. */
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-size: inherit;
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-tight);
+}
+
+/* Links are underlined and **not** accent-coloured. The accent carries the primary
+ * intentional action and the active state and nothing else (design-brief.md §3); an
+ * accent-coloured link would spend it on navigation. The underline is the affordance,
+ * which also means the link survives greyscale. */
+a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--border-subtle);
+  text-decoration-thickness: var(--rule-hairline);
+  text-underline-offset: 0.25em;
+  transition: text-decoration-color var(--motion-fast) ease-out;
+}
+
+a:hover {
+  text-decoration-color: currentColor;
+}
+
+hr {
+  border: 0;
+  border-top: var(--rule-hairline) solid var(--border-subtle);
+  margin: 0;
+}
+
+::selection {
+  background-color: var(--action-primary);
+  color: var(--text-inverse);
+}
+
+/* ------------------------------------------------------------------
+ * Focus.
+ *
+ * Defined once, in the accent, for every focusable element — never inherited from the
+ * user agent, whose default ring routinely vanishes against a styled background.
+ *
+ * The offset is not cosmetic. `--border-focus` is asserted at 3:1 against the *surfaces*,
+ * and the offset is what guarantees the surface is what the ring sits against on both
+ * sides: pulled tight against a filled button the ring's inner edge would meet the
+ * button's own fill, which is a pair nothing measured.
+ *
+ * There is no `outline: none` anywhere in this codebase, and `check-direction` is not
+ * what enforces that — `a11y.test.tsx` asserts a visible focus style per pattern.
+ * ------------------------------------------------------------------ */
+
+:focus-visible {
+  outline: var(--rule-medium) solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+/* ------------------------------------------------------------------
+ * The pre-route loading state.
+ *
+ * `App.tsx` holds the routes back until the session restore settles, so this is the first
+ * thing a returning user sees on every reload. It reserves the full viewport so the shell
+ * does not jump when the routes arrive.
+ * ------------------------------------------------------------------ */
+
+.app-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  padding: var(--space-6);
+
+  color: var(--text-secondary);
+  font-size: var(--size-xs);
+  font-weight: var(--weight-label);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+
+/* ------------------------------------------------------------------
+ * Reduced motion.
+ *
+ * The direction has exactly one orchestrated behaviour — the density axis recomposing the
+ * field — and everything else is a state change under 200ms. Under `reduce` all of it
+ * collapses to effectively instant rather than merely slower, and the axis snaps between
+ * its named steps instead of interpolating.
+ *
+ * `1ms` rather than `0s` on purpose: a zero duration never fires `transitionend`, and a
+ * listener waiting on one would hang.
+ * ------------------------------------------------------------------ */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
+}

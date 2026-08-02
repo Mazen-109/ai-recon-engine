@@ -68,6 +68,33 @@ Both are binding (design-brief.md §7, research.md R6):
    to load, layout must not shift and no state, status, or hierarchy level may become
    indistinguishable from another. Quickstart scenario 9 tests exactly this by blocking `/fonts/*`.
 
+#### Metrics, measured at T006
+
+Read from the shipped file with `fontTools`, so the fallback overrides in
+`frontend/src/styles/global.css` are derived rather than guessed:
+
+| Metric | Value |
+|---|---|
+| `unitsPerEm` | 1000 |
+| hhea ascent · descent · lineGap | 950 · −250 · 0 |
+| xHeight · capHeight | 526 · 700 |
+| advance of `0` | 600 (0.6em) |
+| Axes surviving the T004 instancing | `MONO` 0–1, `wght` 300–1000 |
+
+Two `@font-face` fallback faces restate those metrics in the fallback's own units. `size-adjust`
+matches the **advance width**, not the x-height, which is a deliberate trade: this product's columns
+are domains, hashes and addresses, so keeping tabular alignment is worth a fallback that renders
+very slightly large.
+
+| Fallback | Advance | `size-adjust` | `ascent-override` · `descent-override` |
+|---|---|---|---|
+| Menlo · DejaVu Sans Mono · Liberation Mono · Courier New | 1233/2048 = 0.60205em | 99.66% | 95.32% · 25.09% |
+| Consolas (the Windows default, nine percent narrow) | 1126/2048 = 0.5498em | 109.13% | 87.05% · 22.91% |
+
+Declaration order is load-bearing: where two faces of one family match equally the last wins, and
+the UA falls back to an earlier one when a `local()` source is absent — so the Consolas face, which
+needs the largest correction, is declared last.
+
 ---
 
 ## Decisions taken, and by whom

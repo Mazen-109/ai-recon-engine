@@ -9,7 +9,7 @@ records *what happened and what we learned* — especially decisions that were r
 assumptions that turned out wrong, and bugs that only surfaced under real infrastructure.
 Those are the things a task list cannot carry and the next person most needs.
 
-**Last updated**: 2026-07-31 · **Spec**: 001 Project Foundation
+**Last updated**: 2026-08-03 · **Spec**: 002 UI Design Foundation (Phase 2 in progress)
 
 ---
 
@@ -55,7 +55,7 @@ developer machine. The distinction was not available before 2026-07-31; see
 | Check | Result | Verified by |
 |---|---|---|
 | Backend tests | **603 collected, 0 failed** (was 567) | local ⚠️ |
-| Frontend tests | **194 passed** in 15 files (was 160/14) | local ⚠️ |
+| Frontend tests | **333 passed** in 16 files — Spec 001's 194 unchanged, plus Spec 002's 139-assertion contrast gate | local ⚠️ |
 | `ruff check` / `ruff format --check` | clean — 131 files | local ⚠️ |
 | `mypy --strict` | clean (56 source files) | local ⚠️ |
 | `eslint` / `tsc` | clean (0 errors, 8 pre-existing warnings) | local ⚠️ |
@@ -1221,6 +1221,137 @@ app-first: nine duplicate static screens dropped, the running app is the artifac
 Phase A of the new plan reverts the previous execution's 18-file frontend footprint to `258a6a1`
 and **re-measures** the baseline. The 194-test reference in the section above is superseded; Spec
 001's remediation is older than that commit and is untouched.
+
+---
+
+## Spec 002 (redo) Phase 2 — the token layer, and two gates verified by breaking them
+
+2026-08-03, T005–T010. The specimen direction's vocabulary, and the two mechanical checks
+that exist because the first execution had no gate capable of noticing it had gone wrong.
+Frontend **194 → 333 tests** (16 files), coverage held at **94.47%**, lint and typecheck
+clean, production build green. No backend file touched.
+
+### `--border-subtle`'s exemption is gone, and that is a direction change not a fix
+
+The first execution shipped `--border-subtle` at 2.1–2.8:1 under a documented exemption:
+its role was a divider between rows *already separated by spacing*, so it was never the
+sole boundary, and forcing it to 3:1 would have made it identical to `--border-default`.
+That reasoning was correct for that direction.
+
+It is wrong for this one. The specimen is **flat, ruled, butted** — panels meet edge to
+edge and a hairline *is* the boundary, which is precisely the condition
+`contracts/design-tokens.md` attaches the 3:1 floor to. So the exemption is not carried
+forward and every border token is measured at the full floor, in both appearances, against
+all three surfaces it is drawn on.
+
+Worth naming because it is the same token and the same contract clause producing opposite
+answers: **the exemption was never about the colour, it was about the layout around it.**
+A visual direction can change what a contrast requirement demands without changing a word
+of the requirement.
+
+### The contrast gate was verified by mutation, not by watching it pass
+
+139 computed assertions over 30 colour tokens. The gate was checked by breaking it three
+ways and confirming each failure names the thing that broke:
+
+| Mutation | What it reported |
+|---|---|
+| `--text-muted` degraded in dark | six failures naming the token, both hex values, the measured ratio (1.76:1) and the floor it missed |
+| `--status-warning` deleted from both dark blocks | `declared for light but not dark: --status-warning`, plus every pair that consumed it |
+| One of the two dark blocks edited alone | `dark blocks disagree — edit both or neither: --action-primary: #7d63ff vs #6247e8` |
+
+A contrast test that cannot fail is worse than none, because it gets trusted — the same
+false-assurance failure mode FR-023 exists to prevent on the dashboard.
+
+**Three things about how it reads the file** cost more than expected and are worth
+recording, because each would have produced a *passing* test that measured nothing:
+
+- `import … from '…tokens.css?raw'` is the idiomatic way to read a stylesheet in a Vite
+  project and returns **an empty string** under vitest, which runs with `css: false`. It
+  does not throw. It would have parsed zero tokens and passed every assertion.
+- `new URL('../src/styles/tokens.css', import.meta.url)` resolves against the **document**
+  base under the jsdom environment, yielding `http://localhost:3000/src/styles/tokens.css`
+  — jsdom replaces the global `URL`. The path is built with `node:path` instead.
+- Node then rejects a jsdom `URL` object outright: *"The URL must be of scheme file"*.
+
+The `found both palettes and a plausible number of colour tokens` test exists for exactly
+the first of those. It is the same guard as `test_metrics_emission.py`'s "assert at least
+nine constants parsed": **a parser that silently returns nothing makes every case below it
+vacuously green**, and this project has now been bitten by that shape three times.
+
+### The dark palette is written twice, on purpose
+
+Vanilla CSS cannot share one declaration list between a media query and an attribute
+selector, and the appearance contract needs an explicit choice to beat the OS preference
+in **both** directions — a user picking light on a dark-mode machine is the half that is
+usually wrong. So the dark values appear in both blocks and the test asserts they are
+identical.
+
+`light-dark()` would have collapsed the duplication into one declaration per token and is
+Baseline-available. It was rejected here for a process reason rather than a technical one:
+T005 names the three-selector structure explicitly, and quietly substituting a different
+mechanism for a written instruction is how a plan stops describing what shipped. The
+duplication is guarded by a test; that is a smaller cost than an unrecorded deviation.
+
+### `check-direction` — and why the grep bans things a grep barely catches
+
+`frontend/scripts/check-direction.mjs`, wired into `npm run lint`, so **it runs in CI
+without a workflow edit**. Seven rules over every stylesheet under `src/`: no corner
+rounding (only the pill token), no `box-shadow` *or* `text-shadow`, no gradient, no
+backdrop-filter or blur, no literal colour outside `tokens.css`, no `blink`/`steps()`, no
+prompt glyphs or ASCII box drawing in `content:`.
+
+It was mutation-checked the same way — all seven fire, with true line numbers, while a
+commented-out `border-radius` and a legitimate `var(--radius-full)` correctly do not.
+
+`text-shadow` is an addition to R12's list, on the grounds that CRT glow is a text-shadow
+and the no-elevation and no-terminal rules were otherwise both missing it.
+
+The script refuses to report success on fewer than two stylesheets. `tokens.css` and
+`global.css` always exist, so an empty result means the directory walk broke — the third
+instance of the same guard in this entry, and it is beginning to look like a house rule
+rather than a precaution.
+
+**What this script explicitly does not claim** is stated in its own header: a green exit
+is not approval. It prevents one observed regression — the direction reverting to the
+category default — and treating it as a quality verdict would repeat the original mistake
+wearing a new coat.
+
+### Type: one file, two registers, and a footgun
+
+Recursive's `MONO` axis (0 = sans, 1 = mono) is why one 81 KB file serves both registers,
+and CSS has **no way to pin a variation axis inside `@font-face`**. So a family token used
+without its axis token silently renders the wrong register. Rather than publish that trap,
+`global.css` sets the mono pair on the document — mono is the product default here, since
+the direction promotes it from label face to display face — and exposes the sans register
+through one `[data-register='sans']` hook. Two tokens added, `--font-axis-mono` and
+`--font-axis-sans`, recorded in the contract.
+
+The fallback faces are **derived, not guessed**: the shipped woff2 was read with
+`fontTools` (`unitsPerEm` 1000, ascent 950, descent −250, advance 0.6em) and each
+`local()` fallback restates those metrics in its own units. Consolas is nine percent narrow
+at 0.5498em and gets `size-adjust: 109.13%`; Menlo/DejaVu need 99.66%. `size-adjust`
+matches **advance width, not x-height** — deliberate, because this product's columns are
+domains and hashes and tabular alignment is worth a fallback that renders slightly large.
+
+### Two facts handed forward rather than resolved
+
+Both are written into T047's text so the task that owns them meets them as evidence rather
+than as a discovery:
+
+- `tokens.css` is **11,560 bytes as authored, 5,605 comment-free**. The 10 KB budget is
+  comfortably met by what ships and exceeded by the source. Which one the budget meant is a
+  judgement, and silently picking the flattering reading is how a budget stops meaning
+  anything.
+- `package.json`'s `scripts` changed; `dependencies` did not. The zero-dependency
+  constraint holds. T047's "package.json unchanged" wording does not.
+
+### Still open
+
+The **accent hue** (R11). Violet-indigo ships as the working value and blocks nothing; the
+choice is made at the Phase C gate on `/_styleguide`, against the real grounds at the real
+component scales with computed contrast beside each candidate — not from a hex value in a
+document, which is how the replaced palette was arrived at.
 
 ---
 

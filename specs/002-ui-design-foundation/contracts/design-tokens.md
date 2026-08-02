@@ -110,6 +110,26 @@ names the original scale did not have. These are **additions**; nothing above is
 `--size-display` is deliberately not `--size-4xl`. A numbered step invites a fifth and a sixth; a
 role name says what it is for, and there is exactly one per screen.
 
+### Added during T005/T006 — the variable axis, and motion
+
+Four tokens the earlier revision did not anticipate. Both pairs are **additions**, which this
+contract defines as compatible; nothing above is renamed.
+
+| Token | Role |
+|---|---|
+| `--font-axis-mono` · `--font-axis-sans` | The `font-variation-settings` value that selects the register on Recursive's `MONO` axis |
+| `--motion-fast` · `--motion-base` | State-change duration, and the ceiling the direction sets at 200ms |
+
+The axis tokens exist because one variable file serves both registers (see `handoff-note.md`), and
+CSS offers no way to pin an axis inside `@font-face`. **A family token used without its axis token
+renders the wrong register**, so the two always travel together — `--font-mono` with
+`--font-axis-mono`, `--font-ui` with `--font-axis-sans`. `global.css` sets the mono pair on the
+document and exposes the sans pair through a single `[data-register='sans']` hook rather than asking
+every call site to remember both halves.
+
+Motion is a token rather than a literal for the ordinary reason: `prefers-reduced-motion` and any
+later retune need one place to land, not ten component stylesheets.
+
 ## Rules
 
 *Added 2026-08-03.* Structure in this direction is carried by rule weight, not by containers, so

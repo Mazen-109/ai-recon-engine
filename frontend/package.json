@@ -10,7 +10,8 @@
     "test": "vitest",
     "test:coverage": "vitest run --coverage",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint .",
+    "lint": "eslint . && node scripts/check-direction.mjs",
+    "check:direction": "node scripts/check-direction.mjs",
     "format": "prettier --write .",
     "audit:ci": "node scripts/audit-ci.mjs"
   },

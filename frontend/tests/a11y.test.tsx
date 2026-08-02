@@ -17,23 +17,27 @@
  * ## On contrast
  *
  * The task text for T135 names contrast alongside keyboard navigation and
- * labels. It is **not asserted here, and cannot be**, for two independent
- * reasons that are worth writing down so nobody adds a fake passing test:
+ * labels. It is **not asserted here, and cannot be** — but the reason has
+ * narrowed, and the narrowing is the point (T009).
  *
- * * `frontend/src` ships **no stylesheet** — no `.css` file, no styled-components,
- *   no inline `style` props carrying colour. Every surface renders with the
- *   user-agent defaults. There is no authored colour pair to measure.
- * * jsdom implements no layout or paint, so `getComputedStyle` returns no
- *   resolved colours and axe's `color-contrast` rule short-circuits to
- *   "incomplete" rather than pass or fail. Running it here would produce a
- *   green tick that measured nothing — the same false-assurance failure mode
- *   FR-023 exists to prevent on the dashboard.
+ * This note used to give two reasons. The first was that `frontend/src` shipped
+ * **no stylesheet at all**, so there was no authored colour pair to measure.
+ * That stopped being true when Spec 002 landed `src/styles/tokens.css`.
+ *
+ * The second reason still holds and is the whole of it now: jsdom implements no
+ * layout or paint, so `getComputedStyle` returns no resolved colours and axe's
+ * `color-contrast` rule short-circuits to "incomplete" rather than pass or fail.
+ * Running it here would produce a green tick that measured nothing — the same
+ * false-assurance failure mode FR-023 exists to prevent on the dashboard.
  *
  * The rule is therefore disabled explicitly below rather than left to
  * short-circuit silently, and `contrastRuleIsUnmeasurable` asserts *why* it is
- * disabled, so the day a stylesheet lands the assumption is re-examined instead
- * of inherited. Contrast belongs to a browser-based check (Playwright,
- * Lighthouse) once there are colours to check.
+ * disabled rather than leaving it inherited.
+ *
+ * **Contrast is measured in `frontend/tests/contrast.test.ts`.** It parses the
+ * shipped token file and computes WCAG 2.1 ratios arithmetically, which needs no
+ * browser at all — the Playwright/Lighthouse plan this note used to carry turned
+ * out to be solving the wrong half of the problem.
  */
 
 import axe from 'axe-core';
@@ -424,12 +428,13 @@ describe('page structure', () => {
   });
 
   it('the contrast rule is unmeasurable in this environment, and that is asserted not assumed', async () => {
-    // If this ever stops being true — a stylesheet lands, or the suite moves to a
-    // real browser — this test fails and forces the contrast question to be
-    // reopened rather than silently left disabled. See the header note.
-    const authored = [...document.styleSheets].filter((s) => s.cssRules.length > 0);
-    expect(authored).toHaveLength(0);
-
+    // Narrowed by T009. This used to also assert that no authored stylesheet
+    // existed — the other half of why contrast was unmeasurable, and obsolete
+    // since `src/styles/tokens.css` shipped. What survives is the half that is
+    // about *this environment*: if the suite ever moves to a real browser, this
+    // test fails and forces the disabled rule to be reopened rather than
+    // inherited. The colours themselves are measured in `contrast.test.ts`.
+    //
     // axe probes a canvas while deciding whether text is an icon ligature, and
     // jsdom prints an unimplemented-getContext trace for it. Stubbed to keep the
     // suite's output readable — the stub is itself evidence for the claim this

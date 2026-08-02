@@ -5,7 +5,10 @@
     "module": "ESNext",
     "moduleResolution": "bundler",
     "jsx": "react-jsx",
-    "types": ["vitest/globals", "@testing-library/jest-dom", "node"],
+    // `vite/client` supplies the `*.css` and `*.module.css` module declarations, without
+    // which a side-effect stylesheet import is a missing module, and `import.meta.env`
+    // (which the dev-only styleguide route is mounted behind).
+    "types": ["vitest/globals", "@testing-library/jest-dom", "node", "vite/client"],
 
     "strict": true,
     "noUncheckedIndexedAccess": true,
