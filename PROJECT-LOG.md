@@ -1146,6 +1146,84 @@ now obsolete. The surviving half is what it pins now.
 
 ---
 
+## Spec 002 restarted — a design can satisfy every requirement and still be wrong
+
+2026-08-03. The work logged in the section above is being deleted and redone. It is worth
+recording precisely, because nothing in it was defective by the standards it was built to.
+
+### What actually failed
+
+The token layer met FR-004 exactly: deep ink/navy structure, warm clay action accent, muted teal
+verified state, restrained neutrals. Contrast was computed and passing in both appearances. No
+requirement was violated. And the result read as an unstyled application wearing a coat of paint
+— the product owner's description was "looks unfinished".
+
+The diagnosis is that **the direction was derived rather than chosen**. FR-004 named a palette,
+the implementation rendered that palette faithfully, and at no point did anyone make a design
+decision. A requirements document can say what to avoid; it cannot supply a point of view. The
+failure mode is specific and worth naming for later specs: *a phase whose acceptance criteria are
+all satisfiable by construction will be satisfied by construction, and will produce whatever the
+default is.*
+
+### How the replacement was chosen differently
+
+Through the impeccable new-work flow rather than from the spec text. Seven visual worlds were
+derived from the audience's own world — forensic chain-of-custody documentation, IETF plaintext
+standards, as-built survey drafting, Swiss timetable signage, aeronautical sectional charts,
+sky-survey plates, strip-chart recorder logs — ordered by resonance, spanning seven material
+families. A seeded roll (`f4b1f87e`) assigned candidate 7 so the pick could not just be the
+top-ranked one, and dealt catalog challengers against it. The product owner chose a challenger,
+the **interactive type specimen**, over the assignment.
+
+The fusion that makes it a system rather than a costume: a specimen exists to show every instance
+of a thing at every size and state so a professional can judge it, which is what an attack-surface
+inventory is — and *this product's specimen subject is technical values, not letterforms*. So the
+monospace becomes the display face and the glyph grid becomes the asset grid. Recorded in full,
+with its guardrails, in `specs/002-ui-design-foundation/design/design-brief.md`.
+
+`PRODUCT.md` was written at the repository root in the same pass — the durable product record
+(users, positioning, binding anti-patterns, the fact that zero scans have ever run) that the first
+attempt had no equivalent of.
+
+### Two research decisions reversed, and why that is not churn
+
+**R5, the handoff medium.** The original plan built nine static HTML screens under `design/` *and*
+the same nine in React. Its reasoning about the medium was right — a browser page beats images and
+prose. It was wrong about the *source*: a byte-equality test guarded the token file while nothing
+guarded the component layer, which is where a design actually lives. Replaced by a **dev-only
+styleguide route** built from the real components. Nothing can drift from itself.
+
+**R6, typography.** The original rejected a self-hosted face as "~100 KB for a difference most
+users cannot name". Correct answer, different question. Under the new direction the monospace *is*
+the display face, so a system stack would render the product's most prominent typographic element
+differently on every operating system — that is not an unnameable difference, it is the absence of
+an identity. Now Recursive Variable, self-hosted, one file for both registers, with the original
+objections addressed individually rather than waved off.
+
+### The lesson encoded as checks, not as prose
+
+The first execution's failure was invisible to every gate it had, so `research.md` R12 converts
+the new direction's non-negotiables into greps that run beside lint: no `border-radius`,
+`box-shadow`, gradient or glass in any component stylesheet; no literal colours outside the token
+layer; none of the banned terminal motifs. "Calm and precise" is unfalsifiable. "No rounded cards"
+is not.
+
+Explicitly *not* claimed: that a green check means the result is good. That is what the styleguide
+review gate and the SC-001 five-user review are for. Treating the checks as approval would repeat
+the original mistake wearing new clothes.
+
+### Scope changes
+
+FR-004 rewritten to the specimen world. FR-018 added — density as a second persisted client-only
+preference, sharing one mechanism with appearance and resolving entirely in CSS. The handoff is
+app-first: nine duplicate static screens dropped, the running app is the artifact.
+
+Phase A of the new plan reverts the previous execution's 18-file frontend footprint to `258a6a1`
+and **re-measures** the baseline. The 194-test reference in the section above is superseded; Spec
+001's remediation is older than that commit and is untouched.
+
+---
+
 ## Open items
 
 Carried deliberately. One of them — the npm advisories — now holds CI red, so it blocks the

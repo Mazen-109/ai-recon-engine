@@ -91,14 +91,54 @@ spacing is rejected in review; a missing step means amending the scale, not bypa
 
 ## Typography
 
-`--font-ui` (system stack) · `--font-mono` (technical values) · `--size-xs` … `--size-3xl` ·
-`--weight-regular` / `-medium` / `-semibold` · `--leading-tight` / `-normal` / `-relaxed`.
+`--font-ui` · `--font-mono` · `--size-xs` … `--size-3xl` · `--weight-regular` / `-medium` /
+`-semibold` · `--leading-tight` / `-normal` / `-relaxed`.
+
+### Added 2026-08-03 — the display register
+
+The confirmed direction promotes the monospace from label face to **display** face, which needs
+names the original scale did not have. These are **additions**; nothing above is renamed.
+
+| Token | Role |
+|---|---|
+| `--font-display` | The specimen register. Points at the mono family. |
+| `--size-display` · `--size-display-lg` | The monumental anchor — one per screen, not one per section |
+| `--tracking-label` | Positive tracking for the small uppercase label register |
+| `--tracking-display` | Negative tracking at display size, where the mono's default spacing reads loose |
+| `--weight-label` · `--weight-display` | Weight is a hierarchy carrier here, not decoration (FR-005) |
+
+`--size-display` is deliberately not `--size-4xl`. A numbered step invites a fifth and a sixth; a
+role name says what it is for, and there is exactly one per screen.
+
+## Rules
+
+*Added 2026-08-03.* Structure in this direction is carried by rule weight, not by containers, so
+rule width is a token rather than a literal.
+
+`--rule-hairline` (dividers, grid cells) · `--rule-medium` (panel edges) · `--rule-heavy` (the one
+datum rule that anchors a section).
+
+## Density
+
+*Added 2026-08-03 for FR-018.* These are re-pointed by `data-density` on the root, exactly as
+colour tokens are re-pointed by `data-appearance`.
+
+`--density-row-height` · `--density-pad-y` · `--density-pad-x` · `--density-label-size` ·
+`--density-gap`.
+
+Components reference these properties. **No component branches on density in JavaScript** — see
+R10. A density prop threaded through a table row is the implementation this contract exists to
+forbid.
 
 ## Elevation
 
-`--shadow-sm` · `--shadow-md` · `--shadow-lg`. In dark appearance, elevation is carried primarily by
-**surface value**, not shadow — shadows are near-invisible on dark backgrounds, and using them alone
-is how dark themes end up flat.
+`--shadow-sm` · `--shadow-md` · `--shadow-lg` are **retired to no-ops** by the 2026-08-03 direction,
+which has no elevation: panels butt against each other and are separated by rules. The names are
+kept rather than removed, because removing a token is the breaking direction of change and a later
+spec may reference them; they resolve to `none`. New work must not reach for them, and the
+mechanical check in R12 fails a `box-shadow` in any component stylesheet.
+
+In dark appearance, depth — where any is needed — is carried by **surface value**, never by shadow.
 
 ---
 
@@ -123,9 +163,14 @@ These rules are testable, and the tests are part of Phase B rather than a review
 | Rule | Enforced by |
 |---|---|
 | Every colour token defines both appearances | `contrast.test.ts` — fails naming any one-sided token |
-| Declared pairs meet 4.5:1 / 3:1 | `contrast.test.ts` — computed WCAG 2.1 ratios |
-| Prototype and app tokens are identical | Byte-equality assertion between `design/tokens.css` and `frontend/src/styles/tokens.css` |
-| No literal colours in component styles | Lint/grep over `*.module.css` for hex, `rgb(`, `hsl(` |
+| Declared pairs meet 4.5:1 / 3:1 | `contrast.test.ts` — computed WCAG 2.1 ratios, at the stricter floor where either density drops the pair below large-text size (R10) |
+| No literal colours in component styles | Grep over `*.module.css` for hex, `rgb(`, `hsl(`, `oklch(` |
+| No rounding, shadow, gradient, or glass | Grep over `*.module.css` — see R12 |
+| No terminal motifs | Grep for `blink`, `steps(`, decorative prompt glyphs — see R12 |
+
+**Removed 2026-08-03**: the byte-equality assertion between `design/tokens.css` and
+`frontend/src/styles/tokens.css`. R5 deleted the prototype copy, so the rule now guards nothing —
+and a test asserting two files match when only one exists is worse than no test, because it passes.
 
 ## Compatibility
 

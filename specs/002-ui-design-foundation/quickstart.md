@@ -1,9 +1,21 @@
-# Quickstart — Validating the UI Design Foundation
+# Quickstart — Reviewing and Validating the UI Design Foundation
 
-How to review the handoff and verify the implementation. Scenarios map to the spec's success
-criteria; each states what to run and what counts as a pass.
+**Rewritten 2026-08-03** for the app-first deliverable (research.md R5) and the specimen direction
+([design/design-brief.md](./design/design-brief.md)).
+
+There is no static prototype to open. The running application **is** the design, and the dev-only
+styleguide route is where the system is inspected as a system.
 
 ## Prerequisites
+
+```bash
+cd frontend && npm install     # no new packages — this should be a no-op
+```
+```bash
+cd frontend && npm run dev     # http://localhost:5173
+```
+
+The backend is only needed for the signed-in screens:
 
 ```bash
 docker compose up -d
@@ -14,102 +26,113 @@ cd backend && .venv/Scripts/python.exe -m alembic upgrade head
 ```bash
 cd backend && .venv/Scripts/python.exe -m uvicorn src.main:app --port 8000
 ```
-```bash
-cd frontend && npm run dev
-```
 
-> `make` is **not** installed on the Windows development machine — the `Makefile` targets will
-> fail. Use the commands above. See `PROJECT-LOG.md` for the full verified gate list.
+## Where things are
 
----
+| What | Where |
+|---|---|
+| Every pattern, every state, both appearances, both densities | `http://localhost:5173/_styleguide` |
+| The four design-only future blueprints | the same route, under its **Design-only** heading |
+| The nine current screens | the application itself |
+| The direction they are all judged against | [`design/design-brief.md`](./design/design-brief.md) |
 
-## Phase A — reviewing the design (no build required)
-
-The prototype is static files. Open it directly; no server, no bundler.
-
-```bash
-start specs/002-ui-design-foundation/design/index.html
-```
-
-### Scenario 1 — Identity and anti-patterns (SC-001, FR-001, FR-002)
-
-Open the contact sheet and read `visual-language.md`.
-
-**Pass**: reads as a professional security/SaaS workspace. **No** AI-assistant, chatbot, sparkle,
-robot, neon-hacker, terminal, or crypto-dashboard motif appears anywhere.
-
-> SC-001 asks for five intended users, ≥80% identifying a professional security workspace and none
-> saying "AI assistant". That is a real user test and cannot be self-certified — this scenario
-> confirms the design is *ready to put in front of them*.
-
-### Scenario 2 — Light and dark as peers (SC-003, FR-003)
-
-On any screen, toggle appearance.
-
-**Pass**: hierarchy, status meaning, and action prominence survive the switch. Destructive still
-reads destructive; verified still reads verified. Neither appearance looks like an automatic
-inversion of the other.
-
-### Scenario 3 — Responsive (FR-012, SC-003)
-
-Narrow the window through 1024px and 640px on the dashboard and projects screens.
-
-**Pass**: no horizontal **page** scrolling at any width ≥320px. Tables become stacked cards below
-the tablet breakpoint. Long domains and project names wrap or truncate visibly — never overflow.
-
-> A table scrolling horizontally *inside its own container* is fine. The page must not.
-
-### Scenario 4 — Empty vs unavailable (FR-011)
-
-Compare the dashboard's projects panel (empty) with its scans panel (unavailable).
-
-**Pass**: visibly different treatments. The unavailable panel shows **no zero and no count**, and
-says when the capability arrives. Nothing implies a scan ran.
-
-### Scenario 5 — Design-only blueprints are labelled (FR-009)
-
-Open `20-targets.html` through `23-reports.html`.
-
-**Pass**: each is labelled design-only **in the rendered page**, not just the filename. No
-vulnerability counts, CVE identifiers, severity totals, or scan results appear anywhere. The
-targets blueprint shows where authorization attestation and ownership verification will live.
+The styleguide route mounts only under `import.meta.env.DEV`. If it 404s in a production build,
+that is correct behaviour, not a defect.
 
 ---
 
-## Phase B — token layer and contrast
+## Definition of Done
+
+Every scenario below passes, **and** the two gates that cannot be self-certified are scheduled: the
+Phase C accent decision (yours) and the SC-001 five-user review.
+
+### 1 — The identity is present, and is not the category default
+
+Open any signed-in screen at desktop width.
+
+- [ ] No rounded corners, no drop shadows, no gradients, no glass anywhere.
+- [ ] Panels butt against each other, separated by rules of visibly different weights.
+- [ ] Exactly one monumental element per screen. Not one per section.
+- [ ] The accent appears on the primary action and the active state — **and nowhere else**.
+- [ ] With the content covered, the layout is still recognisably this product rather than a generic
+      admin console.
+
+### 2 — It is not a terminal
+
+- [ ] No prompt characters (`$`, `>`, `~`) used as decoration.
+- [ ] No blinking cursor, no typewriter/`steps()` reveal, no scanlines, no glow.
+- [ ] No phosphor green or amber as an accent.
+- [ ] A stranger shown a screenshot would say "instrument" or "professional tool" — not "hacker
+      console", and not "AI product".
+
+### 3 — Both appearances are peers
+
+- [ ] Compare the same screen in light and dark. Neither is the other with its lightness flipped.
+- [ ] Hierarchy, status meaning, action prominence, and focus visibility survive both.
+- [ ] Choose dark, reload → it stays dark, **with no white flash**.
+- [ ] Choose light on a dark-mode OS, reload → it stays light. *(This is the direction usually
+      missed.)*
+- [ ] Set `system`, change the OS appearance → it tracks live, without a reload.
+- [ ] `localStorage.setItem('recon.appearance', 'banana')`, reload → falls back to `system` and does
+      not throw.
+
+### 4 — Both densities are real
+
+- [ ] Toggle density. Row height, padding, and label size all respond; the page does not re-mount.
+- [ ] In compact, nothing overlaps, nothing clips, and every focus ring is still fully visible.
+- [ ] Choose compact, reload → it persists, applied before first paint.
+- [ ] `localStorage.setItem('recon.density', 'banana')`, reload → falls back to `comfortable`.
+- [ ] Corrupt **one** key only → the other preference still applies. One bad key never blanks the
+      interface.
+- [ ] Changing either preference does not move keyboard focus.
+
+### 5 — Status survives the screenshot
+
+On the styleguide's status section:
+
+- [ ] Every status has a glyph **and** a text label. No exceptions.
+- [ ] Screenshot it and convert to greyscale — every state is still distinguishable.
+- [ ] `--status-unavailable` does not read as a severity. It reads as "not built yet".
+
+### 6 — Empty is not unavailable
+
+The single most consequential rule in `contracts/component-states.md`.
+
+- [ ] On the dashboard, the first-run empty state and an unavailable capability are **visibly
+      different treatments**, not the same box with different words.
+- [ ] No unavailable panel shows a zero, a count, or any language implying something was checked.
+- [ ] `npm test -- dashboard` stays green — it asserts exactly this in code.
+
+### 7 — Contrast is computed, not claimed
 
 ```bash
-cd frontend && npx vitest run tests/contrast.test.ts
+cd frontend && npm test -- contrast
 ```
 
-### Scenario 6 — Every declared pair meets WCAG AA (SC-004, FR-005)
+- [ ] Passes for every declared pair, in both appearances.
+- [ ] Deliberately break one token value → it **fails, naming the token**. A gate that cannot fail
+      is not a gate.
+- [ ] Deliberately delete one dark value → it fails, naming the one-sided token.
 
-**Pass**: all pairs ≥4.5:1 for body text, ≥3:1 for large text and boundaries, **in both
-appearances**. A one-sided token (defined in light but not dark) fails by name.
+### 8 — Long and hostile values
 
-### Scenario 7 — The handoff cannot drift
+At 320px, 375px, and 640px width:
 
-```bash
-cd frontend && npx vitest run tests/contrast.test.ts -t "tokens match"
-```
+- [ ] A 253-character FQDN, a full IPv6 address, a `/16` CIDR, and a 64-character hash each wrap or
+      truncate **visibly**. Nothing is silently clipped.
+- [ ] No primary flow scrolls horizontally.
+- [ ] Tables have become specimen cards, with headers still associated to values and the FR-010
+      field priority intact.
+- [ ] A 1-character project name and a 60-character organization name both render without breaking
+      the readout strip.
 
-**Pass**: `design/tokens.css` and `frontend/src/styles/tokens.css` are byte-identical. Editing
-either alone fails — which is the point.
+### 9 — The font degrades
 
-### Scenario 8 — Appearance persists and does not flash (FR-017)
+- [ ] Block `/fonts/*` in DevTools and reload. The interface stays usable and correctly laid out.
+- [ ] No state, status, or hierarchy level becomes indistinguishable from another.
+- [ ] Layout shift on a normal load is not perceptible.
 
-Choose dark, reload. Choose light on a dark-mode OS, reload. Set `system`, then change the OS
-appearance.
-
-**Pass**: the choice survives reload with **no white flash** before paint. Explicit light wins over
-a dark OS. `system` tracks the OS live; `light`/`dark` do not. A corrupted `localStorage` value
-falls back to `system` without throwing.
-
----
-
-## Phase C — restyle verification
-
-### Scenario 9 — Behaviour is unchanged (SC-006, FR-016)
+### 10 — Nothing was weakened to make it pass
 
 ```bash
 cd frontend && npm run test:coverage
@@ -118,56 +141,56 @@ cd frontend && npm run test:coverage
 cd backend && .venv/Scripts/python.exe -m pytest --cov=src --cov-fail-under=80
 ```
 
-**Pass**: 194 frontend and 603 backend tests green.
+- [ ] Both suites green at or above the Phase A re-measured baseline. Coverage on `src/` holds.
+- [ ] Review `git diff -- frontend/tests/` **separately** from the styling diff.
+- [ ] Every test change is justified by an element genuinely moving. No skipped test, no loosened
+      matcher, no deleted assertion. A page whose queries still match should have zero test edits —
+      that is the expected outcome for most pages.
 
-**And — the condition that actually matters:**
-
-```bash
-git diff --stat -- frontend/tests/
-```
-
-**Pass**: any test change is justified by an element genuinely moving. **No assertion weakened, no
-test skipped, no expectation loosened to accommodate markup.** A presentation-only phase that
-edits assertions is not presentation-only. Review this diff separately from the styling diff.
-
-### Scenario 10 — Accessibility (SC-004, FR-014)
+### 11 — The direction survived implementation
 
 ```bash
-cd frontend && npx vitest run tests/a11y.test.tsx
+cd frontend && grep -rEn "border-radius|box-shadow|backdrop-filter|linear-gradient" src --include=*.module.css
+```
+```bash
+cd frontend && grep -rEn "#[0-9a-fA-F]{3,8}|rgb\(|hsl\(|oklch\(" src --include=*.module.css
 ```
 
-**Pass**: axe reports zero violations on every screen. Focus is visible on every interactive
-element in both appearances. Sign-in remains fully keyboard-traversable in visual order. The
-delete-confirmation button stays out of the tab order until the typed name matches. Errors remain
-announced via `role="alert"`.
+- [ ] The first returns only the pill radius token. The second returns nothing.
+- [ ] `frontend/package.json` is unchanged — zero new dependencies.
+- [ ] Token layer under 10 KB uncompressed; font file at or under 100 KB.
+- [ ] No runtime style computation: switching appearance or density triggers no React re-render.
 
-### Scenario 11 — Live walkthrough
+### 12 — A second designer can extend it
 
-With both servers running, visit `/sign-in`, `/register`, `/reset-password`, `/`, `/projects`,
-`/settings`, `/settings/sessions` — in both appearances, at desktop and mobile widths.
+Using only `contracts/design-tokens.md`, `contracts/component-states.md`,
+`design/component-inventory.md`, and the styleguide route, sketch a target-list screen and a
+finding-detail screen.
 
-**Pass**: every screen is styled, consistent, and matches its blueprint. No unstyled flash, no
-default-browser control. Registration still delivers to Mailpit at http://localhost:8025 — the
-restyle changes nothing about the flow.
+- [ ] No unresolved question about palette, typography, spacing, navigation, component state, or
+      responsive behaviour arises.
+- [ ] Any question that *cannot* be answered from those four sources is a defect in the handoff, and
+      is recorded before Spec 003 begins.
 
-### Scenario 12 — Extensibility (SC-005)
+### 13 — The blueprints claim nothing
 
-Using only `contracts/design-tokens.md` and `contracts/component-states.md`, sketch a target-list
-screen.
-
-**Pass**: no unresolved question about palette, type, spacing, navigation, component state, or
-responsive behaviour. Any question you cannot answer from the contracts is a defect in the handoff,
-not in the sketch — record it before Spec 003 starts.
+- [ ] Each of the four is labelled **design-only in the rendered page**, not merely in a heading.
+- [ ] No vulnerability counts, CVE identifiers, severity totals, or scan results appear anywhere.
+- [ ] Sample scope is recognisably placeholder (`example.com`, RFC 5737 addresses).
+- [ ] The targets blueprint shows **where** the authorization attestation and ownership-verification
+      steps will live (CR-Scanning).
+- [ ] Every signed-in blueprint shows organization and project in the same fixed position
+      (CR-Tenancy).
 
 ---
 
-## Definition of Done
+## The two gates you cannot self-certify
 
-- [ ] All twelve scenarios pass
-- [ ] SC-001 user test run with five intended users; ≥80% identify a professional security/SaaS workspace, none say AI assistant
-- [ ] Nine FR-008 screens implemented; four FR-009 blueprints design-only and labelled
-- [ ] Contrast test green in both appearances; no one-sided token
-- [ ] 194 frontend + 603 backend tests green with **no assertion weakened**
-- [ ] `tokens.css` byte-identical between spec and app
-- [ ] Zero new runtime or build dependencies
-- [ ] Product-owner approval on the mineral hues (handoff item 7)
+**The accent decision (Phase C).** The styleguide renders the candidate accents against the real
+grounds, at the real component scales, with computed contrast beside each. Until you choose, the
+working violet-indigo ships and nothing is blocked. See research.md R11.
+
+**SC-001 — the five-user review.** Present the signed-out and signed-in screens to five intended
+users. At least four must identify a professional security/SaaS workspace, and **none** may describe
+an AI assistant, chatbot, or terminal-themed tool. This is the one criterion no test in this
+repository can stand in for — and it is the criterion the first execution would have failed.

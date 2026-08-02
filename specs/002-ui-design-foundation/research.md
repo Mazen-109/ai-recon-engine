@@ -69,10 +69,19 @@ its own name, and that is how palettes rot.
 
 ---
 
-## R3 — Appearance preference: storage and first paint
+## R3 — Preferences: storage and first paint
 
-**Decision**: Three states — `light`, `dark`, `system` (default). Persisted in `localStorage` under
-one key. Applied by a tiny inline script in `index.html` that runs **before** first paint.
+*Extended 2026-08-03 to cover density (FR-018) alongside appearance (FR-017).*
+
+**Decision**: Two independent preferences, one mechanism. Appearance has three states — `light`,
+`dark`, `system` (default). Density has two — `comfortable` (default) and `compact`. Each is
+persisted in `localStorage` under its own key and applied as its own root attribute
+(`data-appearance`, `data-density`) by a tiny inline script in `index.html` that runs **before**
+first paint.
+
+Density is deliberately **not** given a `system` state. There is no OS-level density signal to
+follow, and inventing one from viewport width would silently override a choice the user made — the
+exact failure mode `system` exists to prevent for appearance.
 
 **Rationale**: If the attribute is set by React after hydration, a user who chose dark sees a white
 flash on every load. The inline-script-before-paint pattern exists specifically to avoid that, and
@@ -117,45 +126,93 @@ replaces it. It should not simply be deleted; its docstring records why jsdom ca
 
 ---
 
-## R5 — Handoff medium
+## R5 — Handoff medium — **REVERSED 2026-08-03**
 
-**Decision**: A runnable HTML/CSS prototype under `specs/002-ui-design-foundation/design/`, one
-file per screen, each rendering both appearances, all importing the same `tokens.css`. An
-`index.html` contact sheet links them.
+**Previous decision**: a runnable static HTML/CSS prototype under `design/`, one file per screen,
+with `tokens.css` copied verbatim into the app and a byte-equality test guarding the copy.
 
-**Rationale**: The spec asks for "high-fidelity desktop and mobile designs". Static images cannot
-be produced here and would not be checkable if they were; prose cannot be looked at. A browser page
-can be opened at any width, toggled between appearances, keyboard-traversed, and read by a screen
-reader — so acceptance scenarios about focus order and non-colour cues are demonstrable rather than
-asserted.
+**New decision**: no static prototype. The **running application** is the handoff, and one
+**dev-only styleguide route** (`/_styleguide`, mounted only under `import.meta.env.DEV`) carries
+the token layer, every FR-006 pattern in every state from `contracts/component-states.md`, both
+appearances, both densities, and the four FR-009 design-only blueprints.
 
-It also removes the usual handoff failure mode. Because `tokens.css` is the *same file* the app
-imports, "the design says one thing and the app does another" is a condition a test can detect.
+**Why the reversal.** The original reasoning was sound about the *medium* — a browser page beats
+images and prose, and it was right for exactly the reasons it gave. It was wrong about the
+*source*. Building the same nine screens twice meant every subsequent change had two homes, and the
+byte-equality test guarded only the token file: nothing prevented `prototype.css` and the app's
+component styles from drifting, which is where a design actually lives. The previous execution
+proved the cost before it proved the benefit — the prototype's component layer was written and then
+never reconciled with the components that shipped.
 
-**Drift control**: `frontend/src/styles/tokens.css` is a verbatim copy, with a test asserting byte
-equality against the spec copy. Copy-with-a-test rather than a symlink or a build step: symlinks
-are unreliable across Windows checkouts (this repo is developed on Windows and CI'd on Linux), and
-a build step would make the static prototype require a bundler, defeating the point.
+A dev-only route removes the second home entirely. The styleguide renders the *real* components
+through the *real* token layer, so a pattern that looks right on it is right, by construction and
+not by discipline. Nothing can drift from itself.
+
+**What the reversal gives up, and why that is acceptable**: the handoff no longer opens as a static
+file with no server. A reviewer runs `npm run dev`. That is a real cost, and it is smaller than the
+cost it replaces — this repository's reviewers already run the dev server, and the alternative was
+maintaining a parallel implementation of the entire component library.
+
+**Consequences**: `design/tokens.css` and `design/prototype.css` are deleted. The byte-equality
+assertion in `contrast.test.ts` is deleted with them — it guarded a copy that no longer exists, and
+keeping it would be a test asserting the presence of the problem this decision removed.
 
 ---
 
-## R6 — Typography
+## R6 — Typography — **REVERSED 2026-08-03**
 
-**Decision**: A system font stack for UI text and a monospace stack for technical values (domains,
-IP ranges, hashes, timestamps). No web font.
+**Previous decision**: system font stacks only, no web font. Its stated rejection of a self-hosted
+face was that it "adds ~100 KB and a build asset for a difference most users cannot name".
 
-**Rationale**: A downloaded font is an external request on first paint, a licensing question, and a
-supply-chain surface — for a product whose own constitution requires TLS everywhere and pins
-dependencies by lockfile. System stacks render immediately with no layout shift and look native on
-each platform.
+**New decision**: **Recursive Variable**, self-hosted as one subsetted `woff2` under
+`frontend/public/fonts/`, serving both the monospace register (technical values, and the display
+register) and the sans register (long-form UI text). The system monospace and sans stacks remain,
+as the fallback.
 
-Monospace for technical values is a legibility decision, not decoration: `rn` vs `m` and `0` vs `O`
-matter when the string is a domain a user must verify, and FR-010 puts source and asset identity at
-the top of the evidence hierarchy.
+**Why the reversal.** The old rejection was a correct answer to the question it asked. That
+question no longer applies, for two reasons.
 
-**Rejected**: Inter or similar self-hosted (adds ~100 KB and a build asset for a difference most
-users cannot name); Google Fonts CDN (external request, blocked by the CSP posture a security
-product should adopt).
+The first is that the difference is now nameable: it is the visual identity. Under the confirmed
+direction the monospace is not a detail applied to technical values, it is the **display face** —
+the thing set at 56–72px that makes a screen recognisable at a glance. A system monospace stack
+renders as SF Mono, Consolas, or DejaVu Sans Mono depending on the reader's machine, which means
+the product's most prominent typographic element would be *different on every operating system*.
+That is not a difference users cannot name; it is the absence of an identity.
+
+The second is that the direction's signature interaction needs a real variable axis. The density
+control interpolates weight and optical treatment across the field as it recomposes; a static
+fallback face can step between two named instances, but the interpolation is the thing being built.
+
+**Why Recursive specifically**: one file yields both registers (mono and sans), which halves the
+payload versus two families; its variable axes are the face's entire premise rather than a bolt-on,
+so the axis control has something real to drive; and it is open-licensed (SIL OFL), which closes
+the licensing question the previous decision raised.
+
+**The original objections, addressed rather than dismissed:**
+
+- *External request on first paint* — does not apply. The file is same-origin under `public/`.
+  There is no CDN, no third-party DNS lookup, and nothing for a CSP to have to allow. The previous
+  entry's rejection of the Google Fonts CDN stands and is untouched.
+- *Supply-chain surface* — a font file committed to the repository is reviewed once and pinned by
+  the commit that adds it. It enters no lockfile and no CI vulnerability scan because it is not a
+  package.
+- *Layout shift* — bounded by `font-display: swap`, matched fallback metrics, and the requirement
+  in `design-brief.md` §7 that hierarchy must not depend on an axis value the fallback lacks. If the
+  file fails to load, the interface degrades to system stacks and stays usable and correctly laid
+  out. It loses character; it does not lose structure.
+- *Payload* — ≤ 100 KB subsetted to Latin, and it is a named line item in the plan's performance
+  budget rather than an unmeasured cost.
+
+Monospace for technical values remains a legibility decision, not decoration: `rn` versus `m` and
+`0` versus `O` matter when the string is a domain a user must verify, and FR-010 puts source and
+asset identity at the top of the evidence hierarchy. The direction extends that logic rather than
+overriding it — if the technical value is the most important thing on the screen, it should also be
+the largest.
+
+**Rejected**: Google Fonts or any CDN (external request, and a security product should not need one
+to render its own name); two separate families for mono and sans (double the payload for a
+coherence the single family gives for free); a static non-variable face (no axis for the density
+interaction to drive).
 
 ---
 
@@ -210,6 +267,82 @@ Phase C. A test change in a presentation-only phase is a claim requiring justifi
 
 ---
 
+## R10 — Density as a CSS-only axis
+
+*Added 2026-08-03 for FR-018.*
+
+**Decision**: Density is one root attribute (`data-density`) that re-points a small set of custom
+properties — row height, vertical padding, label size, the gap scale. Components reference those
+properties and never branch on density in JavaScript. Nothing subscribes, nothing re-renders, and
+no component receives a density prop.
+
+**Rationale**: The naive implementation is a React context whose value every table row consumes;
+that makes a display preference into a re-render of the largest collection on the screen, which is
+precisely the wrong direction on the screens this matters for. Custom properties inherit through
+the cascade for free, so changing one attribute on `<html>` recomposes the entire document in one
+style recalculation. This is also what makes the plan's "no runtime style computation" budget
+achievable rather than aspirational.
+
+**Consequence for the contrast gate**: density changes size, not colour — but it changes which
+text qualifies as "large text" under WCAG, and the 3:1 large-text allowance does not apply to a
+label that compact mode drops below the threshold. The contrast test therefore evaluates the token
+pairs against the **stricter** floor whenever any density renders that pair below large-text size,
+rather than testing two independent matrices.
+
+**Rejected**: a viewport-width heuristic (silently overrides an explicit choice — the failure mode
+`system` exists to prevent for appearance); three or more density steps (each one multiplies the
+review surface and none of the confirmed users asked for a middle setting).
+
+---
+
+## R11 — The accent decision, deferred to evidence
+
+*Added 2026-08-03.*
+
+**Decision**: The direction fixes the accent **strategy** — exactly one saturated colour, carrying
+the primary action and the active state and nothing else, far enough from red that a destructive
+action is never mistaken for the primary one. The specific hue is **not** fixed in this document.
+It is chosen at the Phase C gate, on the styleguide route, where the candidates render against the
+real grounds at the real component scales with computed contrast printed beside each.
+
+**Rationale**: Choosing a hex value in a document and then discovering it fails at 11px on the dark
+ground, or that it collides with the danger channel once both are on screen together, is how the
+previous execution's palette was arrived at. The token layer makes the deferral free: the accent
+lives in one file, so shipping the working violet-indigo blocks nothing and swapping it is a value
+change, not a refactor.
+
+**Working value until the gate**: violet-indigo, carried from the chosen world's own rendition.
+
+---
+
+## R12 — Keeping the direction from reverting to the default
+
+*Added 2026-08-03. This entry exists because the first execution failed in exactly this way.*
+
+**Decision**: The direction's non-negotiable rules are expressed as **mechanical checks**, not as
+review conventions.
+
+| Rule | Enforced by |
+|---|---|
+| No corner rounding, shadow, gradient, or glass | grep over `frontend/src/**/*.module.css` for `border-radius` (other than the pill token), `box-shadow`, `filter: blur`, `backdrop-filter`, `linear-gradient` |
+| No literal colours outside the token layer | grep for hex, `rgb(`, `hsl(`, `oklch(` in `*.module.css` |
+| No terminal motifs | grep for `blink`, `steps(`, and the prompt glyphs used as decoration; plus the visual review item in the quickstart |
+| Every colour token defines both appearances | `contrast.test.ts` — fails naming any one-sided token |
+| Declared pairs meet 4.5:1 / 3:1 | `contrast.test.ts` — computed WCAG 2.1 ratios |
+
+**Rationale**: The first execution violated no requirement and still produced the wrong result,
+because "calm and precise" is unfalsifiable and "no rounded cards" is not. Every rule above is one
+someone could otherwise satisfy in prose while doing the opposite in CSS. The grep rules are cheap,
+they run in CI beside the existing lint, and a deliberate exception is a visible edit to the check
+rather than a quiet edit to a stylesheet.
+
+**Explicitly not enforced mechanically**: whether the result is *good*. That is what the Phase C
+review gate and the SC-001 five-user review are for. These checks prevent a specific, observed
+regression; they do not certify quality, and treating a green check as approval would repeat the
+original mistake in a new form.
+
+---
+
 ## Resolved unknowns
 
 Every `NEEDS CLARIFICATION` from the Technical Context is closed above:
@@ -219,15 +352,21 @@ Every `NEEDS CLARIFICATION` from the Technical Context is closed above:
 | Styling technology | R1 — plain CSS + custom properties + CSS Modules, zero dependencies |
 | Token format | R2 — semantic custom properties, role-named |
 | Light/dark mechanism | R2, R3 — media query default, attribute override, pre-paint script |
-| Where appearance is stored | R3 — `localStorage`, not the profile; unaudited by design |
+| Where preferences are stored | R3 — `localStorage`, not the profile; unaudited by design |
 | How contrast gets verified | R4 — computed WCAG ratios in Vitest |
-| Handoff medium | R5 — runnable prototype, shared `tokens.css`, byte-equality test |
-| Typeface | R6 — system stacks, no web font |
+| Handoff medium | R5 — **reversed**: no static prototype; a dev-only styleguide route |
+| Typeface | R6 — **reversed**: self-hosted Recursive Variable, system stacks as fallback |
 | Non-colour status cues | R7 — shape + icon + text |
 | Breakpoints | R8 — 640 / 1024, tables collapse to cards |
-| Keeping 194 tests honest | R9 — green without weakening; test diff reviewed separately |
+| Keeping the suite honest | R9 — green without weakening; test diff reviewed separately |
+| How density is applied | R10 — one root attribute, custom properties, zero re-renders |
+| The accent hue | R11 — deferred to the Phase C gate, decided from rendered evidence |
+| How the direction survives implementation | R12 — mechanical checks, not review conventions |
 
-**Open for product-owner approval** (not blocking Phase A, per handoff item 7): the specific
-mineral hues. The spec fixes the *roles* — ink/navy structure, warm clay action, muted teal
-verified — but the exact values are a judgement the prototype will make concrete and you can reject
-cheaply, since changing them is one file.
+**Open, and deliberately so**: the accent hue (R11), decided at the Phase C gate. It blocks
+nothing — the working value ships until then.
+
+**Note on R9's baseline**: R9 was written against a count of 194 frontend tests. Phase A reverts
+the previous execution's frontend footprint and **re-measures** the baseline at the restored tree;
+that re-measured number, not 194, is what the Phase F gate is checked against. The rule is
+unchanged — green without weakening — only the reference point moves.

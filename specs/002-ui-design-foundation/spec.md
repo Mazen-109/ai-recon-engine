@@ -64,7 +64,7 @@ As the product grows from projects into targets, scans, findings, reports, and t
 - **FR-001**: Define one product identity: calm, precise, evidence-led, and suitable for a professional security SaaS product.
 - **FR-002**: Avoid AI-assistant, chatbot, generative-art, neon-hacker, terminal-emulator, and cryptocurrency-dashboard motifs.
 - **FR-003**: Support equivalent light and dark appearances with intentionally selected surfaces, text hierarchy, borders, actions, and status treatments.
-- **FR-004**: Use a restrained mineral palette: deep ink/navy as structural anchor, warm clay as intentional-action accent, muted teal for verified or healthy state, and neutral tones for context. Bright neon and rainbow status systems are excluded.
+- **FR-004**: Use the **specimen** visual world, recorded in full with its derivation in `design/design-brief.md`: a near-black ground leading with near-white paper as its designed peer; a single saturated accent reserved for the primary action and the active state and used for nothing else; flat panels butted edge to edge and divided by hairlines. No corner rounding, shadow, gradient, or glass anywhere. Hierarchy is carried by type scale, weight, and tracking rather than by containers and colour. Bright neon and rainbow status systems are excluded.
 - **FR-005**: Use colour only as supporting context; text, icons, labels, shape, or placement must also communicate security, scan, warning, and destructive states.
 - **FR-006**: Define reusable rules for navigation, project context, headings, forms, actions, tables, filters, tabs, status indicators, notices, empty states, destructive confirmations, loading states, and error states.
 - **FR-007**: Make the active workspace, current project, appearance control, account access, and global navigation discoverable without visual clutter.
@@ -108,7 +108,7 @@ As the product grows from projects into targets, scans, findings, reports, and t
 - Spec 001 remains the source of truth for existing functional behaviour; this phase changes presentation and interaction clarity, not product rules.
 - The product will evolve into a multi-tenant SaaS service, so visual decisions favour long-session comfort, accessible density, and scalable data views over a marketing-site style.
 - English is the initial product language, while layouts should allow future localization and longer labels.
-- The initial identity is mineral/cartographic rather than futuristic: ink/navy structure, warm clay actions, muted teal verified state, restrained neutral surfaces, and subtle contour or field-note details used sparingly.
+- The initial identity is a **type specimen** rather than futuristic, mineral, or cartographic. A specimen exists to show every instance of a thing at every size and state so a professional can judge it, which is what an attack-surface inventory is; this product's specimen subject is technical values rather than letterforms, so the monospace is the display face, the asset grid is the glyph grid, and structure is ruled rather than boxed.
 - Claude is the design executor. Its deliverable is a documented, reviewable design handoff; implementation remains a later plan and task phase.
 
 ## Design Handoff Required
@@ -117,8 +117,8 @@ Claude MUST deliver:
 
 1. A one-page visual-language summary with product personality, explicit anti-patterns, and light/dark palette roles.
 2. A component inventory covering FR-006, with interaction states and accessibility notes.
-3. High-fidelity desktop and mobile designs for every current foundation screen in FR-008.
-4. Representative desktop and mobile blueprints for future screens in FR-009, clearly labelled design-only.
+3. Every current foundation screen in FR-008 implemented in the application, in both appearances at desktop and mobile widths. **The running application is the reviewable artifact** — see the 2026-08-03 amendment.
+4. Representative desktop and mobile blueprints for future screens in FR-009, clearly labelled design-only, carried on the single styleguide page.
 5. A responsive-layout, typography, spacing, iconography, empty-state, and status-semantics reference that another designer can follow without inventing visual rules.
 6. A concise accessibility review covering contrast, visible focus, keyboard reachability, readable data density, and non-colour status cues in both appearances.
 7. A handoff note identifying what is ready for implementation, what remains a future capability, and decisions requiring product-owner approval.
@@ -159,6 +159,44 @@ The existing backend and frontend suites MUST remain green with no assertion wea
 accommodate markup changes.
 
 **FR-017**: Users MUST be able to choose light, dark, or system appearance, and the choice MUST
-persist across reloads. This is the one new behaviour this specification adds; it exists because
-FR-007 requires a discoverable appearance control, which implies something to control.
+persist across reloads. It exists because FR-007 requires a discoverable appearance control, which
+implies something to control. (This requirement originally described itself as "the one new
+behaviour this specification adds"; the 2026-08-03 amendment adds a second, FR-018.)
+
+### Amended 2026-08-03 — the visual direction is replaced, and the handoff is app-first
+
+The first execution of this specification was abandoned at its foundational phase. The reason is
+recorded here because it is the kind of failure that repeats if it is not named: the visual
+direction was **derived from documents rather than chosen**. FR-004 named a palette, the token
+layer implemented that palette faithfully, and the result was correct against every requirement
+and still read as an unstyled application wearing a coat of paint. No requirement was violated;
+there was simply never a design decision, only a set of constraints satisfied.
+
+The replacement direction was produced through a structured derivation — seven visual worlds drawn
+from the audience's own world, ordered by resonance, with the choice made against dealt
+alternatives rather than by ranking. The outcome is the **specimen** world, recorded with its full
+reasoning, its guardrails, and its resolved decisions in
+[`design/design-brief.md`](./design/design-brief.md). FR-004 and the identity assumption above are
+rewritten accordingly. Everything else this specification requires is unchanged: the requirements
+were never the problem.
+
+Two consequential changes follow.
+
+**The deliverable is app-first.** The original handoff called for nine high-fidelity static screens
+under `design/` *and* the same nine screens implemented in the application — every screen built
+twice, with drift between them prevented only by discipline. The static copies are dropped. The
+running application is the reviewable artifact, and the design handoff is carried by **one** static
+styleguide page holding the token layer, the component inventory with every state, and the four
+FR-009 design-only blueprints. This removes duplicated work and the drift risk with it; it removes
+no requirement, since every FR-008 screen is still delivered in both appearances at both widths.
+
+**FR-018**: Users MUST be able to choose the interface density, and the choice MUST persist across
+reloads. It is the second new behaviour this specification adds. It exists because the confirmed
+primary users work long sessions on small laptop screens against collections that run to hundreds
+of rows, and because it is the product expression of the chosen direction's defining interaction —
+one axis control recomposing the whole field live. Like FR-017 it is a client-only display
+preference: never sent to the server, never audited.
+
+Both preferences share one persistence mechanism and one application mechanism; neither may be
+implemented by re-rendering React components in response to a stored value.
 

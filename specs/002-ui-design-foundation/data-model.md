@@ -98,9 +98,16 @@ A full-page composition of patterns.
 | Field | Rule |
 |---|---|
 | `id` | `01`–`09` current (FR-008), `20`–`23` future (FR-009) |
-| `status` | `current` (will be implemented in Phase C) \| `design-only` (Spec 003+ inherits it) |
+| `status` | `current` (implemented in the app, Phase E) \| `design-only` (a labelled section on the styleguide route; Spec 003+ inherits it) |
 | `appearances` | Both, rendered |
+| `densities` | Both, rendered |
 | `viewports` | Desktop and mobile, rendered |
+
+**Where each kind lives** (revised 2026-08-03, per R5): a `current` blueprint is not a separate
+artifact at all — it is the running screen. A `design-only` blueprint is a section on the dev-only
+styleguide route, **assembled from the same components the current screens use**. That constraint
+is the point rather than a convenience: FR-009 claims later phases can inherit this system, and a
+blueprint built from the real component library either demonstrates that claim or fails visibly.
 
 **Current screens (FR-008)**: sign-in · register · confirm-email · reset-password · dashboard ·
 projects · settings · active sessions · security activity.
@@ -121,24 +128,34 @@ projects · settings · active sessions · security activity.
 
 ---
 
-## 5. Appearance preference — the only persisted state
+## 5. Persisted preferences — the only persisted state
 
-| Field | Value |
-|---|---|
-| Key | `recon.appearance` |
-| Values | `light` \| `dark` \| `system` |
-| Default | `system` |
-| Store | `localStorage` (per-device, client-only) |
-| Tenant data | None. Not tenant-scoped, not audited, never sent to the server. |
+Two preferences, one mechanism (R3, R10). Both are per-device display settings.
+
+| Field | Appearance | Density |
+|---|---|---|
+| Key | `recon.appearance` | `recon.density` |
+| Values | `light` \| `dark` \| `system` | `comfortable` \| `compact` |
+| Default | `system` | `comfortable` |
+| Root attribute | `data-appearance` | `data-density` |
+| Store | `localStorage` (per-device, client-only) | same |
+| Tenant data | None. Not tenant-scoped, not audited, never sent to the server. | same |
 
 **Validation rules**
 
-- An unrecognised or corrupt stored value falls back to `system` rather than throwing. This is a
-  trust boundary — `localStorage` is user-writable — so the value is validated on read against the
-  three known states, not trusted because the app wrote it.
-- Applied before first paint (R3), so a dark-preferring user never sees a white flash.
-- `system` tracks OS changes live; `light`/`dark` do not. That difference is the entire reason
-  `system` is a stored state rather than the absence of one.
+- An unrecognised or corrupt stored value falls back to that preference's default rather than
+  throwing. This is a trust boundary — `localStorage` is user-writable — so each value is validated
+  on read against its known states, not trusted because the app wrote it.
+- Both are applied before first paint (R3), so neither a dark-preferring nor a compact-preferring
+  user sees the wrong rendering first.
+- A corrupt value in one preference must not prevent the other from being applied. They are read
+  and validated independently; one bad key does not blank the interface.
+- `system` tracks OS appearance changes live; `light`/`dark` do not. That difference is the entire
+  reason `system` is a stored state rather than the absence of one.
+- Density has **no** `system` state, deliberately — there is no OS signal to follow, and deriving
+  one from viewport width would silently override an explicit choice (R10).
+- Neither preference is ever read by a React render path. Both resolve in CSS through the cascade;
+  a component that branches on density in JavaScript is a defect, not an implementation detail.
 
 ---
 

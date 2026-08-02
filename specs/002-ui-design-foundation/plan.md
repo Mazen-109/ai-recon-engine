@@ -1,28 +1,40 @@
 # Implementation Plan: UI Design Foundation
 
-**Branch**: `002-ui-design-foundation` | **Date**: 2026-08-01 | **Spec**: [spec.md](./spec.md)
+**Branch**: `002-ui-design-foundation` | **Date**: 2026-08-03 (re-planned) | **Spec**: [spec.md](./spec.md)
 
-**Input**: Feature specification from `/specs/002-ui-design-foundation/spec.md`
+**Input**: Feature specification from `/specs/002-ui-design-foundation/spec.md`, as amended
+2026-08-03, and the confirmed design direction in [design/design-brief.md](./design/design-brief.md)
 
 ## Summary
 
-Give the product a visual language — one identity, light and dark as peers, documented well
-enough that Spec 003's target screens inherit it instead of inventing their own — and then apply
-it to the nine screens that exist today.
+Give the product a visual language and apply it to the nine screens that exist today.
 
-The application currently has **no CSS**: no stylesheets, no styling dependency, no `className`
-usage outside a single line in `App.tsx`. Every screen renders in browser default styles. That
-makes this phase unusually cheap in one way and unusually consequential in another: there is no
-existing visual debt to unwind, and whatever this phase establishes is what every later phase
-copies.
+This is the **second** plan for this specification. The first was executed as far as its
+foundational phase and abandoned; `spec.md`'s 2026-08-03 amendment records why in full, and the
+one-line version is that the visual direction was derived from a requirements document rather than
+chosen, so the result satisfied every requirement and still looked unstyled. The requirements were
+never the problem, so they are almost entirely unchanged. What changed is that there is now a
+**committed direction** — the specimen world, derived through the impeccable new-work flow and
+selected by the product owner against dealt alternatives — and it is written down precisely enough
+that an implementer cannot quietly revert to the category default.
 
-The approach is token-first. A single layer of CSS custom properties defines palette, type,
-spacing, and elevation; light and dark are two value sets behind the same names, so a component
-is written once and both appearances follow. The design is delivered as a runnable HTML/CSS
-prototype rather than prose, which makes it reviewable in a browser at real widths and makes
-contrast **computable** instead of asserted — closing the gap where the a11y suite is titled
-"WCAG 2.1 AA" but cannot measure contrast under jsdom. The same `tokens.css` the prototype uses
-is the one the React app imports, so the handoff cannot drift from the implementation.
+Two structural changes follow from that amendment.
+
+**The deliverable is app-first.** The previous plan built nine static HTML screens under `design/`
+*and* the same nine screens in React. The static copies are gone. The running application is the
+reviewable artifact, and the handoff is carried by a single **dev-only styleguide route** built
+from the real components — which cannot drift from the product, because it *is* the product's
+component library rendering itself. The four FR-009 design-only blueprints live as clearly labelled
+sections on that same route, which also makes them a live proof of FR-009's actual claim: that a
+future screen can be assembled from this system without inventing anything.
+
+**Two client-only preferences instead of one.** FR-017 (appearance) is joined by FR-018 (density),
+the product expression of the chosen direction's defining interaction. Both are one persistence
+mechanism, one root attribute each, and zero React re-renders — they resolve entirely in CSS.
+
+The approach remains token-first, and one thing about it is now load-bearing rather than tidy: the
+token layer is the only place a colour exists, so the accent hue — the single decision the product
+owner deferred — is a value change in one file at any point up to the Phase C gate.
 
 ## Technical Context
 
@@ -30,33 +42,37 @@ is the one the React app imports, so the handoff cannot drift from the implement
 
 **Primary Dependencies**: React 18.3.1, React Router 7.18.2, Vite 6.4.3 — all existing. **No new
 runtime or build dependency is added.** CSS Modules and CSS custom properties are native to Vite.
-(An earlier draft of this line read "React 19"; `frontend/package.json` pins `^18.3.1`, and this
-phase adds no dependency, so no upgrade is implied or permitted here.)
 
-**Storage**: Appearance preference in `localStorage` (client-only, non-tenant, no PII). No
-database change, no migration, no new table.
+**New asset (not a dependency)**: `Recursive` variable font, self-hosted as one subsetted `woff2`
+under `frontend/public/fonts/`. This is a repository asset, not an npm package: it adds nothing to
+`package.json`, nothing to the lockfile, and nothing to the CI vulnerability scan's input. The
+constitution's mandated-stack table is silent on typography, so this is not a stack deviation and
+needs no Complexity Tracking entry. It does add a payload and a failure mode, both budgeted below.
 
-**Testing**: Vitest + Testing Library + axe-core (existing); a new computed-contrast check over
-the token pairs. Backend suite untouched and must stay green.
+**Storage**: Two client-only preferences in `localStorage` — `recon.appearance` and
+`recon.density`. Non-tenant, no PII, never sent to the server, never audited. No database change,
+no migration, no new table.
 
-**Target Platform**: Evergreen browsers; the prototype opens as static files with no server.
+**Testing**: Vitest + Testing Library + axe-core (existing); a rebuilt computed-contrast check over
+the token pairs, now covering both appearances **and** both densities where density changes a
+foreground/background relationship. Backend suite untouched and must stay green.
 
-**Project Type**: React dashboard within the existing multi-tenant SaaS web service.
+**Target Platform**: Evergreen browsers. The styleguide route runs under `npm run dev`.
 
-**Performance Goals**: No measurable regression in frontend build time or bundle size beyond the
-stylesheet itself; token layer under 10 KB uncompressed. No runtime style computation — appearance
-switches by attribute, not by re-render.
+**Performance Goals**: No measurable regression in build time or bundle size beyond the stylesheet
+and the font. Explicit budgets: token layer < 10 KB uncompressed; font file ≤ 100 KB subsetted,
+loaded with `font-display: swap`; **no runtime style computation** — appearance and density switch
+by root attribute, and the density axis drives CSS custom properties only, never per-row JavaScript.
 
-**Constraints**: Presentation-only. No change to validation, authorization, routing, request or
-response contracts, or empty-state meaning. Existing 194 frontend and 603 backend tests stay green
-with no assertion weakened; markup changes must adapt tests only where a selector genuinely moved,
-never by relaxing what is asserted.
+**Constraints**: Presentation-only. No change to validation, authorization, routing paths, route
+guards, redirects, request or response contracts, or empty-state meaning. Existing frontend and
+backend suites stay green with **no assertion weakened**; markup changes adapt a test only where a
+selector genuinely moved.
 
 **Scale/Scope**: 9 current screens (FR-008), 4 future blueprints (FR-009), ~15 component patterns
-(FR-006), 2 appearances, 3 breakpoints.
+(FR-006), 2 appearances × 2 densities, 3 breakpoints.
 
-**Deviations from the mandated stack**: none. The constitution pins React + TypeScript strict and
-is silent on styling; this plan adds no dependency, so there is nothing to justify.
+**Deviations from the mandated stack**: none.
 
 ## Constitution Check
 
@@ -64,7 +80,7 @@ is silent on styling; this plan adds no dependency, so there is nothing to justi
 
 | # | Gate | Status |
 |---|------|--------|
-| I | Feature is a single, independently deliverable increment; no work belongs to a later spec; no unversioned breaking change | **PASS** (after spec amendment — see below) |
+| I | Feature is a single, independently deliverable increment; no work belongs to a later spec; no unversioned breaking change | **PASS** |
 | II | **(NON-NEGOTIABLE)** Any target/scan path enforces authorization attestation, ownership verification, the reserved-range denylist, and rate limits; every dispatch is attributable | **N/A** |
 | III | Every new tenant-owned table has non-nullable `organization_id` + RLS; all access is tenant-scoped; every endpoint authorizes on (actor, org, resource) | **N/A** |
 | IV | **(NON-NEGOTIABLE for auth/authz/tenancy)** Test-first tasks precede implementation for auth, authorization, tenant scoping, and attestation; contract/integration/state tests planned; coverage stays ≥80% | **PASS** |
@@ -74,33 +90,33 @@ is silent on styling; this plan adds no dependency, so there is nothing to justi
 
 **Design notes for failed or N/A gates**:
 
-- **I — resolved by amending the spec, not by justifying a violation.** As originally written, this
-  specification excluded implementation, so its entire output was documents and no user could
-  exercise anything. That is a Gate I failure. Rather than record it in Complexity Tracking, the
-  spec was amended (FR-016, FR-017) to include applying the system to the FR-008 screens. The gate
-  now passes on its merits. Complexity Tracking is therefore empty, which is the correct outcome:
-  the simpler alternative was not rejected, the requirement was met.
+- **I — PASS.** The phase ends with a visibly designed, exercisable application. Nothing waits on
+  Spec 003. The token names are a published contract; this plan **replaces their values, not their
+  names**, which is the compatible direction of change (`contracts/design-tokens.md`,
+  Compatibility). Where the specimen world genuinely needs a name that does not exist — the density
+  scale, the rule weights — tokens are **added**, which is also compatible. No token is renamed or
+  removed.
 
-- **II, V, VII — N/A.** This phase dispatches no scans, runs no worker, and makes no model call.
-  Per CR-Scanning, the *design-only* blueprints for target and scan screens must show where the
-  authorization attestation and ownership-verification steps appear, so Spec 003 inherits a place
-  to put them rather than inventing one. That is a layout obligation, not a control.
+- **II, V, VII — N/A.** No scan is dispatched, no worker runs, no model is called. Per CR-Scanning,
+  the design-only target and scan blueprints must show where the authorization attestation and
+  ownership-verification steps appear, so Spec 003 inherits a designed place for them rather than
+  inventing one. That is a layout obligation, not a control.
 
 - **III — N/A with a standing obligation.** No table, no query, no endpoint. Per CR-Tenancy the
-  design must reserve a consistent, always-present location for the current organization and
-  project; the workspace shell defines it once so every later screen inherits it.
+  design reserves a consistent, always-present location for the current organization and project.
+  The chosen direction has a native form for it — the specimen's live readout strip — which means
+  the obligation is met by a designed element rather than by a slot left blank.
 
 - **IV — PASS, not N/A.** No auth, authorization, or tenancy code is touched, so the test-first
-  mandate does not bind. But the gate still applies in its coverage half: the frontend suite must
-  stay green and coverage must not fall. Restyling touches the DOM that 194 tests query, so this
-  plan treats "tests still pass without weakening an assertion" as an acceptance condition, and
-  adds contrast tests that the current suite explicitly cannot perform.
+  mandate does not bind. The gate still applies in its coverage half, and this plan adds two pieces
+  of real logic — the preference service and the pre-paint script — which get tests written first.
+  Restyling touches the DOM that the existing suite queries, so "tests still pass without weakening
+  an assertion" is an acceptance condition, not an aspiration.
 
-- **VI — N/A.** No events, no logs, no metrics. The appearance preference is client-side only and
-  is deliberately not audited: it is a display setting, not a security-relevant event, and writing
-  it to the append-only log would dilute a trail whose value is that everything in it matters.
+- **VI — N/A.** No events, no logs, no metrics. Appearance and density are display settings;
+  auditing them would dilute a trail whose entire value is that everything in it matters.
 
-**Post-Phase-1 re-check**: see [Constitution Re-Check](#constitution-re-check-post-design) below.
+**Post-Phase-1 re-check**: see [Constitution Re-Check](#constitution-re-check-post-design).
 
 ## Project Structure
 
@@ -108,84 +124,101 @@ is silent on styling; this plan adds no dependency, so there is nothing to justi
 
 ```text
 specs/002-ui-design-foundation/
-├── plan.md              # This file
-├── spec.md              # Amended 2026-08-01 (FR-016, FR-017)
-├── research.md          # Phase 0 output
-├── data-model.md        # Phase 1 output — design entities, not database entities
-├── quickstart.md        # Phase 1 output — how to review and validate the design
+├── plan.md                  # This file (re-planned 2026-08-03)
+├── spec.md                  # Amended 2026-08-01 (FR-016/017), 2026-08-03 (FR-004, FR-018)
+├── research.md              # Phase 0 output — rewritten for this direction
+├── data-model.md            # Phase 1 output — design entities, not database entities
+├── quickstart.md            # Phase 1 output — how to review and validate
 ├── contracts/
-│   ├── design-tokens.md #   the token contract the app and prototype share
-│   └── component-states.md  # required states per component pattern
-├── design/              # Phase 1 output — the runnable handoff
-│   ├── tokens.css       #   single source of truth, copied verbatim into the app
-│   ├── prototype.css    #   component styles for the prototype
-│   ├── index.html       #   contact sheet linking every screen
-│   ├── 01-sign-in.html … 09-security-activity.html      # FR-008, current screens
-│   ├── 20-targets.html … 23-reports.html                # FR-009, design-only
-│   └── visual-language.md   # one-page identity summary + anti-patterns
-├── checklists/
-│   └── requirements.md  # existing, 16/16
-└── tasks.md             # Phase 2 output (/speckit-tasks — NOT created here)
+│   ├── design-tokens.md     #   token names and roles — extended, none renamed
+│   └── component-states.md  #   required states per pattern — extended
+├── design/
+│   ├── design-brief.md      #   THE DIRECTION. Confirmed 2026-08-03. Binding.
+│   ├── visual-language.md   #   one-page identity summary + anti-patterns
+│   ├── component-inventory.md   # reproduction reference for a second designer
+│   └── handoff-note.md      #   ready / design-only / decisions taken
+└── checklists/
+    └── requirements.md
 ```
+
+**Deleted from the previous execution**: `design/tokens.css` and `design/prototype.css` (the
+prototype copy of the app's stylesheets — the drift risk this plan removes), and the nine
+`design/NN-*.html` screens the previous plan called for and which are no longer built.
 
 ### Source Code (repository root)
 
 ```text
 frontend/
+├── public/fonts/               # NEW — the subsetted Recursive woff2
+├── index.html                  #   + pre-paint preference script (FR-017/018)
 ├── src/
-│   ├── styles/                 # NEW — the token layer and global reset
-│   │   ├── tokens.css          #   copied from specs/002-*/design/tokens.css
-│   │   └── global.css          #   reset, base element styles, focus-visible
-│   ├── components/             # existing; primitives added here
-│   │   ├── Button.module.css   #   NEW — one .module.css per primitive
-│   │   ├── Field.module.css
-│   │   ├── Table.module.css
-│   │   ├── StatusPill.module.css
-│   │   └── EmptyState.tsx      #   existing, restyled
-│   ├── pages/                  # existing 9 screens, restyled — no logic change
+│   ├── styles/                 # NEW
+│   │   ├── tokens.css          #   the only place a colour or a scale value exists
+│   │   └── global.css          #   reset, base elements, focus ring, font-face
+│   ├── components/             # primitives, each with a colocated *.module.css
+│   │   ├── Button · Field · Table · StatusPill · Notice · Tabs · Filter
+│   │   ├── Skeleton · Readout · WorkspaceShell · InstrumentPanel · Wordmark
+│   │   ├── EmptyState.tsx      #   existing, restyled — empty vs unavailable stay distinct
+│   │   └── ConfirmDelete.tsx   #   existing, restyled — typed-name gate preserved exactly
+│   ├── pages/
+│   │   ├── (the 9 existing screens, restyled — no logic change)
+│   │   └── styleguide/         # NEW — dev-only route, see below
 │   ├── services/
-│   │   └── appearance.ts       #   NEW — light/dark/system, persisted (FR-017)
+│   │   └── preferences.ts      #   NEW — appearance + density, one mechanism
 │   └── main.tsx                #   imports the token layer once
 └── tests/
-    ├── a11y.test.tsx           # existing, extended
-    └── contrast.test.ts        # NEW — computed WCAG ratios over token pairs
+    ├── a11y.test.tsx           # existing, extended to both appearances × both densities
+    ├── contrast.test.ts        # rebuilt — computed WCAG ratios over token pairs
+    └── preferences.test.ts     # NEW — written first
 ```
 
-**Structure Decision**: The existing `frontend/` tree is kept as-is; this phase adds one
-`src/styles/` directory and colocated `*.module.css` files beside the components they style. No
-backend path is touched. `design/` lives under the spec rather than in `frontend/` because it is a
-review artifact with a different lifecycle from shipped code — but `tokens.css` is shared by copy
-with a test asserting the two stay identical, so the handoff cannot silently drift from what runs.
+**Structure Decision — the styleguide is a dev-only route, not a static file.** The previous plan's
+static HTML duplicated the app and could drift from it; the fix is not a better copy but no copy.
+`/_styleguide` mounts only under `import.meta.env.DEV`, renders every FR-006 pattern in every state
+from `contracts/component-states.md`, in both appearances and both densities, and carries the four
+FR-009 blueprints as labelled design-only sections. It ships in no production bundle, changes no
+existing path, guard, or redirect, and is assembled from the same components the product uses — so
+a pattern that looks right there is right, and one that is missing a state is visibly missing it.
 
 ## Phase Breakdown
 
-Sequenced so each phase is reviewable before the next depends on it.
+Sequenced so each phase is reviewable before the next depends on it. **The gate is what makes the
+phase real** — a phase whose gate has not been met does not unblock the next one.
 
 | Phase | Output | Gate to proceed |
 |---|---|---|
-| **A — Design handoff** | `design/` prototype, `tokens.css`, visual-language summary, component inventory, 9 current screens + 4 blueprints in both appearances | You review the contact sheet in a browser and approve the identity |
-| **B — Token layer + primitives** | `src/styles/`, `appearance.ts`, primitive `*.module.css`, contrast test | Contrast test passes; existing suites green |
-| **C — Restyle FR-008 screens** | The 9 screens using the primitives | 194 frontend + 603 backend tests green, no assertion weakened; a11y suite extended and passing |
+| **A — Clear the ground** | The previous execution's 18-file frontend footprint reverted to `258a6a1`; a re-measured green baseline; the font asset installed and subsetted | Existing suites green at the restored tree; the recorded test count is the number the Phase F gate is measured against |
+| **B — Token layer** | `tokens.css`, `global.css`, rebuilt `contrast.test.ts` | Contrast test passes in both appearances × both densities, and **fails** against any one-sided or unmeasured token |
+| **C — Primitives + styleguide** | Every FR-006 pattern with every required state; `/_styleguide` rendering them all | **You review `/_styleguide` and choose the accent hue.** Until this gate, the accent is the working violet-indigo and no other work is blocked by its absence |
+| **D — Preferences** | `preferences.ts` (test-first), the pre-paint script, the instrument panel | No white flash on a dark-preferring reload; explicit choice beats the system preference in **both** directions; corrupt stored values fall back without throwing |
+| **E — The nine screens** | FR-008 screens restyled behind the workspace shell | Frontend and backend suites green with **no assertion weakened**; `git diff` over `tests/` reviewed separately from the styling diff |
+| **F — Handoff + verification** | Blueprints, visual-language summary, component inventory, handoff note, `DESIGN.md` | Full quickstart run; budgets verified; `DESIGN.md` written **from the built system**, not from intention |
 
-Phase A produces nothing users can exercise, which is why it is a phase and not the deliverable.
+Phase A produces nothing a user can exercise, which is why it is a phase and not a deliverable. It
+exists because starting the new direction on top of the old one's stylesheets is how the old
+direction survives in fragments.
 
 ## Complexity Tracking
 
 > **Fill ONLY if Constitution Check has violations that must be justified**
 
-None. The single gate concern (Principle I) was resolved by amending the specification rather than
-justifying an exception, so there is no violation to record.
+None. The one item that looks like a stack deviation — the self-hosted font — is not one: the
+constitution's mandated-stack table binds backend, database, queue, frontend framework, recon
+tooling, AI provider, and packaging, and is silent on typography. It adds no package, so the
+"dependencies pinned via lockfile" constraint is not engaged either. It is budgeted as a payload
+and carries a stated fallback rather than being justified as an exception.
 
 ## Constitution Re-Check (post-design)
 
-Re-evaluated after Phase 1 artifacts were written; see `research.md` for the decisions behind each.
+Re-evaluated after the Phase 1 artifacts were written; see `research.md` for the decisions behind
+each.
 
 | # | Gate | Status | Note |
 |---|------|--------|------|
-| I | Independently deliverable increment | **PASS** | Phase C leaves the product visibly styled and exercisable; nothing waits on Spec 003 |
-| III | Tenant isolation | **N/A** | Workspace shell reserves a fixed org/project slot (`contracts/component-states.md`) |
-| IV | Test discipline | **PASS** | Contrast test added; no assertion weakened; coverage cannot fall since no `src/` logic is added |
-| VI | Observability | **N/A** | Appearance preference deliberately unaudited — a display setting is not a security event |
+| I | Independently deliverable increment | **PASS** | Phase E leaves the product visibly designed and exercisable; token names extended, never renamed |
+| III | Tenant isolation | **N/A** | The shell's readout strip is a designed, always-present home for organization and project |
+| IV | Test discipline | **PASS** | `preferences.ts` is test-first; contrast is computed rather than asserted; no assertion weakened; coverage cannot fall — the only added `src/` logic is the tested service |
+| VI | Observability | **N/A** | Both preferences deliberately unaudited; a display setting is not a security event |
 
-No new deviation from the mandated stack was introduced by the Phase 1 design: still zero added
+No new deviation from the mandated stack was introduced by the Phase 1 design: still zero added npm
 dependencies.
