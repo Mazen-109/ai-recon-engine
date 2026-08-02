@@ -1,0 +1,95 @@
+# Handoff Note — Spec 002, UI Design Foundation
+
+**Started 2026-08-03 (T003/T004). Completed at T046.** This file is written incrementally: the
+baseline and asset provenance are recorded at the start of implementation because they are facts
+about the starting state that cannot be reconstructed later.
+
+---
+
+## The measured baseline
+
+Recorded 2026-08-03, at the tree restored by T001 — i.e. after the previous execution's frontend
+footprint was reverted to `258a6a1`, and **before** any new styling work.
+
+| Suite | Result | Coverage |
+|---|---|---|
+| Frontend (`npm run test:coverage`) | **194 passed**, 15 files | 94.47% statements on `src/` |
+| Backend (`pytest --cov=src --cov-fail-under=80`) | **603 passed** | 94.39% |
+
+**This is the number the T048 gate is measured against**, per research.md's note on R9's baseline.
+
+A useful consistency signal: 194 and 603 are exactly the counts recorded before the first
+execution began. The revert restored the original baseline precisely — no test was orphaned, and
+nothing from Spec 001's remediation (which predates `258a6a1`) was disturbed.
+
+---
+
+## The font asset
+
+**Decision and rationale**: research.md R6, reversed 2026-08-03. Confirmed by the product owner.
+
+| Field | Value |
+|---|---|
+| Family | Recursive |
+| File | `frontend/public/fonts/recursive-mono-sans.woff2` |
+| Size | **82,932 bytes (81 KB)** — inside the ≤100 KB budget in plan.md |
+| Upstream | [github.com/arrowtype/recursive](https://github.com/arrowtype/recursive), served via Google Fonts **v44** |
+| Licence | SIL Open Font License 1.1 — `frontend/public/fonts/OFL.txt`, committed beside the font |
+| Glyphs | 354 (Latin subset: U+0000–00FF, U+0131, U+0152–0153, punctuation, currency, arrows) |
+
+### Axes retained, and why
+
+Recursive ships five axes. Three are pinned out to bring the file from 305 KB to 81 KB.
+
+| Axis | Kept? | Value / range | Reason |
+|---|---|---|---|
+| `MONO` | **kept** | 0.0 – 1.0 | 0 = sans, 1 = monospace. **This is why one file serves both registers** — the whole basis of choosing Recursive over two families. |
+| `wght` | **kept** | 300 – 1000 | Weight is a primary hierarchy carrier in this direction (FR-005 — meaning must not rest on colour), and it is what the density axis interpolates. |
+| `CASL` | pinned 0 | linear | Casual forms read friendly. This product is not friendly; it is precise. |
+| `CRSV` | pinned 0 | non-cursive | Forces double-storey `a` and `g`. A domain a user must verify is the wrong place for an ambiguous letterform. |
+| `slnt` | pinned 0 | upright | Nothing in the direction uses slant; emphasis comes from weight and tracking. |
+
+Verified present after instancing, since these are the characters that decide whether a technical
+value can be read correctly: `0 O o l 1 I m n . - _ : / A g a` — none missing.
+
+### How it was produced
+
+Downloaded from the Google Fonts v44 Latin subset, then instanced with `fontTools.varLib.instancer`
+and re-encoded to woff2. `fontTools` was run through `uv run --with` in a throwaway environment; it
+is **not** a project dependency and appears in no lockfile. Reproducing this is a one-command job,
+recorded here rather than scripted because it runs once.
+
+### The obligations this asset carries
+
+Both are binding (design-brief.md §7, research.md R6):
+
+1. Loaded with `font-display: swap` and metric-matched fallbacks.
+2. **The design must degrade to the system monospace stack without collapsing.** If the file fails
+   to load, layout must not shift and no state, status, or hierarchy level may become
+   indistinguishable from another. Quickstart scenario 9 tests exactly this by blocking `/fonts/*`.
+
+---
+
+## Decisions taken, and by whom
+
+| Decision | Outcome | Where the reasoning lives |
+|---|---|---|
+| Visual direction | **Specimen** — chosen by the product owner over the roll's assignment | `design/design-brief.md`; derivation in PROJECT-LOG.md |
+| Palette (FR-004) | Mineral palette **replaced**; opened for replacement by the product owner | spec.md, amended 2026-08-03 |
+| Typeface | Recursive Variable, self-hosted | research.md R6 (reversed) |
+| Density (FR-018) | Added as a second persisted preference | spec.md, amended 2026-08-03 |
+| Handoff medium | App-first; no static prototype | research.md R5 (reversed) |
+| Accent hue | **Deferred** to the Phase C styleguide gate | research.md R11 |
+
+---
+
+## Still open at the time of writing
+
+- **The accent hue.** Decided at the Phase C gate on `/_styleguide`, from rendered candidates with
+  computed contrast, not from a hex value in a document. The working violet-indigo ships until
+  then and blocks nothing.
+- **SC-001, the five-user review.** Cannot be self-certified. It is the one criterion that would
+  have caught the first execution's failure, and it must be scheduled rather than assumed.
+
+*Sections on what is implemented, what remains design-only, and unanswered handoff questions are
+completed at T046.*

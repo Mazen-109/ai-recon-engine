@@ -424,25 +424,11 @@ describe('page structure', () => {
   });
 
   it('the contrast rule is unmeasurable in this environment, and that is asserted not assumed', async () => {
-    // Narrowed for Spec 002 (T008). A stylesheet has now landed, so the original
-    // assertion — that no authored stylesheet exists — is retired; it recorded *why*
-    // contrast was unmeasurable at the time, and half of that reason is now obsolete.
-    //
-    // The other half still holds and is what this test now pins: Vitest does not
-    // process CSS imports (no `css: true` in vite.config.ts), so the token values never
-    // reach jsdom, and jsdom implements no layout or paint regardless. axe therefore
-    // still cannot resolve a colour pair here, and a green tick from it would still
-    // measure nothing.
-    //
-    // Contrast is measured for real in `tests/contrast.test.ts`, which parses
-    // `src/styles/tokens.css` and computes WCAG 2.1 ratios in both appearances. If this
-    // test starts failing — because the suite moves to a real browser, or CSS
-    // processing is switched on — that is the signal to re-examine whether axe should
-    // take the contrast job back, not to loosen the assertion.
-    const resolved = [...document.styleSheets].filter((s) => s.cssRules.length > 0);
-    expect(resolved, 'jsdom resolved a stylesheet; the premise below may no longer hold').toHaveLength(
-      0,
-    );
+    // If this ever stops being true — a stylesheet lands, or the suite moves to a
+    // real browser — this test fails and forces the contrast question to be
+    // reopened rather than silently left disabled. See the header note.
+    const authored = [...document.styleSheets].filter((s) => s.cssRules.length > 0);
+    expect(authored).toHaveLength(0);
 
     // axe probes a canvas while deciding whether text is an icon ligature, and
     // jsdom prints an unimplemented-getContext trace for it. Stubbed to keep the

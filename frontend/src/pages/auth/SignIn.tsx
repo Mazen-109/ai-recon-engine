@@ -14,12 +14,7 @@ import { useEffect, useState } from 'react';
 import type { FormEvent, JSX } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 
-import { Button } from '../../components/Button';
-import { Field } from '../../components/Field';
 import { describeProblem, problemCode, resendConfirmation, useAuth } from '../../services/auth';
-
-import { AuthScreen } from './AuthScreen';
-import styles from './auth.module.css';
 
 function useCountdown(seconds: number | null): number {
   const [left, setLeft] = useState(seconds ?? 0);
@@ -79,75 +74,68 @@ export function SignInPage(): JSX.Element {
   const locked = waitFor > 0;
 
   return (
-    <AuthScreen
-      title="Sign in"
-      footer={
-        <>
-          <Link to="/reset-password">Forgot your password?</Link>
-          <span>
-            No account yet? <Link to="/register">Create one</Link>
-          </span>
-        </>
-      }
-    >
-      <form className={styles.form} onSubmit={(e) => void onSubmit(e)} noValidate>
-          <Field
-            id="email"
-            label="Email address"
-            type="email"
-            autoComplete="email"
-            value={email}
-            onChange={(e) => { setEmail(e.target.value); }}
-            required
-          />
+    <main>
+      <h1>Sign in</h1>
+      <form onSubmit={(e) => void onSubmit(e)} noValidate>
+        <label htmlFor="email">Email address</label>
+        <input
+          id="email"
+          type="email"
+          autoComplete="email"
+          value={email}
+          onChange={(e) => { setEmail(e.target.value); }}
+          required
+        />
 
-          <Field
-            id="password"
-            label="Password"
-            type="password"
-            autoComplete="current-password"
-            value={password}
-            onChange={(e) => { setPassword(e.target.value); }}
-            required
-          />
+        <label htmlFor="password">Password</label>
+        <input
+          id="password"
+          type="password"
+          autoComplete="current-password"
+          value={password}
+          onChange={(e) => { setPassword(e.target.value); }}
+          required
+        />
 
-          {error !== null && !unconfirmed && (
-            <p className={styles.alert} role="alert">
-              {locked
-                ? `Too many attempts. Try again in ${String(Math.ceil(waitFor / 60))} minute${
-                    waitFor > 60 ? 's' : ''
-                  }.`
-                : error}
-            </p>
-          )}
+        {error !== null && !unconfirmed && (
+          <p role="alert">
+            {locked
+              ? `Too many attempts. Try again in ${String(Math.ceil(waitFor / 60))} minute${
+                  waitFor > 60 ? 's' : ''
+                }.`
+              : error}
+          </p>
+        )}
 
-          {unconfirmed && (
-            <div className={styles.notice} role="alert">
-              <p>Confirm your email address before signing in.</p>
-              {resent ? (
-                <p>We have sent a new link to {email}.</p>
-              ) : (
-                <Button
-                  type="button"
-                  onClick={() => {
-                    void resendConfirmation(email).then(() => { setResent(true); });
-                  }}
-                >
-                  Send a new confirmation link
-                </Button>
-              )}
-            </div>
-          )}
+        {unconfirmed && (
+          <div role="alert">
+            <p>Confirm your email address before signing in.</p>
+            {resent ? (
+              <p>We have sent a new link to {email}.</p>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  void resendConfirmation(email).then(() => { setResent(true); });
+                }}
+              >
+                Send a new confirmation link
+              </button>
+            )}
+          </div>
+        )}
 
-          <Button
-            type="submit"
-            variant="primary"
-            className={styles.submit}
-            disabled={busy || locked}
-          >
-            {busy ? 'Signing in…' : 'Sign in'}
-          </Button>
-        </form>
-    </AuthScreen>
+        <button type="submit" disabled={busy || locked}>
+          {busy ? 'Signing in…' : 'Sign in'}
+        </button>
+      </form>
+
+      <p>
+        <Link to="/reset-password">Forgot your password?</Link>
+      </p>
+      <p>
+        No account yet? <Link to="/register">Create one</Link>
+      </p>
+    </main>
   );
 }

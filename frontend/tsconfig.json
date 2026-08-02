@@ -5,11 +5,7 @@
     "module": "ESNext",
     "moduleResolution": "bundler",
     "jsx": "react-jsx",
-    // `vite/client` carries the ambient declarations for asset imports, including
-    // `*.module.css`. `types` is an allowlist, so omitting it made every CSS Module
-    // import an unresolved-module error — invisible until Spec 002 introduced the first
-    // stylesheet this project has ever had.
-    "types": ["vite/client", "vitest/globals", "@testing-library/jest-dom", "node"],
+    "types": ["vitest/globals", "@testing-library/jest-dom", "node"],
 
     "strict": true,
     "noUncheckedIndexedAccess": true,

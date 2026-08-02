@@ -2,164 +2,184 @@
 
 **Input**: Design documents from `/specs/002-ui-design-foundation/`
 
-**Prerequisites**: plan.md (required), spec.md (required for user stories), research.md, data-model.md, contracts/ (design-tokens.md, component-states.md), quickstart.md
+**Prerequisites**: plan.md (re-planned 2026-08-03), spec.md (amended 2026-08-03), research.md,
+data-model.md, contracts/, quickstart.md, and **design/design-brief.md — the confirmed direction,
+which is binding**
 
-**Tests**: Risk-tiered per Constitution Principle IV. For this feature the tiers resolve as
-follows:
+**Regenerated 2026-08-03.** This replaces the 51-task breakdown of the first execution. That
+execution reached its foundational phase and was abandoned; `spec.md`'s 2026-08-03 amendment records
+why. Phase 1 below removes its output before anything new is built.
+
+**Tests**: Risk-tiered per Constitution Principle IV.
 
 - **Test-first (NON-NEGOTIABLE)**: authentication, authorization, tenant scoping, attestation —
-  **N/A**. This phase adds no auth, authz, tenancy, or scan code (plan.md Constitution Check,
-  gates II–VII). No test-first obligation binds.
-- **Explicitly called for by plan.md**: a computed-contrast check over the token pairs
-  (`frontend/tests/contrast.test.ts`), including the byte-equality drift guard between the spec
-  and app copies of `tokens.css`. Included.
-- **Required where logic is non-trivial (Principle IV)**: `frontend/src/services/appearance.ts`
-  is the only new logic in the feature (validated read, corrupt-value fallback, live system
-  tracking — data-model.md §5). One unit test task is included for it. No other component gets a
-  blanket test task — the rest of the work is presentation over markup the existing 194 frontend
-  tests already query.
-- **Existing suites**: 194 frontend + 603 backend tests must stay green with **no assertion
-  weakened** (plan.md Constraints). Where restyling genuinely moves an element, the existing test
-  is adapted — never relaxed (research.md R9). The a11y suite is extended per the plan's Phase C
-  gate.
-
-**Organization**: Tasks are grouped by user story to enable independent implementation and testing of each story.
+  **N/A**. This phase adds no auth, authz, tenancy, or scan code.
+- **Test-first because the logic is non-trivial (Principle IV)**: `frontend/src/services/preferences.ts`
+  is the only new logic in the feature. T036 writes its tests and must fail before T037.
+- **Explicitly called for by plan.md**: a computed-contrast check over the token pairs, and the
+  mechanical direction checks from research.md R12.
+- **Existing suites**: frontend + backend must stay green with **no assertion weakened**. The
+  frontend reference count is **re-measured in T003**, not inherited from the previous execution.
 
 ## Format: `[ID] [P?] [Story] Description`
 
 - **[P]**: Can run in parallel (different files, no dependencies)
-- **[Story]**: Which user story this task belongs to (e.g., US1, US2, US3)
-- Include exact file paths in descriptions
+- **[Story]**: Which user story this task belongs to
 
 ## Path Conventions
 
 - Web app: `frontend/src/`, `frontend/tests/` (no backend path is touched)
-- Design handoff (review artifact, not shipped code): `specs/002-ui-design-foundation/design/` —
-  all files under it are NEW in this feature
-- The app currently has **no CSS**: `frontend/src/styles/` and every `*.module.css` are NEW
-
-## Phase 1: Setup (Shared Infrastructure)
-
-**Purpose**: Directory scaffolding and the green-baseline record the "no assertion weakened" gate is measured against
-
-- [x] T001 Create the new directory structure per plan.md: `specs/002-ui-design-foundation/design/` and `frontend/src/styles/`
-- [x] T002 [P] Record the pre-change test baseline: run `npm run test:coverage` in `frontend/` (expect 194 passing) and `.venv/Scripts/python.exe -m pytest --cov=src --cov-fail-under=80` in `backend/` (expect 603 passing); note both counts as the reference for the Phase 6 gate
+- Handoff prose: `specs/002-ui-design-foundation/design/`
+- **There is no static prototype.** The app is the artifact; `/_styleguide` is the system view (R5)
 
 ---
 
-## Phase 2: Foundational (Blocking Prerequisites)
+## Phase 1: Setup — clear the ground (plan Phase A)
 
-**Purpose**: The token layer, its verification, and the shared pattern vocabulary — everything every user story is written in
+**Purpose**: Remove the abandoned execution, re-measure the baseline the final gate is judged
+against, and install the one new asset.
 
-**⚠️ CRITICAL**: No user story work can begin until this phase is complete. Every screen design (US1), the appearance behaviour (US2), and every future blueprint (US3) all consume these tokens and patterns.
+**⚠️ Why this phase exists**: starting the new direction on top of the old one's stylesheets is how
+the old direction survives in fragments. The first execution's token layer is not a starting point
+to edit — its values encode a palette the product owner has replaced.
 
-- [x] T003 Author the complete design token layer in `specs/002-ui-design-foundation/design/tokens.css` (NEW): every token named in `contracts/design-tokens.md` (surfaces, text, borders, actions, status, space/size/radius, typography, elevation) with deliberately chosen light AND dark values — mineral palette per FR-004 (deep ink/navy structural anchor, warm clay intentional-action accent, muted teal verified state, neutral surfaces), role-named only, spacing from the 4px base scale, dark values supplied per the appearance contract (`:root`, `@media (prefers-color-scheme: dark)` with `:root:not([data-appearance="light"])`, and `:root[data-appearance="dark"|"light"]` so an explicit choice wins in both directions)
-- [x] T004 [P] Copy `specs/002-ui-design-foundation/design/tokens.css` verbatim into the app as `frontend/src/styles/tokens.css` (NEW) — byte-identical; the drift test in T007 enforces this (research.md R5)
-- [x] T005 [P] Create `frontend/src/styles/global.css` (NEW): minimal reset, base element styles (body, headings, links, form elements) referencing tokens only, the universal `focus-visible` ring using `--border-focus` (never `outline: none` without replacement — `contracts/component-states.md`), and a style for the existing `app-loading` class in `frontend/src/App.tsx`
-- [x] T006 Import `frontend/src/styles/tokens.css` and `frontend/src/styles/global.css` once, in that order, in `frontend/src/main.tsx`
-- [x] T007 Create `frontend/tests/contrast.test.ts` (NEW): parse `frontend/src/styles/tokens.css`, compute WCAG 2.1 relative-luminance ratios for every declared foreground/background token pair (including the contrast floors tabulated in `contracts/design-tokens.md` — ≥4.5:1 body text, ≥3:1 large text and UI boundaries, `--border-focus` ≥3:1 against both adjacent surfaces) in BOTH appearances; fail by name on any one-sided token (defined in one appearance only); and assert `design/tokens.css` and `frontend/src/styles/tokens.css` are byte-identical (research.md R4, quickstart scenarios 6–7). Against unfinished token values this test must FAIL — it is the gate on T003
-- [x] T008 Narrow the existing `contrastRuleIsUnmeasurable` test in `frontend/tests/a11y.test.tsx` per research.md R4: keep the assertion that axe's colour-contrast rule stays deliberately disabled under jsdom (with its documented reason), and point it at `frontend/tests/contrast.test.ts` as the check that now covers contrast. Do not delete the test; do not touch any other assertion in the file
-- [x] T009 [P] Create `specs/002-ui-design-foundation/design/prototype.css` (NEW): the component pattern styles for the review prototype, covering the full FR-006 inventory (navigation shell, project context, page heading, form field, buttons primary/secondary/destructive, table, filter, tab, status pill, notice, empty state, unavailable panel, destructive confirmation, loading state, error state) with every required state from `contracts/component-states.md` — explicit `focus-visible` on every interactive pattern, glyph + text label on every status, skeletons that preserve layout, empty state and unavailable panel visibly distinct (FR-011), tables collapsing to stacked cards below the 640px breakpoint (R8). Token references only — no literal colours (the contract's lint/grep rule)
+- [x] T001 Revert the previous execution's frontend footprint to its `258a6a1` state. **Delete** the 11 files it added: `frontend/src/components/Button.tsx`, `Button.module.css`, `Field.tsx`, `Field.module.css`, `Wordmark.tsx`, `Wordmark.module.css`, `frontend/src/pages/auth/AuthScreen.tsx`, `frontend/src/pages/auth/auth.module.css`, `frontend/src/styles/tokens.css`, `frontend/src/styles/global.css`, `frontend/tests/contrast.test.ts`. **Restore** the 7 it modified: `git checkout 258a6a1 -- frontend/src/main.tsx frontend/src/pages/auth/ConfirmEmail.tsx frontend/src/pages/auth/Register.tsx frontend/src/pages/auth/ResetPassword.tsx frontend/src/pages/auth/SignIn.tsx frontend/tests/a11y.test.tsx frontend/tsconfig.json`. Touch nothing else — Spec 001's remediation is older than `258a6a1` and must survive intact
+- [x] T002 [P] Delete `specs/002-ui-design-foundation/design/tokens.css` and `specs/002-ui-design-foundation/design/prototype.css` — the prototype copies R5 removed. `design/design-brief.md` stays; it is the direction
+- [x] T003 Re-measure and record the green baseline at the restored tree: run `npm run test:coverage` in `frontend/` and `.venv/Scripts/python.exe -m pytest --cov=src --cov-fail-under=80` in `backend/`. Write both counts and the date into `specs/002-ui-design-foundation/design/handoff-note.md` (NEW) as the reference the T048 gate is measured against. **This number, not 194, is the baseline**
+- [x] T004 [P] Add the Recursive variable font to `frontend/public/fonts/`: subset to the Latin range, target ≤100 KB, `woff2` only. Commit the SIL OFL licence file beside it and record the upstream source and version in `specs/002-ui-design-foundation/design/handoff-note.md`
 
-**Checkpoint**: Token layer lands in the app, contrast test passes in both appearances, existing suites still green — user story implementation can now begin
+**Checkpoint**: `git status` shows the frontend at its pre-Spec-002 state plus one font directory; both suites green at the recorded baseline
 
 ---
 
-## Phase 3: User Story 1 - Recognize a trustworthy security workspace (Priority: P1) 🎯 MVP
+## Phase 2: Foundational (plan Phases B + C) — BLOCKING
 
-**Goal**: Establish the product's visual identity — calm, precise, evidence-led, free of AI/chatbot/neon-hacker/terminal motifs — and apply it to all nine existing screens, so signed-out and signed-in pages are recognisably one professional security SaaS workspace with navigation, project context, and account controls distinguishable at a glance (FR-001, FR-002, FR-007, FR-008, FR-016).
+**Purpose**: The token layer, its gates, every reusable pattern, and the styleguide route. Every
+user story is written in this vocabulary.
 
-**Independent Test**: Open `specs/002-ui-design-foundation/design/index.html` and the running app; present the sign-in/registration screens and the signed-in workspace to five intended users — at least four identify a professional security/SaaS workspace and none describe an AI assistant, chatbot, or terminal-themed tool (SC-001). Self-checkable proxies: quickstart scenarios 1, 3, 4 and 11 pass; a reviewer locates current project, primary action, navigation, and account control on each signed-in screen within 10 seconds (SC-002).
+**⚠️ CRITICAL**: No user story work begins until this phase completes.
+
+**Direction discipline** (research.md R12, contracts/component-states.md): no `border-radius` beyond
+the pill token, no `box-shadow`, no gradient, no glass, no literal colours outside `tokens.css`, and
+none of the banned terminal motifs — in any task below.
+
+### Token layer and its gates
+
+- [ ] T005 Author `frontend/src/styles/tokens.css` (NEW) per `contracts/design-tokens.md`: every existing token name with **new values** for the specimen world (surfaces, text, borders, actions, status), plus the added families — `--font-display`, `--size-display`/`-lg`, `--tracking-label`/`-display`, `--weight-label`/`-display`, the `--rule-*` widths, and the `--density-*` properties. Light and dark chosen as peers, never computed by inversion. `--shadow-*` resolve to `none`. Appearance re-points values under `@media (prefers-color-scheme: dark) { :root:not([data-appearance='light']) }`, `:root[data-appearance='dark']`, and `:root[data-appearance='light']` so an explicit choice wins **both** directions; density re-points the `--density-*` set under `:root[data-density='compact']`. Accent ships as the working violet-indigo pending the T021 gate (R11)
+- [ ] T006 [P] Create `frontend/src/styles/global.css` (NEW): minimal reset, the `@font-face` declarations for the T004 file with `font-display: swap` and metric-matched fallbacks, base element styles referencing tokens only, the universal `:focus-visible` ring using `--border-focus` (never `outline: none` without a replacement in the same rule), a style for the existing `app-loading` class in `frontend/src/App.tsx`, and the `prefers-reduced-motion` block
+- [ ] T007 Import `frontend/src/styles/tokens.css` then `frontend/src/styles/global.css`, in that order, in `frontend/src/main.tsx`. If CSS-module typing needs a `frontend/tsconfig.json` change, re-apply it here deliberately rather than inheriting T001's reverted version
+- [ ] T008 Create `frontend/tests/contrast.test.ts` (NEW): parse `frontend/src/styles/tokens.css`, compute WCAG 2.1 ratios for every declared foreground/background pair in **both** appearances, applying the stricter floor wherever either density renders that pair below large-text size (R10); fail **by name** on any one-sided token. **No byte-equality assertion** — R5 deleted the file it compared against. Against unfinished values this test must FAIL; it is the gate on T005
+- [ ] T009 [P] Narrow the existing `contrastRuleIsUnmeasurable` test in `frontend/tests/a11y.test.tsx`: keep the assertion that axe's colour-contrast rule stays deliberately disabled under jsdom with its documented reason, and point it at `frontend/tests/contrast.test.ts`. Do not delete it; do not touch any other assertion in the file
+- [ ] T010 [P] Add the R12 mechanical direction checks as `frontend/scripts/check-direction.mjs` (NEW) plus an npm script: grep `src/**/*.module.css` for `border-radius` (allowing only the pill token), `box-shadow`, `backdrop-filter`, `linear-gradient`, literal colours (`#`, `rgb(`, `hsl(`, `oklch(`), and the banned terminal motifs (`blink`, `steps(`, decorative prompt glyphs). Non-zero exit on any hit. Wire it into the existing lint task
+
+### Primitives — every FR-006 pattern, every state in `contracts/component-states.md`
+
+- [ ] T011 [P] Create the Button primitive in `frontend/src/components/Button.tsx` + `Button.module.css` (NEW): renders a real `<button>` so existing `getByRole('button')` queries keep matching; primary, secondary, destructive; default, hover, focus-visible, pressed, disabled, loading. Tokens only
+- [ ] T012 [P] Create the Field primitive in `frontend/src/components/Field.tsx` + `Field.module.css` (NEW): real `<label for>` + `<input>` (never a placeholder standing in for a label) so `getByLabelText` keeps matching; hint and error slots with `aria-describedby` and `role="alert"`; error carries icon + text, never a border colour alone; disabled keeps a 3:1 boundary
+- [ ] T013 [P] Create the Table primitive in `frontend/src/components/Table.tsx` + `Table.module.css` (NEW): the dense hairline-ruled register at desktop, collapsing below 640px to the **specimen card** per `contracts/component-states.md`; headers stay associated with values in card form; FR-010 field priority (source, asset/target, status, time, next action) survives the collapse; row states default/hover/focus-visible/selected/loading; long values wrap or truncate **visibly**, on the character, never with a middle ellipsis
+- [ ] T014 [P] Create the StatusPill primitive in `frontend/src/components/StatusPill.tsx` + `StatusPill.module.css` (NEW): glyph **and** text label always, colour as reinforcement only (R7, FR-005); verified, pending, warning, danger, neutral, and the distinct `unavailable` treatment which must not read as a severity; readable in greyscale
+- [ ] T015 [P] Create the Notice primitive in `frontend/src/components/Notice.tsx` + `Notice.module.css` (NEW): info, success, warning, error; icon + text, never colour alone
+- [ ] T016 [P] Create the Tabs primitive in `frontend/src/components/Tabs.tsx` + `Tabs.module.css` (NEW): default, hover, focus-visible, selected, disabled; the active tab marked by the accent rule and by weight, not by colour alone; correct roving-tabindex keyboard behaviour
+- [ ] T017 [P] Create the Filter primitive in `frontend/src/components/Filter.tsx` + `Filter.module.css` (NEW): the specimen's inline search-with-result-count pattern; default, hover, focus-visible, selected, disabled
+- [ ] T018 [P] Create the Skeleton primitive in `frontend/src/components/Skeleton.tsx` + `Skeleton.module.css` (NEW): occupies the final dimensions so content never shoves the page; honours `prefers-reduced-motion`
+- [ ] T019 [P] Create the Readout strip in `frontend/src/components/Readout.tsx` + `Readout.module.css` (NEW): the persistent label/value band that is this direction's form for the CR-Tenancy obligation — organization and current project in a fixed position, compressing but never disappearing; overflow truncates visibly with the full value on hover **and** focus; its loading state reserves full height
+- [ ] T020 [P] Recreate the Wordmark in `frontend/src/components/Wordmark.tsx` + `Wordmark.module.css` (NEW) in the specimen world: typographic, set in the product's own display face. No shield, no purchased logo, no sparkle or robot glyph (FR-002, and spec.md rules out buying a mark)
+- [ ] T021 Create the dev-only styleguide route at `frontend/src/pages/styleguide/Styleguide.tsx` (NEW), mounted from `frontend/src/routes.tsx` **only** under `import.meta.env.DEV`, at `/_styleguide`: renders every pattern above in every required state, in both appearances × both densities, with the token layer listed; plus an **accent candidates** section rendering each candidate against the real grounds at real component scales with its computed contrast printed beside it. Changes no existing path, guard, or redirect
+
+**Checkpoint** — plan Phase C gate: contrast test passes in both appearances and fails on a broken token; `check-direction` passes; existing suites still green; **and you review `/_styleguide` and choose the accent hue (R11)**. Nothing below is blocked by that choice — the working value ships until it is made
+
+---
+
+## Phase 3: User Story 1 — Recognize a trustworthy security workspace (P1) 🎯 MVP
+
+**Goal**: Establish the product's visual identity and apply it to all nine existing screens, so
+signed-out and signed-in pages are recognisably one professional security workspace with
+navigation, project context, and account controls distinguishable at a glance (FR-001, FR-002,
+FR-007, FR-008, FR-016).
+
+**Independent Test**: quickstart scenarios 1, 2, 6 and 8 pass; a reviewer locates current project,
+primary action, navigation, and account control on each signed-in screen within 10 seconds
+(SC-002). The SC-001 five-user review is scheduled separately and cannot be self-certified.
 
 ### Tests for User Story 1
 
-> No new test is called for by spec.md or plan.md for this story — the work is presentation over markup the existing 194 frontend tests already query. T036 is the controlled adaptation task for those existing tests, bounded by the "no assertion weakened" rule.
+> No new test is called for. The work is presentation over markup the existing suite already
+> queries. T035 is the controlled adaptation task, bounded by the no-weakening rule.
 
 ### Implementation for User Story 1
 
-- [ ] T010 [US1] Write the one-page visual-language summary in `specs/002-ui-design-foundation/design/visual-language.md` (NEW): product personality (calm, precise, evidence-led), the explicit anti-patterns (AI-assistant, chatbot, generative-art, neon-hacker, terminal-emulator, crypto-dashboard motifs — FR-002), light/dark palette roles, and the concise rationale linking each major visual decision to user trust, readability, evidence-first work, or long-session comfort (FR-001, FR-015)
-- [ ] T011 [P] [US1] Create `specs/002-ui-design-foundation/design/01-sign-in.html` (NEW): high-fidelity sign-in screen rendering both appearances at desktop and mobile widths — primary action, recovery route, and form states clear; no AI, robot, sparkle, or terminal imagery (US1 scenario 1)
-- [ ] T012 [P] [US1] Create `specs/002-ui-design-foundation/design/02-register.html` (NEW): registration screen in both appearances at desktop and mobile, composed from the prototype patterns
-- [ ] T013 [P] [US1] Create `specs/002-ui-design-foundation/design/03-confirm-email.html` (NEW): confirmation screen in both appearances at desktop and mobile
-- [ ] T014 [P] [US1] Create `specs/002-ui-design-foundation/design/04-reset-password.html` (NEW): password-reset screen in both appearances at desktop and mobile
-- [ ] T015 [P] [US1] Create `specs/002-ui-design-foundation/design/05-dashboard.html` (NEW): dashboard in both appearances at desktop and mobile — navigation shell with the fixed organization/project slot (CR-Tenancy), the first-run empty state and the unavailable panels visibly distinct with no zero or count on unavailable (FR-011), and evidence-first content priority per FR-010 (no decorative charts displacing source/asset/status/time/next-action)
-- [ ] T016 [P] [US1] Create `specs/002-ui-design-foundation/design/06-projects.html` (NEW): projects list in both appearances at desktop and mobile — table collapsing to stacked cards below 640px with field priority preserved (FR-010, FR-012)
-- [ ] T017 [P] [US1] Create `specs/002-ui-design-foundation/design/07-settings.html` (NEW): settings screen in both appearances at desktop and mobile — profile and password forms using the field and button patterns
-- [ ] T018 [P] [US1] Create `specs/002-ui-design-foundation/design/08-active-sessions.html` (NEW): active-sessions screen in both appearances at desktop and mobile — session list with revoke as a destructive-pattern action
-- [ ] T019 [P] [US1] Create `specs/002-ui-design-foundation/design/09-security-activity.html` (NEW): security-activity screen in both appearances at desktop and mobile — activity list distinguishing user-visible events from internal forensic detail (CR-Audit note in spec.md)
-- [ ] T020 [US1] Create the contact sheet `specs/002-ui-design-foundation/design/index.html` (NEW) linking all nine current screens (T011–T019) with an appearance toggle, so the whole handoff is reviewable in a browser with no server (quickstart Phase A)
-- [x] T021 [P] [US1] Create the Button primitive in `frontend/src/components/Button.tsx` (NEW) with `frontend/src/components/Button.module.css` (NEW): renders a real `<button>` so existing `getByRole('button')` queries keep matching; primary, secondary, and destructive variants; encapsulates the default, hover, focus-visible, pressed, disabled, and loading states per `contracts/component-states.md`, consuming tokens only
-- [x] T022 [P] [US1] Create the Field primitive in `frontend/src/components/Field.tsx` (NEW) with `frontend/src/components/Field.module.css` (NEW): renders a real `<label for>` + `<input>` pairing (never a placeholder standing in for the label) so `getByLabelText` queries keep matching; hint and error slots with `aria-describedby` association and `role="alert"` announcement; error state carries icon + text, never a red border alone; disabled still meets 3:1 on its boundary — per `contracts/component-states.md`
-- [ ] T023 [P] [US1] Create the Table primitive in `frontend/src/components/Table.tsx` (NEW) with `frontend/src/components/Table.module.css` (NEW): the data-collection pattern — full table at desktop, stacked cards below the 640px breakpoint with headers still associated to values in card form, no horizontal page scroll (FR-012, R8); row states (default, hover, focus-visible, selected, loading) per `contracts/component-states.md`; long domains/IPs wrap or truncate visibly; field priority (source, asset/target, status, time, next action) survives the collapse (FR-010)
-- [ ] T024 [P] [US1] Create the StatusPill primitive in `frontend/src/components/StatusPill.tsx` (NEW) with `frontend/src/components/StatusPill.module.css` (NEW): glyph + text label always, colour as reinforcement only (R7, FR-005) — verified, pending, warning, danger, neutral, and the distinct unavailable treatment; readable in greyscale, print, or a screenshot pasted into a ticket
-- [ ] T025 [P] [US1] Create the signed-in workspace shell in `frontend/src/components/WorkspaceShell.tsx` (NEW) with `frontend/src/components/WorkspaceShell.module.css` (NEW): global navigation, the fixed organization/project slot reserved per CR-Tenancy (populated only from data pages already fetch — `currentUserSchema` in `frontend/src/lib/schemas.ts` carries `organization`; no new endpoints), and account access built on the Button primitive (T021), discoverable without clutter (FR-007); wrap the existing protected routes in `frontend/src/routes.tsx` with this shell without changing any path, guard, or redirect
-- [ ] T026 [P] [US1] Restyle `frontend/src/components/EmptyState.tsx` with a NEW `frontend/src/components/EmptyState.module.css`: `FirstRunEmptyState` and `UnavailableCapability` must be visually distinct (FR-011) — preserve `data-testid`, `aria-labelledby`, the no-count rule, and all rendered copy exactly
-- [ ] T027 [P] [US1] Restyle `frontend/src/components/ConfirmDelete.tsx`: the typed-name control adopts the Field primitive (T022), the cancel/confirm actions adopt the Button primitive (T021, destructive variant), and a NEW `frontend/src/components/ConfirmDelete.module.css` carries the overlay + scrim tokens — preserve the typed-name gating, the confirm button's disabled-until-match tab-order behaviour, and `role="alert"` error exactly (asserted by `frontend/tests/a11y.test.tsx`)
-- [x] T028 [P] [US1] Restyle `frontend/src/pages/auth/SignIn.tsx`: the form controls adopt the Field and Button primitives (T022, T021), which render the same `<label>`/`<input>`/`<button>` elements — no logic change; existing `getByRole`/`getByLabelText` queries must keep matching
-- [x] T029 [P] [US1] Restyle `frontend/src/pages/auth/Register.tsx`: form controls adopt the Field and Button primitives (T022, T021); the password-rules list keeps its `data-met` hooks and `aria-live` behaviour — presentation only
-- [x] T030 [P] [US1] Restyle `frontend/src/pages/auth/ConfirmEmail.tsx`: the resend form's controls adopt the Field and Button primitives (T022, T021) — presentation only
-- [x] T031 [P] [US1] Restyle `frontend/src/pages/auth/ResetPassword.tsx`: form controls adopt the Field and Button primitives (T022, T021); the reset-rules list keeps its `data-met` hooks and `aria-live` behaviour — presentation only
-- [ ] T032 [P] [US1] Restyle `frontend/src/pages/Dashboard.tsx`: shell composition; the empty state and unavailable panels use the restyled `EmptyState` components (T026); the recent-activity collection adopts the Table primitive's row/card pattern (T023) and its outcome indicators adopt the StatusPill primitive (T024) — preserve the no-zero rule `frontend/tests/dashboard.test.tsx` asserts
-- [ ] T033 [P] [US1] Restyle `frontend/src/pages/projects/Projects.tsx`: the create/rename forms adopt the Field and Button primitives (T022, T021); the project collection adopts the Table primitive's row/card pattern (T023) keeping its `data-status` hooks; project status adopts the StatusPill primitive (T024); archive/delete actions use the Button primitive with the delete confirmation via the restyled `ConfirmDelete` (T027) — presentation only
-- [ ] T034 [P] [US1] Restyle `frontend/src/pages/settings/Settings.tsx`: the profile and password forms adopt the Field and Button primitives (T022, T021), including the draft-preservation notice and the sessions-warning copy — presentation only
-- [ ] T035 [P] [US1] Restyle `frontend/src/pages/settings/Sessions.tsx`: both the active-sessions and the security-activity sections (FR-008's eighth and ninth screens) — the session and activity collections adopt the Table primitive's row/card pattern (T023) keeping their `data-current`/`data-outcome` hooks, the revoke action uses the Button primitive (T021, destructive variant), and outcome indicators adopt the StatusPill primitive (T024) — presentation only
-- [ ] T036 [US1] Adapt existing frontend tests in `frontend/tests/` ONLY where a selector genuinely moved during T028–T035: each edit must keep asserting the same behaviour at the same strength — no weakened assertion, no skipped test, no loosened expectation (research.md R9). A page whose queries still match gets zero edits; that is the expected outcome for most pages
+- [ ] T022 [P] [US1] Write `specs/002-ui-design-foundation/design/visual-language.md` (NEW): product personality, the explicit anti-patterns (FR-002) with the enforceable terminal distinction from `design-brief.md` §3, light/dark palette roles, and the rationale linking each major visual decision to user trust, readability, evidence-first work, or long-session comfort (FR-001, FR-015)
+- [ ] T023 [US1] Create the signed-in workspace shell in `frontend/src/components/WorkspaceShell.tsx` + `WorkspaceShell.module.css` (NEW): global navigation, the Readout strip (T019) populated only from data pages already fetch — `currentUserSchema` in `frontend/src/lib/schemas.ts` carries `organization`, and no new endpoint is added — and account access built on Button (T011). Wrap the existing protected routes in `frontend/src/routes.tsx` **without changing any path, guard, or redirect**
+- [ ] T024 [P] [US1] Create the signed-out frame in `frontend/src/pages/auth/AuthScreen.tsx` + `auth.module.css` (NEW): the narrower shell — mark, one monumental heading, the form, the recovery route — recognisably the same product as the signed-in workspace
+- [ ] T025 [P] [US1] Restyle `frontend/src/components/EmptyState.tsx` with a NEW `EmptyState.module.css`: `FirstRunEmptyState` and `UnavailableCapability` **visually distinct** (FR-011) — preserve `data-testid`, `aria-labelledby`, the no-count rule, and all rendered copy exactly
+- [ ] T026 [P] [US1] Restyle `frontend/src/components/ConfirmDelete.tsx` with a NEW `ConfirmDelete.module.css`: the typed-name control adopts Field (T012), the actions adopt Button (T011, destructive); preserve the typed-name gating, the confirm button's disabled-until-match tab-order behaviour, and `role="alert"` exactly — `frontend/tests/a11y.test.tsx` asserts all three
+- [ ] T027 [P] [US1] Restyle `frontend/src/pages/auth/SignIn.tsx` on AuthScreen (T024), Field and Button — no logic change; existing `getByRole`/`getByLabelText` queries must keep matching
+- [ ] T028 [P] [US1] Restyle `frontend/src/pages/auth/Register.tsx`; the password-rules list keeps its `data-met` hooks and `aria-live` behaviour — presentation only
+- [ ] T029 [P] [US1] Restyle `frontend/src/pages/auth/ConfirmEmail.tsx`; the resend form adopts Field and Button — presentation only
+- [ ] T030 [P] [US1] Restyle `frontend/src/pages/auth/ResetPassword.tsx`; the reset-rules list keeps its `data-met` hooks and `aria-live` behaviour — presentation only
+- [ ] T031 [P] [US1] Restyle `frontend/src/pages/Dashboard.tsx`: shell composition; empty and unavailable panels use the restyled EmptyState (T025); the recent-activity collection adopts Table (T013) and StatusPill (T014). Preserve the no-zero rule `frontend/tests/dashboard.test.tsx` asserts. No stat-card row, no chart (FR-010)
+- [ ] T032 [P] [US1] Restyle `frontend/src/pages/projects/Projects.tsx`: create/rename forms adopt Field and Button; the collection adopts Table keeping its `data-status` hooks; project status adopts StatusPill; archive/delete use Button with the restyled ConfirmDelete (T026) — presentation only
+- [ ] T033 [P] [US1] Restyle `frontend/src/pages/settings/Settings.tsx`: profile and password forms adopt Field and Button, including the draft-preservation notice and the sessions-warning copy — presentation only
+- [ ] T034 [P] [US1] Restyle `frontend/src/pages/settings/Sessions.tsx` — both the active-sessions and security-activity sections (FR-008's eighth and ninth screens): collections adopt Table keeping their `data-current`/`data-outcome` hooks, revoke uses Button (destructive), outcomes adopt StatusPill — presentation only
+- [ ] T035 [US1] Adapt existing tests in `frontend/tests/` **only** where a selector genuinely moved during T027–T034. Each edit keeps asserting the same behaviour at the same strength — no weakened assertion, no skipped test, no loosened matcher (R9). A page whose queries still match gets zero edits; that is the expected outcome for most pages
 
-**Checkpoint**: All nine FR-008 screens are designed in the prototype and styled in the app; quickstart scenarios 1, 3, 4 and 11 pass; User Story 1 is fully functional and testable independently
+**Checkpoint**: all nine FR-008 screens styled; quickstart scenarios 1, 2, 6, 8 pass; US1 is independently demonstrable
 
 ---
 
-## Phase 4: User Story 2 - Work comfortably in either appearance (Priority: P1)
+## Phase 4: User Story 2 — Work comfortably in either appearance (P1)
 
-**Goal**: The user can choose light, dark, or system appearance; the choice persists across reloads, applies before first paint, and both appearances preserve hierarchy, status meaning, action prominence, and visible focus (FR-003, FR-005, FR-017; SC-004).
+**Goal**: The user can choose light, dark, or system appearance **and** comfortable or compact
+density; both persist across reloads, apply before first paint, and both appearances preserve
+hierarchy, status meaning, action prominence, and visible focus (FR-003, FR-005, FR-017, FR-018).
 
-**Independent Test**: Compare the same core screen in light and dark at desktop and mobile widths — actions, text hierarchy, status labels, and navigation remain legible and recognisably one product (spec independent test). Then quickstart scenario 8: choose dark and reload (persists, no white flash); choose light on a dark-mode OS and reload (explicit choice wins); set system and change the OS appearance (tracks live); corrupt the stored value (falls back to system without throwing).
+**Independent Test**: quickstart scenarios 3 and 4 in full.
 
 ### Tests for User Story 2
 
-> T037 covers the only new logic in the feature (Principle IV: non-trivial logic gets a unit test). Write it FIRST and watch it fail before T038. T041 extends the existing a11y suite per the plan's Phase C gate.
+> T036 covers the only new logic in the feature. Write it FIRST and watch it fail before T037.
 
-- [ ] T037 [US2] Write failing unit tests for the appearance service in `frontend/tests/appearance.test.ts` (NEW): `light`/`dark`/`system` round-trip through `localStorage` key `recon.appearance`; default is `system`; an unrecognised or corrupt stored value falls back to `system` without throwing (data-model.md §5); an explicit choice wins over `prefers-color-scheme` in BOTH directions; `system` subscribes to OS change events while `light`/`dark` do not
-- [ ] T038 [US2] Implement `frontend/src/services/appearance.ts` (NEW) to make T037 pass: validated read of the stored preference, `data-appearance` attribute applied to the root element, live `prefers-color-scheme` subscription active only in `system` mode. Client-only — never sent to the server, never audited (research.md R3)
-- [ ] T039 [US2] Add the pre-paint inline script to `frontend/index.html` (research.md R3): a tiny script in `<head>` that reads and validates `recon.appearance` and sets `data-appearance` on the root element BEFORE first paint, so a dark-preferring user never sees a white flash. This is the one part of the appearance flow that must not wait for React
-- [ ] T040 [US2] Add the appearance control (light / dark / system) to the signed-in shell in `frontend/src/components/WorkspaceShell.tsx`, wired to `frontend/src/services/appearance.ts` and reachable from every signed-in screen (FR-007, FR-017). Integration point: the shell is created in T025 — if US2 lands first, mount the control from `frontend/src/App.tsx` instead and move it when the shell arrives
-- [ ] T041 [US2] Extend `frontend/tests/a11y.test.tsx`: re-run the axe pass, keyboard-traversal, and accessible-name assertions with `data-appearance` set to `light` and to `dark` on each screen, and assert every focusable pattern has a `focus-visible` style defined via `--border-focus` in both appearances (contracts/component-states.md — focus is never inherited, never removed). All pre-existing assertions — including the delete-dialog tab order and `role="alert"` announcements — stay intact
+- [ ] T036 [US2] Write failing unit tests in `frontend/tests/preferences.test.ts` (NEW): appearance `light`/`dark`/`system` and density `comfortable`/`compact` round-trip through `localStorage` keys `recon.appearance` and `recon.density`; defaults are `system` and `comfortable`; an unrecognised or corrupt value falls back to that preference's default **without throwing**; a corrupt value in one key does not prevent the other applying; an explicit appearance wins over `prefers-color-scheme` in **both** directions; `system` subscribes to OS change events while `light`/`dark` do not; density has no `system` state (data-model.md §5, R3, R10)
+- [ ] T037 [US2] Implement `frontend/src/services/preferences.ts` (NEW) to make T036 pass: validated reads, `data-appearance` and `data-density` applied to the root element, live `prefers-color-scheme` subscription active only in appearance `system` mode. Client-only — never sent to the server, never audited (R3)
+- [ ] T038 [US2] Add the pre-paint inline script to `frontend/index.html`: reads and validates both keys and sets both root attributes **before** first paint, so neither a dark-preferring nor a compact-preferring user sees the wrong rendering first. This is the one part of the flow that must not wait for React
+- [ ] T039 [US2] Create the instrument panel in `frontend/src/components/InstrumentPanel.tsx` + `InstrumentPanel.module.css` (NEW) and mount it in the shell (T023), reachable from every signed-in screen (FR-007): appearance control and the density axis as a labelled `<input type="range">` or radio group — never an unlabelled drag target — each reporting its state to assistive technology. **Changing either must not move focus.** The axis drives custom properties only; no component may branch on density in JavaScript (R10)
+- [ ] T040 [US2] Extend `frontend/tests/a11y.test.tsx`: re-run the axe pass, keyboard traversal, and accessible-name assertions with `data-appearance` set to `light` and `dark` **and** `data-density` set to `comfortable` and `compact` on each screen; assert every focusable pattern has a `focus-visible` style via `--border-focus` in both appearances. All pre-existing assertions — including the delete-dialog tab order and `role="alert"` announcements — stay intact
 
-**Checkpoint**: Appearance choice persists and applies pre-paint; both appearances pass the extended a11y suite and the contrast gate; User Stories 1 AND 2 both work independently
+**Checkpoint**: both preferences persist and apply pre-paint; the extended a11y suite and the contrast gate pass; US1 and US2 both work independently
 
 ---
 
-## Phase 5: User Story 3 - Extend the interface without visual drift (Priority: P2)
+## Phase 5: User Story 3 — Extend the interface without visual drift (P2)
 
-**Goal**: A second designer or engineer can create future screens (targets, scans, findings, reports) from one documented visual system — reusing navigation, project context, tables, empty states, filters, status, forms, confirmations, and feedback patterns — without inventing new colours, spacing rules, or interaction patterns (FR-009, FR-011, FR-013; SC-005).
+**Goal**: A second designer or engineer can create future screens from one documented system —
+reusing navigation, project context, tables, empty states, filters, status, forms, confirmations,
+and feedback patterns — without inventing new colours, spacing rules, or interaction patterns
+(FR-009, FR-011, FR-013; SC-005).
 
-**Independent Test**: Using only `contracts/design-tokens.md`, `contracts/component-states.md`, and `specs/002-ui-design-foundation/design/component-inventory.md`, sketch a target-list screen and a finding-detail screen with no unresolved question about palette, typography, spacing, navigation, component state, or responsive behaviour (quickstart scenario 12 — any unanswerable question is a defect in the handoff, to be recorded before Spec 003). Separately, scenario 5: each blueprint is labelled design-only in the rendered page and invents no data that reads as real security evidence.
+**Independent Test**: quickstart scenarios 12 and 13.
 
 ### Tests for User Story 3
 
-> None — spec.md and plan.md call for no test task for this story. Its verification is the quickstart design review (scenarios 5 and 12) plus the Foundational drift and contrast gates.
+> None. Verification is the quickstart design review plus the Foundational contrast and direction
+> gates.
 
-### Implementation for User Story 3
+- [ ] T041 [P] [US3] Add the targets blueprint as a labelled design-only section of `frontend/src/pages/styleguide/Styleguide.tsx`, **assembled from the real primitives**: shows where the authorization attestation and ownership-verification steps will live (CR-Scanning). Labelled DESIGN-ONLY in the rendered page. No vulnerability counts, CVE identifiers, severity totals, or scan results anywhere
+- [ ] T042 [P] [US3] Add the scan history/detail blueprint as a labelled design-only section: empty and unavailable states visibly distinct (FR-011); no invented scan results
+- [ ] T043 [P] [US3] Add the findings blueprint as a labelled design-only section: severity as glyph + text label with colour as reinforcement only (R7); no invented severities or identifiers
+- [ ] T044 [P] [US3] Add the reports blueprint as a labelled design-only section: evidence-first content priority per FR-010
+- [ ] T045 [US3] Write `specs/002-ui-design-foundation/design/component-inventory.md` (NEW): every FR-006 pattern with its states, tokens consumed, accessibility notes, and behaviour at all three breakpoints **and both densities**; plus type hierarchy, spacing scale, rule weights, iconography, visual-density, and the empty-vs-unavailable rules another designer needs to reproduce screens without inventing visual rules (FR-013), including allowance for labels ~40% longer than English
+- [ ] T046 [US3] Complete `specs/002-ui-design-foundation/design/handoff-note.md` (started in T003): what is implemented and ready, what remains design-only, the resolved decisions (typeface, density, accent), and anything the quickstart scenario 12 walkthrough could not answer from the contracts alone
 
-- [ ] T042 [P] [US3] Create `specs/002-ui-design-foundation/design/20-targets.html` (NEW): design-only blueprint for the targets screen — labelled DESIGN-ONLY in the rendered page itself; shows where the authorization attestation and ownership-verification steps will live (CR-Scanning obligation, plan.md); no vulnerability counts, CVE identifiers, severity totals, or scan results anywhere
-- [ ] T043 [P] [US3] Create `specs/002-ui-design-foundation/design/21-scan-history.html` (NEW): design-only blueprint for scan history/detail — labelled in-page; empty and unavailable states visibly distinct (FR-011); no invented scan results
-- [ ] T044 [P] [US3] Create `specs/002-ui-design-foundation/design/22-findings.html` (NEW): design-only blueprint for findings — labelled in-page; severity shown as glyph + text label with colour as reinforcement only (R7); no invented severities or identifiers
-- [ ] T045 [P] [US3] Create `specs/002-ui-design-foundation/design/23-reports.html` (NEW): design-only blueprint for reports — labelled in-page; evidence-first content priority per FR-010
-- [ ] T046 [US3] Add the four blueprint links (T042–T045) to the contact sheet `specs/002-ui-design-foundation/design/index.html`, grouped under a visible "Design-only — future capabilities" heading so no reviewer mistakes them for shipped screens
-- [ ] T047 [US3] Write the component inventory and reproduction reference in `specs/002-ui-design-foundation/design/component-inventory.md` (NEW — plan.md's design/ listing is illustrative and names no file for handoff items 2 and 5): every FR-006 pattern with its states, tokens consumed, accessibility notes, and behaviour at all three breakpoints; plus the type hierarchy, spacing scale, elevation, iconography, visual-density, and empty-vs-unavailable rules another designer needs to reproduce screens without inventing visual rules (FR-013), including allowance for labels longer than English (localization edge case)
-- [ ] T048 [US3] Write the handoff note in `specs/002-ui-design-foundation/design/handoff-note.md` (NEW — same illustrative-listing gap as T047): what is implemented and ready, what remains design-only (the four blueprints), and decisions requiring product-owner approval — the specific mineral hues (research.md "Open for product-owner approval")
-
-**Checkpoint**: A future screen can be designed from the contracts and inventory alone; all user stories are now independently functional
+**Checkpoint**: a future screen can be designed from the contracts, the inventory, and the styleguide alone; all three stories independently functional
 
 ---
 
 ## Phase 6: Polish & Cross-Cutting Concerns
 
-**Purpose**: Whole-feature verification gates that span all stories
-
-- [ ] T049 [P] Verify the performance and dependency budgets from plan.md: `specs/002-ui-design-foundation/design/tokens.css` under 10 KB uncompressed; frontend build time and bundle size show no regression beyond the stylesheet itself; no runtime style computation (appearance switches by attribute, not re-render); `frontend/package.json` unchanged — zero new runtime or build dependencies
-- [ ] T050 [P] Run the full green-without-weakening gate: `npm run test:coverage` in `frontend/` (194 tests plus the new contrast and appearance tests green, ≥80% coverage on `src/` holding) and `.venv/Scripts/python.exe -m pytest --cov=src --cov-fail-under=80` in `backend/` (603 green); then review `git diff --stat -- frontend/tests/` separately from the styling diff — every test change justified by an element genuinely moving, none weakened (R9, SC-006, quickstart scenario 9)
-- [ ] T051 Run the complete `specs/002-ui-design-foundation/quickstart.md` validation end to end (scenarios 1–12, including the live walkthrough at desktop and mobile widths in both appearances) and record results against its Definition of Done; schedule the SC-001 five-user review, which cannot be self-certified
+- [ ] T047 [P] Verify the plan's budgets: `frontend/src/styles/tokens.css` under 10 KB uncompressed; the font file at or under 100 KB; build time and bundle size show no regression beyond the stylesheet and font; **no runtime style computation** — confirm switching appearance or density triggers no React re-render; `frontend/package.json` unchanged (zero new dependencies)
+- [ ] T048 [P] Run the green-without-weakening gate: `npm run test:coverage` in `frontend/` at or above the **T003 re-measured baseline** with ≥80% coverage on `src/` holding, and `.venv/Scripts/python.exe -m pytest --cov=src --cov-fail-under=80` in `backend/`; then review `git diff -- frontend/tests/` **separately** from the styling diff — every test change justified by an element genuinely moving, none weakened (R9, SC-006). Run `check-direction` (T010) and confirm it is clean
+- [ ] T049 Run `specs/002-ui-design-foundation/quickstart.md` end to end (scenarios 1–13, at desktop and mobile widths, in both appearances and both densities) and record results against its Definition of Done; schedule the SC-001 five-user review, which cannot be self-certified
+- [ ] T050 Write `DESIGN.md` at the repository root **from the built system**, not from intention: the tokens, patterns, and rules as they actually shipped. Per the impeccable new-work flow this is written at finish precisely so it describes reality rather than being defended against it
 
 ---
 
@@ -167,131 +187,54 @@ follows:
 
 ### Phase Dependencies
 
-- **Setup (Phase 1)**: No dependencies - can start immediately
-- **Foundational (Phase 2)**: Depends on T001 (directories) - BLOCKS all user stories. T003 is the critical path: T004, T005, T009 all need its token names and values; T006 needs T004+T005; T007 needs T003+T004; T008 needs T007 to point at
-- **User Stories (Phase 3+)**: All depend on Foundational phase completion
+- **Setup (Phase 1)**: no dependencies. T001 blocks everything — building on the reverted tree is the point
+- **Foundational (Phase 2)**: depends on Phase 1. **BLOCKS all user stories.** T005 is the critical path: T006, T008, and every primitive need its names and values. T007 needs T005+T006. T008 gates T005. T021 needs all primitives
+- **User Stories (Phase 3+)**: all depend on Foundational
   - US1 and US2 are both P1; US3 is P2
-  - User stories can then proceed in parallel (if staffed), with the integration points noted below
-  - Or sequentially in priority order (US1 → US2 → US3)
-- **Polish (Phase 6)**: Depends on all desired user stories being complete
-
-### User Story Dependencies
-
-- **User Story 1 (P1)**: Can start after Foundational (Phase 2) - No dependencies on other stories
-- **User Story 2 (P1)**: Can start after Foundational (Phase 2) - Independently testable. ONE integration point: T040 mounts the appearance control in the shell US1 creates (T025); if US2 lands first, T040's fallback mounts it from `App.tsx` until the shell arrives
-- **User Story 3 (P2)**: Can start after Foundational (Phase 2) - Independently testable (its test needs only the contracts and T047's inventory). ONE integration point: T046 adds links to the contact sheet US1 creates (T020)
+  - Two integration points only: T039 mounts the instrument panel in the shell T023 creates; T041–T044 add sections to the styleguide route T021 creates
+- **Polish (Phase 6)**: depends on all desired stories
 
 ### Within Each User Story
 
-- The one test-first task (T037, appearance service) MUST fail before T038 implements it
-- Prototype pages (T011–T019) before the contact sheet (T020)
-- Primitive components (T021–T024) before the shell and component restyles that consume them (T025–T027), which precede the page restyles (T028–T035) — every page consumes the primitives rather than re-styling the same controls inline
-- Test adaptation (T036) only after the page restyles settle, so moved selectors are final
-- Story complete before moving to next priority
+- T036 (preferences tests) MUST fail before T037 implements
+- Primitives (T011–T020) before the styleguide (T021) and before every screen that consumes them
+- Shell and shared components (T023–T026) before the page restyles (T027–T034)
+- Test adaptation (T035) only after the page restyles settle, so moved selectors are final
 
 ### Parallel Opportunities
 
-- T002 runs alongside T001 in Setup
-- T004, T005, T009 run in parallel once T003 lands (three different files)
-- All nine prototype pages T011–T019 in parallel (different files, need only Foundational)
-- Primitive components T021–T024 in parallel; shell + component restyles T025–T027 in parallel
-- All eight page restyles T028–T035 in parallel (eight different files, primitives already complete)
-- Blueprints T042–T045 in parallel (four different files)
-- T049 and T050 run in parallel in Polish
-- US1 and US2 (both P1) can proceed in parallel given the single noted integration point; US3 in parallel with both given T020
-
----
-
-## Parallel Example: User Story 1
-
-```bash
-# Launch all nine prototype screen pages together (after Foundational):
-Task: "Create specs/002-ui-design-foundation/design/01-sign-in.html"
-Task: "Create specs/002-ui-design-foundation/design/02-register.html"
-Task: "Create specs/002-ui-design-foundation/design/03-confirm-email.html"
-Task: "Create specs/002-ui-design-foundation/design/04-reset-password.html"
-Task: "Create specs/002-ui-design-foundation/design/05-dashboard.html"
-Task: "Create specs/002-ui-design-foundation/design/06-projects.html"
-Task: "Create specs/002-ui-design-foundation/design/07-settings.html"
-Task: "Create specs/002-ui-design-foundation/design/08-active-sessions.html"
-Task: "Create specs/002-ui-design-foundation/design/09-security-activity.html"
-
-# Launch the four primitive components together (each creates its .tsx and .module.css):
-Task: "Create the Button primitive in frontend/src/components/Button.tsx with Button.module.css"
-Task: "Create the Field primitive in frontend/src/components/Field.tsx with Field.module.css"
-Task: "Create the Table primitive in frontend/src/components/Table.tsx with Table.module.css"
-Task: "Create the StatusPill primitive in frontend/src/components/StatusPill.tsx with StatusPill.module.css"
-
-# Launch all eight page restyles together (after T021–T027):
-Task: "Restyle frontend/src/pages/auth/SignIn.tsx"
-Task: "Restyle frontend/src/pages/auth/Register.tsx"
-Task: "Restyle frontend/src/pages/auth/ConfirmEmail.tsx"
-Task: "Restyle frontend/src/pages/auth/ResetPassword.tsx"
-Task: "Restyle frontend/src/pages/Dashboard.tsx"
-Task: "Restyle frontend/src/pages/projects/Projects.tsx"
-Task: "Restyle frontend/src/pages/settings/Settings.tsx"
-Task: "Restyle frontend/src/pages/settings/Sessions.tsx"
-```
-
-## Parallel Example: User Story 2
-
-```bash
-# US2 is inherently sequential at its core (test-first: T037 fails → T038 implements →
-# T039 pre-paints it), then one parallel pair at the end:
-Task: "Add the appearance control to frontend/src/components/WorkspaceShell.tsx"
-Task: "Extend frontend/tests/a11y.test.tsx for both appearances"
-```
-
-## Parallel Example: User Story 3
-
-```bash
-# Launch all four design-only blueprints together:
-Task: "Create specs/002-ui-design-foundation/design/20-targets.html"
-Task: "Create specs/002-ui-design-foundation/design/21-scan-history.html"
-Task: "Create specs/002-ui-design-foundation/design/22-findings.html"
-Task: "Create specs/002-ui-design-foundation/design/23-reports.html"
-```
+- T002 and T004 alongside T001's completion
+- T006, T009, T010 once T005 lands
+- **All ten primitives T011–T020 in parallel** — ten different file pairs
+- All eight page restyles T027–T034 in parallel
+- All four blueprints T041–T044 in parallel
+- T047 and T048 in parallel
 
 ---
 
 ## Implementation Strategy
 
-### MVP First (User Story 1 Only)
+### MVP First
 
-1. Complete Phase 1: Setup
-2. Complete Phase 2: Foundational (CRITICAL - blocks all stories; the contrast gate must pass)
-3. Complete Phase 3: User Story 1 — the identity exists, the prototype is reviewable in a browser, and all nine screens are styled in the app
-4. **STOP and VALIDATE**: run quickstart scenarios 1, 3, 4, 9, 11; confirm the test diff shows no weakened assertion
-5. Demo the contact sheet and the restyled app — this is the identity review gate plan.md puts between its Phases A and C
+1. Phase 1: clear the ground and re-measure
+2. Phase 2: Foundational — **the contrast gate must fail before it passes**, and the accent gate is yours
+3. Phase 3: US1 — the identity exists and all nine screens carry it
+4. **STOP and VALIDATE**: quickstart 1, 2, 6, 8, 10; confirm the test diff shows no weakened assertion
+5. Demo the running app — this is the identity review gate
 
 ### Incremental Delivery
 
-1. Complete Setup + Foundational → token layer verified, foundation ready
-2. Add User Story 1 → identity designed and applied → Demo (MVP!)
-3. Add User Story 2 → appearance choice persists, both appearances verified → Demo
-4. Add User Story 3 → blueprints + inventory hand Spec 003 a complete system → Demo
-5. Each story adds value without breaking previous stories — US2 changes no US1 markup, US3 adds no app code at all
-
-### Parallel Team Strategy
-
-With multiple developers:
-
-1. Team completes Setup + Foundational together (T003 is the single long pole — pair on it)
-2. Once Foundational is done:
-   - Developer A: User Story 1 (prototype pages, then app restyle)
-   - Developer B: User Story 2 (appearance service, pre-paint script, a11y extension)
-   - Developer C: User Story 3 (blueprints, inventory, handoff note)
-3. Integration points are exactly two: B's control mounts in A's shell (T040), C's links join A's contact sheet (T046)
+1. Setup + Foundational → token layer verified, patterns exist, styleguide reviewable
+2. + US1 → identity applied → **Demo (MVP)**
+3. + US2 → both preferences persist, both appearances and densities verified → Demo
+4. + US3 → blueprints and inventory hand Spec 003 a complete system → Demo
 
 ---
 
 ## Notes
 
-- [P] tasks = different files, no dependencies
-- [Story] label maps task to specific user story for traceability
-- Each user story is independently completable and testable
-- Verify the appearance-service test (T037) fails before implementing T038
+- [P] = different files, no dependencies
+- Verify T036 fails before implementing T037
 - Commit after each task or logical group
-- Stop at any checkpoint to validate a story independently
-- Presentation-only discipline: no task changes validation rules, authorization, routing behaviour, request/response contracts, or empty-state meaning. Any test edit must be justified by an element genuinely moving — never by relaxing what is asserted
-- Avoid: vague tasks, same file conflicts, cross-story dependencies that break independence
+- **Presentation-only discipline**: no task changes validation rules, authorization, routing paths, guards, redirects, request/response contracts, or empty-state meaning. Any test edit must be justified by an element genuinely moving — never by relaxing what is asserted
+- **Direction discipline**: `design/design-brief.md` is binding. The first execution satisfied every requirement and still produced the wrong result; T010's checks exist so that specific failure is detectable rather than arguable

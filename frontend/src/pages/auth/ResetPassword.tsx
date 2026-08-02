@@ -13,17 +13,12 @@ import { useState } from 'react';
 import type { FormEvent, JSX } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 
-import { Button } from '../../components/Button';
-import { Field } from '../../components/Field';
 import {
   confirmPasswordReset,
   describeProblem,
   problemCode,
   requestPasswordReset,
 } from '../../services/auth';
-
-import { AuthScreen } from './AuthScreen';
-import styles from './auth.module.css';
 
 const RULES: { label: string; test: (v: string) => boolean }[] = [
   { label: 'At least 8 characters', test: (v) => v.length >= 8 },
@@ -40,27 +35,23 @@ function RequestForm(): JSX.Element {
 
   if (sent) {
     return (
-      <AuthScreen
-        title="Check your inbox"
-        lede={
-          <>
-            If that address is eligible, we have sent a reset link to <b>{email}</b>. It works once
-            and expires in 1 hour.
-          </>
-        }
-        footer={<Link to="/sign-in">Back to sign in</Link>}
-      />
+      <main>
+        <h1>Check your inbox</h1>
+        <p>
+          If that address is eligible, we have sent a reset link to <b>{email}</b>. It works once
+          and expires in 1 hour.
+        </p>
+        <p>
+          <Link to="/sign-in">Back to sign in</Link>
+        </p>
+      </main>
     );
   }
 
   return (
-    <AuthScreen
-      title="Reset your password"
-      lede="We will email you a link to choose a new one."
-      footer={<Link to="/sign-in">Back to sign in</Link>}
-    >
+    <main>
+      <h1>Reset your password</h1>
       <form
-        className={styles.form}
         onSubmit={(e: FormEvent) => {
           e.preventDefault();
           setBusy(true);
@@ -79,20 +70,23 @@ function RequestForm(): JSX.Element {
             });
         }}
       >
-        <Field
+        <label htmlFor="email">Email address</label>
+        <input
           id="email"
-          label="Email address"
           type="email"
           autoComplete="email"
           value={email}
           onChange={(e) => { setEmail(e.target.value); }}
           required
         />
-        <Button type="submit" variant="primary" className={styles.submit} disabled={busy}>
+        <button type="submit" disabled={busy}>
           {busy ? 'Sending…' : 'Send reset link'}
-        </Button>
+        </button>
       </form>
-    </AuthScreen>
+      <p>
+        <Link to="/sign-in">Back to sign in</Link>
+      </p>
+    </main>
   );
 }
 
@@ -125,14 +119,13 @@ function CompleteForm({ token }: { token: string }): JSX.Element {
   }
 
   return (
-    <AuthScreen
-      title="Choose a new password"
-      lede="Setting a new password signs you out on every device."
-    >
-      <form className={styles.form} onSubmit={(e) => void onSubmit(e)} noValidate>
-        <Field
+    <main>
+      <h1>Choose a new password</h1>
+      <p>Setting a new password signs you out on every device.</p>
+      <form onSubmit={(e) => void onSubmit(e)} noValidate>
+        <label htmlFor="new-password">New password</label>
+        <input
           id="new-password"
-          label="New password"
           type="password"
           autoComplete="new-password"
           value={password}
@@ -140,7 +133,7 @@ function CompleteForm({ token }: { token: string }): JSX.Element {
           required
           aria-describedby="reset-rules"
         />
-        <ul className={styles.rules} id="reset-rules" aria-live="polite">
+        <ul id="reset-rules" aria-live="polite">
           {RULES.map((rule) => (
             <li key={rule.label} data-met={rule.test(password)}>
               <span aria-hidden="true">{rule.test(password) ? '✓' : '·'}</span> {rule.label}
@@ -149,23 +142,18 @@ function CompleteForm({ token }: { token: string }): JSX.Element {
         </ul>
 
         {error !== null && (
-          <p className={styles.alert} role="alert">
+          <p role="alert">
             {breached
               ? 'That password meets every requirement but has appeared in a known data breach. Please choose a different one.'
               : error}
           </p>
         )}
 
-        <Button
-          type="submit"
-          variant="primary"
-          className={styles.submit}
-          disabled={busy || unmet.length > 0}
-        >
+        <button type="submit" disabled={busy || unmet.length > 0}>
           {busy ? 'Saving…' : 'Set new password'}
-        </Button>
+        </button>
       </form>
-    </AuthScreen>
+    </main>
   );
 }
 

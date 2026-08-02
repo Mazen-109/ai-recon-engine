@@ -15,12 +15,7 @@ import { useState } from 'react';
 import type { FormEvent, JSX } from 'react';
 import { Link } from 'react-router-dom';
 
-import { Button } from '../../components/Button';
-import { Field } from '../../components/Field';
 import { describeProblem, problemCode, register } from '../../services/auth';
-
-import { AuthScreen } from './AuthScreen';
-import styles from './auth.module.css';
 
 interface Rule {
   label: string;
@@ -66,79 +61,71 @@ export function RegisterPage(): JSX.Element {
     // Deliberately the same confirmation whether or not the address was already
     // registered — the server says nothing either way, and neither does this.
     return (
-      <AuthScreen
-        title="Check your inbox"
-        lede={
-          <>
-            If that address is eligible, we have sent a confirmation link to <b>{email}</b>. The
-            link works once and expires in 24 hours.
-          </>
-        }
-        footer={<Link to="/sign-in">Back to sign in</Link>}
-      />
+      <main>
+        <h1>Check your inbox</h1>
+        <p>
+          If that address is eligible, we have sent a confirmation link to <b>{email}</b>. The
+          link works once and expires in 24 hours.
+        </p>
+        <p>
+          <Link to="/sign-in">Back to sign in</Link>
+        </p>
+      </main>
     );
   }
 
   return (
-    <AuthScreen
-      title="Create an account"
-      lede="You will get a confirmation link by email. It works once and expires in 24 hours."
-      footer={
-        <span>
-          Already have an account? <Link to="/sign-in">Sign in</Link>
-        </span>
-      }
-    >
-      <form className={styles.form} onSubmit={(e) => void onSubmit(e)} noValidate>
-          <Field
-            id="email"
-            label="Email address"
-            type="email"
-            autoComplete="email"
-            value={email}
-            onChange={(e) => { setEmail(e.target.value); }}
-            required
-          />
+    <main>
+      <h1>Create an account</h1>
+      <form onSubmit={(e) => void onSubmit(e)} noValidate>
+        <label htmlFor="email">Email address</label>
+        <input
+          id="email"
+          type="email"
+          autoComplete="email"
+          value={email}
+          onChange={(e) => { setEmail(e.target.value); }}
+          required
+        />
 
-          <Field
-            id="password"
-            label="Password"
-            type="password"
-            autoComplete="new-password"
-            value={password}
-            onChange={(e) => { setPassword(e.target.value); }}
-            required
-            aria-describedby="password-rules"
-          />
+        <label htmlFor="password">Password</label>
+        <input
+          id="password"
+          type="password"
+          autoComplete="new-password"
+          value={password}
+          onChange={(e) => { setPassword(e.target.value); }}
+          required
+          aria-describedby="password-rules"
+        />
 
-          <ul className={styles.rules} id="password-rules" aria-live="polite">
-            {RULES.map((rule) => {
-              const met = rule.test(password);
-              return (
-                <li key={rule.label} data-met={met}>
-                  <span aria-hidden="true">{met ? '✓' : '·'}</span> {rule.label}
-                </li>
-              );
-            })}
-          </ul>
+        <ul id="password-rules" aria-live="polite">
+          {RULES.map((rule) => {
+            const met = rule.test(password);
+            return (
+              <li key={rule.label} data-met={met}>
+                <span aria-hidden="true">{met ? '✓' : '·'}</span> {rule.label}
+              </li>
+            );
+          })}
+        </ul>
 
-          {error !== null && (
-            <p className={styles.alert} role="alert">
-              {breached
-                ? 'That password meets every requirement but has appeared in a known data breach. Please choose a different one.'
-                : error}
-            </p>
-          )}
+        {error !== null && (
+          <p role="alert">
+            {breached
+              ? 'That password meets every requirement but has appeared in a known data breach. Please choose a different one.'
+              : error}
+          </p>
+        )}
 
-          <Button
-            type="submit"
-            variant="primary"
-            className={styles.submit}
-            disabled={!canSubmit}
-          >
-            {busy ? 'Creating account…' : 'Create account'}
-          </Button>
-        </form>
-    </AuthScreen>
+        <button type="submit" disabled={!canSubmit}>
+          {busy ? 'Creating account…' : 'Create account'}
+        </button>
+      </form>
+
+      <p>
+        Already have an account? <Link to="/sign-in">Sign in</Link>
+      </p>
+    </main>
   );
 }
