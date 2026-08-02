@@ -1,28 +1,42 @@
 .wordmark {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-2);
   user-select: none;
 }
 
 /*
- * A small mineral block, cut at one corner. Geometric and quiet — it reads as a mark
- * rather than an icon, and it carries no metaphor to be wrong about.
+ * Two stacked strata rather than a filled square. The solid block read as an orange
+ * swatch — a placeholder where a logo had not arrived yet. Offsetting two bars suggests
+ * layers of a surface being examined, which is what the product actually does, without
+ * drawing a picture of anything.
  */
 .mark {
-  display: block;
-  border-radius: var(--radius-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  inline-size: var(--space-4);
+}
+
+.mark::before,
+.mark::after {
+  border-radius: 1px;
   background-color: var(--action-primary);
-  clip-path: polygon(0 0, 100% 0, 100% 62%, 62% 100%, 0 100%);
-  inline-size: var(--space-5);
-  block-size: var(--space-5);
+  block-size: 5px;
+  content: '';
+}
+
+/* The lower stratum is inset and quieter: depth, not a second colour. */
+.mark::after {
+  opacity: 0.55;
+  inline-size: 62%;
 }
 
 .name {
   color: var(--text-primary);
-  font-size: var(--size-lg);
+  font-size: var(--size-md);
   font-weight: var(--weight-semibold);
-  letter-spacing: -0.01em;
+  letter-spacing: -0.005em;
 }
 
 /*

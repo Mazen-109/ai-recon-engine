@@ -5,23 +5,34 @@
 .field {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-1);
 }
 
+/*
+ * `--text-secondary` and regular weight. A bold primary-coloured label competes with the
+ * value the user is typing; the label is scaffolding, the value is the content.
+ */
 .label {
-  color: var(--text-primary);
+  color: var(--text-secondary);
   font-size: var(--size-sm);
-  font-weight: var(--weight-medium);
+  font-weight: var(--weight-regular);
 }
 
+/*
+ * A well, not a panel. `--surface-sunken` is the token for exactly this — inset regions —
+ * and using `--surface-raised` here was a real bug: the card is also raised, so the field
+ * and its container resolved to the same colour and the input read as an outlined hole
+ * with nothing in it. Depth is what tells a user where to type.
+ */
 .input {
   padding: var(--space-3);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
-  background-color: var(--surface-raised);
+  background-color: var(--surface-sunken);
   color: var(--text-primary);
   font-family: var(--font-ui);
   font-size: var(--size-md);
+  line-height: var(--leading-tight);
 }
 
 .input::placeholder {
@@ -38,10 +49,14 @@
   outline-offset: 1px;
 }
 
-/* Still 3:1 on its boundary, and still visibly a control. */
+/*
+ * Disabled flattens to the card's own surface: the well closes up, so the control reads
+ * as inert rather than merely empty. Still 3:1 on its boundary, and still visibly a
+ * control — a field the user cannot see at all has lost the affordance entirely.
+ */
 .input:disabled {
   border-color: var(--border-default);
-  background-color: var(--surface-sunken);
+  background-color: var(--surface-raised);
   color: var(--text-muted);
   cursor: not-allowed;
 }

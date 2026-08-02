@@ -20,36 +20,49 @@
   background-color: var(--surface-base);
 }
 
+/*
+ * Border is `--border-subtle`, not `--border-default`. The card is already separated from
+ * the page by its surface value and its shadow; a 3:1 outline on top of both draws a box
+ * around the product's first impression instead of letting the panel sit on the page.
+ * This is the divider case the subtle token exists for — never the only boundary.
+ */
 .card {
   display: flex;
   width: 100%;
-  max-width: 420px;
+  max-width: 400px;
   flex-direction: column;
-  padding: var(--space-8);
-  border: 1px solid var(--border-default);
+  padding: var(--space-7);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
   background-color: var(--surface-raised);
-  box-shadow: var(--shadow-md);
-  gap: var(--space-6);
+  box-shadow: var(--shadow-lg);
+  gap: var(--space-5);
 }
 
-/* Separated from the heading by a rule: identity above, task below. */
+/*
+ * No rule under the wordmark. A divider plus a card border plus a shadow is three
+ * separators doing one job, and it chopped the card into stacked strips.
+ */
 .brand {
-  padding-bottom: var(--space-5);
-  border-bottom: 1px solid var(--border-subtle);
+  margin-bottom: var(--space-2);
 }
 
 .headings {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-1);
 }
 
+/*
+ * `--size-xl`, not `--size-2xl`. At 400px wide the larger step filled a third of the card
+ * with the word "Sign in", which is not the most important thing on the screen — the form
+ * is. Weight and spacing carry the hierarchy instead of size alone.
+ */
 .title {
   margin: 0;
-  font-size: var(--size-2xl);
+  font-size: var(--size-xl);
   font-weight: var(--weight-semibold);
-  letter-spacing: -0.015em;
+  letter-spacing: -0.01em;
   line-height: var(--leading-tight);
 }
 
@@ -62,7 +75,12 @@
 .form {
   display: flex;
   flex-direction: column;
-  gap: var(--space-5);
+  gap: var(--space-4);
+}
+
+/* The action is separated from the last field, not floating in the same rhythm as one. */
+.form > .submit {
+  margin-top: var(--space-2);
 }
 
 /* The one intentional action per view sits full width, unambiguous. */
