@@ -1651,7 +1651,38 @@ mechanically enforced and which rest on review**, including the boundary nobody 
 down: `check-direction` scans stylesheets, so a prompt glyph typed into JSX passes every
 gate and must be caught by a reader.
 
-It also surfaced four artifact drifts, recorded in Open items rather than fixed in passing.
+It also surfaced four artifact drifts. **The two that were load-bearing were fixed
+immediately**; the two cosmetic ones are in Open items.
+
+### The two that were fixed, and why the fix was not a fresher word
+
+**`contracts/design-tokens.md` described the accent as "warm clay"** — a value from the
+mineral palette that §3 superseded, still standing in the **published contract Specs 003–013
+are told to depend on**. Someone starting Spec 003 would have picked a colour from a palette
+that does not exist, out of the one document whose whole job is to not drift.
+
+The fix is not "deep indigo". That word would drift the same way on the next re-tune. The
+contract's own header says it fixes **names, roles and rules** and that values are set
+elsewhere — so a hue in the role column is a value wearing a role's clothes, and that is the
+defect. Both hue mentions are gone: the accent's because it was wrong, and
+`--status-verified`'s *"muted teal"* because it was **right** and still did not belong. That
+second removal is the one worth noting — the pattern is what recurs, not the instance, and
+this log has now recorded four separate documents that described a superseded mechanism.
+What replaced them is the rule that survives a re-tune: the accent is far from the
+destructive hue by design, every status token has a required non-colour partner, and the
+values are read from `tokens.css`.
+
+**`global.css` claimed `a11y.test.tsx` asserts a visible focus style per pattern.** It does
+not — that file contains no focus-style assertion at all, and `check-direction` has no rule
+for it either. The comment sat directly above the `:focus-visible` rule telling the next
+reader the property was tested, so the no-`outline: none` guarantee rested on review while
+reading as enforced. Same shape as the pre-auth claim in `data-model.md`, which was read,
+believed, built against, and only the database disagreed. The comment now states the gap and
+names T040 as the task that closes it.
+
+Neither was found by a gate. Both came out of a delegate being asked to verify every claim
+it made against the tree, and then those claims being checked here rather than accepted —
+which is the only reason the report's four findings were three real ones and a nit.
 
 ---
 
@@ -1664,8 +1695,6 @@ Phase 8 release gate rather than merely waiting in line.
 |---|---|
 | **`npm audit` is red: 11 advisories, 9 of them dev-only** ⛔ | The only two that reach production (`react-router` open redirect and constructor injection) are rated moderate and do **not** trip `--audit-level=high`; the nine that do trip it never ship. All eleven need major bumps — vitest 2→4, eslint 9→10, react-router 6→7. Needs a Phase 8 task, and the gate's threshold needs rethinking alongside it: a gate that fires on test tooling while ignoring an auth-relevant open redirect is miscalibrated, not strict. |
 | **`password_changed_at` is written but never read** | `password_reset.py` opens by claiming it "invalidates refresh tokens by comparison". Nothing compares it — revocation is explicit, so nothing is broken. Either wire it as the belt-and-braces check the docstring describes, or delete the column and the claim. Belongs with US5's session work; **decide, don't leave a third state.** |
-| **`contracts/design-tokens.md` still describes the deleted mineral palette** ⛔ | Line 62 calls `--action-primary` *"warm clay"* and line 74 calls `--status-verified` *"muted teal"*. The accent resolved to **deep indigo** at the Phase C gate and the mineral palette was superseded by design-brief.md §3. This is the worst of the four because it is the **published contract Specs 003–013 consume** — a reader picking a colour for a future spec would pick from a palette that no longer exists. Verified at the file, not taken from a report. |
-| **`global.css` claims a focus assertion that does not exist** ⛔ | Its focus section says *"`check-direction` is not what enforces that — `a11y.test.tsx` asserts a visible focus style per pattern."* It does not: the only two matches for `focus` in that file are a docstring mention and one `confirm.focus()` call. So the no-`outline: none` rule rests on review alone while a comment tells the next reader it is tested — the exact failure mode of the pre-auth claim in `data-model.md`, which was read, believed, and built against. T040 is the task that would make the comment true; until it lands, the comment is wrong. |
 | **`design-brief.md` §3 guardrail still says "a violet accent"** | Cosmetic beside the two above — §7 decision 3 in the same file records deep indigo — but it is the sentence that defines the enforceable terminal distinction, so it is the one people quote. |
 | **`handoff-note.md` header says "Completed at T046"** | T046 is unchecked and the file's own footer says those sections are pending. A header asserting completion of work that has not happened. |
 | **`auth.py` module docstring still carries the disproved pre-auth claim** | Lines 10–14 say the unscoped registration and reset paths are safe because "RLS still matches nothing, so these paths address rows by primary key only". That is bug #1's exact reasoning and it is wrong for writes — `WITH CHECK` refused the insert. The artifact reconciliation on 2026-07-30 fixed this claim in `data-model.md`, `plan.md` and `research.md` and missed this copy. Comment-only fix. |

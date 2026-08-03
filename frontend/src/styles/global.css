@@ -222,8 +222,17 @@ hr {
  * sides: pulled tight against a filled button the ring's inner edge would meet the
  * button's own fill, which is a pair nothing measured.
  *
- * There is no `outline: none` anywhere in this codebase, and `check-direction` is not
- * what enforces that — `a11y.test.tsx` asserts a visible focus style per pattern.
+ * There is no `outline: none` anywhere in this codebase. **Nothing enforces that yet.**
+ *
+ * This comment previously claimed `a11y.test.tsx` asserts a visible focus style per
+ * pattern. It does not — the file contains no focus-style assertion at all, and
+ * `check-direction` has no rule for it either. So the property currently rests on review,
+ * and the comment was telling the next reader it was tested. That is the same defect as
+ * `data-model.md`'s pre-auth claim, which was read, believed, built against, and only the
+ * database disagreed; it is cheaper to state the gap than to be trusted about it.
+ *
+ * T040 is the task that makes the claim true: it asserts every focusable pattern shows a
+ * `--border-focus` ring in both appearances. Until it lands, this is the honest wording.
  * ------------------------------------------------------------------ */
 
 :focus-visible {

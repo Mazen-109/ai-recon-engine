@@ -59,10 +59,24 @@ timestamps and identifiers a security user needs to read.
 
 | Token | Role |
 |---|---|
-| `--action-primary` / `-hover` / `-active` | The one intentional action per view — warm clay |
+| `--action-primary` / `-hover` / `-active` | The one intentional action per view, and the active state — nothing else |
 | `--action-secondary` / `-hover` / `-active` | Supporting actions |
 | `--action-destructive` / `-hover` / `-active` | Delete, revoke, sign out everywhere |
 | `--action-disabled` | Unavailable action fill |
+
+**Corrected 2026-08-03.** This row described the accent as *"warm clay"* — a value from the
+mineral palette that `design-brief.md` §3 superseded, left standing after the accent resolved to
+deep indigo at the Phase C gate. A reader starting Spec 003 would have picked a colour from a
+palette that no longer exists, out of the one document later specs are told to depend on.
+
+The fix is not a fresher hue name. **This contract fixes names, roles and rules and holds no
+values** — its own header says so — and a hue in the role column is a value wearing a role's
+clothes, which is exactly how it drifted. The accent's hue, its two appearance values, and the
+evidence it was chosen from live in `research.md` R11; the values live in `tokens.css`. Both
+survive a re-tune. A word in this table does not.
+
+`--action-destructive` is deliberately far from `--action-primary` in hue, so a destructive
+action is never mistaken for the primary one. That is a **rule**, and it belongs here.
 
 ## Status
 
@@ -71,7 +85,7 @@ Every status token has a **required non-colour partner** — colour never carrie
 
 | Token | Meaning | Non-colour cue |
 |---|---|---|
-| `--status-verified` | Confirmed, healthy, ownership proven — muted teal | Check glyph + label |
+| `--status-verified` | Confirmed, healthy, ownership proven | Check glyph + label |
 | `--status-pending` | In progress, awaiting verification | Clock/spinner glyph + label |
 | `--status-warning` | Needs attention, not failed | Triangle glyph + label |
 | `--status-danger` | Failed, expired, revoked, critical | Octagon glyph + label |
@@ -81,6 +95,12 @@ Every status token has a **required non-colour partner** — colour never carrie
 `--status-unavailable` is not a severity. It exists because an unbuilt capability must never render
 like an empty result — the dashboard already enforces this in code by refusing to send a zero, and
 the visual layer must not undo it.
+
+The hue that was named here for `--status-verified` was removed 2026-08-03 alongside the accent's,
+for the same reason rather than because it had drifted: it was still accurate, and it was still a
+value in a document that holds none. The rule that matters is in the third column and is binding —
+**every status token has a required non-colour partner**, and the tone a spec picks is read from
+`tokens.css`.
 
 ## Space, size, radius
 
