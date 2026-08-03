@@ -9,7 +9,7 @@ records *what happened and what we learned* — especially decisions that were r
 assumptions that turned out wrong, and bugs that only surfaced under real infrastructure.
 Those are the things a task list cannot carry and the next person most needs.
 
-**Last updated**: 2026-08-03 · **Spec**: 002 UI Design Foundation (Phase 2 in progress)
+**Last updated**: 2026-08-03 · **Spec**: 002 UI Design Foundation (Phase 3 in progress — T022–T024 of T022–T035 done)
 
 ---
 
@@ -55,7 +55,8 @@ developer machine. The distinction was not available before 2026-07-31; see
 | Check | Result | Verified by |
 |---|---|---|
 | Backend tests | **603 collected, 0 failed** (was 567) | local ⚠️ |
-| Frontend tests | **388 passed** in 18 files — Spec 001's 194 unchanged, plus Spec 002's 139-assertion contrast gate and 55 on the component primitives | local ⚠️ |
+| Frontend tests | **403 passed** in 19 files — Spec 001's 194 unchanged, plus Spec 002's 139-assertion contrast gate, 55 on the component primitives, and 15 on the two frames | local ⚠️ |
+| Frontend coverage on `src/` | **95.30%** (floor 80%) — above the 94.47% T003 baseline the T048 gate is measured against | local ⚠️ |
 | `ruff check` / `ruff format --check` | clean — 131 files | local ⚠️ |
 | `mypy --strict` | clean (56 source files) | local ⚠️ |
 | `eslint` / `tsc` | clean (0 errors, 8 pre-existing warnings) | local ⚠️ |
@@ -1540,6 +1541,120 @@ from a default nobody examined.
 
 ---
 
+## Spec 002 — the two frames (T022–T024)
+
+2026-08-03. Phase 3 opens. The primitives from Phase 2 now have something to sit inside:
+`WorkspaceShell` around every protected route, `AuthScreen` around the four signed-out
+screens, and `visual-language.md` stating the rules both speak.
+
+Frontend **388 → 403 passed**, coverage **94.47% → 95.30%**.
+
+### The route table is composed at the element, not restructured
+
+T023 says the shell wraps the protected routes "without changing any path, guard, or
+redirect". The idiomatic react-router v6 spelling is a layout route with `<Outlet />`, and
+it was rejected: it turns four sibling routes into a nested tree, and *"the table is shaped
+differently but every path, guard and redirect still behaves identically"* is a claim that
+needs proving rather than asserting. A `Protected` helper composing `RequireAuth` with the
+shell leaves every `path` character-for-character what it was, and `RequireAuth` itself
+untouched.
+
+The order inside that helper is load-bearing: the guard runs first, then the frame. The
+shell reads `/me`, so mounting it outside the guard would fire an authenticated request for
+a visitor who is about to be redirected to sign-in.
+
+**The shell renders no `<main>`.** Each page already has one and two nested `main`
+elements is a landmark error axe reports — and `a11y.test.tsx` runs axe over these screens.
+So the shell contributes banner, nav, and the readout's region, and T031–T034 do not have
+to strip anything.
+
+### The readout says what it does not know
+
+Two decisions that look like omissions and are not.
+
+**A failed `/me` shows "Unavailable", never a remembered name.** Organizations are a hard
+tenant boundary and this strip is the interface's answer to CR-Tenancy. The dangerous
+failure is not an empty strip — it is a *stale* one, because the consultant with three
+engagements open acts on what it says.
+
+**The project slot is empty on purpose.** There is no current-project concept in this
+product: `/projects/*` renders one list page, there is no detail route, no route parameter,
+and nothing in `currentUserSchema` carries a selection. Defaulting to the first project or
+to the last one visited would put an invented value in the one place the design forbids
+ambiguity. It says "None selected", which is what `ReadoutItem.placeholder` exists for.
+
+### An assumption that was wrong, caught by trying to break it
+
+The nav's root entry carries `end: true`, and the comment beside it said `/` matches every
+path as a prefix so only it needs the exact-match rule. **That is false.** Removing the flag
+left every active-link test green: react-router's prefix test already requires the next
+character to be a segment boundary, and `/settings` fails that against `/`.
+
+The mutation is the only reason this was found. The tests passed on their first run, which
+this project treats as a reason to check a guard can fail rather than as a result — and the
+guard could not. The flag is kept, with a comment that now says what is true and why it is
+retained (legible intent; load-bearing the moment that entry points at a real prefix), and
+the test's comment says it asserts the behaviour rather than the prop, so nobody deletes it
+alongside the flag.
+
+Worth keeping as a pattern: **a comment that explains why code is necessary is a claim, and
+the cheapest way to check it is to delete the code and watch.** Four of this log's entries
+are documents describing mechanisms that did not exist; this is the same defect caught
+before it shipped instead of four phases later.
+
+### A test file Phase 3 does not ask for, for the third time
+
+Phase 3 lists no test task, on the reasoning that the restyle is presentation over markup
+the existing suite already queries. True of the styling, false of two new components with
+real behaviour — and the measurement settled it: `WorkspaceShell` at **88.23%** with its
+entire sign-out path uncovered, `AuthScreen` at **0%**.
+
+Sign-out is the specific gap. It is the control a user reaches for on a shared machine, it
+had **no test anywhere in the suite**, and there is no sign-out control in the product today
+at all — `signOut` has lived in the auth context since T080 exercised only by a synthetic
+component in `auth-service.test.tsx`. That is the same shape as `ResetPassword.tsx` shipping
+at 0%, and as `check_fixed_window` with zero callers.
+
+`tests/frames.test.tsx` is 15 behaviour assertions. Following `primitives.test.tsx`, **none
+reads a class name or a colour** — jsdom implements no layout or paint. One of them asserts
+a failed sign-out is announced and leaves the button usable, because a silent failure tells
+the user they are signed out when they are not.
+
+### Two test files gained a mock, and no assertion changed
+
+`shell.test.tsx` and `dashboard-route.test.tsx` render authenticated routes, so they now
+render the shell, which reads `/me`. Both gained a `services/account` mock for exactly the
+reason `shell.test.tsx` already carries a dashboard mock ("the dashboard is now a real page
+behind `/`, so rendering the router authenticated would otherwise reach the network") — one
+component further out. This is T035-class work landing early: no assertion was weakened,
+none was skipped, no matcher was loosened.
+
+Residual `act()` warnings remain where those suites assert synchronously against an async
+settle. They are the same class as the pre-existing `AuthProvider` warnings in the baseline
+output, not something this change introduced.
+
+### T022 was delegated, and verified rather than accepted
+
+`visual-language.md` was written by OpenCode (`opencode-go/kimi-k3`) against a brief naming
+the source artifacts, the five required sections, and a ban on copying hex values into prose
+— the palette has exactly one home, and a second copy is the drift source R5 already deleted
+once.
+
+Three of its "enforced in code" claims were checked against the tree rather than taken from
+the report: `StatusPill`'s `label` is a required prop with no colour-only form,
+`UnavailableCapability` accepts no count prop, and `PRODUCT.md` has the "Evidence on Hand"
+section it cites. One imprecision was corrected — T036–T039 is the appearance-and-density
+story, not the workspace-shell phase.
+
+The document's most useful contribution is the table stating **which anti-patterns are
+mechanically enforced and which rest on review**, including the boundary nobody had written
+down: `check-direction` scans stylesheets, so a prompt glyph typed into JSX passes every
+gate and must be caught by a reader.
+
+It also surfaced four artifact drifts, recorded in Open items rather than fixed in passing.
+
+---
+
 ## Open items
 
 Carried deliberately. One of them — the npm advisories — now holds CI red, so it blocks the
@@ -1549,6 +1664,10 @@ Phase 8 release gate rather than merely waiting in line.
 |---|---|
 | **`npm audit` is red: 11 advisories, 9 of them dev-only** ⛔ | The only two that reach production (`react-router` open redirect and constructor injection) are rated moderate and do **not** trip `--audit-level=high`; the nine that do trip it never ship. All eleven need major bumps — vitest 2→4, eslint 9→10, react-router 6→7. Needs a Phase 8 task, and the gate's threshold needs rethinking alongside it: a gate that fires on test tooling while ignoring an auth-relevant open redirect is miscalibrated, not strict. |
 | **`password_changed_at` is written but never read** | `password_reset.py` opens by claiming it "invalidates refresh tokens by comparison". Nothing compares it — revocation is explicit, so nothing is broken. Either wire it as the belt-and-braces check the docstring describes, or delete the column and the claim. Belongs with US5's session work; **decide, don't leave a third state.** |
+| **`contracts/design-tokens.md` still describes the deleted mineral palette** ⛔ | Line 62 calls `--action-primary` *"warm clay"* and line 74 calls `--status-verified` *"muted teal"*. The accent resolved to **deep indigo** at the Phase C gate and the mineral palette was superseded by design-brief.md §3. This is the worst of the four because it is the **published contract Specs 003–013 consume** — a reader picking a colour for a future spec would pick from a palette that no longer exists. Verified at the file, not taken from a report. |
+| **`global.css` claims a focus assertion that does not exist** ⛔ | Its focus section says *"`check-direction` is not what enforces that — `a11y.test.tsx` asserts a visible focus style per pattern."* It does not: the only two matches for `focus` in that file are a docstring mention and one `confirm.focus()` call. So the no-`outline: none` rule rests on review alone while a comment tells the next reader it is tested — the exact failure mode of the pre-auth claim in `data-model.md`, which was read, believed, and built against. T040 is the task that would make the comment true; until it lands, the comment is wrong. |
+| **`design-brief.md` §3 guardrail still says "a violet accent"** | Cosmetic beside the two above — §7 decision 3 in the same file records deep indigo — but it is the sentence that defines the enforceable terminal distinction, so it is the one people quote. |
+| **`handoff-note.md` header says "Completed at T046"** | T046 is unchecked and the file's own footer says those sections are pending. A header asserting completion of work that has not happened. |
 | **`auth.py` module docstring still carries the disproved pre-auth claim** | Lines 10–14 say the unscoped registration and reset paths are safe because "RLS still matches nothing, so these paths address rows by primary key only". That is bug #1's exact reasoning and it is wrong for writes — `WITH CHECK` refused the insert. The artifact reconciliation on 2026-07-30 fixed this claim in `data-model.md`, `plan.md` and `research.md` and missed this copy. Comment-only fix. |
 | **`Retry-After ≈ 900` in T064/T143 task text** | The implementation asserts `880–900`; the task text still says "≈". |
 | **T016 describes grants that migration 0001 cannot make** | The role is created in `0001`, granted in `0003`, and given row visibility in `0004`. Cosmetic, but it is a task marked complete against a description its migration never satisfied. |
