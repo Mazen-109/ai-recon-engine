@@ -106,15 +106,16 @@ needs the largest correction, is declared last.
 | Typeface | Recursive Variable, self-hosted | research.md R6 (reversed) |
 | Density (FR-018) | Added as a second persisted preference | spec.md, amended 2026-08-03 |
 | Handoff medium | App-first; no static prototype | research.md R5 (reversed) |
-| Accent hue | **Deferred** to the Phase C styleguide gate | research.md R11 |
+| Accent hue | **Deep indigo** — chosen by the product owner at the Phase C gate, from rendered candidates | research.md R11 (resolved) |
 
 ---
 
 ## Still open at the time of writing
 
-- **The accent hue.** Decided at the Phase C gate on `/_styleguide`, from rendered candidates with
-  computed contrast, not from a hex value in a document. The working violet-indigo ships until
-  then and blocks nothing.
+- ~~**The accent hue.**~~ **Closed 2026-08-03.** Decided at the Phase C gate on `/_styleguide`, from
+  rendered candidates with computed contrast — **deep indigo**, over the working violet-indigo.
+  `--border-focus` moved with it, because the brief gives focus to the accent and leaving the ring
+  behind would have shipped two. Values and the measurements behind the choice: research.md R11.
 - **SC-001, the five-user review.** Cannot be self-certified. It is the one criterion that would
   have caught the first execution's failure, and it must be scheduled rather than assumed.
 

@@ -186,9 +186,10 @@ finding-detail screen.
 
 ## The two gates you cannot self-certify
 
-**The accent decision (Phase C).** The styleguide renders the candidate accents against the real
-grounds, at the real component scales, with computed contrast beside each. Until you choose, the
-working violet-indigo ships and nothing is blocked. See research.md R11.
+**The accent decision (Phase C).** ✅ **Closed 2026-08-03.** The styleguide rendered the candidate
+accents against the real grounds, at the real component scales, with computed contrast beside each,
+and the product owner chose **deep indigo** over the working violet-indigo. Values and the evidence
+behind them are in research.md R11.
 
 **SC-001 — the five-user review.** Present the signed-out and signed-in screens to five intended
 users. At least four must identify a professional security/SaaS workspace, and **none** may describe

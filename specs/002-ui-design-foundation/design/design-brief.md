@@ -77,10 +77,11 @@ Carried from the chosen world's own system grammar, adapted where product clarit
 
 - **Ground and ink.** Near-black ground leads; near-white paper is its designed peer, not an
   inversion. Both ship at the same craft level, and both are held to the same contrast floor.
-- **One accent.** A single saturated foundry spot colour — **violet-indigo** — carries the primary
-  intentional action and the active state, and nothing else. It is deliberately far from red so a
-  destructive action is never mistaken for the primary one, and deliberately not the enterprise
-  blue or the terracotta that this kind of interface defaults to.
+- **One accent.** A single saturated foundry spot colour — **deep indigo**, resolved at the Phase C
+  gate; see §7 decision 3 — carries the primary intentional action and the active state, and nothing
+  else. It is deliberately far from red so a destructive action is never mistaken for the primary
+  one, and deliberately not the enterprise blue or the terracotta that this kind of interface
+  defaults to.
 - **Flat, ruled, butted.** Panels meet edge to edge and are divided by hairlines. **Zero corner
   rounding. Zero shadow.** Elevation does not exist in this world; structure is carried by rule
   weight and surface value. This is the single rule that most separates the result from the
@@ -214,12 +215,13 @@ Every pattern is designed against realistic ranges, not one happy row:
 2. **Density — CONFIRMED as FR-018.** A second persisted client-only preference, sharing the
    appearance service, expressed as one root attribute driving CSS custom properties. Added to
    `spec.md` in the amendment.
-3. **The accent hue — DEFERRED to a decision point during implementation.** Violet-indigo is the
-   working direction carried from the chosen world. Before it is committed, the styleguide page
-   renders the candidate accents against the *real* dark and light grounds, at the real component
-   scales, with computed contrast beside each. The choice is made there, from evidence, not from a
-   hex value in a document. Until it is made, the token layer ships the working direction so no
-   other work is blocked, and the swap is a value change in one file.
+3. **The accent hue — RESOLVED 2026-08-03 at the Phase C gate: deep indigo.** It was deferred on
+   purpose. Violet-indigo shipped as the working direction carried from the chosen world, and before
+   it could be committed the styleguide rendered four candidates against the *real* dark and light
+   grounds, at the real component scales, with computed contrast beside each. The product owner chose
+   **deep indigo** there, from what was on screen, rather than from a hex value in a document — which
+   is exactly how the replaced palette was arrived at. The swap was a value change in one file, as
+   designed. Values and evidence: research.md R11.
 4. **`spec.md` FR-004** currently pins the mineral palette (ink/navy, warm clay, muted teal). It is
    superseded by §3 and is rewritten as part of the spec amendment.
 

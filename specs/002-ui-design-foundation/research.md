@@ -295,23 +295,58 @@ review surface and none of the confirmed users asked for a middle setting).
 
 ---
 
-## R11 — The accent decision, deferred to evidence
+## R11 — The accent decision, deferred to evidence — **RESOLVED 2026-08-03**
 
-*Added 2026-08-03.*
+*Added 2026-08-03. Closed the same day, at the Phase C gate.*
 
 **Decision**: The direction fixes the accent **strategy** — exactly one saturated colour, carrying
 the primary action and the active state and nothing else, far enough from red that a destructive
-action is never mistaken for the primary one. The specific hue is **not** fixed in this document.
-It is chosen at the Phase C gate, on the styleguide route, where the candidates render against the
-real grounds at the real component scales with computed contrast printed beside each.
+action is never mistaken for the primary one. The specific hue was **not** fixed in this document.
+It was chosen at the Phase C gate, on the styleguide route, where the candidates rendered against
+the real grounds at the real component scales with computed contrast printed beside each.
 
 **Rationale**: Choosing a hex value in a document and then discovering it fails at 11px on the dark
 ground, or that it collides with the danger channel once both are on screen together, is how the
 previous execution's palette was arrived at. The token layer makes the deferral free: the accent
-lives in one file, so shipping the working violet-indigo blocks nothing and swapping it is a value
+lives in one file, so shipping the working violet-indigo blocked nothing and swapping it was a value
 change, not a refactor.
 
-**Working value until the gate**: violet-indigo, carried from the chosen world's own rendition.
+### The outcome — **deep indigo**, chosen by the product owner
+
+Four candidates were rendered as real primary and destructive buttons on the real grounds. The
+product owner selected **deep indigo** over the working violet-indigo.
+
+| | Light | Dark |
+|---|---|---|
+| `--action-primary` | `#3730c7` | `#5b57e0` |
+| `--action-primary-hover` | `#2f29ab` | `#6864e2` |
+| `--action-primary-active` | `#26228b` | `#4c49bc` |
+| `--border-focus` | `#3730c7` | `#9d9aec` |
+
+`--border-focus` moved with it. The brief gives focus to *the accent*, so leaving the ring violet
+while the actions went indigo would have shipped two accents under one rule. The light ring is the
+accent value itself, as it was before; the dark ring is a lighter tint of the same hue, because the
+accent at full strength does not clear 3:1 against `--surface-overlay`.
+
+**What the evidence said.** The measurement that decided nothing on its own but was the one worth
+watching is the accent used as a **rule** on the dark grounds — the active tab's marker and the
+selected row's leading edge. That pair is not in `contrast.test.ts`, which measures the accent as a
+*fill* carrying `--text-inverse`, so it is only ever seen at this gate:
+
+| | Violet-indigo (was) | Deep indigo (is) |
+|---|---|---|
+| On `--surface-base`, dark | 3.38:1 | **3.66:1** |
+| On `--surface-raised`, dark | 3.16:1 | **3.43:1** |
+
+Deep indigo clears the 3:1 non-text floor with more room in the appearance that leads. In light it is
+stronger still (7.93:1 and 8.71:1), and every measured pair in `contrast.test.ts` passes unchanged —
+139 assertions, green on the first run after the swap.
+
+**The risk that was checked and not found.** Deep indigo sits nearer the enterprise blue the brief
+steers away from, and nearer `--status-pending`. It is not a collision in practice: the accent is
+only ever a fill or a rule, `--status-pending` is only ever text on a surface, and the two never
+carry the same kind of mark. Worth writing down because it is the thing to look at again if a later
+spec ever puts a status colour on a filled element — which this direction's contract already forbids.
 
 ---
 

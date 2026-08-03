@@ -12,9 +12,9 @@
  * ## The direction these values encode
  *
  * `design/design-brief.md` §3 — the specimen. Near-black ground and near-white paper as
- * designed peers, one saturated violet-indigo accent, and structure carried by rule
- * weight and surface value rather than by elevation. Three consequences are visible in
- * this file and are not oversights:
+ * designed peers, one saturated deep-indigo accent, and structure carried by rule weight
+ * and surface value rather than by elevation. Three consequences are visible in this file
+ * and are not oversights:
  *
  * - `--radius-sm/-md/-lg` are `0`. The direction has zero corner rounding. The names are
  *   kept rather than removed because removal is the breaking direction of change; only
@@ -143,11 +143,11 @@
   --border-subtle: #7c7c92;
   --border-default: #5c5c70;
   --border-strong: #33333f;
-  --border-focus: #4f34d6;
+  --border-focus: #3730c7;
 
-  --action-primary: #4f34d6;
-  --action-primary-hover: #412ab8;
-  --action-primary-active: #33208f;
+  --action-primary: #3730c7;
+  --action-primary-hover: #2f29ab;
+  --action-primary-active: #26228b;
   --action-secondary: #e6e6ec;
   --action-secondary-hover: #dcdce4;
   --action-secondary-active: #cfcfd9;
@@ -191,11 +191,11 @@
     --border-subtle: #6a6a77;
     --border-default: #8a8a99;
     --border-strong: #adadbb;
-    --border-focus: #9d8cff;
+    --border-focus: #9d9aec;
 
-    --action-primary: #6247e8;
-    --action-primary-hover: #6e51ee;
-    --action-primary-active: #533ad0;
+    --action-primary: #5b57e0;
+    --action-primary-hover: #6864e2;
+    --action-primary-active: #4c49bc;
     --action-secondary: #22222a;
     --action-secondary-hover: #2c2c36;
     --action-secondary-active: #191920;
@@ -231,11 +231,11 @@
   --border-subtle: #6a6a77;
   --border-default: #8a8a99;
   --border-strong: #adadbb;
-  --border-focus: #9d8cff;
+  --border-focus: #9d9aec;
 
-  --action-primary: #6247e8;
-  --action-primary-hover: #6e51ee;
-  --action-primary-active: #533ad0;
+  --action-primary: #5b57e0;
+  --action-primary-hover: #6864e2;
+  --action-primary-active: #4c49bc;
   --action-secondary: #22222a;
   --action-secondary-hover: #2c2c36;
   --action-secondary-active: #191920;
@@ -271,11 +271,11 @@
   --border-subtle: #7c7c92;
   --border-default: #5c5c70;
   --border-strong: #33333f;
-  --border-focus: #4f34d6;
+  --border-focus: #3730c7;
 
-  --action-primary: #4f34d6;
-  --action-primary-hover: #412ab8;
-  --action-primary-active: #33208f;
+  --action-primary: #3730c7;
+  --action-primary-hover: #2f29ab;
+  --action-primary-active: #26228b;
   --action-secondary: #e6e6ec;
   --action-secondary-hover: #dcdce4;
   --action-secondary-active: #cfcfd9;

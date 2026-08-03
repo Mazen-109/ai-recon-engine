@@ -1476,12 +1476,67 @@ The state is never carried by that rule alone — weight and a second boundary c
 but a candidate that failed there would be a bad choice made invisibly. So the styleguide
 prints that measurement beside each candidate, and it is the number to look at hardest.
 
-### Still open
+---
 
-The **accent hue** (R11) — now decidable. `npm run dev` and open `/_styleguide`: four
-candidates rendered as real primary and destructive actions on the real grounds, with
-inverse-text contrast, both boundary ratios, and the distance from the destructive channel
-printed under each. The choice is a value change in one file.
+## Spec 002 — the accent is decided: deep indigo
+
+2026-08-03, same day. The R11 deferral closed the way it was designed to: at the gate, from
+rendered evidence, in one file.
+
+The product owner chose **deep indigo** over the working violet-indigo after reviewing
+`/_styleguide`, where four candidates rendered as real primary and destructive buttons on
+the real grounds with their computed contrast beneath.
+
+| | Light | Dark |
+|---|---|---|
+| `--action-primary` | `#3730c7` | `#5b57e0` |
+| `--action-primary-hover` | `#2f29ab` | `#6864e2` |
+| `--action-primary-active` | `#26228b` | `#4c49bc` |
+| `--border-focus` | `#3730c7` | `#9d9aec` |
+
+**`--border-focus` moved with it**, and that was not a detail. The brief gives focus to *the
+accent*; leaving the ring violet while the actions turned indigo would have shipped two
+accents under a rule that says one. Light takes the accent value itself, as it already did.
+Dark takes a lighter tint of the same hue, because the accent at full strength does not
+clear 3:1 against `--surface-overlay` — which is why the dark ring was already a tint rather
+than the accent, and the reason survives the hue change.
+
+### The measurement that mattered was one no test makes
+
+`contrast.test.ts` measures the accent as a **fill** carrying `--text-inverse`. It does not
+measure the accent as a **rule** — the active tab's marker, the selected row's leading edge
+— against the grounds, because that pair is a boundary rather than text. The Phase 2 entry
+above handed that gap forward to this gate deliberately, and it is what the numbers said:
+
+| Accent as a rule | Violet-indigo | Deep indigo |
+|---|---|---|
+| On `--surface-base`, dark | 3.38:1 | **3.66:1** |
+| On `--surface-raised`, dark | 3.16:1 | **3.43:1** |
+
+Both pass the 3:1 non-text floor. Deep indigo passes it with room, in the appearance that
+leads. Every pair the test *does* measure stayed green — 139 assertions, first run after the
+swap, no value touched but the seven.
+
+Worth naming as a pattern rather than a one-off: **an unmeasured pair does not become
+measured by being noticed.** It became decidable because the gate was built to print it, and
+the note in the previous entry existed so the person at the gate met it as evidence instead
+of discovering it. A warning nobody is assigned to act on stays a warning — the same lesson
+SC-001 taught this log three entries running.
+
+### The risk that was checked and not found
+
+Deep indigo sits nearer the enterprise blue the brief steers away from, and nearer
+`--status-pending`. Not a collision in practice: the accent is only ever a fill or a rule,
+a status colour is only ever text on a surface, and the two never carry the same kind of
+mark — the contract already forbids the filled status pill that would put them side by side.
+Recorded because it is the thing to re-examine if a later spec ever wants to break that rule.
+
+### The rejected candidates stay on the page
+
+`/_styleguide` still renders all four, with the chosen one marked in words rather than in
+colour — the one section where a colour cue would be actively misleading, since colour is
+the variable under review. A decision with its alternatives deleted is indistinguishable
+from a default nobody examined.
 
 ---
 

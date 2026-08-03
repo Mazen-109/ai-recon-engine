@@ -197,6 +197,16 @@
   font-weight: var(--weight-medium);
 }
 
+/* Marked in words, not by a coloured border — the one section of this page where a colour
+ * cue would be actively misleading, since colour is the variable under review. */
+.chosen {
+  color: var(--text-secondary);
+  font-size: var(--density-label-size);
+  font-weight: var(--weight-label);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+
 .candidateRow {
   display: flex;
   flex-wrap: wrap;

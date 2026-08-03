@@ -33,7 +33,7 @@ describe('the styleguide', () => {
     render(<Styleguide />);
 
     for (const heading of [
-      'Accent candidates — the R11 decision',
+      'Accent candidates — the R11 decision, closed',
       'The token layer',
       'Type',
       'Wordmark',
@@ -52,9 +52,10 @@ describe('the styleguide', () => {
   });
 
   it('renders each accent candidate as a real primary action, not a swatch', () => {
-    // The R11 decision is made from components on the real grounds at the real scales. If
-    // these ever became inert colour chips the gate would still look green and would no
-    // longer be evidence.
+    // The R11 decision was made from components on the real grounds at the real scales. The
+    // rejected candidates stay rendered so the choice keeps its alternatives; if these ever
+    // became inert colour chips the record would still look complete and would no longer be
+    // evidence.
     render(<Styleguide />);
 
     expect(screen.getAllByRole('button', { name: 'Create project' }).length).toBeGreaterThanOrEqual(

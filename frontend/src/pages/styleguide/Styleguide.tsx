@@ -143,22 +143,25 @@ interface AccentCandidate {
   note: string;
   light: string;
   dark: string;
+  /** The one that won. Kept rendered beside the rejected three — see the section lede. */
+  chosen?: boolean;
 }
 
 const ACCENT_CANDIDATES: AccentCandidate[] = [
   {
     id: 'violet-indigo',
     name: 'Violet-indigo',
-    note: 'The working direction, carried from the chosen world. Ships today.',
+    note: 'The working direction, carried from the chosen world. Not chosen — it cleared the 3:1 non-text floor on the dark grounds with the least room of the two serious candidates (3.38:1 and 3.16:1).',
     light: '#4f34d6',
     dark: '#6247e8',
   },
   {
     id: 'indigo-deep',
     name: 'Deep indigo',
-    note: 'Cooler and bluer. Closer to the enterprise blue the brief steers away from — and closer to --status-pending, which is the collision to look for.',
+    note: 'Chosen 2026-08-03. Cooler and bluer, and stronger as a rule on the dark grounds where the accent has least room. It sits nearer --status-pending, which is why that was checked: the accent is only ever a fill or a rule and a status colour is only ever text, so the two never carry the same kind of mark.',
     light: '#3730c7',
     dark: '#5b57e0',
+    chosen: true,
   },
   {
     id: 'ultraviolet',
@@ -510,10 +513,11 @@ export function Styleguide(): JSX.Element {
 
       <Section
         id="accent"
-        title="Accent candidates — the R11 decision"
-        lede="Each candidate rendered as the real primary action, on the real ground, at the real
-        component scale, with its computed contrast beside it. The choice is made here, from what is
-        on screen, and then it is one value change in tokens.css."
+        title="Accent candidates — the R11 decision, closed"
+        lede="Deep indigo was chosen here on 2026-08-03 and now ships in tokens.css. The three
+        rejected candidates stay rendered beside it on purpose: a decision with its alternatives
+        deleted is indistinguishable from a default nobody examined, and the next person to want the
+        accent changed deserves to see what was already looked at."
       >
         <div className={styles.candidates}>
           {ACCENT_CANDIDATES.map((candidate) => {
@@ -527,7 +531,12 @@ export function Styleguide(): JSX.Element {
                 style={{ '--action-primary': value } as CSSProperties}
               >
                 <header className={styles.candidateHead}>
-                  <h3 className={styles.candidateName}>{candidate.name}</h3>
+                  <h3 className={styles.candidateName}>
+                    {candidate.name}
+                    {candidate.chosen === true ? (
+                      <span className={styles.chosen}> — chosen</span>
+                    ) : null}
+                  </h3>
                   <code className={styles.mono}>{value}</code>
                 </header>
 
