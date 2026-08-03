@@ -1,5 +1,5 @@
 /**
- * T079 — account creation.
+ * T079 — account creation. Restyled at T028.
  *
  * The password field shows all four composition requirements up front and ticks them
  * off as they are met. Revealing them only on failure means a user meets three rules,
@@ -9,26 +9,39 @@
  * A breached-password rejection is rendered distinctly from a format rejection: the
  * user's password *does* satisfy every stated rule, so "invalid password" would read
  * as a bug.
+ *
+ * ## The rules list moves into the field, not beside it
+ *
+ * It was already the password input's `aria-describedby` target, so `Field`'s `hint` slot
+ * is where it belonged all along — the wiring it had by hand is now the wiring the
+ * primitive generates. Three things about that list are behaviour rather than styling and
+ * survive unchanged:
+ *
+ * - `data-met` on each `<li>`, which `auth.test.tsx` reads to assert the ticking;
+ * - `aria-live="polite"`, so a screen-reader user hears a requirement satisfied as they
+ *   type instead of discovering it at submit;
+ * - the description link from the input, now via the id `Field` derives.
+ *
+ * The tick itself is a glyph swap — a check against a dot — with colour reinforcing it
+ * rather than carrying it (FR-005). The `✓`/`·` characters it replaces were already
+ * `aria-hidden`; the glyphs are too, so nothing announces twice.
+ *
+ * `auth.test.tsx` asserts over **every** `listitem` on this screen, so the page may not
+ * grow a second list. The footer stays a paragraph for that reason as much as any other.
  */
 
 import { useState } from 'react';
 import type { FormEvent, JSX } from 'react';
 import { Link } from 'react-router-dom';
 
+import { AuthScreen } from './AuthScreen';
+import { PasswordRules } from './PasswordRules';
+import { unmetRules } from './password-policy';
+import styles from './auth.module.css';
+import { Button } from '../../components/Button';
+import { Field } from '../../components/Field';
+import { Notice } from '../../components/Notice';
 import { describeProblem, problemCode, register } from '../../services/auth';
-
-interface Rule {
-  label: string;
-  test: (value: string) => boolean;
-}
-
-const RULES: Rule[] = [
-  { label: 'At least 8 characters', test: (v) => v.length >= 8 },
-  { label: 'An uppercase letter', test: (v) => /[A-Z]/.test(v) },
-  { label: 'A lowercase letter', test: (v) => /[a-z]/.test(v) },
-  { label: 'A digit', test: (v) => /[0-9]/.test(v) },
-  { label: 'A symbol', test: (v) => /[^A-Za-z0-9]/.test(v) },
-];
 
 export function RegisterPage(): JSX.Element {
   const [email, setEmail] = useState('');
@@ -38,8 +51,7 @@ export function RegisterPage(): JSX.Element {
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const unmet = RULES.filter((r) => !r.test(password));
-  const canSubmit = email.length > 0 && unmet.length === 0 && !busy;
+  const canSubmit = email.length > 0 && unmetRules(password).length === 0 && !busy;
 
   async function onSubmit(event: FormEvent): Promise<void> {
     event.preventDefault();
@@ -61,26 +73,31 @@ export function RegisterPage(): JSX.Element {
     // Deliberately the same confirmation whether or not the address was already
     // registered — the server says nothing either way, and neither does this.
     return (
-      <main>
-        <h1>Check your inbox</h1>
-        <p>
+      <AuthScreen
+        title="Check your inbox"
+        footer={<Link to="/sign-in">Back to sign in</Link>}
+      >
+        <p className={styles.prose}>
           If that address is eligible, we have sent a confirmation link to <b>{email}</b>. The
           link works once and expires in 24 hours.
         </p>
-        <p>
-          <Link to="/sign-in">Back to sign in</Link>
-        </p>
-      </main>
+      </AuthScreen>
     );
   }
 
   return (
-    <main>
-      <h1>Create an account</h1>
-      <form onSubmit={(e) => void onSubmit(e)} noValidate>
-        <label htmlFor="email">Email address</label>
-        <input
+    <AuthScreen
+      title="Create an account"
+      footer={
+        <p>
+          Already have an account? <Link to="/sign-in">Sign in</Link>
+        </p>
+      }
+    >
+      <form onSubmit={(e) => void onSubmit(e)} noValidate className={styles.stack}>
+        <Field
           id="email"
+          label="Email address"
           type="email"
           autoComplete="email"
           value={email}
@@ -88,44 +105,37 @@ export function RegisterPage(): JSX.Element {
           required
         />
 
-        <label htmlFor="password">Password</label>
-        <input
+        <Field
           id="password"
+          label="Password"
           type="password"
           autoComplete="new-password"
           value={password}
           onChange={(e) => { setPassword(e.target.value); }}
           required
-          aria-describedby="password-rules"
+          hint={<PasswordRules password={password} />}
         />
 
-        <ul id="password-rules" aria-live="polite">
-          {RULES.map((rule) => {
-            const met = rule.test(password);
-            return (
-              <li key={rule.label} data-met={met}>
-                <span aria-hidden="true">{met ? '✓' : '·'}</span> {rule.label}
-              </li>
-            );
-          })}
-        </ul>
-
         {error !== null && (
-          <p role="alert">
+          <Notice tone="error" alert>
             {breached
               ? 'That password meets every requirement but has appeared in a known data breach. Please choose a different one.'
               : error}
-          </p>
+          </Notice>
         )}
 
-        <button type="submit" disabled={!canSubmit}>
+        {/* `disabled={!canSubmit}` rather than `loading={busy}`: `canSubmit` already folds
+            `busy` in along with the email and the rules, and passing both would let the two
+            disagree about which one made the control inert. */}
+        <Button
+          type="submit"
+          variant="primary"
+          className={styles.submit}
+          disabled={!canSubmit}
+        >
           {busy ? 'Creating account…' : 'Create account'}
-        </button>
+        </Button>
       </form>
-
-      <p>
-        Already have an account? <Link to="/sign-in">Sign in</Link>
-      </p>
-    </main>
+    </AuthScreen>
   );
 }

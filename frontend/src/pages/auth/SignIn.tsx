@@ -1,5 +1,5 @@
 /**
- * T079 — sign in.
+ * T079 — sign in. Restyled at T027.
  *
  * Two server responses need distinct handling:
  *
@@ -8,12 +8,34 @@
  *   password, so surfacing it here does not leak whether an address is registered.
  * * `429` — show the wait rather than letting the user hammer a locked account and
  *   extend their own lockout.
+ *
+ * ## What the restyle moved, and what it could not
+ *
+ * The `<main>` and the `<h1>` now come from `AuthScreen`; this page passes the heading
+ * string it already rendered, because 194 existing tests find this screen by it. Two
+ * nested `<main>` elements is a landmark error axe reports, which is why the page drops
+ * its own rather than keeping it inside the frame.
+ *
+ * `a11y.test.tsx` walks Tab from the email field to the password field to the submit
+ * button and asserts that order. Nothing focusable may be inserted between them — the
+ * error and the unconfirmed notice both sit in that gap, and the resend button inside the
+ * second one is reachable only in a state that test does not enter. Worth naming, because
+ * a future "show password" toggle placed after the password field would break it silently.
+ *
+ * The two distinct alerts stay distinct: a failed sign-in is an error, an unconfirmed
+ * address is a warning with a way out. Both keep `role="alert"` — they appear in response
+ * to an action and must be announced then, not when focus happens to reach them.
  */
 
 import { useEffect, useState } from 'react';
 import type { FormEvent, JSX } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 
+import { AuthScreen } from './AuthScreen';
+import styles from './auth.module.css';
+import { Button } from '../../components/Button';
+import { Field } from '../../components/Field';
+import { Notice } from '../../components/Notice';
 import { describeProblem, problemCode, resendConfirmation, useAuth } from '../../services/auth';
 
 function useCountdown(seconds: number | null): number {
@@ -74,12 +96,23 @@ export function SignInPage(): JSX.Element {
   const locked = waitFor > 0;
 
   return (
-    <main>
-      <h1>Sign in</h1>
-      <form onSubmit={(e) => void onSubmit(e)} noValidate>
-        <label htmlFor="email">Email address</label>
-        <input
+    <AuthScreen
+      title="Sign in"
+      footer={
+        <>
+          <p>
+            <Link to="/reset-password">Forgot your password?</Link>
+          </p>
+          <p>
+            No account yet? <Link to="/register">Create one</Link>
+          </p>
+        </>
+      }
+    >
+      <form onSubmit={(e) => void onSubmit(e)} noValidate className={styles.stack}>
+        <Field
           id="email"
+          label="Email address"
           type="email"
           autoComplete="email"
           value={email}
@@ -87,9 +120,9 @@ export function SignInPage(): JSX.Element {
           required
         />
 
-        <label htmlFor="password">Password</label>
-        <input
+        <Field
           id="password"
+          label="Password"
           type="password"
           autoComplete="current-password"
           value={password}
@@ -98,44 +131,50 @@ export function SignInPage(): JSX.Element {
         />
 
         {error !== null && !unconfirmed && (
-          <p role="alert">
+          <Notice tone="error" alert>
             {locked
               ? `Too many attempts. Try again in ${String(Math.ceil(waitFor / 60))} minute${
                   waitFor > 60 ? 's' : ''
                 }.`
               : error}
-          </p>
+          </Notice>
         )}
 
+        {/* A warning rather than an error: nothing the user typed was wrong, and the
+            account exists. The tone carries that, and the glyph carries it without
+            colour. */}
         {unconfirmed && (
-          <div role="alert">
+          <Notice tone="warning" alert>
             <p>Confirm your email address before signing in.</p>
             {resent ? (
               <p>We have sent a new link to {email}.</p>
             ) : (
-              <button
-                type="button"
+              <Button
+                className={styles.noticeAction}
                 onClick={() => {
                   void resendConfirmation(email).then(() => { setResent(true); });
                 }}
               >
                 Send a new confirmation link
-              </button>
+              </Button>
             )}
-          </div>
+          </Notice>
         )}
 
-        <button type="submit" disabled={busy || locked}>
+        {/* `loading` rather than a swapped disabled flag: `Button` makes a busy control
+            inert as well as announced, so `disabled={busy || locked}` survives as
+            `loading={busy}` plus the lockout. The label is still swapped by this page —
+            the primitive deliberately never replaces it. */}
+        <Button
+          type="submit"
+          variant="primary"
+          className={styles.submit}
+          loading={busy}
+          disabled={locked}
+        >
           {busy ? 'Signing in…' : 'Sign in'}
-        </button>
+        </Button>
       </form>
-
-      <p>
-        <Link to="/reset-password">Forgot your password?</Link>
-      </p>
-      <p>
-        No account yet? <Link to="/register">Create one</Link>
-      </p>
-    </main>
+    </AuthScreen>
   );
 }

@@ -86,6 +86,93 @@
   line-height: var(--leading-relaxed);
 }
 
+/* ------------------------------------------------------------------
+ * The four screens' shared body — T027–T030.
+ *
+ * One stylesheet rather than four, because the four screens are one journey and the user
+ * meets them in sequence: register, confirm, sign in, reset. A per-page sheet would let
+ * the field rhythm drift between the screen that creates a password and the screen that
+ * replaces it, which is the pair a user is most likely to compare.
+ *
+ * Nothing here restates a primitive. `Field`, `Button` and `Notice` carry their own states;
+ * these rules only place them.
+ * ------------------------------------------------------------------ */
+
+/* The body's vertical rhythm. Named for what it does rather than for the `<form>` it
+ * usually is, because the confirm-email failure state stacks a notice above a form and
+ * needs the same spacing between them that the form uses inside itself. */
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+/* Prose in the frame's body slot — the confirmation screens, which have copy where the
+ * others have a form. The measure is capped for the same reason `.intro` caps it. */
+.prose {
+  max-width: 60ch;
+
+  color: var(--text-secondary);
+  font-size: var(--size-md);
+  line-height: var(--leading-relaxed);
+}
+
+.prose + .prose {
+  margin-block-start: var(--space-4);
+}
+
+/* The one intentional action on the screen, at the frame's full measure. `design-brief.md`
+ * §3 gives the accent to a single action per view, and on these screens there is genuinely
+ * only one — so it is drawn at the width that says so, rather than being one more
+ * content-width control the eye has to find. The extra leading separates it from the last
+ * field without breaking the stack's rhythm for everything above it. */
+.submit {
+  inline-size: 100%;
+  margin-block-start: var(--space-2);
+}
+
+/* ------------------------------------------------------------------
+ * The password-rules list — T028 and T030.
+ *
+ * Rendered inside `Field`'s hint slot, so it inherits the hint register and the
+ * description wiring. The met/unmet distinction is the **glyph** — a check against a dot —
+ * with colour reinforcing it, per FR-005. Colour alone would leave a user with a red-green
+ * deficiency unable to see which requirement they still owe, on the one control where that
+ * is the entire point of the list.
+ * ------------------------------------------------------------------ */
+
+.rules {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rule {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* Unmet inherits the hint's `--text-secondary`; only the met state moves. */
+.rule[data-met='true'] {
+  color: var(--status-verified);
+}
+
+.rule > svg {
+  flex: none;
+}
+
+/* A control offered inside a Notice — the resend button on the sign-in screen. Separated
+ * from the sentence above it rather than sitting on the same line, so the notice reads as
+ * a statement with a way out and not as a labelled control. */
+.noticeAction {
+  margin-block-start: var(--space-3);
+}
+
 /* Below the collapse breakpoint the frame gives up its border and its padding: on a phone a
  * bordered box inset from the edge wastes the horizontal space the long technical values in
  * this product need, and there is no surrounding page for it to be distinguished *from*. */

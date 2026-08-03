@@ -9,7 +9,7 @@ records *what happened and what we learned* — especially decisions that were r
 assumptions that turned out wrong, and bugs that only surfaced under real infrastructure.
 Those are the things a task list cannot carry and the next person most needs.
 
-**Last updated**: 2026-08-03 · **Spec**: 002 UI Design Foundation (Phase 3 in progress — T022–T026 of T022–T035 done)
+**Last updated**: 2026-08-03 · **Spec**: 002 UI Design Foundation (Phase 3 in progress — T022–T030 of T022–T035 done)
 
 ---
 
@@ -56,7 +56,7 @@ developer machine. The distinction was not available before 2026-07-31; see
 |---|---|---|
 | Backend tests | **603 collected, 0 failed** (was 567) | local ⚠️ |
 | Frontend tests | **403 passed** in 19 files — Spec 001's 194 unchanged, plus Spec 002's 139-assertion contrast gate, 55 on the component primitives, and 15 on the two frames | local ⚠️ |
-| Frontend coverage on `src/` | **95.35%** (floor 80%) — above the 94.47% T003 baseline the T048 gate is measured against | local ⚠️ |
+| Frontend coverage on `src/` | **95.32%** (floor 80%) — above the 94.47% T003 baseline the T048 gate is measured against | local ⚠️ |
 | `ruff check` / `ruff format --check` | clean — 131 files | local ⚠️ |
 | `mypy --strict` | clean (56 source files) | local ⚠️ |
 | `eslint` / `tsc` | clean (0 errors, 8 pre-existing warnings) | local ⚠️ |
@@ -1747,6 +1747,81 @@ The instinct to reach for a test here was the wrong one. This codebase's recurri
 paths nobody runs — `check_fixed_window`, four metrics, `clear_user`, `PasswordPolicy.validate`
 — and the fix for a speculative branch is to not write it, not to write a test that makes it
 look exercised.
+
+---
+
+## Spec 002 — the four signed-out screens (T027–T030)
+
+2026-08-03. `SignIn`, `Register`, `ConfirmEmail` and `ResetPassword` now sit on the
+`AuthScreen` frame and are built from `Field`, `Button` and `Notice`. **403 tests still pass
+and not one test was edited** — the third consecutive task group where that is the result,
+and the outcome T035 predicts for a page whose queries still match. Coverage 95.35% →
+**95.32%**, above the 94.47% T003 baseline.
+
+### The 0.03pp coverage dip is two new files, not a lost test
+
+Nothing became less covered. `password-policy.ts` and `PasswordRules.tsx` are new modules
+whose only uncovered line is the module docstring v8 counts as a statement, and two small
+files with large headers move a 95% average by a hundredth. Recorded because a coverage
+number that goes *down* on a green run is exactly the shape someone reads as a regression,
+and this log has twice been wrong about a coverage figure it did not interrogate.
+
+### A duplicated password policy, found by the restyle rather than by review
+
+`Register.tsx` and `ResetPassword.tsx` each carried their own copy of the five composition
+rules — same labels, same regexes, maintained by hand in two places. That survived review
+while both were unstyled `<ul>`s. It would not have survived the restyle: these are the two
+screens a user is most likely to meet minutes apart, and the moment the list acquired a
+glyph set and a met colour, a drift between them would have read as two different products
+or, worse, two different policies.
+
+Both now render `PasswordRules`, over `PASSWORD_RULES` in `password-policy.ts`. The split
+between the two files is not ceremony — `react-refresh/only-export-components` warns on a
+module exporting both a component and a constant, and the eight existing warnings in
+`services/auth.tsx` are enough of that.
+
+Worth naming that this is the *client's* copy of a rule the server enforces. It exists so a
+user is told what is required before they submit rather than after; if the two ever
+disagree, the server wins and this file is what is stale.
+
+### The tick is a glyph swap, not a colour swap
+
+The rules list distinguishes met from unmet by **shape** — `IconCheck` against `IconDot` —
+with `--status-verified` reinforcing it. Colour alone would leave a user with a red-green
+deficiency unable to see which requirement they still owe, on the one control where that is
+the entire purpose of the list (FR-005). The `✓`/`·` characters it replaces were already
+`aria-hidden`, and every `icons.tsx` glyph is too, so each label is still announced once.
+
+### What the frame took, and the one thing it must never take
+
+The four pages dropped their own `<main>` and `<h1>` to `AuthScreen`. Two nested `<main>`
+elements is a landmark error axe reports, and `a11y.test.tsx` runs axe over all four
+screens, so keeping both would have been caught — but only after the styling looked right,
+which is the expensive order to find it in.
+
+The heading *string* stays the page's, because the existing suite finds every one of these
+screens by it. `AuthScreen` owns the element; the page owns the words.
+
+The constraint worth carrying forward is the tab order. `a11y.test.tsx` walks
+email → password → submit on the sign-in screen and asserts exactly that sequence. The error
+notice and the unconfirmed notice both sit in that gap, and the resend button inside the
+second one is reachable only in a state the test does not enter. A future "show password"
+toggle placed after the password field would break that assertion, and the failure would
+read as a test problem rather than as the accessibility regression it is. It is now written
+in `SignIn.tsx` where someone adding that toggle will see it.
+
+### Two small judgements
+
+**The submit button spans the frame.** `design-brief.md` §3 gives the accent to one
+intentional action per view, and on these four screens there genuinely is only one — so it
+is drawn at the width that says so rather than being one more content-width control the eye
+has to locate.
+
+**The waiting state of `ConfirmEmail` reserves the space the answer will fill.** All three
+of its states are one screen swapping under the same heading, and the failure state is the
+tallest — a sentence plus a form. A bare heading meant the frame grew under the user at the
+moment the outcome arrived. `Skeleton` exists for exactly that and adds no copy, which
+matters on a screen whose every string is deliberately vague about *why* a link failed.
 
 ---
 
