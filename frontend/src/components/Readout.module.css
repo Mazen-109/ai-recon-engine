@@ -1,0 +1,99 @@
+/**
+ * T019 — Readout.
+ *
+ * A single ruled band of label-over-value pairs, divided by hairlines — the specimen's
+ * axis readout, carrying tenant context instead of type coordinates.
+ *
+ * ## Why the height is pinned
+ *
+ * `min-height` is derived from the two registers it contains rather than chosen by eye, so
+ * the loading strip and the loaded strip are the same height in both densities without
+ * anything being kept in sync by hand. The strip compresses with density; it never
+ * collapses, and no breakpoint hides it.
+ */
+
+.readout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 0;
+
+  /* label line + value line + the padding above and below. */
+  min-height: calc(
+    (var(--density-label-size) * var(--leading-tight)) + (var(--size-md) * var(--leading-normal)) +
+      (var(--density-pad-y) * 2)
+  );
+
+  border-block: var(--rule-hairline) solid var(--border-subtle);
+  background-color: var(--surface-raised);
+}
+
+.item {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--space-1);
+
+  min-width: 0;
+  /* Each pair takes what it needs and yields when the strip narrows: it compresses rather
+   * than wrapping a value out of view. */
+  flex: 1 1 auto;
+  max-width: 100%;
+
+  padding: var(--density-pad-y) var(--density-pad-x);
+  /* The divider between pairs. The first one is suppressed below so the strip does not
+   * open with a rule against its own leading edge. */
+  border-inline-start: var(--rule-hairline) solid var(--border-subtle);
+}
+
+.item:first-child {
+  border-inline-start: 0;
+}
+
+.itemLabel {
+  color: var(--text-secondary);
+  font-size: var(--density-label-size);
+  font-weight: var(--weight-label);
+  letter-spacing: var(--tracking-label);
+  line-height: var(--leading-tight);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------
+ * The value.
+ *
+ * `text-overflow: clip` — the browser default, restated because it is a decision. An
+ * ellipsis in the middle of a 60-character organization name hides *which* characters were
+ * removed, and on this product two clients whose names differ in the middle is not a
+ * hypothetical. A hard cut at the character says "there is more" without lying about what.
+ * ------------------------------------------------------------------ */
+
+.value {
+  overflow: hidden;
+  text-overflow: clip;
+  white-space: nowrap;
+
+  color: var(--text-technical);
+  font-size: var(--size-md);
+  line-height: var(--leading-normal);
+}
+
+/* Expanded on hover **and** on focus. Hover alone would leave the affordance unreachable
+ * by keyboard, which `component-states.md` calls out by name. */
+.value:hover,
+.value:focus-visible {
+  overflow: visible;
+  white-space: normal;
+  word-break: break-all;
+}
+
+.value:focus-visible {
+  outline: var(--rule-medium) solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+/* No value yet — quieter, and never mistaken for a real one. */
+.empty {
+  color: var(--text-muted);
+}

@@ -1,0 +1,133 @@
+/**
+ * T014/T015 — the glyph set.
+ *
+ * `design/design-brief.md` §3: thin-line geometric marks in the same grammar as the rest
+ * of the direction. No filled icon set, no rounded friendly glyphs, no emoji. They are
+ * drawn here rather than installed because the direction is specific enough that no
+ * off-the-shelf set matches it, and because the zero-new-dependency constraint is binding.
+ *
+ * ## Why they live in one module
+ *
+ * Three primitives need them — a status carries a glyph (R7), a notice carries a glyph,
+ * and a field error carries a glyph — and FR-005 requires the *shape* to be the thing that
+ * distinguishes one state from another. Shapes that must stay distinguishable from each
+ * other belong in one file where that is checkable by looking.
+ *
+ * ## Why every glyph is `aria-hidden`
+ *
+ * The glyph is reinforcement, never the message. Every caller renders a text label beside
+ * it, so announcing the icon as well would read the same state twice. A glyph that carried
+ * meaning alone would fail the same requirement colour-alone fails.
+ *
+ * Sized in `em` so a glyph tracks the type it sits beside, including through the density
+ * axis — no icon size prop, and nothing to keep in sync.
+ */
+
+import type { JSX, ReactNode } from 'react';
+
+function Glyph({ children }: { children: ReactNode }): JSX.Element {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      width="1em"
+      height="1em"
+      fill="none"
+      stroke="currentColor"
+      /* Square caps and mitred joins: the direction's marks are drafted, not friendly. */
+      strokeWidth="1.25"
+      strokeLinecap="square"
+      strokeLinejoin="miter"
+      aria-hidden="true"
+      focusable="false"
+    >
+      {children}
+    </svg>
+  );
+}
+
+/** Verified — confirmed, healthy, ownership proven. */
+export function IconCheck(): JSX.Element {
+  return (
+    <Glyph>
+      <path d="M2.5 8.4 6.2 12.1 13.5 4" />
+    </Glyph>
+  );
+}
+
+/** Pending — in progress, awaiting verification. */
+export function IconClock(): JSX.Element {
+  return (
+    <Glyph>
+      <circle cx="8" cy="8" r="5.75" />
+      <path d="M8 4.3V8.2l2.6 1.9" />
+    </Glyph>
+  );
+}
+
+/** Warning — needs attention, has not failed. */
+export function IconTriangle(): JSX.Element {
+  return (
+    <Glyph>
+      <path d="M8 1.9 15 14.1H1Z" />
+      <path d="M8 6.2v3.1" />
+      <path d="M8 11.1v.7" />
+    </Glyph>
+  );
+}
+
+/** Danger — failed, expired, revoked, critical. Also the field-error mark. */
+export function IconOctagon(): JSX.Element {
+  return (
+    <Glyph>
+      <path d="M5.4 1.4h5.2l3.9 3.9v5.4l-3.9 3.9H5.4l-3.9-3.9V5.3Z" />
+      <path d="M8 4.6v4.1" />
+      <path d="M8 10.5v.7" />
+    </Glyph>
+  );
+}
+
+/** Neutral — informational, archived, inactive. */
+export function IconDot(): JSX.Element {
+  return (
+    <Glyph>
+      <circle cx="8" cy="8" r="2.6" fill="currentColor" stroke="none" />
+    </Glyph>
+  );
+}
+
+/**
+ * Unavailable — the capability does not exist yet.
+ *
+ * Deliberately not a severity shape. A dashed boundary around a hatched, uninstrumented
+ * field reads as "nothing was measured here", which is the one thing this mark has to say
+ * and the one thing an empty result must never be confused with (FR-011).
+ */
+export function IconHatch(): JSX.Element {
+  return (
+    <Glyph>
+      <path d="M2.2 2.2h11.6v11.6H2.2Z" strokeDasharray="2 2" />
+      <path d="M2.2 8 8 2.2M2.2 13.8 13.8 2.2M8 13.8 13.8 8" strokeWidth="0.9" />
+    </Glyph>
+  );
+}
+
+/** Info — a statement, not a state. */
+export function IconInfo(): JSX.Element {
+  return (
+    <Glyph>
+      <circle cx="8" cy="8" r="5.75" />
+      <path d="M8 7.3v4" />
+      <path d="M8 4.4v.8" />
+    </Glyph>
+  );
+}
+
+/** Search — the filter control's own mark. */
+export function IconSearch(): JSX.Element {
+  return (
+    <Glyph>
+      <circle cx="6.9" cy="6.9" r="4.6" />
+      <path d="m10.6 10.6 3.4 3.4" />
+    </Glyph>
+  );
+}

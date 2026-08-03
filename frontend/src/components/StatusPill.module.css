@@ -1,0 +1,69 @@
+/**
+ * T014 — StatusPill.
+ *
+ * Not a filled pill, and not rounded. `design/design-brief.md` §3: hue is reinforcement on
+ * a hairline rule, never a saturated fill behind a word. That is also what makes the
+ * status tokens measurable — `contrast.test.ts` asserts every `--status-*` value as **text
+ * on a surface**, at the 4.5:1 body floor, because that is the only way they are ever set.
+ * A filled variant would introduce a pair nothing measures.
+ *
+ * The tone classes below differ in exactly one declaration. That is deliberate: the shape,
+ * the glyph, the weight and the tracking are identical across tones because the glyph and
+ * the word are what distinguish them, and colour is the last cue, not the first.
+ */
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+
+  padding: var(--space-1) var(--space-2);
+  border: var(--rule-hairline) solid currentColor;
+
+  font-size: var(--density-label-size);
+  font-weight: var(--weight-label);
+  letter-spacing: var(--tracking-label);
+  line-height: var(--leading-tight);
+  text-transform: uppercase;
+}
+
+/* The glyph holds its size and the word wraps, so a localized label running ~40% longer
+ * than its English form takes a second line instead of being clipped. */
+.pill > svg {
+  flex: none;
+}
+
+.label {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.verified {
+  color: var(--status-verified);
+}
+
+.pending {
+  color: var(--status-pending);
+}
+
+.warning {
+  color: var(--status-warning);
+}
+
+.danger {
+  color: var(--status-danger);
+}
+
+.neutral {
+  color: var(--status-neutral);
+}
+
+/* Unavailable — the capability does not exist yet.
+ *
+ * A dashed boundary rather than a solid one, because the boundary itself should say "not
+ * instrumented". This is the one tone that must never read as a severity: it is the visual
+ * half of the rule the dashboard already enforces in code by refusing to send a zero. */
+.unavailable {
+  color: var(--status-unavailable);
+  border-style: dashed;
+}

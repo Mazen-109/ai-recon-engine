@@ -1,0 +1,249 @@
+/**
+ * T013 — Table, and its collapse to the specimen card.
+ *
+ * The desktop register is the dense one: hairline rules, tabular figures, no container
+ * around it. There is no panel, no rounding and no shadow — the rules *are* the structure,
+ * which is the single decision that most separates this from the rounded-card table the
+ * category ships by default.
+ *
+ * Below 640px the same markup becomes cards. See the note in `Table.tsx` for why the
+ * component restates the ARIA roles that `display: block` would otherwise destroy.
+ */
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  /* Fixed layout would give a 253-character FQDN the same share as a status word. Auto
+   * lets the technical columns take the width they need and the labels stay compact. */
+  table-layout: auto;
+  font-size: var(--size-sm);
+}
+
+.caption {
+  padding-block-end: var(--space-3);
+  color: var(--text-secondary);
+  font-size: var(--density-label-size);
+  font-weight: var(--weight-label);
+  letter-spacing: var(--tracking-label);
+  text-align: start;
+  text-transform: uppercase;
+}
+
+/* ------------------------------------------------------------------
+ * The header band.
+ *
+ * A heavy rule under the headers is the "datum" the direction gives one per section: it
+ * anchors the field the way a specimen sheet's baseline rule does.
+ * ------------------------------------------------------------------ */
+
+.head {
+  border-block-end: var(--rule-heavy) solid var(--border-strong);
+}
+
+.header {
+  padding: var(--density-pad-y) var(--density-pad-x);
+  color: var(--text-secondary);
+  font-size: var(--density-label-size);
+  font-weight: var(--weight-label);
+  letter-spacing: var(--tracking-label);
+  line-height: var(--leading-tight);
+  text-align: start;
+  text-transform: uppercase;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+
+/* ------------------------------------------------------------------
+ * Rows and cells.
+ * ------------------------------------------------------------------ */
+
+.row {
+  position: relative;
+  border-block-end: var(--rule-hairline) solid var(--border-subtle);
+  transition: background-color var(--motion-fast) ease-out;
+}
+
+.cell {
+  height: var(--density-row-height);
+  padding: var(--density-pad-y) var(--density-pad-x);
+  color: var(--text-primary);
+  line-height: var(--leading-normal);
+  vertical-align: baseline;
+  /* Long words wrap rather than forcing the page sideways. `technical` below is the
+   * stricter form for values that have no word boundaries at all. */
+  overflow-wrap: break-word;
+}
+
+/* Domains, addresses, hashes, CIDR ranges. Broken on the character, never with a middle
+ * ellipsis — a domain missing its middle is a different domain. */
+.technical {
+  color: var(--text-technical);
+  font-variant-numeric: tabular-nums;
+  word-break: break-all;
+}
+
+/* The one field a reader identifies the row by. Larger and lighter than the field around
+ * it, because in this direction hierarchy is scale and weight, not colour. */
+.monumental {
+  font-size: var(--size-lg);
+  font-weight: var(--weight-medium);
+  letter-spacing: var(--tracking-display);
+}
+
+.head .monumental {
+  /* The header of a monumental column stays in the label register; only the value grows. */
+  font-size: var(--density-label-size);
+  font-weight: var(--weight-label);
+  letter-spacing: var(--tracking-label);
+}
+
+/* Hover is never the sole signal for anything — nothing here is communicated by it that
+ * is not also in the row's own text. */
+.row:hover,
+.row[data-demo-state='hover'] {
+  background-color: var(--surface-raised);
+}
+
+.activatable {
+  cursor: pointer;
+}
+
+.row:focus-visible,
+.row[data-demo-state='focus'] {
+  outline: var(--rule-medium) solid var(--border-focus);
+  /* Negative offset keeps the ring inside the row box; a positive one on a table row
+   * overlaps its neighbours' rules and reads as a misaligned band. */
+  outline-offset: -2px;
+}
+
+/* Selected: a heavy leading rule and a heavier weight. Colour is the third cue, not the
+ * first — the row is identifiable as selected in greyscale. */
+.row[data-selected],
+.row[data-demo-state='selected'] {
+  background-color: var(--surface-raised);
+}
+
+.row[data-selected] .cell,
+.row[data-demo-state='selected'] .cell {
+  font-weight: var(--weight-medium);
+}
+
+.row[data-selected] .cell:first-child,
+.row[data-demo-state='selected'] .cell:first-child {
+  border-inline-start: var(--rule-heavy) solid var(--action-primary);
+  padding-inline-start: calc(var(--density-pad-x) - var(--rule-heavy));
+}
+
+/* ------------------------------------------------------------------
+ * A row with an action in flight.
+ *
+ * The rule along the row's bottom edge is drawn by a pseudo-element rather than by an
+ * extra cell: a `<tr>` with one more `<td>` than there are `<th>`s is a broken table, and
+ * the accessibility tree believes the markup over the intent.
+ *
+ * Static bar first, sweep only under `no-preference` — same reasoning as `Button.module.css`.
+ * ------------------------------------------------------------------ */
+
+.row[aria-busy='true']::after {
+  content: '';
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block-end: 0;
+  inline-size: 100%;
+  block-size: var(--rule-medium);
+  background-color: var(--action-primary);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .row[aria-busy='true']::after {
+    inline-size: 25%;
+    animation: rowsweep 1100ms ease-in-out infinite alternate;
+  }
+}
+
+@keyframes rowsweep {
+  from {
+    transform: translateX(0%);
+  }
+
+  to {
+    transform: translateX(300%);
+  }
+}
+
+/* ------------------------------------------------------------------
+ * The specimen card — below 640px (R8).
+ *
+ * `display: block` on the table parts is what makes the card possible and what would
+ * silently strip the table semantics; the explicit roles in `Table.tsx` are what keep them.
+ *
+ * The header band is hidden from sight but not from assistive technology, and each cell
+ * grows a visible label from `attr(data-header)`. The reading order is the column order,
+ * which is where FR-010's priority — source, asset, status, time, next action — is decided.
+ * ------------------------------------------------------------------ */
+
+@media (max-width: 639.98px) {
+  .table,
+  .head,
+  .row,
+  .cell,
+  .header {
+    display: block;
+  }
+
+  .head {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .row {
+    margin-block-end: var(--density-gap);
+    padding: var(--density-pad-y) var(--density-pad-x);
+    border: var(--rule-hairline) solid var(--border-subtle);
+    /* The card's own datum rule, replacing the header band's. */
+    border-block-start: var(--rule-heavy) solid var(--border-strong);
+  }
+
+  .cell {
+    height: auto;
+    padding: var(--space-1) 0;
+  }
+
+  .cell::before {
+    content: attr(data-header);
+    display: block;
+    color: var(--text-secondary);
+    font-size: var(--density-label-size);
+    font-weight: var(--weight-label);
+    letter-spacing: var(--tracking-label);
+    line-height: var(--leading-tight);
+    text-transform: uppercase;
+  }
+
+  /* The monumental value leads the card. Capped well below `--size-display`: the anchor is
+   * one per screen, and a 253-character FQDN set at 56px on a 360px viewport is not a
+   * monument, it is a wall. */
+  .monumental {
+    font-size: var(--size-xl);
+    line-height: var(--leading-tight);
+    padding-block: var(--space-2);
+  }
+
+  /* The selected card is marked on its own leading edge rather than on a first cell that
+   * is now a stacked block. */
+  .row[data-selected] .cell:first-child,
+  .row[data-demo-state='selected'] .cell:first-child {
+    border-inline-start: 0;
+    padding-inline-start: 0;
+  }
+
+  .row[data-selected],
+  .row[data-demo-state='selected'] {
+    border-inline-start: var(--rule-heavy) solid var(--action-primary);
+  }
+}

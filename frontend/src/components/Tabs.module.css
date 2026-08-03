@@ -1,0 +1,85 @@
+/**
+ * T016 — Tabs.
+ *
+ * The active tab is marked three ways, in this order of importance: a heavy rule along its
+ * bottom edge, a heavier type weight, and the accent colour on that rule. The first two
+ * survive greyscale and a failed web-font load; the third is reinforcement (FR-005).
+ *
+ * The tablist sits on a hairline that the active tab's rule overlaps, so the marker reads
+ * as a continuation of the field's structure rather than as a floating underline.
+ */
+
+.tablist {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  border-block-end: var(--rule-hairline) solid var(--border-subtle);
+}
+
+.tab {
+  position: relative;
+  padding: var(--density-pad-y) var(--density-pad-x);
+
+  border: 0;
+  /* The marker rule. Transparent when unselected so the tab's height never changes as the
+   * selection moves — a tablist that shifts by 3px on every click is a layout bug the eye
+   * reads as sloppiness. */
+  border-block-end: var(--rule-heavy) solid transparent;
+  margin-block-end: calc(-1 * var(--rule-hairline));
+  background-color: transparent;
+
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-variation-settings: var(--font-axis-mono);
+  font-size: var(--density-label-size);
+  font-weight: var(--weight-regular);
+  letter-spacing: var(--tracking-label);
+  line-height: var(--leading-tight);
+  text-transform: uppercase;
+
+  cursor: pointer;
+  transition:
+    color var(--motion-fast) ease-out,
+    border-color var(--motion-fast) ease-out;
+}
+
+.tab:hover:not(:disabled),
+.tab[data-demo-state='hover'] {
+  color: var(--text-primary);
+  border-block-end-color: var(--border-default);
+}
+
+.tab:focus-visible,
+.tab[data-demo-state='focus'] {
+  outline: var(--rule-medium) solid var(--border-focus);
+  outline-offset: -2px;
+}
+
+.tab[aria-selected='true'],
+.tab[data-demo-state='selected'] {
+  color: var(--text-primary);
+  font-weight: var(--weight-label);
+  border-block-end-color: var(--action-primary);
+}
+
+/* Disabled stays legible and keeps a 3:1 boundary: a tab a user cannot reach still has to
+ * say what it is, or they cannot work out what would unlock it.
+ *
+ * The marker is dashed rather than solid, so disabled, selected and idle are three
+ * distinct treatments — solid accent, dashed grey, nothing — and none of them relies on
+ * hue to be told apart. */
+.tab:disabled {
+  color: var(--text-muted);
+  border-block-end-color: var(--border-default);
+  border-block-end-style: dashed;
+  cursor: not-allowed;
+}
+
+.panel {
+  padding-block-start: var(--density-gap);
+}
+
+.panel:focus-visible {
+  outline: var(--rule-medium) solid var(--border-focus);
+  outline-offset: 2px;
+}

@@ -80,7 +80,16 @@ export default defineConfig(({ mode }) => ({
       provider: 'v8',
       reporter: ['text', 'lcov'],
       include: ['src/**/*.{ts,tsx}'],
-      exclude: ['src/**/*.d.ts', 'src/main.tsx', 'src/vite-env.d.ts'],
+      // `pages/styleguide` joins `main.tsx` here for the same reason: it is not part of
+      // the shipped application. `routes.tsx` mounts it behind `import.meta.env.DEV`, so
+      // Rollup drops it from a production build entirely, and measuring a review surface
+      // that no user can reach would buy a number rather than a guarantee.
+      exclude: [
+        'src/**/*.d.ts',
+        'src/main.tsx',
+        'src/vite-env.d.ts',
+        'src/pages/styleguide/**',
+      ],
       thresholds: { lines: 80, functions: 80, branches: 80, statements: 80 },
     },
   },

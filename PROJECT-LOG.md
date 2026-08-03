@@ -55,7 +55,7 @@ developer machine. The distinction was not available before 2026-07-31; see
 | Check | Result | Verified by |
 |---|---|---|
 | Backend tests | **603 collected, 0 failed** (was 567) | local ⚠️ |
-| Frontend tests | **333 passed** in 16 files — Spec 001's 194 unchanged, plus Spec 002's 139-assertion contrast gate | local ⚠️ |
+| Frontend tests | **388 passed** in 18 files — Spec 001's 194 unchanged, plus Spec 002's 139-assertion contrast gate and 55 on the component primitives | local ⚠️ |
 | `ruff check` / `ruff format --check` | clean — 131 files | local ⚠️ |
 | `mypy --strict` | clean (56 source files) | local ⚠️ |
 | `eslint` / `tsc` | clean (0 errors, 8 pre-existing warnings) | local ⚠️ |
@@ -1352,6 +1352,136 @@ The **accent hue** (R11). Violet-indigo ships as the working value and blocks no
 choice is made at the Phase C gate on `/_styleguide`, against the real grounds at the real
 component scales with computed contrast beside each candidate — not from a hex value in a
 document, which is how the replaced palette was arrived at.
+
+---
+
+## Spec 002 (redo) Phase 2 complete — the primitives, and a styleguide that cannot lie
+
+2026-08-03, T011–T021. Every FR-006 pattern, plus the review surface the accent decision
+gets made on. Frontend **333 → 388 tests** (18 files), coverage **94.47% → 95.15%**, lint,
+typecheck, `check-direction` and the production build all clean. No backend file touched,
+and no existing frontend test edited — the eleven new components changed no markup any
+existing test queries, which is the expected result at this point and the thing worth
+checking rather than assuming.
+
+### The states had to be reviewable, or the contract was decorative
+
+`contracts/component-states.md` requires each pattern to ship every state it lists. A state
+behind `:hover` or `:active` cannot be reviewed: seeing all of them at once would mean
+holding a mouse button on each of forty controls. The obvious fix — a second set of
+"example" styles on the styleguide — is how a styleguide starts lying, because the copy
+drifts from the real rule and nothing notices.
+
+So every stylesheet pairs the real pseudo-class with a demo attribute **in the same
+declaration block**:
+
+```css
+.button:hover:not(:disabled),
+.button[data-demo-state='hover'] { … }
+```
+
+Drift is now impossible by construction rather than by discipline: there is one set of
+declarations, and the styleguide renders the same one a user meets. The attribute is inert
+in the application — nothing outside `/_styleguide` sets it.
+
+This is the same shape of decision as R12's grep checks. The first execution's failure was
+not that someone violated a rule; it was that the rules in force were unfalsifiable. A
+review surface that *could* diverge from the product would be another one of those.
+
+### The table restates ARIA roles, and that is not belt-and-braces
+
+Below 640px the table lays its rows out as cards, which needs `display: block` on the
+table, rows and cells. That has a cost the technique's popularity tends to bury: **changing
+a `<table>`'s display removes its table semantics from the accessibility tree.** The
+sighted user gains a readable card; the screen-reader user silently loses the
+header-to-value association at exactly the same breakpoint.
+
+So `Table.tsx` writes `role="table" | "rowgroup" | "row" | "columnheader" | "cell"`
+explicitly. They are redundant at desktop and load-bearing at mobile, and `primitives.test.tsx`
+asserts them — the header text in the card comes from `content: attr(data-header)`, a second
+copy for the eye, while the association assistive technology follows is still the real
+`<th scope="col">`.
+
+### Reduced motion is written inside-out, on purpose
+
+`global.css` collapses every animation to 1ms under `prefers-reduced-motion: reduce`. Two
+patterns here — the button's busy rule and the skeleton's sweep — would be *broken* by that
+if written the usual way: the bar would come to rest at its final keyframe, which is off the
+end of the element, and a reduced-motion user would see no busy signal at all.
+
+So the **static** bar is the base state and the sweep is added only under
+`prefers-reduced-motion: no-preference`. The reduced-motion user gets a still indicator that
+still says "busy"; everyone else gets the movement. Worth recording because the natural
+reading of a global `reduce` block is "it removes motion", and what it actually does is
+freeze motion wherever it happens to be.
+
+### A test file the task list did not ask for
+
+Phase 2 lists no test task. The plan's reasoning is that the primitives are proved when
+Phase 3's nine screens adopt them under the existing suite's queries — which is true of the
+*styling* and false of the behaviour. A roving tabindex, an `aria-describedby` assembled
+from three sources, and the restated table roles above are things no page-level test would
+notice breaking.
+
+The measurement settled it: shipping eleven components unmeasured took coverage on `src/`
+from 94.47% to **41%**, far under the constitution's 80% floor, at a checkpoint whose text
+is "existing suites still green". A green `vitest` alongside a red `test:coverage` is the
+same false signal this log has recorded three times now.
+
+`tests/primitives.test.tsx` is 51 behaviour assertions — roles, names, keyboard, aria
+wiring. **No assertion reads a class name or a colour**, because jsdom implements no layout
+or paint and one that did would be measuring nothing. Visual truth stays where it already
+lives: computed ratios in `contrast.test.ts`, mechanical rules in `check-direction.mjs`, and
+human judgement at the `/_styleguide` gate.
+
+### The styleguide is excluded from coverage and tested anyway
+
+It is dev-only — mounted behind `import.meta.env.DEV`, which Vite replaces with `false`, so
+Rollup drops the module rather than emitting a chunk nothing loads. Verified, not assumed:
+the production bundle contains none of its strings and gained no chunk. Measuring a surface
+no user can reach would buy a number rather than a guarantee, so it joins `main.tsx` in the
+coverage exclusions.
+
+"Excluded from coverage" is not "unverified", and the distinction matters more here than
+usual: **this page is the Phase C gate.** A styleguide that throws on mount does not fail
+loudly — it fails at the moment someone sits down to choose the accent, and then the choice
+gets made from a document instead, which is exactly how the replaced palette was arrived at.
+`tests/styleguide.test.tsx` asserts the four things that would silently disable the gate: it
+mounts, every section renders, the accent candidates are real `<button>`s rather than colour
+chips, and it restores the root attributes it borrows.
+
+### Two limitations stated rather than worked around
+
+**The appearance × density matrix is reviewed by switching, not side by side.** The token
+layer is `:root`-scoped by contract, so a light panel inside a dark page would need a second
+copy of the palette living outside `tokens.css` — the one thing that file exists to prevent.
+Four combinations, four clicks. The tidier-looking alternative would have cost the property
+that makes the palette checkable at all.
+
+**The accent candidates are literal hexes in TSX.** They are the *subject* of the R11
+decision, not part of the palette, and they stop existing the moment the choice is made.
+`check-direction` scans stylesheets, so no rule is being dodged — and the rule's purpose,
+one home for the palette, is intact, because none of them can reach a component without
+going through `tokens.css` first.
+
+### Handed forward to the accent gate
+
+Using `--action-primary` as a **rule** — the active tab's marker, the selected row's leading
+edge — puts the accent against `--surface-base` and `--surface-raised` as a boundary, and
+`contrast.test.ts` measures no such pair: it measures the accent as a *fill* carrying
+`--text-inverse`. The working violet-indigo computes at **6.84:1** on the light page ground
+and **7.51:1** on light raised, against **3.38:1** and **3.16:1** on their dark peers — it
+clears the 3:1 non-text floor in dark with almost nothing to spare.
+The state is never carried by that rule alone — weight and a second boundary carry it first —
+but a candidate that failed there would be a bad choice made invisibly. So the styleguide
+prints that measurement beside each candidate, and it is the number to look at hardest.
+
+### Still open
+
+The **accent hue** (R11) — now decidable. `npm run dev` and open `/_styleguide`: four
+candidates rendered as real primary and destructive actions on the real grounds, with
+inverse-text contrast, both boundary ratios, and the distance from the destructive channel
+printed under each. The choice is a value change in one file.
 
 ---
 
