@@ -12,6 +12,20 @@
  * for a notice present on first render, which would be announced before the page's own
  * heading. So the caller says which one it is, and the existing pages that already pass
  * `role="alert"` on their error paragraphs keep that behaviour exactly.
+ *
+ * ## `status` is the polite half, added at T033
+ *
+ * The settings screen carries three messages that are announced but must not interrupt: a
+ * restored draft, a saved profile, a changed password. All three were `<p role="status">`
+ * before the restyle, and a primitive with a `success` tone but no way to announce a
+ * success politely would have forced them to stay outside the system or to become `alert`s
+ * — and a confirmation that cuts across whatever a screen reader was reading is worse than
+ * one that waits its turn.
+ *
+ * The two are separate booleans rather than one mode because `alert` already ships and
+ * renaming it would churn every existing caller for no behavioural gain. Setting both is a
+ * caller error; `alert` wins, because the assertive reading of an ambiguous pair is the
+ * safe one.
  */
 
 import type { JSX, ReactNode } from 'react';
@@ -29,6 +43,8 @@ export interface NoticeProps {
   children: ReactNode;
   /** Announce assertively. Use for something that just failed, not for standing copy. */
   alert?: boolean;
+  /** Announce politely — a confirmation, a restored draft. Ignored when `alert` is set. */
+  status?: boolean;
   className?: string;
 }
 
@@ -51,14 +67,16 @@ export function Notice({
   title,
   children,
   alert = false,
+  status = false,
   className,
 }: NoticeProps): JSX.Element {
   const Glyph = TONE_GLYPH[tone];
+  const role = alert ? 'alert' : status ? 'status' : undefined;
 
   return (
     <div
       className={cx(styles.notice, TONE_CLASS[tone], className)}
-      role={alert ? 'alert' : undefined}
+      role={role}
       data-tone={tone}
     >
       <Glyph />

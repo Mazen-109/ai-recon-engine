@@ -1,5 +1,5 @@
 /**
- * T119 — profile and password settings (US4, FR-025, FR-026).
+ * T119 — profile and password settings (US4, FR-025, FR-026). Restyled at T033.
  *
  * Two forms with deliberately different behaviour around the T121 draft mechanism: the
  * **profile** form is preserved across an involuntary sign-out, and the **password** form
@@ -10,11 +10,33 @@
  * deliberate, useful consequence — it is how a user evicts a device they no longer
  * control — but a user who is not told will read the sign-out on their phone as the
  * change having broken something.
+ *
+ * ## Four messages, three of them not errors, and the tones say which
+ *
+ * This screen carries the widest spread of message kinds in the product, and before the
+ * restyle all four were the same unstyled paragraph distinguished only by `role`:
+ *
+ * - the sessions warning — standing copy, present on first render, **never** announced;
+ * - the draft-restored notice — a `role="status"` about something that already happened;
+ * - "Profile saved" / "Password changed" — `role="status"`, confirmations;
+ * - a failed save — `role="alert"`, announced assertively.
+ *
+ * `Notice` takes `alert` as a prop precisely so a caller states which of these it is. The
+ * two `role="status"` messages keep that role rather than becoming `alert`s: a confirmation
+ * that interrupts what a screen reader was saying is worse than one that waits its turn.
+ * The warning stays un-announced for the stronger reason — it is on screen before the user
+ * has done anything, and an assertive region there would read the warning over the page's
+ * own heading.
  */
 
 import { useCallback, useEffect, useState } from 'react';
 import type { FormEvent, JSX } from 'react';
 
+import { Button } from '../../components/Button';
+import { Field } from '../../components/Field';
+import { Notice } from '../../components/Notice';
+import { Skeleton } from '../../components/Skeleton';
+import styles from '../workspace.module.css';
 import { changePassword, fetchCurrentUser, updateProfile } from '../../services/account';
 import type { CurrentUser } from '../../services/account';
 import { describeProblem } from '../../services/auth';
@@ -111,102 +133,146 @@ export function SettingsPage(): JSX.Element {
 
   if (loading) {
     return (
-      <main>
-        <h1>Settings</h1>
-        <p>Loading your account…</p>
+      <main className={styles.page}>
+        <div className={styles.pageHead}>
+          <h1 className={styles.title}>Settings</h1>
+        </div>
+        <Skeleton lines={6} label="Loading your account" />
       </main>
     );
   }
 
   if (error !== null || user === null) {
     return (
-      <main>
-        <h1>Settings</h1>
-        <p role="alert">{error ?? 'We could not load your account.'}</p>
+      <main className={styles.page}>
+        <div className={styles.pageHead}>
+          <h1 className={styles.title}>Settings</h1>
+        </div>
+        <Notice tone="error" alert>
+          {error ?? 'We could not load your account.'}
+        </Notice>
       </main>
     );
   }
 
   return (
-    <main>
-      <h1>Settings</h1>
-
-      <section aria-labelledby="profile-heading">
-        <h2 id="profile-heading">Profile</h2>
-        <p>
+    <main className={styles.page}>
+      <div className={styles.pageHead}>
+        <h1 className={styles.title}>Settings</h1>
+        <p className={styles.lede} data-register="sans">
           Signed in as <b>{user.email}</b> in {user.organization.name}.
         </p>
+      </div>
+
+      <section aria-labelledby="profile-heading" className={styles.panel}>
+        <div className={styles.panelHead}>
+          <h2 id="profile-heading" className={styles.panelTitle}>
+            Profile
+          </h2>
+        </div>
 
         {restored ? (
-          <p role="status">
+          <Notice tone="info" status>
             We kept the changes you had not saved when your session ended.
-          </p>
+          </Notice>
         ) : null}
 
-        <form onSubmit={(e) => void onSaveProfile(e)}>
-          <label htmlFor="display-name">Display name</label>
-          <input
-            id="display-name"
-            value={displayName}
-            maxLength={100}
-            onChange={(e) => { setDisplayName(e.target.value); }}
-          />
+        <form onSubmit={(e) => void onSaveProfile(e)} className={styles.stack}>
+          <div className={styles.fieldRow}>
+            <Field
+              id="display-name"
+              label="Display name"
+              value={displayName}
+              maxLength={100}
+              onChange={(e) => { setDisplayName(e.target.value); }}
+            />
 
-          <label htmlFor="timezone">Time zone</label>
-          <input
-            id="timezone"
-            value={timezone}
-            onChange={(e) => { setTimezone(e.target.value); }}
-            aria-describedby="timezone-help"
-          />
-          <p id="timezone-help">An IANA identifier, for example Europe/London.</p>
+            <Field
+              id="timezone"
+              label="Time zone"
+              value={timezone}
+              onChange={(e) => { setTimezone(e.target.value); }}
+              hint="An IANA identifier, for example Europe/London."
+            />
+          </div>
 
-          {profileError !== null ? <p role="alert">{profileError}</p> : null}
-          {profileSaved ? <p role="status">Profile saved.</p> : null}
+          {profileError !== null ? (
+            <Notice tone="error" alert>
+              {profileError}
+            </Notice>
+          ) : null}
+          {profileSaved ? (
+            <Notice tone="success" status>
+              Profile saved.
+            </Notice>
+          ) : null}
 
-          <button type="submit" disabled={profileBusy}>
-            {profileBusy ? 'Saving…' : 'Save profile'}
-          </button>
+          <div className={styles.actions}>
+            <Button type="submit" variant="primary" loading={profileBusy}>
+              {profileBusy ? 'Saving…' : 'Save profile'}
+            </Button>
+          </div>
         </form>
       </section>
 
-      <section aria-labelledby="password-heading">
-        <h2 id="password-heading">Change password</h2>
-        <p>
+      <section aria-labelledby="password-heading" className={styles.panel}>
+        <div className={styles.panelHead}>
+          <h2 id="password-heading" className={styles.panelTitle}>
+            Change password
+          </h2>
+        </div>
+
+        {/* Standing copy, on screen before the user has done anything — so it is a Notice
+            with neither `alert` nor `status`. It is the consequence FR-026 makes
+            deliberate, and a user who is not told reads the sign-out on their phone as
+            this change having broken something. */}
+        <Notice tone="warning" title="This ends your other sessions">
           Changing your password signs you out everywhere else. This device stays signed
           in.
-        </p>
+        </Notice>
 
-        <form onSubmit={(e) => void onChangePassword(e)}>
-          <label htmlFor="current-password">Current password</label>
-          <input
-            id="current-password"
-            type="password"
-            autoComplete="current-password"
-            value={currentPassword}
-            onChange={(e) => { setCurrentPassword(e.target.value); }}
-          />
+        <form onSubmit={(e) => void onChangePassword(e)} className={styles.stack}>
+          <div className={styles.fieldRow}>
+            <Field
+              id="current-password"
+              label="Current password"
+              type="password"
+              autoComplete="current-password"
+              value={currentPassword}
+              onChange={(e) => { setCurrentPassword(e.target.value); }}
+            />
 
-          <label htmlFor="new-password">New password</label>
-          <input
-            id="new-password"
-            type="password"
-            autoComplete="new-password"
-            value={newPassword}
-            onChange={(e) => { setNewPassword(e.target.value); }}
-          />
+            <Field
+              id="new-password"
+              label="New password"
+              type="password"
+              autoComplete="new-password"
+              value={newPassword}
+              onChange={(e) => { setNewPassword(e.target.value); }}
+            />
+          </div>
 
-          {passwordError !== null ? <p role="alert">{passwordError}</p> : null}
+          {passwordError !== null ? (
+            <Notice tone="error" alert>
+              {passwordError}
+            </Notice>
+          ) : null}
           {passwordChanged ? (
-            <p role="status">Password changed. Other sessions were signed out.</p>
+            <Notice tone="success" status>
+              Password changed. Other sessions were signed out.
+            </Notice>
           ) : null}
 
-          <button
-            type="submit"
-            disabled={passwordBusy || currentPassword === '' || newPassword === ''}
-          >
-            {passwordBusy ? 'Changing…' : 'Change password'}
-          </button>
+          <div className={styles.actions}>
+            <Button
+              type="submit"
+              variant="primary"
+              loading={passwordBusy}
+              disabled={currentPassword === '' || newPassword === ''}
+            >
+              {passwordBusy ? 'Changing…' : 'Change password'}
+            </Button>
+          </div>
         </form>
       </section>
     </main>

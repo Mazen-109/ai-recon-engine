@@ -316,6 +316,49 @@ describe('Table', () => {
     expect(screen.getAllByRole('row')[1]).not.toHaveAttribute('aria-selected');
   });
 
+  it('stamps the caller’s data hooks on the row, and omits the ones with no value', () => {
+    // T032–T034 moved three collections off `<ul>` and onto this primitive. Each carried a
+    // domain attribute on its `<li>` — `data-status` on a project, `data-current` on a
+    // session, `data-outcome` on an audit entry — and the tasks required those hooks to
+    // survive. Without this assertion `rowData` could be dropped in a refactor and every
+    // suite would stay green, which is how this codebase has repeatedly lost a seam it
+    // meant to keep.
+    render(
+      <Table
+        caption="Assets"
+        columns={COLUMNS}
+        rows={ROWS}
+        rowKey={(row) => row.id}
+        rowData={(row) => ({ status: row.status, missing: undefined })}
+      />,
+    );
+
+    const [, first] = screen.getAllByRole('row');
+    expect(first).toHaveAttribute('data-status', 'Ownership proven');
+    // Not the string "undefined", which is what a naive spread would have written.
+    expect(first).not.toHaveAttribute('data-missing');
+  });
+
+  it('does not let a data hook overwrite an attribute the row owns', () => {
+    // `data-selected` belongs to the selection model. A colliding caller key must lose, or
+    // a page could make a row *look* selected while the model says it is not — and the
+    // stylesheet draws the selected row's heavy leading rule from that attribute.
+    render(
+      <Table
+        caption="Assets"
+        columns={COLUMNS}
+        rows={ROWS}
+        rowKey={(row) => row.id}
+        isSelected={() => false}
+        rowData={() => ({ selected: 'true' })}
+      />,
+    );
+
+    const [, first] = screen.getAllByRole('row');
+    expect(first).not.toHaveAttribute('data-selected');
+    expect(first).toHaveAttribute('aria-selected', 'false');
+  });
+
   it('marks a row whose action is in flight as busy', () => {
     render(
       <Table

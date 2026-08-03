@@ -9,7 +9,7 @@ records *what happened and what we learned* — especially decisions that were r
 assumptions that turned out wrong, and bugs that only surfaced under real infrastructure.
 Those are the things a task list cannot carry and the next person most needs.
 
-**Last updated**: 2026-08-03 · **Spec**: 002 UI Design Foundation (Phase 3 in progress — T022–T030 of T022–T035 done)
+**Last updated**: 2026-08-04 · **Spec**: 002 UI Design Foundation (Phase 3 complete — T022–T035 done; Phase 4 next)
 
 ---
 
@@ -55,8 +55,8 @@ developer machine. The distinction was not available before 2026-07-31; see
 | Check | Result | Verified by |
 |---|---|---|
 | Backend tests | **603 collected, 0 failed** (was 567) | local ⚠️ |
-| Frontend tests | **403 passed** in 19 files — Spec 001's 194 unchanged, plus Spec 002's 139-assertion contrast gate, 55 on the component primitives, and 15 on the two frames | local ⚠️ |
-| Frontend coverage on `src/` | **95.32%** (floor 80%) — above the 94.47% T003 baseline the T048 gate is measured against | local ⚠️ |
+| Frontend tests | **405 passed** in 19 files — Spec 001's 194 with a single selector adapted at T035, plus Spec 002's 139-assertion contrast gate, 57 on the component primitives, and 15 on the two frames | local ⚠️ |
+| Frontend coverage on `src/` | **95.50%** (floor 80%) — above the 94.47% T003 baseline the T048 gate is measured against | local ⚠️ |
 | `ruff check` / `ruff format --check` | clean — 131 files | local ⚠️ |
 | `mypy --strict` | clean (56 source files) | local ⚠️ |
 | `eslint` / `tsc` | clean (0 errors, 8 pre-existing warnings) | local ⚠️ |
@@ -1822,6 +1822,86 @@ of its states are one screen swapping under the same heading, and the failure st
 tallest — a sentence plus a form. A bare heading meant the frame grew under the user at the
 moment the outcome arrived. `Skeleton` exists for exactly that and adds no copy, which
 matters on a screen whose every string is deliberately vague about *why* a link failed.
+
+---
+
+## Spec 002 — Phase 3 closed: the four signed-in screens (T031–T035)
+
+2026-08-04. `Dashboard`, `Projects`, `Settings` and `Sessions` restyled. **All nine FR-008
+screens are now on the design system**, which closes Phase 3. Frontend **403 → 405 tests**,
+coverage 95.32% → **95.50%**.
+
+### One test was edited, and it is the one T035 was written for
+
+`settings.test.tsx` did `entry.closest('li')` to find the row containing a failed security
+event. That collection is a `Table` now, so the row is a `<tr>`. The edit changes the
+element name and nothing else — same query, same `within(row).getByText(/failed/i)`, same
+strength. Every other assertion across nine screens still matched unedited.
+
+That ratio is the useful number: **one selector moved out of the whole suite**, because the
+existing tests query by role, label and text rather than by structure. The one that broke is
+the one that reached for a tag name.
+
+### The activity log was hiding its most important row
+
+The old markup rendered a bare "Failed" span for a failed event and **nothing at all** for a
+successful one — so success was carried by an *absence*. On a security product's activity
+log that is the wrong way round: the row a user is scanning for is the one that did not
+succeed, and an absence is not something you can scan for. Every row now states its outcome
+as a `StatusPill`, glyph first.
+
+The dashboard's activity panel had it worse — it dropped `outcome` entirely, so a failed
+login and a successful one rendered identically. The field was in `DashboardSummary` and on
+the wire the whole time. T031 asked for a `StatusPill` there, and a pill needs the field it
+reports on.
+
+### A shared vocabulary, because the restyle made drift visible
+
+`formatWhen` and `describeAction` were defined twice, identically, in `Dashboard.tsx` and
+`Sessions.tsx`. Both screens render the same audit entries, and the moment an outcome became
+a pill the word inside it became a visible contract — "Failed" on one screen and "Failure"
+on the other is drift no test greps for. They are now in `lib/format.ts` with one set of
+words. This is the second time in two days that a restyle surfaced a duplication that had
+been survivable only while both copies were unstyled; the first was the password policy.
+
+### A branch deleted rather than tested, again
+
+`describeAuditOutcome` was first written taking a `string` with a neutral fallback for
+anything unrecognised. Coverage showed that branch at zero — and it is **unreachable**, not
+merely untested: `outcome` is `z.enum(['success', 'failure'])`, so a third value fails the
+response parse and never arrives. It now takes the union, and a new outcome becomes a type
+error, which is where that failure belongs rather than shipping as a grey pill nobody
+notices. Same lesson as the `EmptyState` action wrapper two entries ago.
+
+### Two primitives grew, both to keep something that already existed
+
+- **`Table.rowData`.** Three collections carried a domain attribute on their `<li>` —
+  `data-status`, `data-current`, `data-outcome` — and T032/T034 required them to survive the
+  move to `Table`. Narrowly typed: values only, every key `data-` prefixed, spread before
+  the row's own attributes so a caller cannot draw a `data-selected` the selection model
+  does not have. Two new assertions in `primitives.test.tsx` cover both, because without
+  them `rowData` could be dropped in a refactor and every suite would stay green.
+- **`Notice.status`.** The settings screen has three messages that must be announced
+  *politely* — a restored draft, a saved profile, a changed password — and `Notice` had a
+  `success` tone with no way to announce a success without interrupting. `alert` was kept
+  rather than renamed to a mode, so no existing caller churned.
+
+### No stat cards, enforced by there being no rule to write one
+
+FR-010 forbids metric cards displacing evidence, and the dashboard's three project counts
+are exactly the shape that becomes three tiles. They are one ruled readout line in the
+tenant strip's register instead. `workspace.module.css` — the signed-in peer of
+`auth.module.css` — contains no `.card` rule at all, which is the enforceable form of that
+decision rather than a note asking someone not to.
+
+### `Filter` exists and this screen deliberately does not use it
+
+The projects status filter stays a `<fieldset>` of radios. `Filter`'s facets are
+`<button aria-pressed>` toggles, which are right for *independent* facets and wrong for
+three mutually exclusive views — a user shows active **or** archived **or** all. Recorded
+because "there is a primitive for that" is the argument that would have made the swap, and
+`projects.test.tsx`'s `getByRole('radio', { name: 'archived' })` is what would have caught
+it afterwards.
 
 ---
 

@@ -388,7 +388,12 @@ describe('security activity (FR-028)', () => {
     renderSessions();
 
     const entry = await screen.findByText(/password changed/i);
-    const row = entry.closest('li');
+    // `tr`, not `li`: T034 moved this collection from a `<ul>` to the `Table` primitive.
+    // The assertion is unchanged in what it checks and how strictly — the failure word
+    // must be inside the same row as its event, which is the property that stops "Failed"
+    // drifting into a legend or a summary line where it says nothing about *which* attempt
+    // failed.
+    const row = entry.closest('tr');
     expect(row).not.toBeNull();
     expect(within(row as HTMLElement).getByText(/failed/i)).toBeInTheDocument();
   });

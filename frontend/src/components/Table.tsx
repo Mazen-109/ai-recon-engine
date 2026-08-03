@@ -87,9 +87,44 @@ export interface TableProps<Row> {
   loadingRows?: number;
   /** Rendered in place of the body when there are no rows. */
   empty?: ReactNode;
+  /**
+   * `data-*` values stamped on the `<tr>`, keyed without the prefix: `{ status: 'archived' }`
+   * becomes `data-status="archived"`.
+   *
+   * Added at T032–T034, for the three collections this primitive replaced. Each was a `<ul>`
+   * whose `<li>` carried a domain attribute — `data-status` on a project, `data-current` on a
+   * session, `data-outcome` on an audit entry — and the tasks that adopted `Table` required
+   * those hooks to survive the change. They are the seam an end-to-end check reaches for
+   * when the visible text is a `StatusPill`'s label that a future rewording will move.
+   *
+   * Deliberately narrow: values only, no arbitrary props, and nothing that could set an
+   * ARIA attribute or an event handler on a row this component is responsible for. An
+   * `undefined` value omits the attribute rather than writing the string "undefined".
+   */
+  rowData?: (row: Row) => Record<string, string | undefined>;
   /** Styleguide only — pins a row's pseudo-class state. See `lib/ui.ts`. */
   rowDemoState?: (row: Row) => DemoState | undefined;
   className?: string;
+}
+
+/**
+ * `{ status: 'archived' }` → `{ 'data-status': 'archived' }`.
+ *
+ * Every key is `data-` prefixed, so this can never reach `role`, `className`, an ARIA
+ * attribute or a handler. The two it *could* collide with are `data-selected` and
+ * `data-demo-state`, which the row sets itself — and the result is spread **before** those,
+ * so the component's own value wins. `data-selected` drives the selected row's heavy
+ * leading rule, and a caller able to set it could draw a selection the model does not have.
+ */
+function toDataAttributes(
+  values: Record<string, string | undefined> | undefined,
+): Record<string, string> {
+  if (values === undefined) return {};
+  return Object.fromEntries(
+    Object.entries(values)
+      .filter(([, value]) => value !== undefined)
+      .map(([key, value]) => [`data-${key}`, value as string]),
+  );
 }
 
 export function Table<Row>({
@@ -104,6 +139,7 @@ export function Table<Row>({
   loading = false,
   loadingRows = 3,
   empty,
+  rowData,
   rowDemoState,
   className,
 }: TableProps<Row>): JSX.Element {
@@ -155,6 +191,7 @@ export function Table<Row>({
                 <tr
                   role="row"
                   key={rowKey(row)}
+                  {...toDataAttributes(rowData?.(row))}
                   className={cx(styles.row, activatable ? styles.activatable : undefined)}
                   aria-selected={isSelected !== undefined ? selected : undefined}
                   aria-busy={busy || undefined}
