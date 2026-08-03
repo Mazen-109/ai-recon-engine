@@ -1,0 +1,83 @@
+/**
+ * T026 — the delete confirmation dialog.
+ *
+ * ## The project name is the loudest thing here
+ *
+ * T097's reasoning is that the real failure mode is not "didn't realise delete deletes" —
+ * it is deleting the *wrong project*, at 23:00, with three engagements open. So the
+ * subject is set in the technical register and given the weight, in both the sentence and
+ * the label: the one word the user must actually check is the one the eye lands on.
+ *
+ * ## No red panel
+ *
+ * The destructive tone is carried by the confirm button and by the words, not by a red
+ * wash across the dialog. A panel that is entirely alarming is a panel whose alarm carries
+ * no information — and this direction has no filled status surfaces at all (FR-005: colour
+ * reinforces, it never becomes the message).
+ */
+
+.dialog {
+  max-width: 34rem;
+  padding: var(--space-7) var(--space-6);
+  border: var(--rule-medium) solid var(--border-strong);
+  background-color: var(--surface-overlay);
+}
+
+.title {
+  color: var(--text-primary);
+  font-size: var(--size-xl);
+  font-weight: var(--weight-display);
+  letter-spacing: var(--tracking-display);
+  line-height: var(--leading-tight);
+}
+
+.body {
+  max-width: 60ch;
+  margin-block-start: var(--space-4);
+  color: var(--text-secondary);
+  line-height: var(--leading-relaxed);
+}
+
+/* The name under threat, in both places it appears. Technical register, because it is a
+ * value to be compared character by character rather than read as prose. */
+.subject {
+  color: var(--text-technical);
+  font-weight: var(--weight-semibold);
+  /* Long project names break rather than overflow the dialog: 64 characters is the
+   * permitted maximum and it does not fit one line at this measure. */
+  word-break: break-word;
+}
+
+.form {
+  margin-block-start: var(--space-7);
+  padding-block-start: var(--space-6);
+  border-block-start: var(--rule-hairline) solid var(--border-subtle);
+}
+
+.error {
+  margin-block-start: var(--space-5);
+}
+
+/* Cancel sits first in the DOM for tab order, and the destructive action is placed at the
+ * trailing edge where this interface puts every primary action. `row-reverse` would have
+ * inverted the reading order to match; instead the order is honest in both, and the
+ * destructive button simply comes last. */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--density-gap);
+  margin-block-start: var(--space-6);
+}
+
+@media (max-width: 640px) {
+  .dialog {
+    max-width: none;
+    padding: var(--space-6) var(--space-4);
+  }
+
+  /* Full-width stacked actions: on a phone the two controls side by side are narrow enough
+   * that a mistap lands on the wrong one, and one of them is unrecoverable. */
+  .actions > * {
+    flex: 1 1 100%;
+  }
+}
