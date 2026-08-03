@@ -1,0 +1,152 @@
+/**
+ * T023 — the signed-in workspace shell.
+ *
+ * ## The masthead is a band, not a bar
+ *
+ * `design/design-brief.md` §3 refuses the arrangement this category always ships — left
+ * sidebar, breadcrumb, page title, stat cards. The frame is horizontal instead: a ruled
+ * masthead, the tenant Readout directly beneath it as a second band, then the page. Two
+ * stacked bands cost less of a 14-inch laptop's vertical space than a sidebar costs of its
+ * horizontal space, and the scene this design is built for (23:00, three engagements, long
+ * unfriendly values) is short of width before it is short of height.
+ *
+ * ## The active link is marked three ways, none of them colour alone
+ *
+ * An accent rule along the block-end edge, a heavier weight, and `aria-current="page"` from
+ * NavLink. FR-005 forbids colour as the sole carrier and the greyscale-screenshot test in
+ * `design-brief.md` §2 is the practical one: printed to a client ticket, the rule and the
+ * weight both survive.
+ */
+
+.shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  background-color: var(--surface-base);
+}
+
+/* ------------------------------------------------------------------
+ * The masthead.
+ *
+ * `sticky` rather than `fixed`: fixed would take the band out of flow and require the
+ * content below to carry a matching offset, which is two numbers kept in sync by hand and
+ * the usual way a header ends up overlapping the first row of a table.
+ * ------------------------------------------------------------------ */
+
+.masthead {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+
+  padding: var(--density-pad-y) var(--density-pad-x);
+
+  border-block-end: var(--rule-hairline) solid var(--border-default);
+  background-color: var(--surface-raised);
+}
+
+.markLink {
+  /* The mark is the product's name, not a link decoration — the underline global.css gives
+   * every link would read as one more navigation item. */
+  text-decoration: none;
+}
+
+.markLink:hover {
+  text-decoration: none;
+}
+
+/* Takes the slack so the account cluster sits hard against the trailing edge. */
+.nav {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--density-gap);
+  min-width: 0;
+}
+
+.navLink {
+  padding: var(--space-2) var(--space-1);
+
+  border-block-end: var(--rule-medium) solid transparent;
+
+  color: var(--text-secondary);
+  font-size: var(--density-label-size);
+  font-weight: var(--weight-label);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+  text-decoration: none;
+  white-space: nowrap;
+
+  transition:
+    color var(--motion-fast) ease-out,
+    border-color var(--motion-fast) ease-out;
+}
+
+/* The transparent rule above and this one are the same width, so the label never shifts
+ * by a pixel as it becomes active. */
+.navLink:hover {
+  color: var(--text-primary);
+  border-block-end-color: var(--border-strong);
+  text-decoration: none;
+}
+
+.navLinkActive,
+.navLinkActive:hover {
+  color: var(--text-primary);
+  border-block-end-color: var(--action-primary);
+  font-weight: var(--weight-semibold);
+}
+
+.account {
+  display: flex;
+  align-items: center;
+  gap: var(--density-gap);
+  margin-inline-start: auto;
+}
+
+/* Full-bleed, matching the Readout band above it: a failed sign-out is about the workspace,
+ * not about the page, so it reads at the frame's width rather than the content's. */
+.signOutError {
+  border-block-end: var(--rule-hairline) solid var(--border-subtle);
+}
+
+.content {
+  flex: 1 1 auto;
+  padding: var(--space-6) var(--density-pad-x);
+  /* The page owns its own measure; the shell only sets the gutter. */
+  min-width: 0;
+}
+
+/* ------------------------------------------------------------------
+ * Below the collapse breakpoint.
+ *
+ * The masthead wraps to two lines rather than collapsing into a menu button. Three
+ * destinations do not earn a disclosure that costs a tap and hides where you are — and the
+ * Readout beneath it may not disappear at any width, so a shell that hid its own navigation
+ * while pinning the tenant strip would have its priorities backwards.
+ * ------------------------------------------------------------------ */
+
+@media (max-width: 640px) {
+  .masthead {
+    gap: var(--space-3);
+  }
+
+  .nav {
+    /* Takes the full second line, ahead of the account cluster. */
+    order: 3;
+    flex-basis: 100%;
+  }
+
+  .account {
+    order: 2;
+  }
+
+  .content {
+    padding-inline: var(--space-4);
+  }
+}

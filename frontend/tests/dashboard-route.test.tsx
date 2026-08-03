@@ -25,6 +25,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '../src/App';
 import { AppRoutes } from '../src/routes';
+import * as accountModule from '../src/services/account';
 import * as apiModule from '../src/services/api';
 import { AuthProvider } from '../src/services/auth';
 import * as dashboardModule from '../src/services/dashboard';
@@ -45,6 +46,14 @@ vi.mock('../src/services/dashboard', async () => {
   return { ...actual, fetchDashboardSummary: vi.fn() };
 });
 
+// T023 — the same reason the dashboard is mocked above: `WorkspaceShell` now wraps every
+// protected route and reads `/me` for the tenant readout, so rendering the router
+// authenticated would otherwise reach the network.
+vi.mock('../src/services/account', async () => {
+  const actual = await vi.importActual<typeof accountModule>('../src/services/account');
+  return { ...actual, fetchCurrentUser: vi.fn() };
+});
+
 const mockedApi = apiModule as unknown as {
   login: ReturnType<typeof vi.fn>;
   bootstrap: ReturnType<typeof vi.fn>;
@@ -53,6 +62,25 @@ const mockedApi = apiModule as unknown as {
 
 const mockedDashboard = dashboardModule as unknown as {
   fetchDashboardSummary: ReturnType<typeof vi.fn>;
+};
+
+const mockedAccount = accountModule as unknown as {
+  fetchCurrentUser: ReturnType<typeof vi.fn>;
+};
+
+const ME = {
+  id: '11111111-1111-1111-1111-111111111111',
+  email: 'consultant@example.com',
+  display_name: 'Sam Rivera',
+  status: 'active' as const,
+  timezone: 'Europe/London',
+  created_at: '2026-07-01T10:00:00Z',
+  organization: {
+    id: '22222222-2222-2222-2222-222222222222',
+    name: 'Acme Security',
+    slug: 'acme-security',
+    role: 'owner' as const,
+  },
 };
 
 const EMPTY_SUMMARY = {
@@ -68,6 +96,7 @@ beforeEach(() => {
   mockedApi.bootstrap.mockResolvedValue(false);
   mockedApi.onAuthChange.mockReturnValue(() => undefined);
   mockedDashboard.fetchDashboardSummary.mockResolvedValue(EMPTY_SUMMARY);
+  mockedAccount.fetchCurrentUser.mockResolvedValue(ME);
 });
 
 afterEach(() => vi.restoreAllMocks());
