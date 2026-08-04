@@ -9,7 +9,7 @@ records *what happened and what we learned* — especially decisions that were r
 assumptions that turned out wrong, and bugs that only surfaced under real infrastructure.
 Those are the things a task list cannot carry and the next person most needs.
 
-**Last updated**: 2026-08-04 · **Spec**: 002 UI Design Foundation (Phase 4 complete, both P1 stories delivered; the visual direction was then **reversed** and the artifacts reconciled to it — Phase 5R (T051–T052) and Phase 5 next)
+**Last updated**: 2026-08-04 · **Spec**: 002 UI Design Foundation (Phase 4 complete; the visual direction was then **reversed**, the artifacts reconciled, and **Phase 5R closed** — T051 tenant marker and T052 surface-over-line pass both done. Phase 5, the blueprints and inventory, is next)
 
 ---
 
@@ -2262,6 +2262,76 @@ Gates: `check-direction` clean over 19 stylesheets against 7 rules, lint and typ
 
 ---
 
+## Spec 002 T051 — the accent points at the tenant, and a test that measures the right thing
+
+2026-08-04. The last piece of the retune. The Readout strip already solved the hardest recall
+problem this audience has — *which client am I in* — by holding a fixed position and never
+scrolling away. What it did not do was **look** like the answer: it was drawn in the same
+muted register as the page above it, so the one value that must never be ambiguous carried the
+same weight as everything that may be.
+
+The tenant item now takes a `--rule-heavy` leading edge in `--action-primary`, and its value
+takes `--text-primary` at medium weight. That completes the accent's three jobs — primary
+action, active navigation, tenant boundary — and there is no fourth.
+
+### Marked by a flag, not by position
+
+`ReadoutItem` gained `tenant?: boolean`, and the shell sets it on the organization. The
+tempting version was `.item:first-child`, since organization is first at the only call site.
+
+That would have been a decision **invisible at the call site**. A later caller reordering the
+strip — adding a region, putting project first on a project page — moves the tenant marker off
+the tenant without touching anything that looks like a design decision, and the failure mode is
+the interface confidently marking the wrong thing as the client boundary. On this product that
+is the failure `PRODUCT.md` says ends an engagement.
+
+The specificity is commented because it is load-bearing: `.item.tenant` at (0,2,0) has to
+outrank the `.item:first-child` reset at (0,1,1), which suppresses the leading rule so the
+strip does not open with a divider against its own edge. Written as `.tenant` alone it loses
+that cascade and the marker vanishes **in exactly the position it will normally occupy** —
+green tests, correct-looking CSS, no mark.
+
+### Greyscale checked, not asserted
+
+FR-005 says colour never carries meaning alone. The claim here is that weight states the mark
+and colour raises it, so the strip was rendered and put through a `grayscale(1)` filter in the
+browser. The heavy edge is still the only thick rule among hairline dividers and the tenant
+value is still the brightest text in the strip. That is a claim worth *looking* at, because it
+is the kind that is easy to write and easy to be wrong about.
+
+### The test that should have existed before the accent shipped
+
+`contrast.test.ts` now measures the accent **as a mark** against three surfaces. It never had:
+every prior assertion sees `--action-primary` as a button fill carrying `--text-inverse`, which
+says nothing about whether a 3px rule of it is visible on the surface it is drawn on. That was
+the number the Phase C gate printed by hand and left in a document.
+
+More importantly, a second assertion holds the accent's prominence in light and dark **within
+2× of each other**, and this is the one that expresses what actually went wrong in the
+reversal. The old indigo measured 8.71:1 in light and 3.43:1 in dark. *Both cleared every
+floor.* A threshold test cannot fail on that, because the defect was not a floor breach — it
+was that the two appearances were not peers, which is a property of the **relationship between
+the palettes** and therefore needs an assertion shaped like one.
+
+Verified by mutation: restoring the indigo pair fails the balance guard at 2.85× with a message
+naming both numbers, and passes the 3:1 floor while doing it — which is the whole point.
+
+**475 tests** (contrast 139 → 147), coverage 95.5%, `check-direction` clean, lint and typecheck
+clean.
+
+### Phase 5R closes
+
+T051 and T052 are done and the 2026-08-04 direction reversal is fully applied: the token layer,
+the mechanical gate, nine artifacts, the stylesheets, and now the accent. What remains of Spec
+002 is what remained before the reversal — Phase 5's blueprints and inventory, then Phase 6.
+
+One thing is carried forward rather than closed: **the signed-in screens still have not been
+looked at** since any of this. Everything signed-out was checked in the browser in both
+appearances; the masthead, the counts readout, and now the tenant marker in its real context
+were verified through the styleguide, a token-built harness, and the maths. T049 owns that.
+
+---
+
 ## Open items
 
 Carried deliberately. One of them — the npm advisories — now holds CI red, so it blocks the
@@ -2271,8 +2341,7 @@ Phase 8 release gate rather than merely waiting in line.
 |---|---|
 | **`npm audit` is red: 11 advisories, 9 of them dev-only** ⛔ | The only two that reach production (`react-router` open redirect and constructor injection) are rated moderate and do **not** trip `--audit-level=high`; the nine that do trip it never ship. All eleven need major bumps — vitest 2→4, eslint 9→10, react-router 6→7. Needs a Phase 8 task, and the gate's threshold needs rethinking alongside it: a gate that fires on test tooling while ignoring an auth-relevant open redirect is miscalibrated, not strict. |
 | **`password_changed_at` is written but never read** | `password_reset.py` opens by claiming it "invalidates refresh tokens by comparison". Nothing compares it — revocation is explicit, so nothing is broken. Either wire it as the belt-and-braces check the docstring describes, or delete the column and the claim. Belongs with US5's session work; **decide, don't leave a third state.** |
-| **The accent's third job is still unbuilt** | The current-tenant marker on the Readout strip is decided in the brief and absent from the interface, so the product's one saturated colour still points only at actions and navigation. **Owned as T051.** T052 closed 2026-08-04, which is why this line no longer names it. |
-| **The signed-in screens have not been seen since the retune** ⚠️ | T052's changes to the masthead and the counts readout were verified from the token math, a harness, and the styleguide — not on the real pages, because the token lives in memory by design and there is no session to borrow. Everything signed-out was looked at directly. **T049 is the gate**; if those screens are wrong, this is where it surfaces. |
+| **The signed-in screens have not been seen since the retune** ⚠️ | The masthead, the counts readout and the tenant marker in its real context were verified from the token math, a harness, and the styleguide — not on the real pages, because the access token lives in module memory by design and there is no session to borrow. Everything signed-out was looked at directly, in both appearances. **T049 is the gate**; if those screens are wrong, this is where it surfaces. |
 | **The accent hue was chosen from ratios, not from the screen** | Blue supersedes the product owner's on-screen choice of deep indigo, and the supersession was decided from computed contrast. The method is weaker than the one it overrode. Confirm at T049, in both appearances, the way indigo was confirmed. |
 | **`auth.py` module docstring still carries the disproved pre-auth claim** | Lines 10–14 say the unscoped registration and reset paths are safe because "RLS still matches nothing, so these paths address rows by primary key only". That is bug #1's exact reasoning and it is wrong for writes — `WITH CHECK` refused the insert. The artifact reconciliation on 2026-07-30 fixed this claim in `data-model.md`, `plan.md` and `research.md` and missed this copy. Comment-only fix. |
 | **`Retry-After ≈ 900` in T064/T143 task text** | The implementation asserts `880–900`; the task text still says "≈". |

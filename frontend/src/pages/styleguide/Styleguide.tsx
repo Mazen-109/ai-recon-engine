@@ -853,22 +853,28 @@ export function Styleguide(): JSX.Element {
         id="readout"
         title="Readout strip"
         lede="Fixed position for tenant context on every signed-in screen. It compresses; it never
-        disappears. Values clip on the character and expand on hover and on focus."
+        disappears. Values clip on the character and expand on hover and on focus. The organization
+        carries the accent as a heavy leading rule — the tenant boundary is the third and last thing
+        the product's one saturated colour is spent on."
       >
         <Readout
           label="Workspace context"
           items={[
-            { label: 'Organization', value: 'Northwind Security Consulting Partners LLP' },
+            {
+              label: 'Organization',
+              value: 'Northwind Security Consulting Partners LLP',
+              tenant: true,
+            },
             { label: 'Project', value: 'Northwind external perimeter — Q3' },
             { label: 'Scope', value: '', placeholder: 'None selected' },
           ]}
         />
-        <p className={styles.note}>Loading — reserves the same height:</p>
+        <p className={styles.note}>Loading — reserves the same height, and keeps the marker:</p>
         <Readout
           label="Workspace context, loading"
           loading
           items={[
-            { label: 'Organization', value: '' },
+            { label: 'Organization', value: '', tenant: true },
             { label: 'Project', value: '' },
             { label: 'Scope', value: '' },
           ]}

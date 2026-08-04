@@ -131,6 +131,10 @@ export function WorkspaceShell({ children }: { children: ReactNode }): JSX.Eleme
       label: 'Organization',
       value: user?.organization.name ?? '',
       placeholder: contextUnavailable ? 'Unavailable' : 'Not set',
+      // The tenant boundary. Marked even when the value is unavailable: the slot is still
+      // the one that decides whose data this is, and an unmarked strip during a failed load
+      // would be the moment the question matters most.
+      tenant: true,
     },
     { label: 'Project', value: '', placeholder: 'None selected' },
   ];

@@ -123,10 +123,12 @@ needs the largest correction, is declared last.
   R11. The 2026-08-04 retune then **superseded indigo with blue** on contrast grounds (3.43:1 in the
   leading appearance), and that choice was made from computed ratios rather than from the screen.
   It needs the same on-screen confirmation indigo got, at T049, in both appearances.
-- **The accent's third job.** The current-tenant marker is a decision taken and not yet built: the
-  active navigation rule carries the accent, the Readout tenant strip does not. Until it does, the
-  product's one saturated colour still points only at buttons and navigation, which is the finding
-  the retune was answering.
+- ~~**The accent's third job.**~~ **Closed 2026-08-04 (T051).** The Readout strip's tenant item
+  carries a `--rule-heavy` leading edge in the accent, and its value takes `--text-primary` at
+  medium weight. Marked by an explicit `tenant` flag on `ReadoutItem` rather than by position — a
+  stylesheet that means "the first one is the client" is a decision invisible at the call site.
+  Greyscale-survivable: it is the only heavy edge among hairline dividers, checked with a filter
+  over the rendered strip rather than asserted.
 - **SC-001, the five-user review.** Cannot be self-certified. It is the one criterion that would
   have caught the first execution's failure, and it must be scheduled rather than assumed.
 

@@ -298,6 +298,22 @@ const PAIRS: Pair[] = [
     'boundary',
   ),
   ...textPairs(['--border-focus'], SURFACES, 'boundary'),
+
+  // The accent used as a **mark** rather than as a fill — T051's tenant rule on the Readout
+  // strip, the active navigation rule, and the selected row's leading edge.
+  //
+  // This pair had never been measured. Every other assertion about `--action-primary` sees
+  // it as a button fill carrying `--text-inverse`, which says nothing about whether a 3px
+  // rule of it is visible against the surface it is drawn on. It was the number the Phase C
+  // accent gate printed by hand and then left in a document.
+  //
+  // Note what this floor does *not* catch: the indigo it replaced measured 3.43:1 here and
+  // would have passed. Its problem was never the floor — see the balance test below.
+  ...textPairs(
+    ['--action-primary'],
+    ['--surface-base', '--surface-raised', '--surface-overlay'],
+    'boundary',
+  ),
 ];
 
 const APPEARANCES = [
@@ -443,4 +459,44 @@ describe('WCAG 2.1 AA contrast, computed from the shipped tokens', () => {
       });
     });
   }
+});
+
+/* ------------------------------------------------------------------ *
+ * Balance between the appearances.
+ *
+ * Added 2026-08-04, from a failure a floor cannot express.
+ *
+ * `design-brief.md` §3 says light and dark are peers, not inversions. Every assertion above
+ * checks each appearance against a threshold *independently*, so a token can clear the floor
+ * in both and still be twice as prominent in one — which is exactly what shipped: the deep
+ * indigo accent measured 8.71:1 in light and 3.43:1 in dark, both passing, while dark is the
+ * documented leading appearance. A night-working practitioner could not find the primary
+ * action as fast as a daytime one, and no test said a word.
+ *
+ * The property is a *relationship between the two palettes*, so it needs its own assertion.
+ * ------------------------------------------------------------------ */
+
+describe('the accent is comparably prominent in both appearances', () => {
+  // Deliberately loose. This is not a claim that the two palettes should measure the same —
+  // they are chosen independently against the same floors, and some spread is the point of
+  // them being peers rather than inversions. It is a guard against the spread becoming a
+  // difference of kind. Indigo sat at 2.54x and read as a different design in each mode.
+  const MAX_SPREAD = 2;
+
+  it.each(['--surface-base', '--surface-raised'])(
+    'accent-as-mark on %s is within %sx between light and dark',
+    (surface) => {
+      const inLight = ratio(LIGHT.get('--action-primary') ?? '', LIGHT.get(surface) ?? '');
+      const inDark = ratio(DARK.get('--action-primary') ?? '', DARK.get(surface) ?? '');
+      const spread = Math.max(inLight, inDark) / Math.min(inLight, inDark);
+
+      expect(
+        Number(spread.toFixed(2)),
+        `the accent measures ${inLight.toFixed(2)}:1 on ${surface} in light and ` +
+          `${inDark.toFixed(2)}:1 in dark — a ${spread.toFixed(2)}x spread. The primary action ` +
+          `would be materially louder in one appearance than the other, and dark is the one ` +
+          `the product leads with.`,
+      ).toBeLessThanOrEqual(MAX_SPREAD);
+    },
+  );
 });

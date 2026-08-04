@@ -371,11 +371,11 @@ page restyles, and the dev-only styleguide route all exist today (tasks T001–T
 what this document cites. The four design-only blueprints and the component inventory land in
 T041–T046.
 
-**One thing this document describes that the interface does not yet do**, stated here rather than
-left for a reader to discover:
-
-- **The current-tenant marker.** §3 gives the accent a third job and the Readout strip does not
-  carry it yet. Decided 2026-08-04, unbuilt, owned as T051.
+*Closed by T051 on 2026-08-04*: the accent's third job is built. The Readout strip's tenant item
+carries a `--rule-heavy` leading edge in `--action-primary`, set by an explicit `tenant` flag on
+`ReadoutItem` rather than by position, and its value takes `--text-primary` at medium weight. The
+mark survives greyscale — checked with a filter over the rendered strip, not asserted — because it
+is the only heavy edge among hairline dividers.
 
 *Closed by T052 on 2026-08-04*: the surface-over-line pass ran against the rendered app. Collections
 band by ground instead of a rule per row, the masthead and the signed-out frame carry elevation

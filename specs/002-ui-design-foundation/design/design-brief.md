@@ -274,10 +274,19 @@ Every pattern is designed against realistic ranges, not one happy row:
    marker, and nothing else. A category-default blue used on three deliberate things reads as
    deliberate; a distinctive indigo sprayed across a template does not.
 
-   Two obligations follow: the accent's **third job — the tenant marker — is not built yet** (see
-   `PROJECT-LOG.md`), and the hue was chosen from computed ratios rather than from the screen, which
-   is not how decision 3 was originally made. It should be confirmed at the T049 walkthrough, in
-   both appearances, the way indigo was.
+   The accent's **third job — the tenant marker — was built at T051** on 2026-08-04: a heavy
+   leading rule on the Readout strip's tenant item, flagged explicitly rather than by position.
+
+   One obligation remains: the hue was chosen from computed ratios rather than from the screen,
+   which is not how decision 3 was originally made. It should be confirmed at the T049 walkthrough,
+   in both appearances, the way indigo was.
+
+   *What the reversal is now defended by, rather than remembered as*: `contrast.test.ts` asserts
+   the accent **as a mark** against three surfaces — a pair it never measured, because the accent
+   had only ever been a fill — and separately asserts that its prominence in light and dark stays
+   within 2×. That second assertion is the one that expresses what actually went wrong: indigo
+   cleared every floor in both appearances and was still 2.5× louder in the secondary one. A floor
+   cannot say that; only a comparison between the palettes can.
 4. **`spec.md` FR-004** currently pins the mineral palette (ink/navy, warm clay, muted teal). It is
    superseded by §3 and is rewritten as part of the spec amendment.
 

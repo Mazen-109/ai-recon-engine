@@ -181,7 +181,7 @@ tasks are the parts that show on screen and did not land with it. Both are **dec
 taken** — recorded in `design-brief.md` §3 and §7 decision 3 — not new proposals, and a decision
 carried as a note is the failure mode this project has already learned twice.*
 
-- [ ] T051 [US1] Give the accent its third job: the **current-tenant marker** on the Readout strip
+- [x] T051 [US1] Give the accent its third job: the **current-tenant marker** on the Readout strip
       (`frontend/src/components/Readout.module.css`). Tenancy is the audience's hardest recall
       problem and the strip that answers it is currently drawn in the same muted register as the
       page around it. Hold `--action-primary` to 3:1 against `--surface-base` and `--surface-raised`

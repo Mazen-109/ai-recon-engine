@@ -53,6 +53,46 @@
   border-inline-start: 0;
 }
 
+/* ------------------------------------------------------------------
+ * The tenant marker — T051, and the third and last job the accent has.
+ *
+ * The strip already answered "which client am I in" by being in a fixed position and never
+ * scrolling away. What it did not do was *look* like the answer: it was drawn in the same
+ * muted register as the page it sits above, so the one thing that must never be ambiguous
+ * had the same weight as everything that may be.
+ *
+ * A heavy rule on the leading edge, in the accent. The same mark the selected table row
+ * uses, which is deliberate — this vocabulary already means "this is the one".
+ *
+ * ## Why this is not colour carrying meaning (FR-005)
+ *
+ * The rule is `--rule-heavy` against the `--rule-hairline` that divides every other pair, so
+ * in greyscale it is still the only heavy edge in the strip and still marks the same item.
+ * Colour raises it; weight states it. The value beside it also takes `--text-primary` and
+ * medium weight, so the tenant reads as the strip's subject even with hue removed entirely.
+ *
+ * The accent measures 5.91:1 against `--surface-raised` in dark and 5.82:1 in light, well
+ * past the 3:1 a non-text mark owes. `contrast.test.ts` asserts both — it did not measure
+ * this pair before, because the accent had only ever been a fill carrying `--text-inverse`.
+ * ------------------------------------------------------------------ */
+
+/* `.item.tenant` — two classes, (0,2,0) — deliberately outranks the `.item:first-child`
+ * reset above at (0,1,1). The tenant is normally the first item, where the leading rule was
+ * suppressed so the strip would not open with a divider against its own edge; here that edge
+ * *is* the mark, so it has to win. Writing this as `.tenant` alone would lose to that reset
+ * and the marker would silently vanish in the one position it is most likely to occupy. */
+.item.tenant {
+  border-inline-start: var(--rule-heavy) solid var(--action-primary);
+  /* Keeps the label and value on the same optical line as their neighbours: the heavy rule
+   * is 2px wider than the hairline it replaces. */
+  padding-inline-start: calc(var(--density-pad-x) - (var(--rule-heavy) - var(--rule-hairline)));
+}
+
+.tenant .value {
+  color: var(--text-primary);
+  font-weight: var(--weight-medium);
+}
+
 .itemLabel {
   color: var(--text-secondary);
   font-size: var(--density-label-size);

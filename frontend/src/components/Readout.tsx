@@ -35,6 +35,23 @@ export interface ReadoutItem {
   value: string;
   /** Shown in place of a value the workspace does not have yet. */
   placeholder?: string;
+  /**
+   * Marks this item as the **tenant boundary** — the one value in the strip that decides
+   * whose data is on screen.
+   *
+   * It carries the product's only saturated colour (T051). The accent is spent on three
+   * things in total: the primary action, the active navigation state, and this. `PRODUCT.md`
+   * names mixing two clients' data as the failure that ends an engagement, so the emphasis
+   * goes to the hardest recall problem rather than to a Save button.
+   *
+   * A flag rather than "the first item is the tenant": positional meaning in a stylesheet is
+   * invisible at the call site, and a later caller reordering the strip would move the marker
+   * off the tenant without touching anything that looks like a decision.
+   *
+   * At most one item should set it. Two tenants on screen is the state this component exists
+   * to make impossible.
+   */
+  tenant?: boolean;
 }
 
 export interface ReadoutProps {
@@ -54,7 +71,10 @@ export function Readout({ label, items, loading = false, className }: ReadoutPro
     >
       {loading
         ? items.map((item) => (
-            <div className={styles.item} key={item.label}>
+            <div
+              className={cx(styles.item, item.tenant === true ? styles.tenant : undefined)}
+              key={item.label}
+            >
               <span className={styles.itemLabel}>{item.label}</span>
               {/* Reserves one line at the value's own height, so the strip is the same
                   height loaded and loading. */}
@@ -64,7 +84,10 @@ export function Readout({ label, items, loading = false, className }: ReadoutPro
         : items.map((item) => {
             const empty = item.value === '';
             return (
-              <div className={styles.item} key={item.label}>
+              <div
+                className={cx(styles.item, item.tenant === true ? styles.tenant : undefined)}
+                key={item.label}
+              >
                 <span className={styles.itemLabel}>{item.label}</span>
                 <span
                   className={cx(styles.value, empty ? styles.empty : undefined)}

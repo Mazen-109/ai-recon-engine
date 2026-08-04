@@ -61,8 +61,10 @@ Open any signed-in screen at desktop width.
 - [ ] Prose is set in sans; only values with no word boundaries — domains, addresses, hashes, CIDR
       ranges — are mono.
 - [ ] The accent appears on the primary action, the active navigation state, and the current-tenant
-      marker — **and nowhere else**. *(The tenant marker is decided and unbuilt as of 2026-08-04; if
-      it is still missing, this box fails rather than being ticked with an excuse.)*
+      marker — **and nowhere else**. The tenant marker is the heavy leading rule on the Readout
+      strip's organization item (T051).
+- [ ] Greyscale the window and the tenant is still the marked item: the leading rule is the only
+      heavy edge in the strip, and the organization value is still the brightest thing in it.
 - [ ] With the content covered, the layout is still recognisably this product rather than a generic
       admin console.
 
