@@ -99,8 +99,9 @@ should be reading directly, no invented counts.
 - **Depth exists, from a scale.** Rounding at 3/5/8px and three shadow steps, both restored on
   2026-08-04 and both **only ever referenced through their tokens** — `check-direction.mjs` fails a
   literal. Shadow is declared per palette because paper needs a cast shadow and a near-black ground
-  needs a lifted surface over a darker well. Elevation marks what genuinely floats — today that is
-  the delete dialog and nothing else. A static panel earns its separation from the surface ladder,
+  needs a lifted surface over a darker well. Elevation marks what genuinely floats — the signed-out
+  frame rests, the sticky masthead floats over moving content, the delete dialog is modal, and
+  nothing else is elevated at all. A static panel earns its separation from the surface ladder,
   not from a shadow.
 - **One accent.** A single saturated colour — **blue**, superseding the deep indigo of 2026-08-03;
   see §7 decision 3 — carries the primary intentional action, the active navigation state, and the

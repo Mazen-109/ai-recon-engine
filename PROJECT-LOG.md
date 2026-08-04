@@ -2180,6 +2180,88 @@ should have sat inside a question about the screen, not replaced it.
 
 ---
 
+## Spec 002 T052 — the surface-over-line pass, run with the browser attached
+
+2026-08-04. The half of the retune that shows on screen. Done against the rendered app in
+Chrome, in both appearances, which is the condition the task carried — the critique that
+identified this finding had no browser and said so.
+
+### What actually changed, and the one measurement that matters
+
+Declaration counts moved from **78 borders / 39 backgrounds to 71 / 40** in the product
+stylesheets. That understates it, and the honest number is the rendered one: `.row` carried a
+hairline along its bottom edge, so a forty-row collection drew **forty lines** from that single
+declaration. Removing it removes forty. The masthead's rule was one declaration on every
+signed-in screen.
+
+Six removals, each of the same shape — a border drawn along an edge a ground step had already
+marked:
+
+| Surface | Was | Is |
+|---|---|---|
+| Table rows | hairline per row | banded by `--surface-sunken` on even rows |
+| Masthead | full-width rule under the mark | raised ground + `--shadow-md` |
+| Counts readout | boxed | raised ground; the dividers *between* readings stay |
+| Notice | box + tone rule on the leading edge | raised ground + the tone rule alone |
+| First-run empty state | boxed | raised ground |
+| Skeleton bar | outlined | sunken well |
+| Signed-out frame | outlined rectangle | raised ground + `--radius-md` + `--shadow-sm` |
+
+### The banding step had to be `sunken`, and that was decided by the states
+
+The obvious way to band a table is to lift alternate rows to `--surface-raised`. That would
+have been wrong here: **hover and selected both already live on `raised`**, so banding there
+erases two states to fix a line. Banding *down* to `sunken` leaves `raised` free, and hover
+then reads as a row lifting out of the field rather than joining half of it.
+
+The specificity is load-bearing and is commented as such: `.row:nth-child(even)` ties with
+`.row:hover` and `.row[data-selected]` at (0,2,0) and loses on source order, which is the
+required outcome. The first attempt wrote `.body .row:nth-child(even)` — which would have
+outranked both and killed hover on every even row, except that it also matched nothing,
+because `.body` is not a class this component has. Verified in the browser rather than
+reasoned about: hovering an even row returns `rgb(26, 31, 39)`.
+
+### A shadow ladder that means something, fixed by looking at it in dark
+
+The masthead is `sticky`; rows scroll underneath it. A ground step states an edge but cannot
+say *which surface is in front*, which is the one thing a reader needs when content is sliding
+under a bar — so it takes elevation, not a rule and not nothing.
+
+`--shadow-sm` was the first choice and it was visibly wrong in dark: a 1px offset at 40% black
+over a near-black ground is invisible. Not a token bug — `-sm` is correct for what it is — so
+the fix was to say what each step *means* rather than treat them as three sizes:
+
+**`-sm` rests · `-md` floats over moving content · `-lg` is modal.**
+
+That is now in the contract and in `visual-language.md`, because the next person will
+otherwise pick by weight and get the same invisible result.
+
+### What was deliberately left alone
+
+- **`.unavailable`'s dashed rule.** A pass whose job is removing lines is exactly the pass that
+  will remove a line carrying meaning. This one is the visual difference between *you have not
+  used this yet* and *this cannot be measured yet* (FR-011), and it stays.
+- **Control boundaries** — inputs, filter facets, the outlined status pill. The brief forbids a
+  filled pill, and a border is genuinely a control's only edge. The critique said this too; the
+  target was never "fewer borders" but "no border doing a surface's job".
+- **Dividers within a shared surface** — between the three counts, between readout pairs, under
+  the filter bar. Nothing else marks those, which is the case `--border-subtle` exists for.
+
+### Verified on screen, and where it was not
+
+The styleguide, the sign-in screen, and both appearances were looked at directly. **The
+signed-in screens were not**: the access token lives in module memory rather than in storage by
+design (`services/auth.tsx`), so a session cannot be faked from the console, there is no backend
+running, and signing in is not something to do on the user's behalf. The masthead and counts
+changes were verified through a harness built from the real tokens and through the token math.
+**T049 is where they get looked at**, and that is now the second thing on its list after the
+accent hue.
+
+Gates: `check-direction` clean over 19 stylesheets against 7 rules, lint and typecheck clean,
+**467 tests passing, coverage 95.49%** — unchanged, because nothing here touched behaviour.
+
+---
+
 ## Open items
 
 Carried deliberately. One of them — the npm advisories — now holds CI red, so it blocks the
@@ -2189,7 +2271,8 @@ Phase 8 release gate rather than merely waiting in line.
 |---|---|
 | **`npm audit` is red: 11 advisories, 9 of them dev-only** ⛔ | The only two that reach production (`react-router` open redirect and constructor injection) are rated moderate and do **not** trip `--audit-level=high`; the nine that do trip it never ship. All eleven need major bumps — vitest 2→4, eslint 9→10, react-router 6→7. Needs a Phase 8 task, and the gate's threshold needs rethinking alongside it: a gate that fires on test tooling while ignoring an auth-relevant open redirect is miscalibrated, not strict. |
 | **`password_changed_at` is written but never read** | `password_reset.py` opens by claiming it "invalidates refresh tokens by comparison". Nothing compares it — revocation is explicit, so nothing is broken. Either wire it as the belt-and-braces check the docstring describes, or delete the column and the claim. Belongs with US5's session work; **decide, don't leave a third state.** |
-| **The 2026-08-04 direction reversal is landed but half-applied** ⚠️ | The token layer, the gate and nine artifacts describe *operator tooling*; the stylesheets still draw roughly two borders for every background and elevate nothing but the delete dialog, and the accent's third job — the current-tenant marker — is decided and unbuilt. **Owned as T051 and T052**, not carried here as prose. Listed anyway because until they run, `visual-language.md` §1 describes an intent rather than a screen. |
+| **The accent's third job is still unbuilt** | The current-tenant marker on the Readout strip is decided in the brief and absent from the interface, so the product's one saturated colour still points only at actions and navigation. **Owned as T051.** T052 closed 2026-08-04, which is why this line no longer names it. |
+| **The signed-in screens have not been seen since the retune** ⚠️ | T052's changes to the masthead and the counts readout were verified from the token math, a harness, and the styleguide — not on the real pages, because the token lives in memory by design and there is no session to borrow. Everything signed-out was looked at directly. **T049 is the gate**; if those screens are wrong, this is where it surfaces. |
 | **The accent hue was chosen from ratios, not from the screen** | Blue supersedes the product owner's on-screen choice of deep indigo, and the supersession was decided from computed contrast. The method is weaker than the one it overrode. Confirm at T049, in both appearances, the way indigo was confirmed. |
 | **`auth.py` module docstring still carries the disproved pre-auth claim** | Lines 10–14 say the unscoped registration and reset paths are safe because "RLS still matches nothing, so these paths address rows by primary key only". That is bug #1's exact reasoning and it is wrong for writes — `WITH CHECK` refused the insert. The artifact reconciliation on 2026-07-30 fixed this claim in `data-model.md`, `plan.md` and `research.md` and missed this copy. Comment-only fix. |
 | **`Retry-After ≈ 900` in T064/T143 task text** | The implementation asserts `880–900`; the task text still says "≈". |

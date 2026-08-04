@@ -189,7 +189,7 @@ carried as a note is the failure mode this project has already learned twice.*
       no filled pill and no tone that reads as danger. Extend `contrast.test.ts` to assert the pair,
       which it does not measure today — the test only sees the accent as a fill carrying
       `--text-inverse`
-- [ ] T052 Run the **surface-over-line pass** across the 19 stylesheets: where a hairline is drawn
+- [x] T052 Run the **surface-over-line pass** across the 19 stylesheets: where a hairline is drawn
       only to separate two areas, delete it and let the widened surface ladder carry the grouping;
       keep `--border-subtle` for the case the contract names — where nothing else marks the edge.
       The working tree declares roughly two borders for every background, and that ratio is what

@@ -63,8 +63,20 @@ steps are real, **restored 2026-08-04** after resolving to `0` and `none` under 
 direction. Both are referenced only through their tokens: `check-direction.mjs` fails a literal
 `border-radius` or `box-shadow`, and `text-shadow` stays banned outright as CRT glow. Shadow is
 declared *per palette*, because a cast shadow that reads on paper is invisible on a near-black
-ground. **Elevation marks what floats; the surface ladder marks what groups** — today the only
-elevated surface in the product is the delete dialog.
+ground. **Elevation marks what floats; the surface ladder marks what groups.**
+
+The three shadow steps are a ladder of *why*, not merely of size, fixed at T052 by looking at them
+in dark:
+
+| Step | Means | Where |
+|---|---|---|
+| `--shadow-sm` | rests on the page | the signed-out frame |
+| `--shadow-md` | floats over moving content | the sticky masthead |
+| `--shadow-lg` | is modal; the page behind is inert | the delete dialog |
+
+`--shadow-sm` is a 1px offset at 40% black, which over a near-black ground is invisible — so a
+sticky bar takes `-md` even though it is not "more elevated" in any literal sense. A static panel
+takes none of the three: it earns separation from the surface ladder.
 
 The scene that forces all of this is design-brief.md §1's: **23:00, a 14-inch laptop, three
 engagements open, a report due tomorrow.** Long session, low ambient light, limited vertical space,
@@ -359,13 +371,16 @@ page restyles, and the dev-only styleguide route all exist today (tasks T001–T
 what this document cites. The four design-only blueprints and the component inventory land in
 T041–T046.
 
-**Two things this document describes that the interface does not yet do**, stated here rather than
+**One thing this document describes that the interface does not yet do**, stated here rather than
 left for a reader to discover:
 
 - **The current-tenant marker.** §3 gives the accent a third job and the Readout strip does not
-  carry it yet. Decided 2026-08-04, unbuilt.
-- **The surface ladder doing the grouping work.** The tokens were re-spaced on 2026-08-04 so that
-  grouping *can* be carried by value, and the depth scale was restored, but the stylesheets have
-  not been revised to take advantage: the working tree still declares roughly two borders for every
-  background, and only the delete dialog is elevated. Until that pass runs, §1's "ground first,
-  then line" describes the token layer's intent rather than what a screen looks like.
+  carry it yet. Decided 2026-08-04, unbuilt, owned as T051.
+
+*Closed by T052 on 2026-08-04*: the surface-over-line pass ran against the rendered app. Collections
+band by ground instead of a rule per row, the masthead and the signed-out frame carry elevation
+rather than an outline, and the notices, the counts readout, the first-run empty state and the
+skeleton bars dropped boxes that a ground step was already drawing. §1's "ground first, then line"
+now describes screens, not intent. What it does **not** yet describe is every screen: the signed-in
+pages were verified from the token math and the styleguide rather than on screen, because the
+walkthrough needs a signed-in session — T049 is where they get looked at.

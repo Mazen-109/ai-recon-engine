@@ -32,9 +32,14 @@
  * First run — the capability exists, and there is something to do.
  * ------------------------------------------------------------------ */
 
+/* T052: the box is gone, the raised ground stays. Note what this does *not* touch — the
+ * `.unavailable` block below keeps its dashed `--border-strong` rule. That border is not
+ * separating two areas, it is the visual difference between "you have not used this yet"
+ * and "this cannot be measured yet" (FR-011), and it is the one thing about these two
+ * states that must never become a matter of degree. A pass that removes lines has to know
+ * which line is carrying meaning. */
 .firstRun {
   padding: var(--space-8) var(--space-6);
-  border: var(--rule-hairline) solid var(--border-default);
   background-color: var(--surface-raised);
   text-align: start;
 }

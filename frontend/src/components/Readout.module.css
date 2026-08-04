@@ -24,7 +24,10 @@
       (var(--density-pad-y) * 2)
   );
 
-  border-block: var(--rule-hairline) solid var(--border-subtle);
+  /* T052: the top and bottom hairlines are gone. The strip already steps a full surface
+   * above the page it sits on, and a rule drawn along an edge that a ground change has
+   * already marked is the second instrument doing the first one's job — which is what made
+   * every screen read as a field of boxes. */
   background-color: var(--surface-raised);
 }
 

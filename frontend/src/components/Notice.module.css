@@ -18,8 +18,12 @@
 
   padding: var(--density-pad-y) var(--density-pad-x);
 
-  border: var(--rule-hairline) solid var(--border-subtle);
-  border-inline-start-width: var(--rule-heavy);
+  /* T052: the three neutral sides are gone; only the tone-carrying leading rule remains.
+   * The raised ground already separates the notice from the page, so those sides were
+   * drawing an edge value had marked — and worse, they were competing with the one rule
+   * here that means something. A notice is now a raised band with a single coloured edge,
+   * which is what the header above already claimed it was. */
+  border-inline-start: var(--rule-heavy) solid var(--border-subtle);
   background-color: var(--surface-raised);
   color: var(--text-primary);
   font-size: var(--size-sm);

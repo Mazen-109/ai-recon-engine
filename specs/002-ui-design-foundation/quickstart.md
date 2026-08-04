@@ -207,6 +207,14 @@ in the leading appearance against 8.71:1 in the secondary one — but that choic
 computed ratios rather than from the screen. **It needs the on-screen confirmation indigo got, in
 both appearances, as part of this walkthrough.** The styleguide still renders the candidates.
 
+**The signed-in screens after T052 (2026-08-04).** The surface-over-line pass was run against the
+rendered app, but only against what a signed-out session can reach: the styleguide and the four
+signed-out screens. The **masthead** (its rule became `--shadow-md`) and the **counts readout**
+(its box became a raised ground) were verified from the token math and a harness, never on the real
+pages — the access token lives in module memory by design, so no session can be borrowed from the
+console. **Look at both, in both appearances, with a real session**, and specifically at the
+masthead with rows scrolling underneath it, which is the case the shadow was chosen for.
+
 **SC-001 — the five-user review.** Present the signed-out and signed-in screens to five intended
 users. At least four must identify a professional security/SaaS workspace, and **none** may describe
 an AI assistant, chatbot, or terminal-themed tool. This is the one criterion no test in this

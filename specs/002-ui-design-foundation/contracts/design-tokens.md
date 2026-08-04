@@ -216,10 +216,12 @@ Two things a consuming spec must know:
   invisible on a near-black ground, so light casts downward and dark deepens a well beneath a
   lifted surface. Never hand-write a shadow: `check-direction.mjs` fails any `box-shadow` that is
   not `var(--shadow-sm|-md|-lg)`, and a literal is wrong in one appearance by construction.
-- **Elevation marks what floats, not what groups.** Grouping is carried by the surface ladder.
-  Today the only elevated surface in the product is the delete dialog. A panel that sits in the
-  page takes a surface step; reaching for a shadow to separate it is the reflex this contract
-  exists to stop.
+- **Elevation marks what floats, not what groups.** Grouping is carried by the surface ladder. A
+  panel that sits in the page takes a surface step; reaching for a shadow to separate it is the
+  reflex this contract exists to stop. The three steps mean different things, and a consuming spec
+  should pick by meaning rather than by weight: **`-sm` rests** (the signed-out frame), **`-md`
+  floats over moving content** (the sticky masthead), **`-lg` is modal** (the delete dialog).
+  `-sm` is deliberately near-invisible on a dark ground, so sticky chrome takes `-md`.
 
 `text-shadow` remains banned outright, in every appearance — CRT glow is a text-shadow and a
 terminal motif `PRODUCT.md` binds the product against.

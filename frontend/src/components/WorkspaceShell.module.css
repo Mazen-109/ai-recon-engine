@@ -45,8 +45,24 @@
 
   padding: var(--density-pad-y) var(--density-pad-x);
 
-  border-block-end: var(--rule-hairline) solid var(--border-default);
+  /* T052: the rule along the bottom edge becomes elevation.
+   *
+   * `--border-default` here was the loudest line on every signed-in screen — full width,
+   * directly under the product mark. But the honest replacement is not *nothing*: this
+   * masthead is `sticky`, so rows scroll underneath it, and a surface that things pass
+   * beneath is the definition of one that floats. That is what `--shadow-sm` is for, and
+   * this is the second surface in the product to earn it after the delete dialog.
+   *
+   * A ground step alone would have been the wrong call: it states an edge, but it cannot
+   * say which of the two surfaces is in front, and that is the one thing a reader needs
+   * when content is sliding under the bar.
+   *
+   * `--shadow-md`, not `-sm`, and the reason is the dark palette: `--shadow-sm` is a 1px
+   * offset at 40% black, which over a near-black ground is invisible — checked on screen,
+   * not assumed. That fixes the ladder for the whole product: **sm rests, md floats over
+   * moving content, lg is the modal.** */
   background-color: var(--surface-raised);
+  box-shadow: var(--shadow-md);
 }
 
 .markLink {

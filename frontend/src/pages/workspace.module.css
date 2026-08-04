@@ -302,7 +302,10 @@
   gap: 0;
   margin: 0;
 
-  border: var(--rule-hairline) solid var(--border-subtle);
+  /* T052: the box around the readout is gone; the raised ground is the readout. The
+   * dividers *between* readings stay — they separate three values that share one surface,
+   * which is the case `--border-subtle` exists for and the one thing a ground step cannot
+   * do here without inventing a fourth surface. */
   background-color: var(--surface-raised);
 }
 

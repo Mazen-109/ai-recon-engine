@@ -33,8 +33,17 @@
   max-width: 34rem;
   padding: var(--space-8) var(--space-7);
 
-  border: var(--rule-hairline) solid var(--border-default);
+  /* T052: ground and elevation instead of an outline. The frame is a raised surface resting
+   * on the base page — nothing scrolls under it, so it takes `--shadow-sm`, the resting
+   * rung, rather than the masthead's `-md`. Rounded to `--radius-md`, the panel value, where
+   * controls take `-sm`.
+   *
+   * This is the first screen anyone sees, and an outlined rectangle centred on a flat page
+   * was the single clearest instance of "reads as unfinished" — the ground the specimen
+   * direction was rejected on. */
+  border-radius: var(--radius-md);
   background-color: var(--surface-raised);
+  box-shadow: var(--shadow-sm);
 }
 
 /* The mark sits above the heading, separated by a rule — the same masthead relationship the

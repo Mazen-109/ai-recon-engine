@@ -57,10 +57,32 @@
  * Rows and cells.
  * ------------------------------------------------------------------ */
 
+/* T052 — the rows band by ground, not by rule.
+ *
+ * Every row used to carry a hairline along its bottom edge: on a forty-row collection that
+ * is forty lines at `--border-subtle`, which `contrast.test.ts` holds to a full 3:1 against
+ * every surface. A quiet hairline is therefore impossible by contract, so the collection was
+ * forty loud lines and the reader had to construct the grouping mentally.
+ *
+ * Banding puts that work on value instead. **The step is `--surface-sunken`, not
+ * `--surface-raised`**, and that is the constraint that decides the whole rule: hover and
+ * selected below both live on `raised`, so a band drawn there would erase two states to fix
+ * a line. Banding down leaves `raised` free, and hover then reads as a row lifting *out* of
+ * the field rather than joining half of it.
+ */
+
 .row {
   position: relative;
-  border-block-end: var(--rule-hairline) solid var(--border-subtle);
   transition: background-color var(--motion-fast) ease-out;
+}
+
+/* `.row` is on the `<tbody>` rows only — the header `<tr>` does not carry it — so this needs
+ * no descendant qualifier, and it must not have one: at (0,2,0) it ties with `.row:hover` and
+ * `.row[data-selected]` below and loses to them on source order, which is exactly the
+ * outcome required. A `.body .row` form would outrank both and silently kill hover on every
+ * even row. */
+.row:nth-child(even) {
+  background-color: var(--surface-sunken);
 }
 
 .cell {
