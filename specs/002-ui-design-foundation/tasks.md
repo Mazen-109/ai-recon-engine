@@ -174,6 +174,32 @@ and feedback patterns — without inventing new colours, spacing rules, or inter
 
 ---
 
+## Phase 5R: Finishing the 2026-08-04 retune
+
+*Added 2026-08-04. The retune moved the token layer and reconciled the artifacts to it; these two
+tasks are the parts that show on screen and did not land with it. Both are **decisions already
+taken** — recorded in `design-brief.md` §3 and §7 decision 3 — not new proposals, and a decision
+carried as a note is the failure mode this project has already learned twice.*
+
+- [ ] T051 [US1] Give the accent its third job: the **current-tenant marker** on the Readout strip
+      (`frontend/src/components/Readout.module.css`). Tenancy is the audience's hardest recall
+      problem and the strip that answers it is currently drawn in the same muted register as the
+      page around it. Hold `--action-primary` to 3:1 against `--surface-base` and `--surface-raised`
+      where it is used as a rule or a mark; the accent must not become a *second* status colour, so
+      no filled pill and no tone that reads as danger. Extend `contrast.test.ts` to assert the pair,
+      which it does not measure today — the test only sees the accent as a fill carrying
+      `--text-inverse`
+- [ ] T052 Run the **surface-over-line pass** across the 19 stylesheets: where a hairline is drawn
+      only to separate two areas, delete it and let the widened surface ladder carry the grouping;
+      keep `--border-subtle` for the case the contract names — where nothing else marks the edge.
+      The working tree declares roughly two borders for every background, and that ratio is what
+      makes screens read as a field of boxes. Do not add shadow to do this job: elevation marks what
+      floats. **This is a design pass, not a mechanical one** — run it against the rendered app with
+      the browser connected, not from the stylesheets alone, since the critique that identified it
+      was explicitly degraded by having no browser inspection
+
+---
+
 ## Phase 6: Polish & Cross-Cutting Concerns
 
 - [ ] T047 [P] Verify the plan's budgets: `frontend/src/styles/tokens.css` under 10 KB uncompressed; the font file at or under 100 KB; build time and bundle size show no regression beyond the stylesheet and font; **no runtime style computation** — confirm switching appearance or density triggers no React re-render; `frontend/package.json` unchanged (zero new dependencies). **Two facts recorded at T005/T010 that this task has to rule on rather than discover:** (a) `tokens.css` is **11,560 bytes as authored and 5,605 comment-free** — the shipped payload is well inside 10 KB and the source is not, so decide which the budget meant and say so; (b) `package.json`'s `scripts` block changed (T010 wired `check-direction` into `lint`) while `dependencies` and `devDependencies` did not — the zero-dependency constraint holds, the "unchanged" wording does not
@@ -238,3 +264,4 @@ and feedback patterns — without inventing new colours, spacing rules, or inter
 - Commit after each task or logical group
 - **Presentation-only discipline**: no task changes validation rules, authorization, routing paths, guards, redirects, request/response contracts, or empty-state meaning. Any test edit must be justified by an element genuinely moving — never by relaxing what is asserted
 - **Direction discipline**: `design/design-brief.md` is binding. The first execution satisfied every requirement and still produced the wrong result; T010's checks exist so that specific failure is detectable rather than arguable
+- **The brief's §3 was amended 2026-08-04** and T010's rules moved with it. Tasks T005–T040 were executed against the *specimen* direction and their descriptions still describe it — that text is the record of what was built at the time and is deliberately not rewritten. Where a completed task's description and the current brief disagree, **the brief wins**; `PROJECT-LOG.md` explains the reversal

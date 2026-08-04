@@ -18,6 +18,12 @@ never the problem, so they are almost entirely unchanged. What changed is that t
 selected by the product owner against dealt alternatives — and it is written down precisely enough
 that an implementer cannot quietly revert to the category default.
 
+> **The direction was reversed 2026-08-04**, after Phase 4 shipped: *specimen* became *operator
+> tooling* (`design/design-brief.md` §3, §7 decision 5). This plan's phases, gates and sequencing
+> are unaffected and are left as written — what changed is the visual direction they were executing,
+> not the shape of the execution. The reversal cost one token file and nine stylesheets, which is
+> the token contract in §"Compatibility" doing exactly what it was designed to do.
+
 Two structural changes follow from that amendment.
 
 **The deliverable is app-first.** The previous plan built nine static HTML screens under `design/`

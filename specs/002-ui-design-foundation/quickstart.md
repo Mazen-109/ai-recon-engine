@@ -1,7 +1,9 @@
 # Quickstart — Reviewing and Validating the UI Design Foundation
 
-**Rewritten 2026-08-03** for the app-first deliverable (research.md R5) and the specimen direction
-([design/design-brief.md](./design/design-brief.md)).
+**Rewritten 2026-08-03** for the app-first deliverable (research.md R5). **Amended 2026-08-04** for
+the direction reversal — the checks in scenarios 1 and 11 were written against the specimen
+direction and would have failed the interface for doing the right thing
+([design/design-brief.md](./design/design-brief.md) §3, §7 decision 5).
 
 There is no static prototype to open. The running application **is** the design, and the dev-only
 styleguide route is where the system is inspected as a system.
@@ -50,10 +52,17 @@ Phase C accent decision (yours) and the SC-001 five-user review.
 
 Open any signed-in screen at desktop width.
 
-- [ ] No rounded corners, no drop shadows, no gradients, no glass anywhere.
-- [ ] Panels butt against each other, separated by rules of visibly different weights.
-- [ ] Exactly one monumental element per screen. Not one per section.
-- [ ] The accent appears on the primary action and the active state — **and nowhere else**.
+- [ ] No gradients, no glass anywhere. Rounding is small and identical wherever it appears; the only
+      shadow on screen is the delete dialog's *(amended 2026-08-04 — rounding and elevation are no
+      longer banned, they come from the scale; see design-brief.md §7 decision 5)*.
+- [ ] Panels group by **surface value first**. Where a hairline is drawn, nothing else was marking
+      that edge.
+- [ ] Exactly one anchor element per screen. Not one per section.
+- [ ] Prose is set in sans; only values with no word boundaries — domains, addresses, hashes, CIDR
+      ranges — are mono.
+- [ ] The accent appears on the primary action, the active navigation state, and the current-tenant
+      marker — **and nowhere else**. *(The tenant marker is decided and unbuilt as of 2026-08-04; if
+      it is still missing, this box fails rather than being ticked with an excuse.)*
 - [ ] With the content covered, the layout is still recognisably this product rather than a generic
       admin console.
 
@@ -121,7 +130,7 @@ At 320px, 375px, and 640px width:
 - [ ] A 253-character FQDN, a full IPv6 address, a `/16` CIDR, and a 64-character hash each wrap or
       truncate **visibly**. Nothing is silently clipped.
 - [ ] No primary flow scrolls horizontally.
-- [ ] Tables have become specimen cards, with headers still associated to values and the FR-010
+- [ ] Tables have become value cards, with headers still associated to values and the FR-010
       field priority intact.
 - [ ] A 1-character project name and a 60-character organization name both render without breaking
       the readout strip.
@@ -150,13 +159,17 @@ cd backend && .venv/Scripts/python.exe -m pytest --cov=src --cov-fail-under=80
 ### 11 — The direction survived implementation
 
 ```bash
-cd frontend && grep -rEn "border-radius|box-shadow|backdrop-filter|linear-gradient" src --include=*.module.css
+cd frontend && npm run check:direction
 ```
 ```bash
 cd frontend && grep -rEn "#[0-9a-fA-F]{3,8}|rgb\(|hsl\(|oklch\(" src --include=*.module.css
 ```
 
-- [ ] The first returns only the pill radius token. The second returns nothing.
+- [ ] The first exits 0 against all seven rules. The second returns nothing.
+- [ ] Every `border-radius` and `box-shadow` in `src/` reads a token — the check enforces it, so
+      this is a spot-read rather than a search *(amended 2026-08-04: this step used to grep for
+      those two properties and expect the pill token alone; both are permitted now, through their
+      tokens only)*.
 - [ ] `frontend/package.json` is unchanged — zero new dependencies.
 - [ ] Token layer under 10 KB uncompressed; font file at or under 100 KB.
 - [ ] No runtime style computation: switching appearance or density triggers no React re-render.
@@ -186,10 +199,13 @@ finding-detail screen.
 
 ## The two gates you cannot self-certify
 
-**The accent decision (Phase C).** ✅ **Closed 2026-08-03.** The styleguide rendered the candidate
-accents against the real grounds, at the real component scales, with computed contrast beside each,
-and the product owner chose **deep indigo** over the working violet-indigo. Values and the evidence
-behind them are in research.md R11.
+**The accent decision (Phase C).** ✅ Closed 2026-08-03 — ⚠️ **reopened 2026-08-04.** The styleguide
+rendered the candidate accents against the real grounds, at the real component scales, with computed
+contrast beside each, and the product owner chose **deep indigo** over the working violet-indigo
+(research.md R11). The retune then superseded indigo with **blue**, because indigo measured 3.43:1
+in the leading appearance against 8.71:1 in the secondary one — but that choice was made from
+computed ratios rather than from the screen. **It needs the on-screen confirmation indigo got, in
+both appearances, as part of this walkthrough.** The styleguide still renders the candidates.
 
 **SC-001 — the five-user review.** Present the signed-out and signed-in screens to five intended
 users. At least four must identify a professional security/SaaS workspace, and **none** may describe

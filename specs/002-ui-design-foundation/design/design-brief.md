@@ -1,6 +1,15 @@
 # Design Brief — Spec 002, UI Design Foundation (redo)
 
-**Status**: awaiting confirmation · **Written**: 2026-08-03 · **Mode**: Operate
+**Status**: confirmed, **§3 and §4 amended 2026-08-04** · **Written**: 2026-08-03 · **Mode**: Operate
+
+> **Read §3 as amended.** The visual direction this brief was written to commit to — *Specimen* —
+> shipped through Phase 4 and was then rejected by the product owner on two named grounds:
+> monospace as the product's voice, and a flatness that read as unfinished rather than as severe.
+> §3 below is rewritten to the direction that replaced it and §4's anti-goals follow. Everything
+> outside those two sections — the job, the audience, the scene, the outcomes, the states and
+> ranges, the topology, the constraints — is unchanged, because none of it was what was wrong.
+> The replaced text is not reproduced here; `git show 41fdc0a` has it, and the reasoning for the
+> reversal is in `PROJECT-LOG.md`.
 
 This brief replaces the visual direction of the first attempt. It is the input to the spec-kit
 cycle (`spec.md` amendment → `plan.md` → `tasks.md` → implement). It contains no code and no token
@@ -53,55 +62,73 @@ instrument-grade workspace — not a template, not a console, not an AI product.
 - Organizations are a hard tenant boundary. The interface is not permitted to be the place that
   boundary becomes ambiguous.
 
-## 3. Selected direction — **Specimen**
+## 3. Selected direction — **Operator tooling** *(amended 2026-08-04)*
 
 ### Thesis
 
-A type specimen exists to show every instance of a thing, at every size and in every state, so a
-professional can judge it. **That is precisely what an attack-surface inventory is** — here is
-every asset in your scope, rendered so you can judge it.
+**The density of an operator's console at the craft level of a made product.** The reference points
+are the tools this audience already trusts to hold a lot of true things at once — Censys, Shodan, a
+good terminal multiplexer — built to a standard of finish those tools never reach for.
 
-So the form is not borrowed decoration; it is the product's own information structure. The one
-translation that makes it work: **this product's specimen subject is not letterforms, it is
-technical values** — domains, IP addresses, CIDR ranges, hashes, timestamps. Therefore **the
-monospace is promoted from label to display face**, and the specimen's glyph grid becomes the asset
-grid.
+The product's subject is **technical values**: domains, IP addresses, CIDR ranges, hashes,
+timestamps. That observation survives from the replaced direction and it is still the reason this
+interface looks like itself. What changed is the conclusion drawn from it. Setting the *whole
+product* in monospace to honour those values was the error: it taxed every sentence that was not a
+value, widened every label against the ~40%-longer localization commitment in §5, and made the
+interface read as a log rather than as an instrument.
 
-**What it refuses**: the arrangement this category always ships — left sidebar, breadcrumb, page
-title, a row of stat cards, then a table in a rounded shadowed panel. No card grid, no shadow, no
-rounded container, no dashboard-of-widgets.
+So: **mono is the register for values, not the voice of the product.** Sans leads — the same
+Recursive file, its `MONO` axis at 0, so this costs nothing to download. Mono is reserved for
+strings with no word boundaries, where character-by-character comparison is the actual task and
+where a fixed advance width is what makes a column scannable.
+
+**What it refuses** — unchanged, and still the load-bearing refusal: the arrangement this category
+always ships. No row of stat cards, no dashboard-of-widgets, no chart that summarises what a reader
+should be reading directly, no invented counts.
 
 ### Visual world
 
-Carried from the chosen world's own system grammar, adapted where product clarity conflicts:
-
 - **Ground and ink.** Near-black ground leads; near-white paper is its designed peer, not an
   inversion. Both ship at the same craft level, and both are held to the same contrast floor.
-- **One accent.** A single saturated foundry spot colour — **deep indigo**, resolved at the Phase C
-  gate; see §7 decision 3 — carries the primary intentional action and the active state, and nothing
-  else. It is deliberately far from red so a destructive action is never mistaken for the primary
-  one, and deliberately not the enterprise blue or the terracotta that this kind of interface
-  defaults to.
-- **Flat, ruled, butted.** Panels meet edge to edge and are divided by hairlines. **Zero corner
-  rounding. Zero shadow.** Elevation does not exist in this world; structure is carried by rule
-  weight and surface value. This is the single rule that most separates the result from the
-  incumbent template, and it is not negotiable during implementation.
-- **Type as the entire hierarchy system.** One monospace family from 11px tracked uppercase labels
-  to 56–72px display values. Hierarchy comes from **scale, weight, and tracking** — not from colour
-  and not from boxes.
-- **Two registers, always both.** A **monumental anchor** (the one subject of the screen, set
-  enormous) against a **dense hairline field** (the inventory, set tight). A screen that is all
-  monumental is an art piece; a screen that is all dense is the template. Every screen has one of
-  each, and the dense register is where the work happens.
+- **Structure is carried by ground, then by line.** Surfaces sit on a ladder wide enough to group
+  by value alone — measured in **perceptual lightness**, because contrast *ratio* compresses hard
+  near black and scores 1.07:1 for a pair anyone can plainly tell apart. Ratio governs legibility,
+  which is what ratio is for. A hairline is for the case where nothing else marks the edge; the
+  replaced direction drew 50 borders against 21 surfaces and that ratio is what made every screen
+  read as a field of boxes.
+- **Depth exists, from a scale.** Rounding at 3/5/8px and three shadow steps, both restored on
+  2026-08-04 and both **only ever referenced through their tokens** — `check-direction.mjs` fails a
+  literal. Shadow is declared per palette because paper needs a cast shadow and a near-black ground
+  needs a lifted surface over a darker well. Elevation marks what genuinely floats — today that is
+  the delete dialog and nothing else. A static panel earns its separation from the surface ladder,
+  not from a shadow.
+- **One accent.** A single saturated colour — **blue**, superseding the deep indigo of 2026-08-03;
+  see §7 decision 3 — carries the primary intentional action, the active navigation state, and the
+  current-tenant marker, and nothing else. It is deliberately far from red so a destructive action
+  is never mistaken for the primary one.
+- **Type carries hierarchy, and the anchor is allowed to be heavy.** 11px tracked uppercase labels
+  through a 40px page anchor, with hierarchy from **scale, weight, and tracking** rather than from
+  colour or boxes. The replaced direction set its largest type at its lightest weight, so nothing on
+  a screen was ever both big and heavy and nothing dominated; an Operate surface has to answer "what
+  matters here" in under a second.
+- **Two registers, always both.** An **anchor** (the one subject of the screen) against a **dense
+  field** (the inventory, set tight). A screen that is all anchor is an art piece; a screen that is
+  all dense is the template. Every screen has one of each, and the dense register is where the work
+  happens.
+- **Spacing is modular, not linear.** Every step is a perceptible jump from its neighbour, because
+  rhythm requires jumps a reader can feel. A twelve-step scale at a flat 4px increment gave three
+  perceptually adjacent values in its most-used middle and no principle for choosing between them,
+  and nineteen stylesheets drifted accordingly.
 - **Icons** are thin-line geometric marks drawn in the same grammar. No filled icon sets, no
   rounded friendly glyphs, no emoji.
 
 ### Signature interaction — the density axis
 
-The chosen world's defining interaction is dragging an axis and watching the entire specimen
-respond live. Fused into this product it becomes a **density control**: one range input drives CSS
-custom properties, and the whole field — row height, label size, disclosed columns — recomposes
-live, with no per-row JavaScript.
+*Survives the amendment intact — it was never a property of the replaced direction's surface.* Its
+provenance is a variable-type specimen, where the defining interaction is dragging an axis and
+watching the whole page respond live. In this product it is a **density control**: one range input
+drives CSS custom properties, and the whole field — row height, label size, disclosed columns —
+recomposes live, with no per-row JavaScript.
 
 This is not a novelty. It is the direct answer to the scene in §1: the consultant on a 14-inch
 laptop sets it dense, the same person on a desk monitor sets it comfortable, and the preference
@@ -110,23 +137,26 @@ workspace's instrument panel.
 
 ### How the form answers the requirements that usually get fudged
 
-This is why the fusion holds rather than being a skin:
+Every row below survived the amendment. They are the reason the reversal was a retune rather than a
+restart: what was wrong was the surface, not the way this form meets its requirements.
 
 | Requirement | The form's own answer |
 |---|---|
-| FR-005 — colour never carries meaning alone | A specimen distinguishes by **weight, width, and slant**, not hue. Status is carried by glyph + label + type treatment; hue is reinforcement on a hairline rule, never a filled pill. The form makes the requirement native instead of a compliance chore. |
-| FR-011 — empty ≠ unavailable | The specimen ships a **legend**: every state shown side by side at the same size so they can be compared. Empty is a ruled field with no entries and an explicit count of zero *results*. Unavailable is a field **not instrumented at all** — hatched, uncounted, explicitly labelled as a future capability. Never a zero. |
-| FR-003 — light and dark as peers | The world natively presents light and dark specimens **side by side on the same sheet**. Neither is the inversion of the other. |
-| FR-010 — evidence outranks decoration | There is no chart in this world and no metric card. The value *is* the display element. |
-| FR-012 — mobile without horizontal scroll | The specimen card — monumental value, tracked metadata rows beneath, one action — is the form's native small-screen unit and the table's collapse target. It is designed, not derived. |
+| FR-005 — colour never carries meaning alone | Status is carried by glyph + label + type treatment, with hue as reinforcement on a hairline rule, never a filled pill. An operator reads evidence in screenshots pasted into client tickets, so the requirement is native to the audience rather than a compliance chore. |
+| FR-011 — empty ≠ unavailable | The styleguide ships a **legend**: every state shown side by side at the same size so they can be compared. Empty is a ruled field with no entries and an explicit count of zero *results*. Unavailable is a field **not instrumented at all** — hatched, uncounted, explicitly labelled as a future capability. Never a zero. |
+| FR-003 — light and dark as peers | Both appearances are presented side by side on the same styleguide page, and neither is computed from the other. |
+| FR-010 — evidence outranks decoration | There is no chart in this direction and no metric card. The value *is* the display element. |
+| FR-012 — mobile without horizontal scroll | The **value card** — the subject value, tracked metadata rows beneath, one action — is the native small-screen unit and the table's collapse target. It is designed, not derived. |
 
 ### Guardrails against the one real risk
 
-Monospace-dominant on near-black sits close to a motif `PRODUCT.md` binds us against. The
-distinction is enforceable, so it is written down: a terminal is a scrolling log with a prompt
-character, a blinking block cursor, phosphor green or amber on black, and ASCII rules. This is a
-**laboratory instrument panel** — a violet accent, proportional ruled layout, many type sizes,
-tabular alignment. Therefore, banned in implementation: prompt characters (`$`, `>`, `~`) as
+Technical values on a near-black ground sit close to a motif `PRODUCT.md` binds us against — less
+closely since mono stopped being the product's voice, but the ground is unchanged and so is the
+risk. The distinction is enforceable, so it is written down: a terminal is a scrolling log with a
+prompt character, a blinking block cursor, phosphor green or amber on black, and ASCII rules. This
+is a **laboratory instrument panel** — a blue accent, proportional ruled layout in a sans voice,
+many type sizes, tabular alignment. Therefore, banned in implementation: prompt characters
+(`$`, `>`, `~`) as
 decoration, blinking cursors, typewriter/`steps()` reveals, phosphor green or amber as an accent,
 ASCII box drawing, scanlines, and CRT glow.
 
@@ -152,9 +182,15 @@ guards, request/response contracts, and the meaning of any empty state. Existing
 backend suites stay green **with no assertion weakened** — a test may be adapted only where an
 element genuinely moved, never relaxed.
 
-**Anti-goals:** no charts, no stat-card row, no sidebar-plus-breadcrumb default, no rounded cards,
-no drop shadows, no gradients, no glassmorphism, no illustration, no mascot, no AI/sparkle imagery,
-no invented findings, severities, CVEs, counts, or customers.
+**Anti-goals:** no charts, no stat-card row, no sidebar-plus-breadcrumb default, no gradients, no
+glassmorphism, no illustration, no mascot, no AI/sparkle imagery, no invented findings, severities,
+CVEs, counts, or customers.
+
+*Amended 2026-08-04*: "no rounded cards, no drop shadows" is struck. Rounding and elevation are
+back, on a scale, enforced through their tokens by `check-direction.mjs` — a literal radius or a
+hand-written shadow still fails the build. What that pair of anti-goals was actually protecting
+against was the **rounded shadowed panel as the unit of layout**, and that is still refused: a
+static panel groups by surface value, and shadow marks only what genuinely floats above the page.
 
 ## 5. States and ranges
 
@@ -215,15 +251,52 @@ Every pattern is designed against realistic ranges, not one happy row:
 2. **Density — CONFIRMED as FR-018.** A second persisted client-only preference, sharing the
    appearance service, expressed as one root attribute driving CSS custom properties. Added to
    `spec.md` in the amendment.
-3. **The accent hue — RESOLVED 2026-08-03 at the Phase C gate: deep indigo.** It was deferred on
-   purpose. Violet-indigo shipped as the working direction carried from the chosen world, and before
-   it could be committed the styleguide rendered four candidates against the *real* dark and light
-   grounds, at the real component scales, with computed contrast beside each. The product owner chose
-   **deep indigo** there, from what was on screen, rather than from a hex value in a document — which
-   is exactly how the replaced palette was arrived at. The swap was a value change in one file, as
-   designed. Values and evidence: research.md R11.
+3. **The accent hue — ~~deep indigo~~ SUPERSEDED 2026-08-04: blue.**
+
+   *The original decision, kept because the method was right:* the hue was deferred on purpose.
+   Violet-indigo shipped as the working direction, and before it could be committed the styleguide
+   rendered four candidates against the *real* dark and light grounds, at the real component scales,
+   with computed contrast beside each. The product owner chose **deep indigo** there, from what was
+   on screen rather than from a hex value in a document. Values and evidence: research.md R11.
+
+   *What replaced it:* indigo was the **least legible token in the leading appearance**. It measured
+   3.43:1 against `--surface-raised` in dark against 8.71:1 in light — so the primary action was
+   more than twice as prominent in the appearance the product treats as secondary, and §3's claim
+   that light and dark are peers did not survive contact with it. The retune moved the accent to
+   blue: **5.91:1 dark, 5.82:1 light** — balanced, which is the property that actually matters at
+   23:00 on a laptop.
+
+   This crosses a line §3 originally drew — "deliberately not the enterprise blue" — and the product
+   owner confirmed the crossing on 2026-08-04 rather than it being inherited by accident. The
+   distinctiveness that sentence was protecting does not live in the hue. It lives in what the
+   accent is *spent on*: the primary action, the active navigation rule, and the current-tenant
+   marker, and nothing else. A category-default blue used on three deliberate things reads as
+   deliberate; a distinctive indigo sprayed across a template does not.
+
+   Two obligations follow: the accent's **third job — the tenant marker — is not built yet** (see
+   `PROJECT-LOG.md`), and the hue was chosen from computed ratios rather than from the screen, which
+   is not how decision 3 was originally made. It should be confirmed at the T049 walkthrough, in
+   both appearances, the way indigo was.
 4. **`spec.md` FR-004** currently pins the mineral palette (ink/navy, warm clay, muted teal). It is
    superseded by §3 and is rewritten as part of the spec amendment.
+
+5. **The direction itself — REVERSED 2026-08-04, after Phase 4 shipped.** *Specimen* was built
+   through forty tasks and rejected on the built article: monospace as the product's voice, and a
+   flatness that read as unfinished. §3 is amended accordingly and this brief's §1, §2, §5 and §6
+   are untouched.
+
+   The reversal cost **one file plus nine stylesheets of font-axis changes**, and no test was
+   weakened to absorb it. That is not luck — it is the token contract working exactly as decision 4
+   of the original set intended: every token name published to Specs 003–013 still resolves, and
+   only values moved. A direction change at this scale is normally a migration; here it was a diff.
+
+   **The lesson worth keeping** is about the review gate, not the palette. Phase C's checkpoint put
+   a human in front of `/_styleguide` to choose an accent — and the accent was chosen correctly
+   while the direction underneath it went unquestioned, because the gate asked a narrow question.
+   The failure of the *first* execution of this spec was the same shape: every acceptance criterion
+   satisfiable by construction, so satisfied by construction, and the phase closed green on an
+   interface the product owner called unfinished. A gate that asks "which of these four?" cannot
+   return "none, and the reason is the ground they are standing on."
 
 **Deferred by design**: `DESIGN.md` is written at the end, from the built system, rather than now —
 a rulebook written before the build gets defended against reality instead of describing it.

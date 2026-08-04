@@ -370,7 +370,17 @@ const SPECIMEN_COLUMNS: Column<SpecimenRow>[] = [
     header: 'Status',
     render: (row) => <StatusPill tone={row.tone} label={row.status} />,
   },
-  { key: 'when', header: 'Last change', render: (row) => row.when, technical: true },
+  /* Not `technical`. `technical` means "no word boundaries" and applies `word-break:
+   * break-all`, which is right for a domain and wrong for a timestamp — it breaks
+   * `2026-08-02 22:41` mid-digit into `2026-08-02 2` / `2:41`, and a broken timestamp
+   * reads as a *different plausible time* rather than as damage.
+   *
+   * The shipping screens never had this bug: Dashboard, Sessions and Projects all render
+   * timestamps through `.timestamp`, which carries `white-space: nowrap` and so suppresses
+   * the break. This blueprint rendered a bare string and inherited the cell rule instead —
+   * a styleguide that lied about how the real screens behave, which is the one thing a
+   * styleguide must never do. */
+  { key: 'when', header: 'Last change', render: (row) => <span className={styles.timestamp}>{row.when}</span> },
   { key: 'next', header: 'Next action', render: (row) => row.next },
 ];
 

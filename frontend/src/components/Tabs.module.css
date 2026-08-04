@@ -29,8 +29,9 @@
   background-color: transparent;
 
   color: var(--text-secondary);
-  font-family: var(--font-mono);
-  font-variation-settings: var(--font-axis-mono);
+  /* Sans since 2026-08-04: a tab names a view, and a view name is prose. */
+  font-family: var(--font-ui);
+  font-variation-settings: var(--font-axis-sans);
   font-size: var(--density-label-size);
   font-weight: var(--weight-regular);
   letter-spacing: var(--tracking-label);

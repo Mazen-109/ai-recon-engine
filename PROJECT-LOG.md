@@ -9,7 +9,7 @@ records *what happened and what we learned* — especially decisions that were r
 assumptions that turned out wrong, and bugs that only surfaced under real infrastructure.
 Those are the things a task list cannot carry and the next person most needs.
 
-**Last updated**: 2026-08-04 · **Spec**: 002 UI Design Foundation (Phase 4 complete — T036–T040 done, both P1 stories delivered; Phase 5 next)
+**Last updated**: 2026-08-04 · **Spec**: 002 UI Design Foundation (Phase 4 complete, both P1 stories delivered; the visual direction was then **reversed** and the artifacts reconciled to it — Phase 5R (T051–T052) and Phase 5 next)
 
 ---
 
@@ -2043,6 +2043,143 @@ Three things worth keeping:
 
 ---
 
+## Spec 002 — the direction reversed after it shipped, and what that cost
+
+2026-08-04, later the same day Phase 4 closed. The *specimen* direction — monospace promoted
+from label face to the product's voice, zero corner rounding, zero shadow — was built through
+forty tasks and then rejected by the product owner **on the built article**, on two named
+grounds: mono as the voice, and a flatness that read as unfinished rather than as severe.
+
+The replacement is *operator tooling*: the density of the consoles this audience already
+trusts, at the finish of a made product. Sans leads and mono is reserved for values with no
+word boundaries; the surface ladder is re-spaced in perceptual lightness so grouping can be
+carried by ground; the spacing scale is modular instead of twelve flat 4px steps; rounding
+and elevation are restored; `--weight-display` goes 300 → 600 so the largest type is no
+longer the lightest.
+
+### The reversal cost one file, and that is the whole argument for the token contract
+
+**Nine stylesheets of font-axis changes and one rewritten `tokens.css` — values only. Every
+token name published to Specs 003–013 still resolves, no test was weakened, and the full
+suite stayed at 467.** A direction change at this scale is normally a migration; here it was
+a diff, because the contract's rule — adding a token is compatible, renaming or removing one
+is breaking — was held to when it was inconvenient rather than only when it was free.
+
+The three P1 findings from the `/impeccable` critique (28/40) were the input, and two are
+answered in the values: surfaces now step by ΔL* 3.3–5.8 in dark where they stepped 1.4–1.9,
+and the accent is balanced across appearances instead of scraping the floor in the leading
+one. **The third is not answered**, and that is recorded below rather than implied away.
+
+### The tokens were restored into a gate that forbade them
+
+Landing the retune surfaced something the retune itself had not noticed. `check-direction.mjs`
+still carried `no-corner-rounding` and `no-elevation` from the previous direction — an outright
+ban on `border-radius` and `box-shadow` in any stylesheet. The restored tokens passed the
+check only because *declaring* `--radius-sm: 3px` does not match a rule looking for the
+property `border-radius`. **Declaring the token passed; using it failed.** Grep confirmed the
+consequence: not one `border-radius` or `box-shadow` existed anywhere in `src/`. Depth was
+real in the token file and absent from every screen, and the file's own header said "depth is
+real again."
+
+A token no stylesheet may consume is a dead entry in a published contract. The two rules are
+now scale rules rather than bans — rounding must come from `var(--radius-*)`, elevation from
+`var(--shadow-*)`, and `text-shadow` stays banned outright because CRT glow is a text-shadow.
+That keeps the property that was actually load-bearing: the thing that made the old interface
+read as the category default was *arbitrary values chosen per component*, not the existence of
+a corner. And because the two palettes cast shadow differently — paper casts down, a
+near-black ground lifts a surface over a darker well — a hand-written shadow is wrong in one
+appearance by construction.
+
+Verified the way this project verifies gates: by breaking it. A throwaway stylesheet with a
+literal radius, a literal shadow, a tokenised pair, and a `text-shadow` produced exactly three
+violations and passed the tokenised line.
+
+**The general lesson, which is the expensive one**: a mechanical check derived from a
+direction has to be revisited when the direction moves, or it quietly goes on enforcing the
+previous one. That is the standing price of having these checks, and it is still worth paying —
+they are why no literal colour, no gradient and no terminal motif ever shipped.
+
+### The accent crossed a line the brief drew, and that was confirmed rather than inherited
+
+`--action-primary` went from deep indigo to blue. The problem was real: indigo measured
+**3.43:1 against `--surface-raised` in dark and 8.71:1 in light**, so the primary action was
+more than twice as prominent in the appearance the product treats as secondary, and the
+brief's "light and dark are peers" claim did not survive contact with its own accent. Blue
+balances it — 5.91:1 dark, 5.82:1 light.
+
+But `design-brief.md` §3 said the accent was "deliberately not the enterprise blue", and §7
+recorded indigo as a decision **the product owner made on screen** at the Phase C gate, which
+a builder must not reopen. So it was put back to the product owner rather than ratified
+quietly, and confirmed: the blue stands, §3's guardrail is amended, and §7 decision 3 is
+superseded rather than overwritten.
+
+What the brief now says, and what is worth keeping: **the distinctiveness that sentence was
+protecting does not live in the hue.** It lives in what the accent is spent on — the primary
+action, the active navigation rule, and the current-tenant marker, and nothing else. A
+category-default blue used on three deliberate things reads as deliberate; a distinctive
+indigo sprayed across a template does not.
+
+One regression is recorded as a regression: **indigo was chosen from rendered candidates on
+the real grounds, and blue was chosen from computed ratios.** That is the weaker method. It is
+flagged in the brief, in R11, and in the quickstart for on-screen confirmation at T049.
+
+### Reconciling nine artifacts, and the line between history and a live claim
+
+`tasks.md` tracks what to do and this file tracks what happened, but the *contracts* have to
+describe what is true now. Nine were reconciled: the brief, `contracts/design-tokens.md`,
+`contracts/component-states.md`, `visual-language.md`, `handoff-note.md`, `research.md`,
+`quickstart.md`, `spec.md`, `plan.md`.
+
+The rule applied throughout, because it decides most of the edits: **a record of what was
+decided on a date stays; a present-tense claim about how the product looks gets fixed.** So
+T005's description still says `--shadow-*` resolve to `none` — that is what T005 did, and
+rewriting it would be falsifying the record — while `spec.md`'s identity assumption, which
+said "the monospace is the display face" in the present tense, is amended. `tasks.md` gains a
+note saying that where a completed task and the current brief disagree, the brief wins.
+
+Two live-claim fixes worth naming because they were both being *read* by people:
+
+- **`visual-language.md` opens by claiming "every mechanism cited below exists at the path
+  linked."** After the retune that was false in ten places, in the document whose entire
+  audience is the designer joining Spec 003.
+- **`quickstart.md` scenario 1 required "no rounded corners, no drop shadows"** and scenario
+  11 grepped for them expecting nothing. The T049 walkthrough would have failed the interface
+  for doing the right thing.
+
+Two items carried in **Open items** for several entries also closed as a side effect: the §3
+guardrail that still said "a violet accent", and `handoff-note.md`'s header asserting
+completion at a T046 that has not run.
+
+### What is honestly not done
+
+The critique's largest finding was that structure was carried entirely by lines, and the fix
+has two halves. **The token half landed; the usage half did not.** The working tree still
+declares roughly two borders for every background, and only the delete dialog is elevated —
+so "ground first, then line" currently describes the token layer's intent rather than what a
+screen looks like. The current-tenant marker is in the same state: decided in the brief,
+absent from the Readout strip.
+
+Both are now **T051 and T052** rather than notes here, which is this log's own repeated
+lesson applied to itself: a warning nobody is assigned to act on stays a warning. T052 is
+marked as needing the browser connected, because the critique that identified it was
+explicitly degraded by having no browser inspection and a second pass from the stylesheets
+alone would inherit the same blind spot.
+
+### The review gate returned a correct answer to a question that was too narrow
+
+The Phase C checkpoint put a human in front of `/_styleguide` and asked *which of these four
+accents*. It got a good answer. The direction underneath the four candidates — the thing that
+would be rejected a day later — was never in scope for the question, and Phase 4 then closed
+green on it.
+
+This is the same shape as the failure that caused Spec 002 to be restarted in the first
+place: every acceptance criterion satisfiable by construction, so satisfied by construction,
+and a phase closing green on an interface the product owner called unfinished. **A gate that
+offers four options cannot return "none of them, and here is why."** The accent question
+should have sat inside a question about the screen, not replaced it.
+
+---
+
 ## Open items
 
 Carried deliberately. One of them — the npm advisories — now holds CI red, so it blocks the
@@ -2052,8 +2189,8 @@ Phase 8 release gate rather than merely waiting in line.
 |---|---|
 | **`npm audit` is red: 11 advisories, 9 of them dev-only** ⛔ | The only two that reach production (`react-router` open redirect and constructor injection) are rated moderate and do **not** trip `--audit-level=high`; the nine that do trip it never ship. All eleven need major bumps — vitest 2→4, eslint 9→10, react-router 6→7. Needs a Phase 8 task, and the gate's threshold needs rethinking alongside it: a gate that fires on test tooling while ignoring an auth-relevant open redirect is miscalibrated, not strict. |
 | **`password_changed_at` is written but never read** | `password_reset.py` opens by claiming it "invalidates refresh tokens by comparison". Nothing compares it — revocation is explicit, so nothing is broken. Either wire it as the belt-and-braces check the docstring describes, or delete the column and the claim. Belongs with US5's session work; **decide, don't leave a third state.** |
-| **`design-brief.md` §3 guardrail still says "a violet accent"** | Cosmetic beside the two above — §7 decision 3 in the same file records deep indigo — but it is the sentence that defines the enforceable terminal distinction, so it is the one people quote. |
-| **`handoff-note.md` header says "Completed at T046"** | T046 is unchecked and the file's own footer says those sections are pending. A header asserting completion of work that has not happened. |
+| **The 2026-08-04 direction reversal is landed but half-applied** ⚠️ | The token layer, the gate and nine artifacts describe *operator tooling*; the stylesheets still draw roughly two borders for every background and elevate nothing but the delete dialog, and the accent's third job — the current-tenant marker — is decided and unbuilt. **Owned as T051 and T052**, not carried here as prose. Listed anyway because until they run, `visual-language.md` §1 describes an intent rather than a screen. |
+| **The accent hue was chosen from ratios, not from the screen** | Blue supersedes the product owner's on-screen choice of deep indigo, and the supersession was decided from computed contrast. The method is weaker than the one it overrode. Confirm at T049, in both appearances, the way indigo was confirmed. |
 | **`auth.py` module docstring still carries the disproved pre-auth claim** | Lines 10–14 say the unscoped registration and reset paths are safe because "RLS still matches nothing, so these paths address rows by primary key only". That is bug #1's exact reasoning and it is wrong for writes — `WITH CHECK` refused the insert. The artifact reconciliation on 2026-07-30 fixed this claim in `data-model.md`, `plan.md` and `research.md` and missed this copy. Comment-only fix. |
 | **`Retry-After ≈ 900` in T064/T143 task text** | The implementation asserts `880–900`; the task text still says "≈". |
 | **T016 describes grants that migration 0001 cannot make** | The role is created in `0001`, granted in `0003`, and given row visibility in `0004`. Cosmetic, but it is a task marked complete against a description its migration never satisfied. |
@@ -2068,6 +2205,13 @@ converge and from checkbox to code via implement, which is the whole loop workin
 **Also closed**: *"no pipeline has ever run here"*, carried since the Phase 2–4 audit and repeated
 in three entries. It closed by building the thing rather than by noting it again — which is the
 same lesson SC-001 taught: a warning nobody owns stays a warning.
+
+**Closed 2026-08-04** by the direction reversal's artifact reconciliation: the `design-brief.md` §3
+guardrail that still said *"a violet accent"* (it now reads blue, and the sentence it sits in was
+rewritten anyway), and `handoff-note.md`'s header asserting *"Completed at T046"* against an
+unchecked T046 (it now says completion is pending, agreeing with its own footer). Both had been
+carried across several entries as cosmetic; the reversal made the first one load-bearing, which is
+the usual way a cosmetic drift stops being cosmetic.
 
 ---
 

@@ -1,6 +1,8 @@
 # Handoff Note — Spec 002, UI Design Foundation
 
-**Started 2026-08-03 (T003/T004). Completed at T046.** This file is written incrementally: the
+**Started 2026-08-03 (T003/T004). Completion is T046, which has not run — the sections on what is
+implemented, what remains design-only, and the unanswered handoff questions are still pending, as
+the footer says.** This file is written incrementally: the
 baseline and asset provenance are recorded at the start of implementation because they are facts
 about the starting state that cannot be reconstructed later.
 
@@ -101,21 +103,30 @@ needs the largest correction, is declared last.
 
 | Decision | Outcome | Where the reasoning lives |
 |---|---|---|
-| Visual direction | **Specimen** — chosen by the product owner over the roll's assignment | `design/design-brief.md`; derivation in PROJECT-LOG.md |
+| Visual direction | ~~Specimen~~ → **Operator tooling** — Specimen was chosen by the product owner over the roll's assignment, shipped through Phase 4, and reversed 2026-08-04 on the built article | `design/design-brief.md` §3 and §7 decision 5; reasoning in PROJECT-LOG.md |
+| Product voice (face) | **Sans leads; mono is the register for values with no word boundaries.** Reversed 2026-08-04 — mono had been the display face | `design-brief.md` §3; `contracts/design-tokens.md` |
+| Depth | **Rounding and elevation restored 2026-08-04**, referenced only through `--radius-*` / `--shadow-*`; a literal fails `check-direction.mjs` | `contracts/design-tokens.md` § Elevation |
 | Palette (FR-004) | Mineral palette **replaced**; opened for replacement by the product owner | spec.md, amended 2026-08-03 |
 | Typeface | Recursive Variable, self-hosted | research.md R6 (reversed) |
 | Density (FR-018) | Added as a second persisted preference | spec.md, amended 2026-08-03 |
 | Handoff medium | App-first; no static prototype | research.md R5 (reversed) |
-| Accent hue | **Deep indigo** — chosen by the product owner at the Phase C gate, from rendered candidates | research.md R11 (resolved) |
+| Accent hue | ~~Deep indigo~~ → **blue**, superseded 2026-08-04. Indigo was chosen by the product owner from rendered candidates, then measured 3.43:1 in dark against 8.71:1 in light; blue balances it at 5.91 / 5.82 | research.md R11 (original); `design-brief.md` §7 decision 3 (superseding) |
 
 ---
 
 ## Still open at the time of writing
 
-- ~~**The accent hue.**~~ **Closed 2026-08-03.** Decided at the Phase C gate on `/_styleguide`, from
-  rendered candidates with computed contrast — **deep indigo**, over the working violet-indigo.
-  `--border-focus` moved with it, because the brief gives focus to the accent and leaving the ring
-  behind would have shipped two. Values and the measurements behind the choice: research.md R11.
+- ~~**The accent hue.**~~ **Closed 2026-08-03, reopened 2026-08-04.** It was decided at the Phase C
+  gate on `/_styleguide`, from rendered candidates with computed contrast — **deep indigo**, over
+  the working violet-indigo. `--border-focus` moved with it, because the brief gives focus to the
+  accent and leaving the ring behind would have shipped two. Values and measurements: research.md
+  R11. The 2026-08-04 retune then **superseded indigo with blue** on contrast grounds (3.43:1 in the
+  leading appearance), and that choice was made from computed ratios rather than from the screen.
+  It needs the same on-screen confirmation indigo got, at T049, in both appearances.
+- **The accent's third job.** The current-tenant marker is a decision taken and not yet built: the
+  active navigation rule carries the accent, the Readout tenant strip does not. Until it does, the
+  product's one saturated colour still points only at buttons and navigation, which is the finding
+  the retune was answering.
 - **SC-001, the five-user review.** Cannot be self-certified. It is the one criterion that would
   have caught the first execution's failure, and it must be scheduled rather than assumed.
 

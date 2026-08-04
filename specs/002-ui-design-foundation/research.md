@@ -179,6 +179,14 @@ renders as SF Mono, Consolas, or DejaVu Sans Mono depending on the reader's mach
 the product's most prominent typographic element would be *different on every operating system*.
 That is not a difference users cannot name; it is the absence of an identity.
 
+> **Amended 2026-08-04 — the conclusion changed and the decision did not.** Mono is no longer the
+> display face (`design-brief.md` §7 decision 5); sans leads and mono is reserved for values with
+> no word boundaries. The self-hosted variable file survives the reversal *unchanged and for a
+> stronger reason than this paragraph gave*: one file now serves **both** registers through
+> Recursive's `MONO` axis, so the sans the product speaks in and the mono its evidence is set in
+> are the same download and the same metrics. The per-machine-rendering argument still applies to
+> every technical value on every screen — which is most of what a reader here is checking.
+
 The second is that the direction's signature interaction needs a real variable axis. The density
 control interpolates weight and optical treatment across the field as it recomposes; a static
 fallback face can step between two named instances, but the interpolation is the thing being built.
@@ -348,6 +356,31 @@ only ever a fill or a rule, `--status-pending` is only ever text on a surface, a
 carry the same kind of mark. Worth writing down because it is the thing to look at again if a later
 spec ever puts a status colour on a filled element — which this direction's contract already forbids.
 
+### Superseded 2026-08-04 — the accent is now blue
+
+**Everything above is the record of the Phase C gate and stands as history. It is no longer the
+shipped accent.** Read the values from `tokens.css`; `design-brief.md` §7 decision 3 carries the
+superseding decision and `PROJECT-LOG.md` the reasoning.
+
+What this record got wrong is visible in its own evidence table above: the two numbers it printed
+were **3.66:1 and 3.43:1**, and it read them as "clears the 3:1 non-text floor with more room in
+the appearance that leads." They *do* clear the floor. But the same table's light-appearance
+counterparts were 7.93:1 and 8.71:1 — so the accent was more than twice as prominent in the
+appearance the product treats as secondary, and nobody at the gate asked whether the leading
+appearance should be the one scraping the floor. The gate measured against a threshold when the
+property that mattered was **balance between the two appearances**. A pass mark is not the same as
+a good value, and only one of those two things was on screen.
+
+The 2026-08-04 accent is balanced: 6.64:1 and 5.91:1 in dark, 5.28:1 and 5.82:1 in light. The
+"risk that was checked and not found" above also resolved the other way — the accent *is* now near
+the category's enterprise blue, accepted deliberately, with §7 decision 3 recording what carries
+the distinction instead. The `--status-pending` note survives unchanged and is still the thing to
+look at if a later spec puts a status colour on a filled element.
+
+**Method regression to fix, not to repeat.** Indigo was chosen from rendered candidates on the real
+grounds. Blue was chosen from computed ratios. That is the weaker of the two methods and it is
+flagged for on-screen confirmation at T049.
+
 ---
 
 ## R12 — Keeping the direction from reverting to the default
@@ -359,7 +392,8 @@ review conventions.
 
 | Rule | Enforced by |
 |---|---|
-| No corner rounding, shadow, gradient, or glass | grep over `frontend/src/**/*.module.css` for `border-radius` (other than the pill token), `box-shadow`, `filter: blur`, `backdrop-filter`, `linear-gradient` |
+| ~~No corner rounding or shadow~~ → **rounding and elevation come from the scale** *(amended 2026-08-04)* | `check-direction.mjs` fails any `border-radius` that is not `var(--radius-sm\|-md\|-lg\|-full)` and any `box-shadow` that is not `var(--shadow-sm\|-md\|-lg)`. `text-shadow` still fails outright — CRT glow |
+| No gradient or glass | grep over `frontend/src/**/*.css` for `linear-gradient`, `filter: blur`, `backdrop-filter` |
 | No literal colours outside the token layer | grep for hex, `rgb(`, `hsl(`, `oklch(` in `*.module.css` |
 | No terminal motifs | grep for `blink`, `steps(`, and the prompt glyphs used as decoration; plus the visual review item in the quickstart |
 | Every colour token defines both appearances | `contrast.test.ts` — fails naming any one-sided token |
@@ -375,6 +409,24 @@ rather than a quiet edit to a stylesheet.
 review gate and the SC-001 five-user review are for. These checks prevent a specific, observed
 regression; they do not certify quality, and treating a green check as approval would repeat the
 original mistake in a new form.
+
+**Tested on 2026-08-04, and the second half of that paragraph is the half that came true.** The
+checks did their job — no literal colour, no gradient, no terminal motif ever shipped, and the
+direction never reverted to the category default. The Phase C review gate did not: it put a human
+in front of `/_styleguide` and asked *which of these four accents*, and got a correct answer to a
+question whose premise — the direction underneath the candidates — was what the product owner would
+later reject. Phase 4 then closed green on it.
+
+Two lessons, both narrower than "review more":
+
+1. **A gate that offers four options cannot return "none of them, and here's why."** The Phase C
+   checkpoint should have asked what the reviewer thought of the *screen*, with the accent choice as
+   one question inside that, not as the whole of it.
+2. **When the direction changed, two of these mechanical rules became wrong** — they forbade the
+   restored radius and shadow tokens, making them unreachable, which is a dead entry in a published
+   contract. A check derived from a direction has to be revisited when the direction moves, or it
+   quietly enforces the previous one. That is the failure mode of a mechanical rule and it is the
+   price of having them; it is still a price worth paying.
 
 ---
 

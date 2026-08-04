@@ -16,10 +16,18 @@
  * reinforces, it never becomes the message).
  */
 
+/* The only surface in the product that is genuinely floating rather than laid out, so it is
+ * the one that carries `--shadow-lg`. The shadow is not decoration here: it is the cue that
+ * the page behind is inert, which is the thing a modal has to communicate before it can be
+ * trusted with an irreversible action. Restored 2026-08-04 with the rest of the depth
+ * scale; before that the dialog was distinguished by rule weight alone and read as a panel
+ * that happened to be on top. */
 .dialog {
   max-width: 34rem;
   padding: var(--space-7) var(--space-6);
   border: var(--rule-medium) solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
   background-color: var(--surface-overlay);
 }
 

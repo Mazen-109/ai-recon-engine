@@ -326,3 +326,16 @@
   letter-spacing: var(--tracking-label);
   text-transform: uppercase;
 }
+
+/* The blueprint table's timestamp column, matching what `workspace.module.css` gives the
+ * real screens. `nowrap` is the load-bearing declaration: without it the cell's inherited
+ * `word-break: break-all` splits `2026-08-02 22:41` mid-digit, and this page then
+ * demonstrates a behaviour no shipping screen has. */
+.timestamp {
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-variation-settings: var(--font-axis-mono);
+  font-size: var(--size-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

@@ -1,7 +1,10 @@
 # Visual Language — Spec 002, UI Design Foundation
 
 **Status**: written against the working tree — every mechanism cited below exists at the path
-linked · **Written**: 2026-08-03 · **Mode**: Operate
+linked · **Written**: 2026-08-03 · **Amended 2026-08-04** for the direction reversal (design-brief.md
+§7 decision 5): the sections on the product's voice, on depth, and on the accent hue were false
+after the retune and are rewritten; §5 names the two things this document describes that the
+interface does not yet do · **Mode**: Operate
 
 This document states what the interface looks like and *why*. Its audience is the designer or
 engineer joining Specs 003–013 who must extend the product without inventing new visual rules. It
@@ -19,17 +22,19 @@ is still landing, the text says so (see §5).
 FR-001 fixes the identity in three words: **calm, precise, evidence-led**. What they mean
 concretely here:
 
-**The product is a specimen.** A type specimen exists to show every instance of a thing, at every
-size and in every state, so a professional can judge it. An attack-surface inventory is the same
-kind of object: here is every asset in your scope, rendered so you can judge it. The form is not
-borrowed decoration — it is the product's own information structure. The one translation that makes
-it work: this specimen's subject is not letterforms but **technical values** — domains, IP
-addresses, CIDR ranges, hashes, timestamps. So the monospace is promoted from label face to display
-face, and the specimen's glyph grid becomes the asset grid (design-brief.md §3).
+**The product is operator tooling.** The density of the consoles this audience already trusts to
+hold a lot of true things at once, built to a standard of finish those tools never reach for. What
+the interface is organised around is **technical values** — domains, IP addresses, CIDR ranges,
+hashes, timestamps — because that is what an attack-surface inventory is made of: here is every
+asset in your scope, rendered so you can judge it (design-brief.md §3).
 
-**Two registers, always both.** Every screen pairs a **monumental anchor** — the one subject of the
-screen, set at `--size-display` or `--size-display-lg` — against a **dense hairline field**, the
-inventory set tight, which is where the work happens. A screen that is all monumental is an art
+> *Amended 2026-08-04.* This section described a **type specimen**, and drew from it the conclusion
+> that monospace should be the product's display face. The observation about technical values
+> survived the reversal; that conclusion did not. See §5 and design-brief.md §7 decision 5.
+
+**Two registers, always both.** Every screen pairs an **anchor** — the one subject of the screen,
+set at `--size-display` or `--size-display-lg` — against a **dense field**, the inventory set tight,
+which is where the work happens. A screen that is all anchor is an art
 piece; a screen that is all dense is the category template this direction exists to refuse. The
 anchor is one per screen, not one per section; the token is named `--size-display` rather than
 `--size-4xl` precisely so a fifth and sixth step are never invited.
@@ -38,26 +43,36 @@ anchor is one per screen, not one per section; the token is named `--size-displa
 single subsetted `woff2`, confirmed at design-brief.md §7 decision 1 — runs from 11px
 tracked-uppercase labels to the display sizes. Hierarchy comes from **scale, weight, and
 tracking**, carried by tokens (`--weight-label`, `--weight-display`, `--tracking-label`,
-`--tracking-display`), never from colour and never from boxes. Mono is the document default; the
-sans register, for long-form prose, is the exception, reached through one `[data-register='sans']`
-hook in [`global.css`](../../../frontend/src/styles/global.css). Icons are thin-line geometric
+`--tracking-display`), never from colour and never from boxes. **Sans is the document default; mono
+is the exception**, reached through one `[data-register='mono']` hook in
+[`global.css`](../../../frontend/src/styles/global.css) and reserved for strings with no word
+boundaries, where comparing character against character is the actual task. That polarity inverted
+on 2026-08-04 — `[data-register='sans']` survives as a no-op alias so callers written against the
+old name still resolve. Icons are thin-line geometric
 marks drawn in the same grammar — no filled sets, no rounded friendly glyphs, no emoji — and they
 ship in one module ([`icons.tsx`](../../../frontend/src/components/icons.tsx)) so that shapes which
 must stay distinguishable from each other are checkable by looking.
 
-**Flat, ruled, butted.** Panels meet edge to edge and are divided by hairlines. **Zero corner
-rounding, zero shadow**: `--radius-sm` through `--radius-lg` resolve to `0` and the shadow tokens
-to `none` — the names kept, because removing a published token is the breaking direction of change.
-Structure is carried by rule weight (`--rule-hairline`, `--rule-medium`, `--rule-heavy`) and by
-surface value. Elevation does not exist in this world; where depth is needed in the dark
-appearance, it is a difference of surface value, never a shadow.
+**Ground first, then line, then depth.** Grouping is carried by the **surface ladder** — surfaces
+are spaced far enough apart in perceptual lightness to group by value alone, which is what lets a
+hairline be reserved for the case where nothing else marks an edge. Rule weight
+(`--rule-hairline`, `--rule-medium`, `--rule-heavy`) is the second instrument, not the first.
+
+**Depth exists, and comes from the scale.** `--radius-sm/-md/-lg` are 3/5/8px and the three shadow
+steps are real, **restored 2026-08-04** after resolving to `0` and `none` under the previous
+direction. Both are referenced only through their tokens: `check-direction.mjs` fails a literal
+`border-radius` or `box-shadow`, and `text-shadow` stays banned outright as CRT glow. Shadow is
+declared *per palette*, because a cast shadow that reads on paper is invisible on a near-black
+ground. **Elevation marks what floats; the surface ladder marks what groups** — today the only
+elevated surface in the product is the delete dialog.
 
 The scene that forces all of this is design-brief.md §1's: **23:00, a 14-inch laptop, three
 engagements open, a report due tomorrow.** Long session, low ambient light, limited vertical space,
 values that are long and unfriendly. *Calm* is what remains when nothing on the screen asks for
 attention it has not earned. *Precise* is what a monospace at tabular alignment gives a reader
-verifying one character against another. *Evidence-led* is what an interface is when the value
-itself is the display element and there is no chart and no metric card.
+verifying one character against another — which is why mono stayed exactly there and left the rest
+of the interface. *Evidence-led* is what an interface is when the value itself is the display
+element and there is no chart and no metric card.
 
 ## 2. The anti-patterns (FR-002)
 
@@ -80,17 +95,20 @@ generated glyph. Rule: any image asset beyond the drawn icon set is a review fin
 **Generative art.** No illustration, no texture, no gradient washes. The gradient part is
 mechanical — a `gradient(` in any stylesheet fails the direction check.
 
-**Neon-hacker.** Exactly one accent exists, and it is deep indigo; phosphor green or amber as an
-accent is banned outright. Since every colour lives in `tokens.css` and nowhere else — mechanically
-enforced — a neon accent cannot slip in through a component; it would have to be chosen, in that
-one file, in a diff everyone reads. Scanlines and CRT glow are banned; CRT glow is a
-`text-shadow`, which the no-elevation rule already fails.
+**Neon-hacker.** Exactly one accent exists, and since 2026-08-04 it is blue; phosphor green or
+amber as an accent is banned outright. Since every colour lives in `tokens.css` and nowhere else —
+mechanically enforced — a neon accent cannot slip in through a component; it would have to be
+chosen, in that one file, in a diff everyone reads. Scanlines and CRT glow are banned; CRT glow is a
+`text-shadow`, which `elevation-from-the-scale` still fails outright even though `box-shadow` is
+now permitted through its tokens.
 
-**Terminal-emulator.** The important one, because monospace-dominant on a near-black ground sits
-close to the motif — and the distinction is enforceable, so it is written down (design-brief.md
-§3). A terminal is **a scrolling log with a prompt character, a blinking block cursor, phosphor
-green or amber on black, and ASCII rules**. This is **a laboratory instrument panel**: one
-saturated accent (deep indigo, §7 decision 3), proportional ruled layout, many type sizes, tabular
+**Terminal-emulator.** The important one, because technical values on a near-black ground sit close
+to the motif — less closely since mono stopped being the product's voice, but the ground is
+unchanged and so is the risk. The distinction is enforceable, so it is written down
+(design-brief.md §3). A terminal is **a scrolling log with a prompt character, a blinking block
+cursor, phosphor green or amber on black, and ASCII rules**. This is **a laboratory instrument
+panel**: one saturated accent (blue, §7 decision 3 as superseded), proportional ruled layout in a
+sans voice, many type sizes, tabular
 alignment. Banned in implementation, specifically: prompt characters (`$`, `>`, `~`) as decoration;
 blinking cursors; typewriter or `steps()` reveals; phosphor green or amber as an accent; ASCII box
 drawing; scanlines; CRT glow.
@@ -110,8 +128,8 @@ shipped `tokens.css` and computes WCAG 2.1 ratios from the declarations it finds
 
 | Rule | Mechanical | Rests on review |
 |---|---|---|
-| Zero rounding | `no-corner-rounding` — only `var(--radius-full)` (the pill) passes | — |
-| Zero shadow, no CRT glow | `no-elevation` — `box-shadow` *and* `text-shadow` | — |
+| Rounding from the scale | `radius-from-the-scale` — a `border-radius` that is not `var(--radius-sm\|-md\|-lg\|-full)` fails | Whether a given surface *should* be rounded at all |
+| Elevation from the scale, no CRT glow | `elevation-from-the-scale` — a `box-shadow` that is not `var(--shadow-sm\|-md\|-lg)` fails, and `text-shadow` fails outright | Whether a surface genuinely floats, or is reaching for a shadow to do a surface step's job |
 | No gradient, no glass | `no-gradient`, `no-glass` (`backdrop-filter`, `filter: blur`) | A scanline or texture shipped as an *image asset* |
 | Colour only in the token layer | `no-literal-colour` — hex and functional colour notations fail in every stylesheet but `tokens.css` | Which values get chosen *inside* `tokens.css` (e.g. a phosphor accent) — a human decision at the one file, taken at the styleguide gate |
 | No blinking cursor, no typewriter reveal | `no-terminal-motif` — `blink`, `steps(` | — |
@@ -180,21 +198,31 @@ declaration list between a media query and an attribute selector, and the test a
 blocks agree.
 
 **The single accent.** One saturated colour carries the primary intentional action, the active
-state, and focus — and nothing else. Links are underlined and deliberately not accent-coloured; an
-accent link would spend the accent on navigation. The hue is **deep indigo**, resolved at the Phase
-C gate from four candidates rendered as real components on the real grounds with computed contrast
-beside each (research.md R11): chosen from evidence on screen, not from a hex value in a document —
-which is how the replaced palette was arrived at. It is deliberately far from red, so a destructive
-action is never mistaken for the primary one, and deliberately not the enterprise blue or
-terracotta this kind of interface defaults to. `--border-focus` moved with it: focus belongs to
-the accent, and leaving the ring on the old hue would have shipped two accents under a rule that
-says one. (The dark ring is a lighter tint of the same hue, because the accent at full strength
-does not clear 3:1 against `--surface-overlay`.) Where the accent is used as a *rule* — the active
-tab's marker, the selected row's leading edge — it clears the 3:1 non-text floor on the dark
-grounds with room: 3.66:1 on `--surface-base`, 3.43:1 on `--surface-raised`, measured at the gate
-and recorded in research.md R11. That pair is cited, not restated from the palette, because
-`contrast.test.ts` does not measure it — the test sees the accent as a fill carrying
-`--text-inverse` — and it was the number the gate existed to print.
+navigation state, focus, and — by decision of 2026-08-04, **not yet built** — the current-tenant
+marker. Nothing else. Links are underlined and deliberately not accent-coloured; an accent link
+would spend the accent on navigation generally rather than on the one active destination.
+
+The hue is **blue since 2026-08-04**, superseding the deep indigo chosen at the Phase C gate. The
+gate's method was right and its result was not: indigo was picked from four candidates rendered as
+real components on the real grounds (research.md R11), and it still measured **3.43:1 against
+`--surface-raised` in dark against 8.71:1 in light** — so the primary action was more than twice as
+prominent in the appearance the product treats as secondary. The current values are balanced:
+
+| Accent as a rule or a mark | `--surface-base` | `--surface-raised` | `--surface-overlay` |
+|---|---|---|---|
+| Dark | 6.64:1 | 5.91:1 | 5.08:1 |
+| Light | 5.28:1 | 5.82:1 | — |
+
+Those are cited rather than restated from the palette because `contrast.test.ts` does not measure
+them — the test sees the accent as a *fill* carrying `--text-inverse`, which clears 7.11:1 in dark.
+They are the numbers a reviewer wants when the accent is used as a hairline or a marker.
+
+The accent remains deliberately far from red, so a destructive action is never mistaken for the
+primary one. It is no longer deliberately far from the category's default blue; §7 decision 3
+records why that trade was accepted and what now carries the distinction instead.
+`--border-focus` moves with the accent — focus belongs to it, and leaving the ring on the old hue
+would have shipped two accents under a rule that says one. The dark ring is a lighter tint (8.05:1
+on `--surface-raised`), because a ring must clear 3:1 against *both* adjacent surfaces.
 
 **Status is reinforcement only.** The StatusPill primitive takes a required `label` prop — there
 is no colour-only form of the component — and draws one glyph per tone, each a distinct silhouette:
@@ -208,35 +236,45 @@ greyscaled, and read by the roughly one man in twelve with a colour-vision defic
 Each major visual decision, linked to at least one of: **user trust**, **readability**,
 **evidence-first security work**, **long-session comfort**.
 
-**The monospace is the display face — readability and evidence-first.** The product's most
-important content is technical values, and technical values fail in specific ways: `rn` against
-`m`, `0` against `O`, a hyphen missed inside a 253-character FQDN. A monospace at tabular alignment
-is built for exactly that verification, and promoting it to display size follows the same logic
-rather than overriding it — if the technical value is the most important thing on the screen, it
-should also be the largest (research.md R6). Trust follows: an interface that sets its evidence in
-a face designed for character-level reading is an interface that expects to be checked. Because the
-face is one self-hosted variable file rather than a system stack, the product's most prominent
-typographic element is identical on every operating system — a system monospace renders differently
-per machine, which is not neutrality but the absence of an identity. If the file fails to load,
-metric-matched fallback faces hold the layout: the interface loses character, not structure
-(design-brief.md §7, `global.css`).
+**Mono for values, sans for the product's voice — readability and evidence-first.** Technical
+values fail in specific ways: `rn` against `m`, `0` against `O`, a hyphen missed inside a
+253-character FQDN. A monospace at tabular alignment is built for exactly that verification, so
+every domain, address, hash and CIDR range is set in it (research.md R6). Trust follows: an
+interface that sets its evidence in a face designed for character-level reading is an interface
+that expects to be checked. Because the face is one self-hosted variable file rather than a system
+stack, those values render identically on every operating system — a system monospace renders
+differently per machine, which is not neutrality but the absence of an identity. If the file fails
+to load, metric-matched fallback faces hold the layout: the interface loses character, not
+structure (design-brief.md §7, `global.css`).
 
-**Zero rounding and zero shadow — trust.** Rounding and shadow are the category template's way of
-making a screen feel finished; removing them removes the place decoration usually hides. What
-remains is structure a practitioner can audit at a glance — rule weight and surface value, both
-visible, neither simulated. It is the single rule that most separates this interface from the
-incumbent arrangement (a stat-card row above a table in a rounded, shadowed panel), and the one
-most likely to regress, so it is mechanical: the direction check fails a `border-radius` outside
-the pill token and any `box-shadow` or `text-shadow`, in any stylesheet.
+> *Amended 2026-08-04.* This paragraph previously argued the opposite conclusion from the same
+> premise — that the mono should therefore be the *display* face, since the technical value is the
+> most important thing on the screen. The premise holds; the conclusion did not survive contact
+> with the built article. Mono at body size costs measurable reading speed and widens every string,
+> which collides with §5's commitment to tolerate labels ~40% longer than English, and it made the
+> product read as a log rather than as an instrument. The rule now: **mono where character-level
+> comparison is the task, sans everywhere the reader is reading words.**
 
-**One accent, and this hue — trust.** Restraint reads as confidence. When exactly one colour means
-*the one intentional action, or where you are*, the eye learns the rule once and is never
-re-taught; a second accent would spend the lesson. The hue sits far from red so a destructive
-action is never mistaken for the primary one — a misreading this product cannot afford on a screen
-that carries *delete* and *revoke*. The process is part of the argument: the hue was chosen from
-rendered candidates with measured contrast, the rejected candidates remain on the styleguide page,
-and the evidence is recorded (research.md R11) — a decision with its alternatives deleted is
-indistinguishable from a default nobody examined.
+**Depth from a scale — trust.** The category template uses rounding and shadow to make a screen
+feel finished, and the 2026-08-03 direction removed both outright to refuse that. Removing them
+also removed the ability to say *this floats above that*, and the result read as unfinished rather
+than as severe — which is the ground the product owner rejected it on. Both are back, but only
+through their tokens, which keeps the property that was actually load-bearing: nothing is chosen
+per component, so nothing drifts. **Elevation says what floats; the surface ladder says what
+groups.** The incumbent arrangement this still refuses is not the rounded corner, it is the rounded
+shadowed panel as the unit of layout — a stat-card row above a table in a floating box. That
+refusal is unchanged and is what `check-direction.mjs` and review are for, respectively.
+
+**One accent, spent on three things — trust.** Restraint reads as confidence. When exactly one
+colour means *the one intentional action, where you are, and whose data this is*, the eye learns
+the rule once and is never re-taught; a second accent would spend the lesson. The hue sits far from
+red so a destructive action is never mistaken for the primary one — a misreading this product
+cannot afford on a screen that carries *delete* and *revoke*. The process is part of the argument:
+the original hue was chosen from rendered candidates with measured contrast, the rejected
+candidates remain on the styleguide page, and the evidence is recorded (research.md R11) — a
+decision with its alternatives deleted is indistinguishable from a default nobody examined. The
+2026-08-04 supersession was made from computed ratios instead, which is the weaker method, and it
+is flagged for on-screen confirmation at T049 for exactly that reason.
 
 **Dark as the leading appearance — long-session comfort.** The confirmed users work long sessions
 in low ambient light, and dark is what that scene asks for. Light is held to the same floors and
@@ -263,9 +301,9 @@ and under reduced motion the axis snaps between its named steps rather than inte
 R7: shape, icon, and text label carry the state; colour reinforces. Beyond accessibility this is an
 evidence-integrity property — a status that is only a coloured dot cannot be read in a screenshot
 pasted into a ticket, printed, or greyscale-rendered, and a screenshot in a client ticket is one of
-this product's real destinations (design-brief.md §2). The specimen form makes the requirement
-native rather than a compliance chore: a specimen distinguishes instances by weight, width, and
-slant, not hue.
+this product's real destinations (design-brief.md §2). The audience makes the requirement native
+rather than a compliance chore: an operator's evidence has to survive being pasted somewhere else,
+so it is distinguished by glyph, label and type treatment, with hue as reinforcement.
 
 **Empty is not unavailable, and zero is banned — trust.** FR-011. An empty state says *the
 capability exists; you have not used it*, and gets a call to action. An unavailable panel says
@@ -315,8 +353,19 @@ about what it removed.
   produced. The product has run zero scans, and the interface must never suggest otherwise.
 
 Where the build stands, so none of the above is mistaken for shipped product: the token layer, the
-global styles, the direction check, the contrast gate, the primitives, and the dev-only styleguide
-route exist today, and they are what this document cites. The workspace shell, the signed-out
-frame, the instrument panel, preference persistence and pre-paint application, the page restyles,
-and the blueprint sections are specified and land in tasks T023–T044. This document is the language
-those screens must speak — not a new set of rules for them.
+global styles, the direction check, the contrast gate, the primitives, the workspace shell, the
+signed-out frame, the instrument panel, preference persistence with pre-paint application, the nine
+page restyles, and the dev-only styleguide route all exist today (tasks T001–T040), and they are
+what this document cites. The four design-only blueprints and the component inventory land in
+T041–T046.
+
+**Two things this document describes that the interface does not yet do**, stated here rather than
+left for a reader to discover:
+
+- **The current-tenant marker.** §3 gives the accent a third job and the Readout strip does not
+  carry it yet. Decided 2026-08-04, unbuilt.
+- **The surface ladder doing the grouping work.** The tokens were re-spaced on 2026-08-04 so that
+  grouping *can* be carried by value, and the depth scale was restored, but the stylesheets have
+  not been revised to take advantage: the working tree still declares roughly two borders for every
+  background, and only the delete dialog is elevated. Until that pass runs, §1's "ground first,
+  then line" describes the token layer's intent rather than what a screen looks like.

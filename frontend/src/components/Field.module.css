@@ -1,10 +1,14 @@
 /**
  * T012 — Field.
  *
- * The input is a ruled well, not a rounded box: a hairline on three edges and a heavier
- * rule underneath, which is where the specimen grammar puts the writing line. Focus and
- * error both change that bottom rule's weight *and* its colour, so neither state depends
- * on hue alone.
+ * The input is a ruled well: a hairline on three edges and a heavier rule underneath, which
+ * is where the writing line belongs. Focus and error both change that bottom rule's weight
+ * *and* its colour, so neither state depends on hue alone.
+ *
+ * The 2026-08-04 direction softens the corners to `--radius-sm` — the same value the button
+ * takes, because a form row where the field and its submit disagree about their corners is
+ * the specific kind of small wrongness nobody can point at. The writing line survives it:
+ * at 3px the heavier bottom rule still reads as a rule rather than as a border.
  */
 
 .field {
@@ -33,6 +37,7 @@
 
   border: var(--rule-hairline) solid var(--border-default);
   border-block-end-width: var(--rule-medium);
+  border-radius: var(--radius-sm);
   background-color: var(--surface-raised);
   color: var(--text-technical);
 

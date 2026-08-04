@@ -129,8 +129,10 @@
   background-color: transparent;
   color: var(--text-secondary);
 
-  font-family: var(--font-mono);
-  font-variation-settings: var(--font-axis-mono);
+  /* Sans since 2026-08-04: a facet names a category. The search input above keeps mono,
+   * because that is where a domain gets typed. */
+  font-family: var(--font-ui);
+  font-variation-settings: var(--font-axis-sans);
   font-size: var(--density-label-size);
   font-weight: var(--weight-regular);
   letter-spacing: var(--tracking-label);

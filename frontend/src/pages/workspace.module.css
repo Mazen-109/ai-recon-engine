@@ -58,8 +58,9 @@
   font-weight: var(--weight-display);
   letter-spacing: var(--tracking-display);
   line-height: var(--leading-tight);
+  /* Sans since 2026-08-04, matching the signed-out title. */
   font-family: var(--font-display);
-  font-variation-settings: var(--font-axis-mono);
+  font-variation-settings: var(--font-axis-sans);
 }
 
 /* A supporting sentence under the title. Long-form, so it takes the sans register via the

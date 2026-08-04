@@ -30,6 +30,10 @@
 
   background-color: var(--surface-sunken);
   border: var(--rule-hairline) solid var(--border-subtle);
+  /* Matches the controls it stands in for. A square placeholder that resolves into a
+   * rounded field is a shape change at the moment of load, which is the flicker this
+   * pattern exists to prevent. */
+  border-radius: var(--radius-sm);
   overflow: hidden;
 }
 

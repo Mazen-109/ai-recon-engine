@@ -59,7 +59,7 @@ timestamps and identifiers a security user needs to read.
 
 | Token | Role |
 |---|---|
-| `--action-primary` / `-hover` / `-active` | The one intentional action per view, and the active state — nothing else |
+| `--action-primary` / `-hover` / `-active` | The one intentional action per view, the active navigation state, and the current-tenant marker — nothing else. **The third job was added 2026-08-04**: the accent is the product's only saturated colour, and the hardest recall problem this audience has is *which client am I in*, so that is where emphasis is spent. |
 | `--action-secondary` / `-hover` / `-active` | Supporting actions |
 | `--action-destructive` / `-hover` / `-active` | Delete, revoke, sign out everywhere |
 | `--action-disabled` | Unavailable action fill |
@@ -74,6 +74,11 @@ values** — its own header says so — and a hue in the role column is a value 
 clothes, which is exactly how it drifted. The accent's hue, its two appearance values, and the
 evidence it was chosen from live in `research.md` R11; the values live in `tokens.css`. Both
 survive a re-tune. A word in this table does not.
+
+*Vindicated 2026-08-04*: the accent was re-tuned from indigo to blue and **nothing in this section
+needed editing except the role of the token** — which is what a contract of names and rules is
+supposed to feel like when the values move. Read the current hue from `tokens.css`; "deep indigo"
+above is the history of a correction, not a live value.
 
 `--action-destructive` is deliberately far from `--action-primary` in hue, so a destructive
 action is never mistaken for the primary one. That is a **rule**, and it belongs here.
@@ -104,10 +109,22 @@ value in a document that holds none. The rule that matters is in the third colum
 
 ## Space, size, radius
 
-Space and size derive from a **4px base**: `--space-1` (4px) through `--space-12` (48px). Arbitrary
-spacing is rejected in review; a missing step means amending the scale, not bypassing it.
+Space starts at a **4px base** and becomes modular above `--space-4`: 4 · 8 · 12 · 16 · 24 · 32 · 40
+· 48 · 56 · 64 · 80 · 96 for `--space-1` … `--space-12`. Arbitrary spacing is rejected in review; a
+missing step means amending the scale, not bypassing it.
 
-`--radius-sm` · `--radius-md` · `--radius-lg` · `--radius-full` (pills, avatars).
+> **Re-pointed 2026-08-04.** The scale was twelve steps at a flat 4px increment through `--space-12`
+> (48px). Its middle was perceptually mush — 12, 16 and 20 are adjacent enough that nothing governed
+> the choice between them — and steps 9–11 went unused while the page had no large intervals to
+> breathe with. **All twelve names still resolve**, so this is compatible under the rule at the top
+> of this file, but the values above `--space-4` moved and a consuming spec's layout will open up.
+> That is the intended correction, not a side effect.
+
+`--radius-sm` (3px) · `--radius-md` (5px) · `--radius-lg` (8px) · `--radius-full` (pills, avatars).
+
+> **Restored 2026-08-04.** These resolved to `0` under the 2026-08-03 direction. They are real
+> values again — small enough to read as a made object, never enough to read as a consumer app.
+> Reference them; a literal radius fails `check-direction.mjs`.
 
 ## Typography
 
@@ -116,16 +133,27 @@ spacing is rejected in review; a missing step means amending the scale, not bypa
 
 ### Added 2026-08-03 — the display register
 
-The confirmed direction promotes the monospace from label face to **display** face, which needs
-names the original scale did not have. These are **additions**; nothing above is renamed.
+The direction needs display names the original scale did not have. These are **additions**; nothing
+above is renamed.
 
 | Token | Role |
 |---|---|
-| `--font-display` | The specimen register. Points at the mono family. |
-| `--size-display` · `--size-display-lg` | The monumental anchor — one per screen, not one per section |
+| `--font-display` | The page-anchor register. **Points at the sans family since 2026-08-04** (it pointed at mono before). |
+| `--size-display` · `--size-display-lg` | The page anchor — one per screen, not one per section |
 | `--tracking-label` | Positive tracking for the small uppercase label register |
-| `--tracking-display` | Negative tracking at display size, where the mono's default spacing reads loose |
+| `--tracking-display` | Negative tracking at display size |
 | `--weight-label` · `--weight-display` | Weight is a hierarchy carrier here, not decoration (FR-005) |
+
+> **Which face is the default — reversed 2026-08-04.** The 2026-08-03 direction promoted mono from
+> label face to product voice. That was rejected on the built article: mono taxes reading at body
+> size and widens every string, which collides with the ~40%-longer-label commitment. **Sans is the
+> product default; mono is reserved for values with no word boundaries** — domains, addresses,
+> hashes, CIDR ranges, and the tabular columns carrying them. Both token *names* are unchanged and
+> both faces are still the same Recursive file on its `MONO` axis, so a consuming spec that used
+> `--font-mono` for a domain is still correct. One that used it for prose is not.
+>
+> `--weight-display` moved with it, 300 → 600. The old pairing put the lightest weight on the
+> largest type, so nothing on a screen was ever both big and heavy.
 
 `--size-display` is deliberately not `--size-4xl`. A numbered step invites a fifth and a sixth; a
 role name says what it is for, and there is exactly one per screen.
@@ -143,9 +171,14 @@ contract defines as compatible; nothing above is renamed.
 The axis tokens exist because one variable file serves both registers (see `handoff-note.md`), and
 CSS offers no way to pin an axis inside `@font-face`. **A family token used without its axis token
 renders the wrong register**, so the two always travel together — `--font-mono` with
-`--font-axis-mono`, `--font-ui` with `--font-axis-sans`. `global.css` sets the mono pair on the
-document and exposes the sans pair through a single `[data-register='sans']` hook rather than asking
-every call site to remember both halves.
+`--font-axis-mono`, `--font-ui` with `--font-axis-sans`. `global.css` sets one pair on the document
+and exposes the other through a `[data-register]` hook, rather than asking every call site to
+remember both halves.
+
+**The hook's polarity inverted on 2026-08-04**, with the default face. It now sets the *sans* pair
+on the document and names the exception `[data-register='mono']`. `[data-register='sans']` survives
+as a no-op alias so a caller written against the old name still resolves — the same deprecation
+courtesy this contract requires of the token names themselves.
 
 Motion is a token rather than a literal for the ordinary reason: `prefers-reduced-motion` and any
 later retune need one place to land, not ten component stylesheets.
@@ -172,13 +205,24 @@ forbid.
 
 ## Elevation
 
-`--shadow-sm` · `--shadow-md` · `--shadow-lg` are **retired to no-ops** by the 2026-08-03 direction,
-which has no elevation: panels butt against each other and are separated by rules. The names are
-kept rather than removed, because removing a token is the breaking direction of change and a later
-spec may reference them; they resolve to `none`. New work must not reach for them, and the
-mechanical check in R12 fails a `box-shadow` in any component stylesheet.
+`--shadow-sm` · `--shadow-md` · `--shadow-lg` are **real values again as of 2026-08-04.** They
+resolved to `none` under the 2026-08-03 direction; the names were kept through that period rather
+than removed, precisely so a later direction could restore them without a breaking change, and this
+is that direction.
 
-In dark appearance, depth — where any is needed — is carried by **surface value**, never by shadow.
+Two things a consuming spec must know:
+
+- **They are declared per palette, not once.** A cast shadow that reads on near-white paper is
+  invisible on a near-black ground, so light casts downward and dark deepens a well beneath a
+  lifted surface. Never hand-write a shadow: `check-direction.mjs` fails any `box-shadow` that is
+  not `var(--shadow-sm|-md|-lg)`, and a literal is wrong in one appearance by construction.
+- **Elevation marks what floats, not what groups.** Grouping is carried by the surface ladder.
+  Today the only elevated surface in the product is the delete dialog. A panel that sits in the
+  page takes a surface step; reaching for a shadow to separate it is the reflex this contract
+  exists to stop.
+
+`text-shadow` remains banned outright, in every appearance — CRT glow is a text-shadow and a
+terminal motif `PRODUCT.md` binds the product against.
 
 ---
 
@@ -205,7 +249,7 @@ These rules are testable, and the tests are part of Phase B rather than a review
 | Every colour token defines both appearances | `contrast.test.ts` — fails naming any one-sided token |
 | Declared pairs meet 4.5:1 / 3:1 | `contrast.test.ts` — computed WCAG 2.1 ratios, at the stricter floor where either density drops the pair below large-text size (R10) |
 | No literal colours in component styles | Grep over `*.module.css` for hex, `rgb(`, `hsl(`, `oklch(` |
-| No rounding, shadow, gradient, or glass | Grep over `*.module.css` — see R12 |
+| Rounding and elevation come from the scale | `check-direction.mjs` — a `border-radius` or `box-shadow` that is not a `var(--radius-*)` / `var(--shadow-*)` fails the build. **Amended 2026-08-04**, from the outright ban the previous direction carried; `text-shadow`, gradients and glass are still banned outright |
 | No terminal motifs | Grep for `blink`, `steps(`, decorative prompt glyphs — see R12 |
 
 **Removed 2026-08-03**: the byte-equality assertion between `design/tokens.css` and

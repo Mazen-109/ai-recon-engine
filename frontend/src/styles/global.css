@@ -145,11 +145,16 @@ body {
   background-color: var(--surface-base);
   color: var(--text-primary);
 
-  /* Mono is the product default, not the exception: the direction promotes the
-   * monospace from label face to display face, and technical values are what this
-   * interface is mostly made of. */
-  font-family: var(--font-mono);
-  font-variation-settings: var(--font-axis-mono);
+  /* Sans is the product default. The specimen direction promoted the monospace from
+   * label face to product voice, and that was the first of the two things the product
+   * owner rejected on 2026-08-04 — mono at body size costs reading speed and widens every
+   * string, which collides with the commitment to allow labels ~40% longer than English.
+   *
+   * Mono is now the exception, applied per pattern to values with no word boundaries:
+   * domains, addresses, hashes, CIDR ranges. Same file, same bytes — Recursive's MONO
+   * axis makes this a variation setting rather than a second download. */
+  font-family: var(--font-ui);
+  font-variation-settings: var(--font-axis-sans);
   font-size: var(--size-md);
   font-weight: var(--weight-regular);
   line-height: var(--leading-normal);
@@ -161,9 +166,20 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* The sans register, for long-form prose. One hook rather than a second family token
- * used on its own: a family without its axis renders the wrong register, so the two
- * always travel together. */
+/* The mono register, for values with no word boundaries. One hook rather than a second
+ * family token used on its own: a family without its axis renders the wrong register, so
+ * the two always travel together.
+ *
+ * The polarity of this hook inverted on 2026-08-04. It used to name the exception (sans,
+ * for prose) against a mono default; it now names the exception (mono, for technical
+ * values) against a sans default. `[data-register='sans']` is kept below as a no-op alias
+ * so any caller written against the old name still resolves — the same deprecation
+ * courtesy `contracts/design-tokens.md` requires of the token names themselves. */
+[data-register='mono'] {
+  font-family: var(--font-mono);
+  font-variation-settings: var(--font-axis-mono);
+}
+
 [data-register='sans'] {
   font-family: var(--font-ui);
   font-variation-settings: var(--font-axis-sans);

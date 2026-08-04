@@ -1,10 +1,16 @@
 /**
  * T011 — Button.
  *
- * Flat, ruled, butted: no rounding, no shadow, no gradient. The three variants are
- * separated by fill *and* by rule weight, so a screenshot in greyscale still says which
- * one is destructive — `--rule-medium` on the destructive edge against `--rule-hairline`
- * on the other two. Colour is the reinforcement, not the distinction (FR-005).
+ * The three variants are separated by fill *and* by rule weight, so a screenshot in
+ * greyscale still says which one is destructive — `--rule-medium` on the destructive edge
+ * against `--rule-hairline` on the other two. Colour is the reinforcement, not the
+ * distinction (FR-005).
+ *
+ * Rounded at `--radius-sm` since 2026-08-04. The square corner was the specimen
+ * direction's, and on a control it read as unfinished rather than as severe — which is one
+ * of the two grounds the product owner rejected that direction on. Small enough that the
+ * button is still a made object and not a consumer-app pill; the pill is `StatusPill`, and
+ * it means something else.
  *
  * Every size here rides the density axis: `--density-row-height`, `--density-pad-y`, and
  * `--density-label-size` are re-pointed by one root attribute, so compact recomposes the
@@ -22,12 +28,17 @@
   padding: var(--density-pad-y) var(--space-5);
 
   border: var(--rule-hairline) solid transparent;
+  border-radius: var(--radius-sm);
   background-color: transparent;
 
   /* The label register: 11px tracked uppercase, dropping to 10px in compact. R10 holds
-   * every pair it is set in to the 4.5:1 body floor because of that drop. */
-  font-family: var(--font-mono);
-  font-variation-settings: var(--font-axis-mono);
+   * every pair it is set in to the 4.5:1 body floor because of that drop.
+   *
+   * Sans since 2026-08-04. An action's label is a verb, not a value — mono bought nothing
+   * here and cost width, which at 10px tracked uppercase is the register that can least
+   * afford it. */
+  font-family: var(--font-ui);
+  font-variation-settings: var(--font-axis-sans);
   font-size: var(--density-label-size);
   font-weight: var(--weight-label);
   letter-spacing: var(--tracking-label);

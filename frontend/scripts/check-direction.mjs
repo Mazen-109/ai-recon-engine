@@ -14,6 +14,22 @@
  * they run beside eslint, and a deliberate exception is a visible edit to *this file*
  * rather than a quiet edit to a stylesheet.
  *
+ * ## The 2026-08-04 amendment
+ *
+ * Two rules changed shape when the direction did. `no-corner-rounding` and `no-elevation`
+ * forbade `border-radius` and `box-shadow` outright, because the specimen direction had
+ * neither. That direction was replaced (`design-brief.md` §3, amended) and depth came back —
+ * at which point the old rules made the restored `--radius-*` and `--shadow-*` tokens
+ * unreachable: declaring them passed, using them failed. A token no stylesheet may consume
+ * is not a design decision, it is a dead entry in a contract.
+ *
+ * They are now scale rules rather than bans. Rounding and elevation must come *from the
+ * tokens*, which is the property that was actually load-bearing: the thing that made the
+ * old interface read as the category default was arbitrary values chosen per component,
+ * and the two palettes cast shadow differently, so a hand-written one is wrong in one
+ * appearance by construction. This is the exception the header describes — visible, in
+ * this file, with its reasoning attached.
+ *
  * ## What it explicitly does not claim
  *
  * That a green run means the design is good. It prevents one specific, observed regression
@@ -52,26 +68,30 @@ function stripStrings(css) {
 
 const RULES = [
   {
-    id: 'no-corner-rounding',
+    id: 'radius-from-the-scale',
     source: 'code',
-    // The pill is the single exception the direction allows. `--radius-sm/-md/-lg` all
-    // resolve to `0`, so reaching for one is a no-op that states the wrong intent.
-    match: (line) => /border-radius/.test(line) && !/var\(--radius-full\)/.test(line),
-    why: 'Zero corner rounding. Only `var(--radius-full)` — the pill — is permitted.',
+    // Four permitted values, and `--radius-full` is still the pill. A literal is how a
+    // system acquires 4px here and 6px there, which reads as carelessness long before
+    // anyone can name which corner is wrong.
+    match: (line) =>
+      /border-radius\s*:/.test(line) && !/var\(--radius-(?:sm|md|lg|full)\)/.test(line),
+    why: 'Rounding comes from `var(--radius-sm|-md|-lg|-full)`, never from a literal.',
   },
   {
-    id: 'no-elevation',
+    id: 'elevation-from-the-scale',
     source: 'code',
-    // `text-shadow` is here as well as `box-shadow`: CRT glow is a text-shadow, and it is
-    // separately banned as a terminal motif.
-    match: (line) => /\b(box-shadow|text-shadow)\s*:/.test(line),
-    why: 'Elevation does not exist in this direction. Structure is carried by rule weight and surface value.',
+    // `text-shadow` stays banned outright rather than being tokenised: CRT glow is a
+    // text-shadow, and it is a terminal motif `PRODUCT.md` binds us against.
+    match: (line) =>
+      /text-shadow\s*:/.test(line) ||
+      (/box-shadow\s*:/.test(line) && !/var\(--shadow-(?:sm|md|lg)\)/.test(line)),
+    why: 'Elevation comes from `var(--shadow-sm|-md|-lg)`. `text-shadow` is banned outright — CRT glow.',
   },
   {
     id: 'no-gradient',
     source: 'code',
     match: (line) => /gradient\s*\(/.test(line),
-    why: 'Flat, ruled, butted. Panels meet edge to edge.',
+    why: 'Surfaces are one flat value each. Depth is a step in the ladder, never a blend.',
   },
   {
     id: 'no-glass',

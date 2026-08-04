@@ -52,10 +52,13 @@
   font-weight: var(--weight-display);
   letter-spacing: var(--tracking-display);
   line-height: var(--leading-tight);
-  /* The display register is the mono at its light weight — the same treatment the Wordmark
-   * and every monumental value on the signed-in side receive. */
+  /* The display register is sans since 2026-08-04. `--font-display` now resolves to the
+   * UI face, but the axis has to travel with it: family and axis are one decision, and
+   * leaving this line behind is exactly how a heading kept rendering mono after the token
+   * had already changed. The Wordmark keeps mono — a logotype is a drawn mark, not a
+   * register. */
   font-family: var(--font-display);
-  font-variation-settings: var(--font-axis-mono);
+  font-variation-settings: var(--font-axis-sans);
 }
 
 /* Long-form prose, so it takes the sans register via the `data-register` hook in global.css.

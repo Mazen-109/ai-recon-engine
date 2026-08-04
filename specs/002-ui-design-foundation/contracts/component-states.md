@@ -24,7 +24,7 @@ Legend: **R** required · **–** not applicable
 | Page / section loading | R | – | – | – | – | – | – | – |
 | Readout strip *(new)* | R | – | – | – | – | – | R | – |
 | Instrument panel *(new)* | R | R | R | R | R | – | – | – |
-| Specimen card *(new)* | R | R | R | – | R | – | R | – |
+| Value card *(new)* | R | R | R | – | R | – | R | – |
 
 ---
 
@@ -129,19 +129,22 @@ The grouped appearance and density controls (FR-007, FR-017, FR-018).
 - Changing either preference **must not move focus**. A user adjusting density with the keyboard
   keeps their place in the document.
 
-### Specimen card
+### Value card *(named "specimen card" before 2026-08-04)*
 
 The table's collapse target below 640px, and the standalone unit for a single asset.
 
 - Carries the same fields as its table row, in the FR-010 priority order: source, asset/target,
   status, time, next action. Headers stay associated with values.
-- The monumental value truncates on the **character**, never with an ellipsis that hides which
+- The subject value truncates on the **character**, never with an ellipsis that hides which
   characters were removed — a domain missing its middle is a different domain.
 
 ### Rules that hold across every pattern in this direction
 
-- **No corner rounding, shadow, gradient, or glass.** Structure comes from rule weight and surface
-  value. Enforced mechanically (R12), not by review.
+- **Rounding and elevation come from the scale; gradient and glass are banned.** *(Amended
+  2026-08-04 — this rule banned rounding and shadow outright.)* Grouping comes from surface value
+  first and rule weight second; a shadow marks a surface that genuinely floats, which today is only
+  the delete dialog. Enforced mechanically (R12) as far as a check can go: the check can see that a
+  radius came from a token, not that the surface deserved one.
 - **Colour is never the only difference between two states**, and in this direction it is rarely the
   primary one: weight, width, tracking, and glyph carry state first. This is the form agreeing with
   FR-005 rather than being constrained by it.
