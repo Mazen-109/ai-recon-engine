@@ -163,10 +163,10 @@ and feedback patterns — without inventing new colours, spacing rules, or inter
 > None. Verification is the quickstart design review plus the Foundational contrast and direction
 > gates.
 
-- [ ] T041 [P] [US3] Add the targets blueprint as a labelled design-only section of `frontend/src/pages/styleguide/Styleguide.tsx`, **assembled from the real primitives**: shows where the authorization attestation and ownership-verification steps will live (CR-Scanning). Labelled DESIGN-ONLY in the rendered page. No vulnerability counts, CVE identifiers, severity totals, or scan results anywhere
-- [ ] T042 [P] [US3] Add the scan history/detail blueprint as a labelled design-only section: empty and unavailable states visibly distinct (FR-011); no invented scan results
-- [ ] T043 [P] [US3] Add the findings blueprint as a labelled design-only section: severity as glyph + text label with colour as reinforcement only (R7); no invented severities or identifiers
-- [ ] T044 [P] [US3] Add the reports blueprint as a labelled design-only section: evidence-first content priority per FR-010
+- [x] T041 [P] [US3] Add the targets blueprint as a labelled design-only section of `frontend/src/pages/styleguide/Styleguide.tsx`, **assembled from the real primitives**: shows where the authorization attestation and ownership-verification steps will live (CR-Scanning). Labelled DESIGN-ONLY in the rendered page. No vulnerability counts, CVE identifiers, severity totals, or scan results anywhere
+- [x] T042 [P] [US3] Add the scan history/detail blueprint as a labelled design-only section: empty and unavailable states visibly distinct (FR-011); no invented scan results
+- [x] T043 [P] [US3] Add the findings blueprint as a labelled design-only section: severity as glyph + text label with colour as reinforcement only (R7); no invented severities or identifiers
+- [x] T044 [P] [US3] Add the reports blueprint as a labelled design-only section: evidence-first content priority per FR-010
 - [ ] T045 [US3] Write `specs/002-ui-design-foundation/design/component-inventory.md` (NEW): every FR-006 pattern with its states, tokens consumed, accessibility notes, and behaviour at all three breakpoints **and both densities**; plus type hierarchy, spacing scale, rule weights, iconography, visual-density, and the empty-vs-unavailable rules another designer needs to reproduce screens without inventing visual rules (FR-013), including allowance for labels ~40% longer than English
 - [ ] T046 [US3] Complete `specs/002-ui-design-foundation/design/handoff-note.md` (started in T003): what is implemented and ready, what remains design-only, the resolved decisions (typeface, density, accent), and anything the quickstart scenario 12 walkthrough could not answer from the contracts alone
 

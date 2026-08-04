@@ -40,6 +40,7 @@ import { useEffect, useState } from 'react';
 import type { CSSProperties, JSX, ReactNode } from 'react';
 
 import { Button } from '../../components/Button';
+import { FirstRunEmptyState, UnavailableCapability } from '../../components/EmptyState';
 import { Field } from '../../components/Field';
 import { Filter } from '../../components/Filter';
 import { Notice } from '../../components/Notice';
@@ -51,6 +52,7 @@ import { Table } from '../../components/Table';
 import type { Column } from '../../components/Table';
 import { TabPanel, Tabs } from '../../components/Tabs';
 import { Wordmark } from '../../components/Wordmark';
+import { cx } from '../../lib/ui';
 import styles from './Styleguide.module.css';
 
 /* ------------------------------------------------------------------ *
@@ -385,6 +387,82 @@ const SPECIMEN_COLUMNS: Column<SpecimenRow>[] = [
 ];
 
 /* ------------------------------------------------------------------ *
+ * Blueprint content (T041–T044).
+ *
+ * Every entry below names a *position*, never a value. See the `Slots` comment: a plausible
+ * value on a scan screen is indistinguishable from a scan that ran.
+ * ------------------------------------------------------------------ */
+
+/** Keyed by the run-detail tab. See the T042 section. */
+const RUN_DETAIL_SLOTS: Record<string, { name: string; fills: string }[]> = {
+  scope: [
+    { name: 'Target', fills: 'Reserved — one asset from the register, in the mono register' },
+    { name: 'Boundary', fills: 'Reserved — what the operator included and what they excluded' },
+    { name: 'Window', fills: 'Reserved — start and end, in the timestamp register' },
+  ],
+  authorization: [
+    { name: 'Attested by', fills: 'Reserved — the account that made the gate-1 statement' },
+    { name: 'Attested at', fills: 'Reserved — when, in the timestamp register' },
+    { name: 'Ownership proof', fills: 'Reserved — the gate-2 result, carried forward as its mark' },
+  ],
+  log: [
+    { name: 'Dispatched by', fills: 'Reserved — the account, not the process' },
+    { name: 'Outcome', fills: 'One of the marks the register already uses; no new one is added' },
+    { name: 'Events', fills: 'Reserved — the Table primitive, in the register order above' },
+  ],
+};
+
+/**
+ * Findings register columns, in FR-010 priority order.
+ *
+ * Only the headers are load-bearing: this register is rendered with no rows on purpose, so
+ * the render functions never run. They are written out in full anyway rather than stubbed,
+ * because a stub is what a later spec would inherit and then have to re-derive.
+ */
+const FINDING_COLUMNS: Column<SpecimenRow>[] = [
+  { key: 'source', header: 'Source', render: (row) => row.source },
+  { key: 'asset', header: 'Asset', render: (row) => row.target, monumental: true, technical: true },
+  {
+    key: 'severity',
+    header: 'Severity',
+    render: (row) => <StatusPill tone={row.tone} label={row.status} />,
+  },
+  {
+    key: 'observed',
+    header: 'Observed',
+    render: (row) => <span className={styles.timestamp}>{row.when}</span>,
+  },
+  { key: 'next', header: 'Next action', render: (row) => row.next },
+];
+
+/** The marks a severity scale will map onto. Not a severity scale — see the T043 section. */
+const SEVERITY_MARKS: { tone: StatusTone; label: string }[] = [
+  { tone: 'danger', label: 'Danger' },
+  { tone: 'warning', label: 'Warning' },
+  { tone: 'pending', label: 'Pending' },
+  { tone: 'neutral', label: 'Neutral' },
+];
+
+const REPORT_PRIORITY: { title: string; why: string }[] = [
+  {
+    title: 'Scope and authorization',
+    why: 'What was permitted, who attested it, and when. A report whose first page is a score is a report the client cannot check the premises of.',
+  },
+  {
+    title: 'Method and window',
+    why: 'What ran and over what period, so a reader can tell what the absence of a finding does and does not mean.',
+  },
+  {
+    title: 'Evidence — the findings themselves, in full',
+    why: 'The reason the document exists. It gets the width, and nothing above it may grow to push it below the fold.',
+  },
+  {
+    title: 'Export',
+    why: 'Last, because it acts on the document rather than being part of it.',
+  },
+];
+
+/* ------------------------------------------------------------------ *
  * Page furniture.
  * ------------------------------------------------------------------ */
 
@@ -420,6 +498,113 @@ function Specimen({ state, children }: { state: string; children: ReactNode }): 
 }
 
 /* ------------------------------------------------------------------ *
+ * Blueprint furniture (T041–T044).
+ *
+ * The four FR-009 blueprints describe screens that **do not exist**. Everything below
+ * exists to keep that fact attached to the drawing, including when the drawing is cropped
+ * out of this page — which is the realistic failure mode, not someone reading the section
+ * lede and forgetting it four paragraphs later.
+ *
+ * The blueprints are assembled from the same primitives the shipping screens use, never
+ * from a mockup of one. A blueprint drawn in shapes would let the future screen and the
+ * present system diverge silently, and reconciling them later is precisely the work FR-009
+ * exists to avoid.
+ * ------------------------------------------------------------------ */
+
+function Blueprint({
+  id,
+  title,
+  lede,
+  children,
+}: {
+  id: string;
+  title: string;
+  lede: string;
+  children: ReactNode;
+}): JSX.Element {
+  return (
+    /* Both the badge and the title are named as the label, in that order, so the section's
+     * accessible name is "Design-only, not built — Targets". A visual-only badge would say
+     * nothing to the screen-reader user, who has the same right to know the screen they are
+     * being read does not exist. */
+    <section className={styles.blueprint} aria-labelledby={`${id}-badge ${id}-heading`}>
+      <header className={styles.blueprintHead}>
+        <p className={styles.designOnly} id={`${id}-badge`}>
+          Design-only · not built
+        </p>
+        <h2 className={styles.sectionTitle} id={`${id}-heading`}>
+          {title}
+        </h2>
+        <p className={styles.lede}>{lede}</p>
+      </header>
+      {children}
+    </section>
+  );
+}
+
+/** The frame of the imagined screen, so its edge is distinguishable from the commentary. */
+function BlueprintScreen({
+  title,
+  action,
+  children,
+}: {
+  title: string;
+  action?: ReactNode;
+  children: ReactNode;
+}): JSX.Element {
+  return (
+    <div className={styles.screen}>
+      <div className={styles.screenHead}>
+        <h3 className={styles.screenTitle}>{title}</h3>
+        {action}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function Region({
+  label,
+  note,
+  children,
+}: {
+  label: string;
+  note?: string;
+  children: ReactNode;
+}): JSX.Element {
+  return (
+    <div className={styles.region}>
+      <p className={styles.regionLabel}>{label}</p>
+      {children}
+      {note !== undefined ? <p className={styles.note}>{note}</p> : null}
+    </div>
+  );
+}
+
+/**
+ * A list of positions a later spec fills.
+ *
+ * `fills` says what will go there, never a specimen of it. The temptation in a blueprint is
+ * to write a plausible value — a window, a dispatcher, a duration — and a plausible value on
+ * a scan screen is indistinguishable from a scan that ran. This product has run zero scans
+ * and `design-brief.md` §2 makes never implying otherwise a condition of the work.
+ */
+function Slots({ items }: { items: { name: string; fills: string }[] }): JSX.Element {
+  return (
+    <dl className={cx(styles.measures, styles.slots)}>
+      {items.map((item) => (
+        <div key={item.name}>
+          <dt>{item.name}</dt>
+          <dd>
+            <span className={styles.reserved}>{item.fills}</span>
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/* ------------------------------------------------------------------ *
  * The page.
  * ------------------------------------------------------------------ */
 
@@ -435,6 +620,12 @@ export function Styleguide(): JSX.Element {
   const [facets, setFacets] = useState<string[]>(['verified']);
   const [tab, setTab] = useState('states');
   const [selectedRow, setSelectedRow] = useState('r1');
+
+  // The blueprints keep their own control state. Sharing it would make typing in the pattern
+  // section silently move a control four screens down the page, which on a review page reads
+  // as a bug in the component rather than as a wired-together demo.
+  const [targetQuery, setTargetQuery] = useState('');
+  const [runTab, setRunTab] = useState('scope');
 
   useEffect(() => {
     const root = document.documentElement;
@@ -927,6 +1118,296 @@ export function Styleguide(): JSX.Element {
           <Skeleton width="12rem" height="var(--density-row-height)" />
         </Specimen>
       </Section>
+
+      {/* ================================================================ *
+       * The FR-009 blueprints. Four screens that do not exist, drawn from
+       * the primitives above so the system they inherit is the one that
+       * shipped rather than a picture of it.
+       * ================================================================ */}
+
+      <Blueprint
+        id="bp-targets"
+        title="Targets"
+        lede="The register a later spec inherits, and the two gates a scan cannot be dispatched
+        without. PRODUCT.md makes authorization and ownership hard preconditions, and the brief
+        requires them to have a designed place here rather than a note promising one will be found
+        later. The rows are the same specimen values used above; nothing has been measured."
+      >
+        <BlueprintScreen title="Targets" action={<Button variant="primary">Add target</Button>}>
+          <Region
+            label="Register — the Table primitive, unmodified"
+            note="Column order is the FR-010 priority: source, asset, status, time, next action.
+            Narrow the window below 640px and it becomes the value card with headers restated beside
+            each value — the same collapse the shipping screens get, because it is the same
+            component rather than a drawing of one."
+          >
+            <Filter
+              id="bp-targets-filter"
+              label="Filter targets"
+              value={targetQuery}
+              onChange={setTargetQuery}
+              resultCount={SPECIMEN_ROWS.length}
+              totalCount={SPECIMEN_ROWS.length}
+              noun="targets"
+              placeholder="domain, address, or range"
+            />
+            <Table
+              caption="Targets"
+              columns={SPECIMEN_COLUMNS}
+              rows={SPECIMEN_ROWS}
+              rowKey={(row) => row.id}
+            />
+          </Region>
+
+          <Region
+            label="Gate 1 — authorization attestation"
+            note="The control is the typed-confirmation gate the product already uses for project
+            deletion, not a new pattern: an operator who has met it once knows what it means the
+            second time. The exact wording of the statement is legal copy and is not this
+            specification&rsquo;s to write — what is fixed here is that the statement is a deliberate
+            act with a named consequence, and that the action stays unreachable until it is made."
+          >
+            <Notice tone="warning" title="This attestation is recorded against your account">
+              It names you as the person who confirmed permission to test this target. It is kept
+              with the engagement record.
+            </Notice>
+            <Field
+              id="bp-targets-attest"
+              label="Type the target to confirm its scope"
+              hint="app.staging.internal.example.com"
+              defaultValue=""
+            />
+            <div className={styles.candidateRow}>
+              <Button variant="primary" disabled>
+                Attest and continue
+              </Button>
+              <Button variant="secondary">Cancel</Button>
+            </div>
+          </Region>
+
+          <Region
+            label="Gate 2 — ownership verification"
+            note="Which proofs are accepted is decided by the spec that builds this. What is decided
+            here is that the result is one of the three marks the register already renders, so a
+            target&rsquo;s state means the same thing in the detail view and in the list."
+          >
+            <Slots
+              items={[
+                {
+                  name: 'Method',
+                  fills: 'Reserved — which proofs are accepted is decided by a later spec',
+                },
+                {
+                  name: 'Evidence',
+                  fills: 'Reserved — the value the operator publishes, in the mono register',
+                },
+                { name: 'Last checked', fills: 'Reserved — timestamp, in the register above' },
+                { name: 'Result', fills: 'One of the three marks below, and no fourth' },
+              ]}
+            />
+            <div className={styles.matrix}>
+              <Specimen state="proven">
+                <StatusPill tone="verified" label="Ownership proven" />
+              </Specimen>
+              <Specimen state="awaiting">
+                <StatusPill tone="pending" label="Awaiting verification" />
+              </Specimen>
+              <Specimen state="expired">
+                <StatusPill tone="danger" label="Attestation expired" />
+              </Specimen>
+            </div>
+          </Region>
+        </BlueprintScreen>
+      </Blueprint>
+
+      {/* ---------------------------------------------------------------- */}
+
+      <Blueprint
+        id="bp-scans"
+        title="Scan history and detail"
+        lede="One region, two conditions that must never look alike, and a detail view made of
+        labelled positions rather than a plausible run. FR-011 is the most consequential rule in the
+        component contract because getting it wrong tells a practitioner the system checked and
+        found nothing clean, when in fact it never ran."
+      >
+        <BlueprintScreen title="Scans">
+          <Region
+            label="The FR-011 pair"
+            note="Left has no action and no numeral, because there is nothing to do and nothing was
+            counted — a zero there would be a false all-clear. Right offers the creating action, and
+            a zero would be honest on it. They are rendered side by side because &lsquo;visually
+            distinct&rsquo; is only reviewable when both are in one field of view."
+          >
+            <div className={styles.pair}>
+              <div className={styles.pairItem}>
+                <p className={styles.regionLabel}>Unavailable — the capability does not exist</p>
+                <UnavailableCapability label="Scans" />
+              </div>
+              <div className={styles.pairItem}>
+                <p className={styles.regionLabel}>
+                  Empty — the capability exists, this project has not used it
+                </p>
+                <FirstRunEmptyState
+                  title="No scans yet"
+                  message="Scans you run against this project will be listed here, newest first."
+                  action={<Button variant="primary">Start a scan</Button>}
+                />
+              </div>
+            </div>
+          </Region>
+
+          <Region
+            label="Run detail — positions, not a run"
+            note="Every value is reserved on purpose. A detail view populated with a plausible
+            window and a plausible dispatcher is a screenshot of a scan this product has never
+            performed, and design-brief.md §2 makes never implying one a condition of the work."
+          >
+            <Tabs
+              id="bp-run"
+              label="Run detail"
+              value={runTab}
+              onChange={setRunTab}
+              items={[
+                { value: 'scope', label: 'Scope' },
+                { value: 'authorization', label: 'Authorization' },
+                { value: 'log', label: 'Log' },
+              ]}
+            />
+            <TabPanel id="bp-run" value={runTab}>
+              <Slots items={RUN_DETAIL_SLOTS[runTab] ?? []} />
+            </TabPanel>
+          </Region>
+        </BlueprintScreen>
+      </Blueprint>
+
+      {/* ---------------------------------------------------------------- */}
+
+      <Blueprint
+        id="bp-findings"
+        title="Findings"
+        lede="How a finding will be marked, and what the region shows until there is one. The
+        severity scale itself is not chosen here — which levels exist and what they are called
+        belongs to the spec that builds findings. What is fixed here is the rendering rule: a mark
+        is a glyph and a word, and colour is the third thing it carries, never the first."
+      >
+        <BlueprintScreen title="Findings">
+          <Region
+            label="R7 — the rule, demonstrated rather than asserted"
+            note="Right is the same markup with the hue removed, which is what a screenshot pasted
+            into a client ticket, a greyscale print, and a red-green colour deficiency all amount
+            to. Every mark still reads. A severity encoded as a coloured dot would not, and that is
+            the failure this rule exists to prevent. These are the marks, not a severity scale — the
+            later spec inherits these and adds none."
+          >
+            <div className={styles.pair}>
+              <div className={styles.pairItem}>
+                <p className={styles.regionLabel}>In colour</p>
+                <div className={styles.marks}>
+                  {SEVERITY_MARKS.map((mark) => (
+                    <StatusPill key={mark.tone} tone={mark.tone} label={mark.label} />
+                  ))}
+                </div>
+              </div>
+              <div className={styles.pairItem}>
+                <p className={styles.regionLabel}>Hue removed</p>
+                <div className={cx(styles.marks, styles.greyscale)}>
+                  {SEVERITY_MARKS.map((mark) => (
+                    <StatusPill key={mark.tone} tone={mark.tone} label={mark.label} />
+                  ))}
+                </div>
+              </div>
+            </div>
+          </Region>
+
+          <Region
+            label="Register — column order only"
+            note="Headers with no rows, deliberately. A blueprint that filled this table with
+            plausible findings would be indistinguishable from a product that had found them, and
+            the identifiers would be invented twice over — once as findings, once as CVEs."
+          >
+            {/* The caption stays the table's accessible name but is not shown: the region
+                label above already says "column order only", and the two stacked read as a
+                heading that lost its content. */}
+            <Table
+              caption="Findings — column order"
+              columns={FINDING_COLUMNS}
+              rows={[]}
+              rowKey={(row) => row.id}
+            />
+          </Region>
+
+          <Region label="What the region renders today">
+            <UnavailableCapability label="Findings" />
+          </Region>
+
+          <Region
+            label="Finding detail — evidence before verdict"
+            note="The order is the argument. A detail screen that leads with a severity badge
+            invites the reader to accept the verdict and skip the evidence, which is the opposite of
+            what a practitioner hands a client."
+          >
+            <Slots
+              items={[
+                { name: 'What was observed', fills: 'Reserved — first, and given the width' },
+                { name: 'Where', fills: 'Reserved — the asset, carried from the register' },
+                { name: 'When', fills: 'Reserved — timestamp, in the register above' },
+                { name: 'How to reproduce', fills: 'Reserved — the mono register, wrapping visibly' },
+                { name: 'Severity', fills: 'One of the marks above — after the evidence, not before' },
+              ]}
+            />
+          </Region>
+        </BlueprintScreen>
+      </Blueprint>
+
+      {/* ---------------------------------------------------------------- */}
+
+      <Blueprint
+        id="bp-reports"
+        title="Reports"
+        lede="The FR-010 content priority drawn as an order rather than described as one. This is
+        the screen where the category default is most tempting and most costly: a report that opens
+        with a severity donut and a risk score has put two summaries in front of the evidence a
+        client is paying to read."
+      >
+        <BlueprintScreen
+          title="Reports"
+          action={<Button variant="secondary">Export</Button>}
+        >
+          <Region label="Content priority — top of the page downward">
+            <ol className={styles.priority}>
+              {REPORT_PRIORITY.map((item) => (
+                <li className={styles.priorityItem} key={item.title}>
+                  <div className={styles.priorityBody}>
+                    <p className={styles.priorityTitle}>{item.title}</p>
+                    <p className={styles.note}>{item.why}</p>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </Region>
+
+          <Region
+            label="What this blueprint refuses"
+            note="Stated here rather than left as an absence, because the next person to design this
+            screen will be asked for a chart by someone, and an anti-goal that was only ever implied
+            is one nobody can point at."
+          >
+            <Notice tone="info" title="No chart, no score, no stat-card row">
+              A chart summarises what the reader should be reading directly, and a score invites
+              them to stop there. Both displace evidence, which FR-010 forbids on exactly the screen
+              where displacing it matters most.
+            </Notice>
+          </Region>
+
+          <Region
+            label="Evidence region — what it renders until findings exist"
+            note="The same unavailable panel the dashboard uses. A report page that rendered an
+            empty findings list instead would be claiming a clean result."
+          >
+            <UnavailableCapability label="Reports" />
+          </Region>
+        </BlueprintScreen>
+      </Blueprint>
     </main>
   );
 }

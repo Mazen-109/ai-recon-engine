@@ -51,6 +51,24 @@ describe('the styleguide', () => {
     }
   });
 
+  it('labels every FR-009 blueprint as design-only in its accessible name', () => {
+    // The badge is the load-bearing part of these four sections. Each describes a screen that
+    // does not exist, on a product that has run zero scans — a targets or findings drawing
+    // that lost its label reads as a capability the product has, which is the specific claim
+    // `design/design-brief.md` §2 forbids the interface from making.
+    //
+    // The *accessible name* is asserted rather than the badge element, because that is the
+    // form of the label that reaches a screen-reader user. A visual-only badge would leave
+    // them being read a screen with no indication it is imaginary.
+    render(<Styleguide />);
+
+    for (const title of ['Targets', 'Scan history and detail', 'Findings', 'Reports']) {
+      expect(
+        screen.getByRole('region', { name: `Design-only · not built ${title}` }),
+      ).toBeInTheDocument();
+    }
+  });
+
   it('renders each accent candidate as a real primary action, not a swatch', () => {
     // The R11 decision was made from components on the real grounds at the real scales. The
     // rejected candidates stay rendered so the choice keeps its alternatives; if these ever

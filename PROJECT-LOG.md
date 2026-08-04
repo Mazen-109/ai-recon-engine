@@ -2332,6 +2332,96 @@ were verified through the styleguide, a token-built harness, and the maths. T049
 
 ---
 
+## Spec 002 T041–T044 — four blueprints for screens that do not exist
+
+2026-08-04. FR-009 asks for design-only blueprints of targets, scan history, findings and reports
+so later phases inherit a system instead of inventing one under deadline. The whole difficulty is
+in the second half of that sentence: this product has **run zero scans**, and a blueprint is a
+picture of a screen that would only exist if it had. A drawing of a findings table is one crop away
+from being a claim that findings were found.
+
+So the design problem was not *what do these screens look like* — the primitives already answer
+that — but **how does a drawing keep saying it is a drawing** once it leaves the page it was drawn
+on.
+
+### The label is in the accessible name, not on top of it
+
+Each blueprint is a `<section>` labelled by **two** ids: the badge and the heading, in that order.
+Its accessible name is therefore "Design-only · not built — Targets", and a screen-reader user
+learns the screen is imaginary at the moment they enter it rather than never.
+
+The badge is text in a bordered box, not a coloured chip, for the reason the status pills are:
+a chip is the first thing lost to a greyscale print or a red-green deficiency, and this is the one
+label on the page that must survive both. The separation from the real sections is carried by the
+sunken ground and one heavy leading rule — deliberately **not** the accent, which has three jobs
+and would have four.
+
+That property is now the one test Phase 5 has. The task list asks for none — "verification is the
+quickstart design review" — and this is the fourth time in Spec 002 that a test file arrived
+unasked. The justification is the same each time: a badge that silently disappears leaves four
+sections that look like product screenshots, and nothing else in the pipeline would notice.
+
+### `Slots` names positions, never plausible values
+
+The run-detail view is the sharpest case. A detail screen wants a window, a dispatcher, a duration
+— and every one of those, written plausibly, is a screenshot of a scan this product has never
+performed. `design-brief.md` §2 makes never implying one a condition of the work.
+
+So `Slots` renders a label and a **description of what will go there**: "Reserved — start and end,
+in the timestamp register". The word is deliberate. An em-dash or a skeleton bar would read as a
+value that failed to load, which is a different and worse lie than an empty position honestly
+named — and `UnavailableCapability` already refuses the placeholder dash for exactly this reason.
+
+The findings register follows the same rule harder: it renders its column headers with **no rows
+at all**. Filling it would have invented identifiers twice over, once as findings and once as CVEs.
+
+### T043 asked for two things that look contradictory
+
+"Severity as glyph + text label with colour as reinforcement only" **and** "no invented
+severities". Showing the rule seems to require showing severities.
+
+It does not, once the two are separated. The severity *taxonomy* — which levels exist, what they
+are called — is a product decision belonging to the spec that builds findings. The *rendering rule*
+is this spec's, and it can be demonstrated against the marks that already exist. So the section
+shows the four existing tones and says in as many words that these are the marks and not a
+severity scale, and that the later spec inherits them and adds none.
+
+That turned out better than a fabricated scale would have been, because it let the section prove
+the rule instead of asserting it: the same markup is rendered twice, once normally and once under
+`grayscale(1)`. R7 has been a sentence in the component contract since it was written. It is now
+something a reviewer can check in one glance — every mark still reads, because the glyph and the
+word were never doing decorative work.
+
+### What the browser caught that the stylesheet could not
+
+T052 recorded that a design pass reviewed only from CSS is degraded. Applied here, the rendered
+page produced three corrections no reading of the source would have surfaced:
+
+- The severity pills **stretched into full-width bars**. A flex column stretches its children, and
+  a pill at container width stops looking like a mark and starts looking like a row — undoing the
+  exact distinction the section exists to demonstrate.
+- The slot ledger ran the **full 78rem**, leaving each label about a screen away from its value.
+  It shares a ruleset with the accent measurements, which were sized for a 20rem card; the shared
+  ruleset was right and the width was not, so the cap is a second class rather than a fork.
+- A note claimed the empty state "has a count". It does not render one — the contract says a zero
+  *would be* honest there. Copy that describes the rule as though it described the instance.
+
+One false alarm is worth recording too, because it cost a detour: a screenshot appeared to show
+content overflowing the viewport horizontally. Measuring rather than believing it —
+`scrollWidth === clientWidth`, no element past the right edge — showed the frame was a stale
+capture taken after a CDP timeout. The screenshot was the unreliable instrument, not the layout.
+
+### Numbers
+
+**476 tests** (475 → 476, the blueprint-label assertion), coverage **95.53%** — unchanged, since
+`pages/styleguide/**` is excluded by contract. `check-direction` clean over 19 stylesheets, lint
+and typecheck clean. Reviewed on screen in both appearances.
+
+Zero new dependencies, and no existing path, guard, component or stylesheet outside the styleguide
+was touched.
+
+---
+
 ## Open items
 
 Carried deliberately. One of them — the npm advisories — now holds CI red, so it blocks the

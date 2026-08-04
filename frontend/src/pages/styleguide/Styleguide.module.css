@@ -214,6 +214,10 @@
   gap: var(--space-3);
 }
 
+/* Shared by the accent measurements and the blueprint slot lists below: both are the same
+ * object — a label on the left, a value or a reserved position on the right, one hairline
+ * per row. Two rulesets that had to stay identical is how the last execution acquired a
+ * second spacing scale. */
 .measures {
   display: flex;
   flex-direction: column;
@@ -338,4 +342,189 @@
   font-size: var(--size-sm);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------
+ * The FR-009 blueprints (T041–T044).
+ *
+ * These four sections describe screens that **do not exist**, and the single most
+ * important thing this stylesheet does for them is make that impossible to miss in a
+ * screenshot. A blueprint cropped out of this page and pasted into a client thread must
+ * still say, on its own, that nothing here was measured.
+ *
+ * The separation is carried by the sunken ground and one heavy leading rule — not by the
+ * accent. The accent already has its three jobs (primary action, active state, tenant
+ * marker) and a fourth would dilute all three.
+ * ------------------------------------------------------------------ */
+
+.blueprint {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+
+  padding: var(--space-6);
+  border-inline-start: var(--rule-heavy) solid var(--border-strong);
+  background-color: var(--surface-sunken);
+}
+
+.blueprintHead {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+/* Text, not a coloured chip. A chip is the first thing lost to a greyscale print or a
+ * red-green deficiency, and this is the one label on the page that must survive both. */
+.designOnly {
+  align-self: flex-start;
+  padding: var(--space-1) var(--space-3);
+  border: var(--rule-medium) solid var(--border-strong);
+
+  color: var(--text-primary);
+  font-size: var(--size-xs);
+  font-weight: var(--weight-label);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+
+/* The blueprint's own frame, so a reader can tell where the imagined screen starts and the
+ * commentary around it stops. */
+.screen {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+
+  padding: var(--density-pad-y) var(--density-pad-x);
+  background-color: var(--surface-base);
+}
+
+.screenHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-4);
+
+  padding-block-end: var(--space-3);
+  border-block-end: var(--rule-medium) solid var(--border-default);
+}
+
+.screenTitle {
+  font-size: var(--size-2xl);
+  font-weight: var(--weight-medium);
+  letter-spacing: var(--tracking-display);
+  line-height: var(--leading-tight);
+}
+
+.region {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+/* A `<p>`, not a heading — matching `.specimenLabel`. These label regions of a drawing,
+ * and threading them into the document outline would put the styleguide's furniture in a
+ * screen reader's heading list alongside the real ones. */
+.regionLabel {
+  color: var(--text-secondary);
+  font-size: var(--size-xs);
+  font-weight: var(--weight-label);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+
+/* The FR-011 pair, side by side, because the rule is that they must look *different* and
+ * that is only reviewable when both are in one field of view. */
+.pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+  gap: var(--space-5);
+}
+
+.pairItem {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+/* Capped, unlike the accent measurements it shares a ruleset with. `.measures` was sized
+ * for a 20rem candidate card; at the blueprint's full width the label and its value end up
+ * most of a screen apart, which is the distance at which a reader starts pairing a label
+ * with the wrong line. */
+.slots {
+  max-width: 72ch;
+}
+
+/* Pills, not bars. A flex column stretches its children by default, and a status pill
+ * stretched to the container width stops looking like a mark and starts looking like a
+ * row — which is the one thing this section exists to demonstrate it is not. */
+.marks {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+/* A slot with no value yet. The word is deliberate: a dash or a skeleton bar in a
+ * blueprint reads as a value that failed to load, which is a different and worse lie than
+ * an empty position honestly named. */
+.reserved {
+  color: var(--text-muted);
+  font-size: var(--size-sm);
+  font-style: italic;
+}
+
+/* What a screenshot pasted into a client ticket amounts to. Renders the same pills with
+ * the hue removed so the claim "colour is reinforcement only" can be checked rather than
+ * taken on trust. */
+.greyscale {
+  filter: grayscale(1);
+}
+
+.priority {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: priority;
+}
+
+.priorityItem {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-4);
+  min-width: 0;
+
+  padding-block: var(--space-3);
+  border-block-end: var(--rule-hairline) solid var(--border-subtle);
+}
+
+.priorityItem::before {
+  counter-increment: priority;
+  content: counter(priority);
+
+  flex: none;
+  min-inline-size: var(--space-6);
+
+  color: var(--text-technical);
+  font-family: var(--font-mono);
+  font-variation-settings: var(--font-axis-mono);
+  font-size: var(--size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.priorityBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.priorityTitle {
+  font-size: var(--size-md);
+  font-weight: var(--weight-medium);
 }
