@@ -9,7 +9,7 @@ records *what happened and what we learned* — especially decisions that were r
 assumptions that turned out wrong, and bugs that only surfaced under real infrastructure.
 Those are the things a task list cannot carry and the next person most needs.
 
-**Last updated**: 2026-08-04 · **Spec**: 002 UI Design Foundation (Phase 3 complete — T022–T035 done; Phase 4 next)
+**Last updated**: 2026-08-04 · **Spec**: 002 UI Design Foundation (Phase 4 complete — T036–T040 done, both P1 stories delivered; Phase 5 next)
 
 ---
 
@@ -55,8 +55,8 @@ developer machine. The distinction was not available before 2026-07-31; see
 | Check | Result | Verified by |
 |---|---|---|
 | Backend tests | **603 collected, 0 failed** (was 567) | local ⚠️ |
-| Frontend tests | **405 passed** in 19 files — Spec 001's 194 with a single selector adapted at T035, plus Spec 002's 139-assertion contrast gate, 57 on the component primitives, and 15 on the two frames | local ⚠️ |
-| Frontend coverage on `src/` | **95.50%** (floor 80%) — above the 94.47% T003 baseline the T048 gate is measured against | local ⚠️ |
+| Frontend tests | **467 passed** in 20 files — Spec 001's 194 with a single selector adapted at T035, plus Spec 002's 139-assertion contrast gate, 57 on the component primitives, 15 on the two frames, and Phase 4's 62 across `preferences.test.ts` and the extended a11y matrix | local ⚠️ |
+| Frontend coverage on `src/` | **95.49%** lines (floor 80%) — above the 94.47% T003 baseline the T048 gate is measured against. Measured from an **unpiped** `npm run test:coverage`; see the Phase 4 entry for why that matters | local ⚠️ |
 | `ruff check` / `ruff format --check` | clean — 131 files | local ⚠️ |
 | `mypy --strict` | clean (56 source files) | local ⚠️ |
 | `eslint` / `tsc` | clean (0 errors, 8 pre-existing warnings) | local ⚠️ |
@@ -1905,6 +1905,144 @@ it afterwards.
 
 ---
 
+## Spec 002 — Phase 4 closed: appearance and density (T036–T040)
+
+2026-08-04. `preferences.ts` is the only new logic in Spec 002 and the only state this
+product persists on the device: two preferences, each stored under its own key, validated on
+read, applied as its own attribute on `<html>`. Everything downstream is the cascade.
+Frontend **405 → 467 tests** across 19 → 20 files; `check-direction` clean over 19
+stylesheets. Both P1 stories are now delivered.
+
+T036 was written first and watched fail, as the task required. Nothing else in this feature
+had non-trivial logic to gate that way.
+
+### The pre-paint script duplicates the module it is tested against, on purpose
+
+`index.html` re-implements the keys, the value lists and the defaults inline. Nothing from
+the module system exists that early — no import, no bundle, no type checking — and the
+alternative is a white flash for anyone who chose dark and a reflow under the cursor for
+anyone who chose compact, on a tool opened forty times a day.
+
+What makes the duplication safe rather than merely necessary is that `main.tsx` calls
+`applyPreferences()` the moment the module loads, before `createRoot`. The inline copy
+governs exactly one frame; the tested implementation is the authority from then on, so a
+drift between the two costs a frame rather than a wrong interface.
+
+**One thing this hands forward:** the inline script needs a hash or a nonce in `script-src`
+the day a Content-Security-Policy lands, or it is silently dropped and the flash returns —
+silently, because nothing else would fail. That note is in the HTML beside the script rather
+than only here.
+
+### A comment that had been a warning for two entries is now a guarantee
+
+`global.css` had claimed a focus style was asserted per pattern, which was false; the
+correction left an honest warning in its place saying the property rested on review. T040
+closed it. `a11y.test.tsx` now parses every authored stylesheet under `src/` and asserts
+three things: every `:focus-visible` selector draws its ring with `var(--border-focus)`; no
+rule suppresses an outline without drawing a replacement; and `--border-focus` is declared
+in all three palette blocks, so the ring cannot resolve to nothing in whichever one the
+reader lands in.
+
+Asserted over the **authored CSS rather than through the DOM**, because jsdom resolves no
+styles and `getComputedStyle` on a focused button has nothing to report. That constraint
+produced the stronger test: it covers every rule in the codebase instead of the handful a
+test remembered to focus.
+
+### The matrix does not test colours, and saying so is the point
+
+Four presentations — light and dark × comfortable and compact — now run axe, the keyboard
+walk and the accessible-name sweep. It would be easy to read that as verifying both
+palettes. It does not: jsdom applies no stylesheet, CSS modules resolve to empty objects,
+and re-running axe over identical DOM four times returns four identical results.
+
+The assertion carrying the signal is **presentation invariance** — the markup must be
+byte-identical across all four. That is the direct enforcement of R10: the way "no component
+branches on density in JavaScript" gets broken is a well-meaning
+`density === 'compact' ? <TightRow/> : <Row/>`, which passes every test that only ever
+renders the default and changes the markup here. The colours stay in `contrast.test.ts`,
+which measures both palettes arithmetically. Recorded because a matrix that looks like it
+tests appearance, and does not, is worse than no matrix — it is something to be trusted.
+
+The same instinct put a `expect(ALL_RULES.length).toBeGreaterThan(100)` in front of the
+stylesheet walk. A walk that found nothing would report every rule clean over zero rules,
+which is the vacuously-green shape this file has recorded before.
+
+### A test that was wrong before it was right
+
+The focus-ring check first grouped declarations **per rule** and reported `Readout` as
+missing a ring. It is not: `Readout` legitimately splits its focused state across two rules,
+expanding a clipped value in one and drawing the ring in the next. Grouping by *selector*
+fixed it. The property being asserted is "this selector gets a ring somewhere", not "in this
+block" — and the first version would have forced a real component to be restructured to
+satisfy a test's idea of where a declaration belongs.
+
+### The task allowed a slider; it is radios
+
+T039's text permits `<input type="range">` **or** a radio group, and the binding rule is
+*never an unlabelled drag target*. Radios clear that by not being a drag target at all.
+With two stops a slider is also simply a worse control — harder to hit, ambiguous about
+which end is which, and unreadable to a screen reader without an `aria-valuetext` that
+restates what two radio labels say for free. A `<fieldset>` of radios says "exactly one of
+these" in the platform's own vocabulary and arrives with arrow-key navigation working.
+
+Two consequences worth keeping:
+
+- **The panel does not ride the density axis.** Every other control in the system sizes
+  itself from `--density-*`. This one is the control that *changes* those properties, and a
+  panel that resized itself the instant it was operated would move the stop out from under
+  the pointer that just clicked it and shift the element holding focus. Fixed micro-scale
+  instead, so the axis stays still while the workspace behind it recomposes.
+- **Changing either axis must not move focus**, and that is now asserted by arrow key rather
+  than by click — a pointer user can look at the screen and click again, a keyboard user has
+  lost their place. The failure it guards is the obvious implementation: keying a wrapper on
+  the appearance so React discards and recreates it.
+
+### `watchAppearance` is not what makes system mode work
+
+Easy to assume and wrong. `data-appearance="system"` matches neither attribute block, so
+`tokens.css` falls through to its `prefers-color-scheme` query and re-resolves on its own
+with no JavaScript involved. The subscription exists for one reason: so the **control** can
+say which appearance "System" is currently resolving to. Without it, a user who picked
+System and then changed their OS reads a stale word on the one control whose entire purpose
+is following something else.
+
+Recorded because it is the shape of code that gets deleted as dead, or expanded as though it
+were load-bearing. It is neither — it labels a caption, and only `system` subscribes, because
+only `system` can change without the user acting.
+
+### A test that only failed in the gate CI actually runs
+
+Phase 4 did not touch the projects screen, and it broke a projects test anyway.
+`projects.test.tsx > renaming > disables save for an over-long name` timed out at 5,000 ms
+under `npm run test:coverage` while passing under a bare `vitest run`. The mechanism:
+`user.type(field, 'a'.repeat(65))` is sixty-five sequential keystrokes, each a full render,
+and v8 instrumentation makes every render slower. Phase 4 took the suite from 405 tests to
+467; the extra load tipped a case that had been sitting on the edge.
+
+**There were three of these, and only one tripped.** The two boundary cases on the create
+form — 65 characters rejected, 64 accepted — are the same sixty-five-render shape and were
+equally exposed. All three now paste.
+
+Three things worth keeping:
+
+- **The fix is pasting, not a longer timeout.** Raising the budget keeps the race and hides
+  it behind a number that has to be raised again. Pasting is still a real user action
+  through the same `change` handler, and what all three assert is a property of the
+  resulting *value* — never of the act of typing. The one case that genuinely depends on
+  per-character behaviour, the live `4 / 64` counter, keeps its `user.type`.
+- **Each now asserts the field holds what was pasted.** Two of the three assert a *disabled*
+  button, and an empty field produces that too — so a paste that silently did nothing would
+  have passed. Making a test faster is exactly when it can quietly become vacuous, which is
+  the same failure the `expect(ALL_RULES.length).toBeGreaterThan(100)` guard above exists
+  for.
+- **It took two runs to see, because the first was piped.** `npm run test:coverage | tail`
+  returns `tail`'s exit status and prints the coverage table after the failure summary, so a
+  red run reads as a green one. CI invokes the script directly and would have caught it —
+  this is a local-invocation hazard, and the same family as the green `pytest` that was once
+  mistaken for a green pipeline. **Do not pipe the gates when what you want is the verdict.**
+
+---
+
 ## Open items
 
 Carried deliberately. One of them — the npm advisories — now holds CI red, so it blocks the
@@ -1920,7 +2058,7 @@ Phase 8 release gate rather than merely waiting in line.
 | **`Retry-After ≈ 900` in T064/T143 task text** | The implementation asserts `880–900`; the task text still says "≈". |
 | **T016 describes grants that migration 0001 cannot make** | The role is created in `0001`, granted in `0003`, and given row visibility in `0004`. Cosmetic, but it is a task marked complete against a description its migration never satisfied. |
 | **MFA has no owning specification** | FR-035 keeps the door open and `auth_factors` ships, but the work is unscheduled across all twelve phases. Schedule before real customer data. |
-| **Quickstart Scenarios 3 and 4 not yet run by hand** | US2 passes 399 automated tests; the manual walkthrough is a Phase 8 gate (T138). |
+| **Quickstart Scenarios 3 and 4 not yet run by hand** — *Spec 001's* | US2 passes 399 automated tests; the manual walkthrough is a Phase 8 gate (T138). Qualified 2026-08-04 because Spec 002's quickstart now also has a scenario 3 and 4 — appearance and density — left to its own T049. Two different pairs, same numbers. |
 
 **Closed since the last entry**: SC-001 and SC-002 are **measured** (T169) — they had been carried
 here across three entries as prose, and a note is a thing nobody is assigned to do. The quickstart

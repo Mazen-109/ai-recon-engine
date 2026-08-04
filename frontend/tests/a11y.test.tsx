@@ -41,12 +41,16 @@
  */
 
 import axe from 'axe-core';
-import { render, screen, waitFor } from '@testing-library/react';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ConfirmDelete } from '../src/components/ConfirmDelete';
+import { InstrumentPanel } from '../src/components/InstrumentPanel';
 import { DashboardPage } from '../src/pages/Dashboard';
 import { ConfirmEmailPage } from '../src/pages/auth/ConfirmEmail';
 import { RegisterPage } from '../src/pages/auth/Register';
@@ -186,7 +190,44 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  document.documentElement.removeAttribute('data-appearance');
+  document.documentElement.removeAttribute('data-density');
 });
+
+/* ------------------------------------------------------------------ *
+ * T040 — the four presentations.
+ *
+ * FR-017 and FR-018 put every screen into two appearances and two densities, so "this
+ * screen is accessible" is a claim about four renderings rather than one.
+ *
+ * **What this matrix can and cannot catch, stated plainly.** jsdom applies no stylesheet —
+ * CSS modules resolve to empty objects here — so setting these attributes changes no
+ * computed style, and re-running axe over the same DOM four times would be four identical
+ * results. That is not what these assertions are for.
+ *
+ * They are for the DOM *differing* when it must not. R10 forbids a component branching on
+ * density in JavaScript, and the way that rule gets broken is a well-meaning
+ * `density === 'compact' ? <TightRow/> : <Row/>` — which would produce different markup,
+ * different labels, or a different tab order in one presentation and pass every test that
+ * only ever renders the default. The presentation-invariance test below is the direct form
+ * of that check; running axe and the keyboard walk in each presentation is the belt to its
+ * braces, and costs a few seconds.
+ *
+ * The colours themselves stay in `contrast.test.ts`, which measures both palettes
+ * arithmetically. This file still cannot see a colour.
+ * ------------------------------------------------------------------ */
+
+const PRESENTATIONS = [
+  { appearance: 'light', density: 'comfortable' },
+  { appearance: 'light', density: 'compact' },
+  { appearance: 'dark', density: 'comfortable' },
+  { appearance: 'dark', density: 'compact' },
+] as const;
+
+function present(appearance: string, density: string): void {
+  document.documentElement.setAttribute('data-appearance', appearance);
+  document.documentElement.setAttribute('data-density', density);
+}
 
 /**
  * WCAG 2.1 A and AA, minus the rule jsdom cannot evaluate. See the header note —
@@ -279,6 +320,26 @@ describe('axe-core — WCAG 2.1 AA', () => {
     expect(describeViolations(results)).toBe('');
   }, 20_000);
 
+  it.each(PRESENTATIONS)(
+    'every surface is clean in $appearance / $density',
+    async ({ appearance, density }) => {
+      present(appearance, density);
+
+      for (const { name, mount, settle } of SURFACES) {
+        const { container } = mount();
+        await settle();
+
+        const results = await scan(container);
+        // The surface name is folded into the message rather than into the test name: one
+        // test per presentation keeps the matrix at four runs instead of thirty-six, and a
+        // failure still says which screen and which presentation.
+        expect(`${name}: ${describeViolations(results)}`).toBe(`${name}: `);
+        cleanup();
+      }
+    },
+    60_000,
+  );
+
   it('the delete confirmation dialog has no violations', async () => {
     // Scanned separately because it is the only surface with `role="dialog"`, and
     // an incorrectly wired `aria-modal` / `aria-labelledby` pair is invisible
@@ -289,18 +350,49 @@ describe('axe-core — WCAG 2.1 AA', () => {
     const results = await scan(container);
     expect(describeViolations(results)).toBe('');
   }, 20_000);
+
+  it('the instrument panel has no violations', async () => {
+    // New at T039, and the only interactive control that lives in the shell rather than on
+    // a page — so no surface above renders it. A fieldset whose legend went missing, or a
+    // radio that lost its label, would be invisible to every other test here.
+    const { container } = render(<InstrumentPanel />);
+    const results = await scan(container);
+    expect(describeViolations(results)).toBe('');
+  }, 20_000);
 });
 
-describe('form controls carry accessible names', () => {
-  it.each(SURFACES)('$name labels every input, select and textarea', async ({ mount, settle }) => {
-    const { container } = mount();
-    await settle();
+describe('the presentation does not change the markup (R10)', () => {
+  it.each(SURFACES)('$name renders identically in all four presentations', async ({ mount, settle }) => {
+    // The direct form of R10: appearance and density are resolved by the cascade, so a
+    // component may not branch on either in JavaScript. The way that rule breaks is a
+    // `density === 'compact' ? <TightRow/> : <Row/>` that passes every test rendering only
+    // the default — and it would change the markup here.
+    //
+    // Compared as HTML rather than by a re-scan, because this is the assertion that
+    // actually carries signal in jsdom: identical markup in all four presentations is the
+    // property, and it is one a stylesheet cannot fake.
+    const rendered: string[] = [];
 
-    const controls = [
-      ...container.querySelectorAll<HTMLElement>('input, select, textarea'),
-    ].filter((el) => el.getAttribute('type') !== 'hidden');
+    for (const { appearance, density } of PRESENTATIONS) {
+      present(appearance, density);
+      const { container } = mount();
+      await settle();
+      rendered.push(container.innerHTML);
+      cleanup();
+    }
 
-    const unnamed = controls.filter((el) => {
+    const [first, ...rest] = rendered;
+    for (const html of rest) expect(html).toBe(first);
+  }, 30_000);
+});
+
+function unnamedControls(container: HTMLElement): string[] {
+  const controls = [
+    ...container.querySelectorAll<HTMLElement>('input, select, textarea'),
+  ].filter((el) => el.getAttribute('type') !== 'hidden');
+
+  return controls
+    .filter((el) => {
       const id = el.getAttribute('id');
       const labelled =
         (id !== null && container.querySelector(`label[for="${id}"]`) !== null) ||
@@ -308,13 +400,96 @@ describe('form controls carry accessible names', () => {
         el.getAttribute('aria-labelledby') !== null ||
         el.closest('label') !== null;
       return !labelled;
-    });
+    })
+    .map((el) => el.outerHTML);
+}
 
-    expect(unnamed.map((el) => el.outerHTML)).toEqual([]);
+describe('form controls carry accessible names', () => {
+  it.each(SURFACES)('$name labels every input, select and textarea', async ({ mount, settle }) => {
+    const { container } = mount();
+    await settle();
+
+    expect(unnamedControls(container)).toEqual([]);
+  });
+
+  it.each(PRESENTATIONS)(
+    'every surface still labels its controls in $appearance / $density',
+    async ({ appearance, density }) => {
+      present(appearance, density);
+
+      for (const { name, mount, settle } of SURFACES) {
+        const { container } = mount();
+        await settle();
+
+        expect({ surface: name, unnamed: unnamedControls(container) }).toEqual({
+          surface: name,
+          unnamed: [],
+        });
+        cleanup();
+      }
+    },
+    30_000,
+  );
+
+  it('the instrument panel labels both of its axes and every stop', () => {
+    // A `<legend>` names the group; the `<label>` around each radio names the stop. Neither
+    // is decoration — without them the panel is five unlabelled radios in a masthead.
+    render(<InstrumentPanel />);
+
+    expect(screen.getByRole('group', { name: /appearance/i })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: /density/i })).toBeInTheDocument();
+    for (const name of [/^light$/i, /^dark$/i, /^system$/i, /^comfortable$/i, /^compact$/i]) {
+      expect(screen.getByRole('radio', { name })).toBeInTheDocument();
+    }
   });
 });
 
 describe('keyboard navigation', () => {
+  it.each(PRESENTATIONS)(
+    'reaches every sign-in control with Tab alone in $appearance / $density',
+    async ({ appearance, density }) => {
+      // Tab order is the property most likely to be lost by a density implementation that
+      // reorders or re-wraps markup instead of re-pointing custom properties.
+      present(appearance, density);
+      const user = userEvent.setup();
+      at('/sign-in', <SignInPage />);
+
+      const email = screen.getByLabelText(/email address/i);
+      const password = screen.getByLabelText(/password/i);
+      const submit = screen.getByRole('button', { name: /sign in/i });
+
+      await user.tab();
+      expect(email).toHaveFocus();
+      await user.tab();
+      expect(password).toHaveFocus();
+      await user.tab();
+      expect(submit).toHaveFocus();
+    },
+  );
+
+  it.each([
+    ['appearance', /^light$/i, /^dark$/i],
+    ['density', /^comfortable$/i, /^compact$/i],
+  ] as const)('changing %s does not move focus off the control', async (_axis, from, to) => {
+    // T039's binding constraint. The obvious implementation — re-mounting the tree, or
+    // keying a wrapper on the appearance so React discards and recreates it — drops focus
+    // to `<body>` mid-interaction, which on a keyboard is losing your place in the page.
+    //
+    // Driven by the arrow key rather than by a click, because that is the interaction the
+    // failure actually breaks: a pointer user can look at the screen and click again.
+    const user = userEvent.setup();
+    render(<InstrumentPanel />);
+
+    const start = screen.getByRole('radio', { name: from });
+    start.focus();
+    await user.keyboard('{ArrowRight}');
+
+    const moved = screen.getByRole('radio', { name: to });
+    expect(moved).toBeChecked();
+    expect(moved).toHaveFocus();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
   it('reaches every sign-in control with Tab alone, in visual order', async () => {
     const user = userEvent.setup();
     at('/sign-in', <SignInPage />);
@@ -415,6 +590,135 @@ describe('keyboard navigation', () => {
     await user.click(screen.getByRole('button', { name: /sign in/i }));
 
     expect(await screen.findByRole('alert')).toBeInTheDocument();
+  });
+});
+
+/* ------------------------------------------------------------------ *
+ * T040 — the focus ring, in both appearances.
+ *
+ * `global.css` carried a comment naming this task as the one that makes its claim true, so
+ * this is where the claim is either kept or dropped.
+ *
+ * Asserted over the **authored stylesheets** rather than through the DOM, for the reason
+ * this file's header gives: jsdom resolves no styles, so `getComputedStyle` on a focused
+ * button returns nothing to check. Reading the CSS is the only way to make a statement
+ * about a focus ring in this environment, and it is a stronger one than a spot check —
+ * it covers every rule in the codebase rather than the handful a test remembered to focus.
+ *
+ * Three properties, each closing a different way the ring gets lost:
+ *
+ * 1. Every `:focus-visible` rule draws with `var(--border-focus)`. A hard-coded colour
+ *    would be right in one appearance and wrong in the other, and `check-direction`'s
+ *    literal-colour rule already forbids the spelling — this covers the token being
+ *    swapped for a *different* token, which that check would allow.
+ * 2. Nothing suppresses an outline without replacing it. `outline: none` is how a focus
+ *    ring disappears for keyboard users while every visual review still passes.
+ * 3. `--border-focus` is defined in both palettes, so neither appearance can resolve the
+ *    ring to nothing. Its *contrast* against each surface is measured in
+ *    `contrast.test.ts`; this asserts it exists to be measured.
+ * ------------------------------------------------------------------ */
+
+const SRC = resolve(dirname(fileURLToPath(import.meta.url)), '../src');
+
+function stylesheetsUnder(directory: string): string[] {
+  const found: string[] = [];
+  for (const entry of readdirSync(directory)) {
+    const full = join(directory, entry);
+    if (statSync(full).isDirectory()) found.push(...stylesheetsUnder(full));
+    else if (entry.endsWith('.css')) found.push(full);
+  }
+  return found;
+}
+
+/** Comments blanked, not removed, so a prose mention of `outline: none` is not a finding. */
+function withoutComments(css: string): string {
+  return css.replace(/\/\*[\s\S]*?\*\//g, (block) => block.replace(/[^\n]/g, ' '));
+}
+
+interface Rule {
+  file: string;
+  selector: string;
+  body: string;
+}
+
+function rulesIn(file: string): Rule[] {
+  const css = withoutComments(readFileSync(file, 'utf8'));
+  const rules: Rule[] = [];
+  // Flat declaration blocks only, which is every rule in this codebase — there is no
+  // nesting and the two `@media` blocks contain ordinary rules this still matches.
+  const pattern = /([^{}]+)\{([^{}]*)\}/g;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(css)) !== null) {
+    // Both groups are non-optional in the pattern, so a match always has both. Spelled out
+    // rather than asserted with `!`, which the lint config forbids.
+    const [, selector = '', body = ''] = match;
+    rules.push({
+      file: relative(SRC, file).split('\\').join('/'),
+      selector: selector.trim(),
+      body,
+    });
+  }
+  return rules;
+}
+
+describe('the focus ring survives both appearances', () => {
+  const ALL_RULES = stylesheetsUnder(SRC).sort().flatMap(rulesIn);
+
+  it('scans a stylesheet set that is not empty', () => {
+    // A walk that found nothing would report every rule below as clean over zero rules —
+    // the vacuously-green failure this codebase has shipped twice.
+    expect(ALL_RULES.length).toBeGreaterThan(100);
+  });
+
+  it('draws every focus-visible ring with --border-focus', () => {
+    // Grouped by *selector*, not by rule. A component may legitimately split its focused
+    // state across two rules — `Readout` expands its clipped value in one and draws the
+    // ring in the next — and asserting per rule reported that as a missing ring. The
+    // property is "this selector gets a ring somewhere", not "in this block".
+    const bodiesBySelector = new Map<string, { file: string; body: string }>();
+
+    for (const rule of ALL_RULES) {
+      for (const part of rule.selector.split(',')) {
+        const selector = part.trim();
+        if (!selector.includes(':focus-visible')) continue;
+
+        const key = `${rule.file}: ${selector}`;
+        const seen = bodiesBySelector.get(key);
+        bodiesBySelector.set(key, {
+          file: rule.file,
+          body: (seen?.body ?? '') + rule.body,
+        });
+      }
+    }
+
+    // Every focusable primitive owns a ring, per `contracts/component-states.md`, plus the
+    // global fallback. Fewer than that means a component stopped declaring one.
+    expect(bodiesBySelector.size).toBeGreaterThanOrEqual(8);
+
+    const untokened = [...bodiesBySelector.entries()]
+      .filter(([, { body }]) => !body.includes('var(--border-focus)'))
+      .map(([key]) => key);
+
+    expect(untokened).toEqual([]);
+  });
+
+  it('never removes an outline without drawing a replacement', () => {
+    const suppressed = ALL_RULES.filter(
+      (rule) =>
+        /outline\s*:\s*(none|0)\b/.test(rule.body) && !rule.body.includes('var(--border-focus)'),
+    ).map((rule) => `${rule.file}: ${rule.selector}`);
+
+    expect(suppressed).toEqual([]);
+  });
+
+  it('defines --border-focus in both palettes', () => {
+    const tokens = withoutComments(readFileSync(join(SRC, 'styles/tokens.css'), 'utf8'));
+
+    // The light block, the explicit dark block, and the `prefers-color-scheme` block a
+    // `system` choice falls through to. All three must carry the token, or a focus ring
+    // resolves to nothing for whoever lands in the one that does not.
+    const declarations = tokens.match(/--border-focus\s*:/g) ?? [];
+    expect(declarations.length).toBeGreaterThanOrEqual(3);
   });
 });
 

@@ -47,6 +47,7 @@ import type { JSX, ReactNode } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 
 import { Button } from './Button';
+import { InstrumentPanel } from './InstrumentPanel';
 import { Notice } from './Notice';
 import { Readout } from './Readout';
 import type { ReadoutItem } from './Readout';
@@ -156,8 +157,12 @@ export function WorkspaceShell({ children }: { children: ReactNode }): JSX.Eleme
           ))}
         </nav>
 
-        {/* T039 mounts the InstrumentPanel (appearance + density) in this cluster. */}
+        {/* The instrument panel sits before sign-out, so the destructive-adjacent control
+            stays last in the cluster and last in the tab order through it. FR-007 wants
+            appearance and density reachable from every signed-in screen, and the shell is
+            the one component every signed-in screen already has. */}
         <div className={styles.account}>
+          <InstrumentPanel />
           <Button onClick={onSignOut} loading={signingOut}>
             Sign out
           </Button>

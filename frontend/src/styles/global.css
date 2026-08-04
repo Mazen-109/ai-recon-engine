@@ -222,17 +222,24 @@ hr {
  * sides: pulled tight against a filled button the ring's inner edge would meet the
  * button's own fill, which is a pair nothing measured.
  *
- * There is no `outline: none` anywhere in this codebase. **Nothing enforces that yet.**
+ * There is no `outline: none` anywhere in this codebase, and **T040 now enforces that**.
  *
- * This comment previously claimed `a11y.test.tsx` asserts a visible focus style per
- * pattern. It does not — the file contains no focus-style assertion at all, and
- * `check-direction` has no rule for it either. So the property currently rests on review,
- * and the comment was telling the next reader it was tested. That is the same defect as
- * `data-model.md`'s pre-auth claim, which was read, believed, built against, and only the
- * database disagreed; it is cheaper to state the gap than to be trusted about it.
+ * For two entries this comment carried a warning instead of a guarantee: it had previously
+ * claimed `a11y.test.tsx` asserted a focus style per pattern when that file contained no
+ * such assertion, and the honest wording said so rather than being trusted about it. T040
+ * closed it. `a11y.test.tsx` now parses every authored stylesheet under `src/` and asserts
+ * three things:
  *
- * T040 is the task that makes the claim true: it asserts every focusable pattern shows a
- * `--border-focus` ring in both appearances. Until it lands, this is the honest wording.
+ * - every selector with a `:focus-visible` rule draws its ring with `var(--border-focus)`,
+ *   so no pattern can pick a token that is right in one appearance and wrong in the other;
+ * - no rule suppresses an outline without drawing a replacement, which is how a ring
+ *   disappears for keyboard users while every visual review still passes;
+ * - `--border-focus` is declared in all three palette blocks — light, explicit dark, and
+ *   the `prefers-color-scheme` block a `system` choice falls through to — so the ring
+ *   cannot resolve to nothing in whichever one the reader lands in.
+ *
+ * The ratio itself is measured in `contrast.test.ts`. Between them the claim above is now
+ * checked rather than reviewed.
  * ------------------------------------------------------------------ */
 
 :focus-visible {

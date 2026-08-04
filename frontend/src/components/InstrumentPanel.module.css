@@ -1,0 +1,119 @@
+/**
+ * T039 — the instrument panel.
+ *
+ * Two axes read off the masthead, in the same vocabulary as the collection filter on the
+ * projects screen: tracked-uppercase legend, native radio, plain label. They are the same
+ * control doing the same job, and drawing them differently because one is chrome and one is
+ * content is how a design system starts having two of everything.
+ *
+ * ## The radios stay radios
+ *
+ * No hidden input drawn over with a styled `<span>`, which is the usual way this control is
+ * made to look bespoke. That technique loses the arrow-key group behaviour, the focus ring,
+ * and the state assistive technology reads — all of which arrive free here and none of
+ * which this panel is important enough to spend.
+ *
+ * `accent-color` is the one hook the platform gives for tinting a native control, and it is
+ * enough: the stop the user chose carries the product accent, and the label beside it says
+ * the same thing in words.
+ *
+ * ## It does not ride the density axis
+ *
+ * Every other control in this system sizes itself from `--density-*`. This one deliberately
+ * does not: it is the control that *changes* those properties, and a panel that resized
+ * itself the instant it was operated would move the stop out from under the pointer that
+ * just clicked it — and, on the keyboard, shift the thing holding focus. Fixed micro-scale
+ * instead, so the axis stays still while the workspace behind it recomposes.
+ */
+
+.panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+.axis {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.legend {
+  padding: 0;
+
+  color: var(--text-muted);
+  /* Fixed rather than `--density-label-size`: see the header note. 10px is the micro
+   * register, and it is held to the 4.5:1 body floor in `contrast.test.ts` because of it. */
+  font-size: 0.625rem;
+  font-weight: var(--weight-label);
+  letter-spacing: var(--tracking-label);
+  line-height: var(--leading-tight);
+  text-transform: uppercase;
+}
+
+.stops {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.stop {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+
+  color: var(--text-secondary);
+  font-size: var(--size-xs);
+  line-height: var(--leading-tight);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.stop:hover {
+  color: var(--text-primary);
+}
+
+.stop input {
+  /* Smaller than the browser default, which is sized for a form field rather than for a
+   * masthead instrument. Still a 12px target inside a label that extends the hit area
+   * across the whole word. */
+  inline-size: 0.75rem;
+  block-size: 0.75rem;
+  margin: 0;
+
+  accent-color: var(--action-primary);
+  cursor: pointer;
+}
+
+/* Declared here rather than inherited: `contracts/component-states.md` requires every
+ * focusable pattern to own its ring, so a change to this control is made by someone
+ * looking at the rule that has to stay 3:1 against the surface behind it. */
+.stop input:focus-visible {
+  outline: var(--rule-medium) solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+.caption {
+  color: var(--text-muted);
+  font-size: var(--size-xs);
+  line-height: var(--leading-tight);
+  /* Lowercase resolved value reads as a reading, not a label. */
+  white-space: nowrap;
+}
+
+/* Below the collapse breakpoint the panel takes the full masthead row rather than
+ * competing with the navigation for the remainder of one. */
+@media (max-width: 640px) {
+  .panel {
+    flex-basis: 100%;
+    gap: var(--space-4);
+  }
+}
