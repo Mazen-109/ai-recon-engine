@@ -83,12 +83,34 @@ describe('name length', () => {
     expect(screen.getByText(/4 \/ 64/)).toBeInTheDocument();
   });
 
+  /*
+   * The three boundary-length cases below paste rather than type.
+   *
+   * `user.type` sends one keystroke at a time, so a 64- or 65-character name was 64 or 65
+   * sequential renders inside vitest's default 5s budget. That passed under a bare
+   * `vitest run` and timed out under `test:coverage`, where v8 instrumentation makes every
+   * render slower — a test that fails only in the gate that CI actually runs.
+   *
+   * Pasting is still a real user action through the same `change` handler, and what these
+   * three assert is a property of the resulting *value*, never of the act of typing. The
+   * per-character behaviour that does depend on typing — the live `4 / 64` counter — keeps
+   * its `user.type` above.
+   *
+   * Each one now asserts the field holds what was pasted before asserting the button state.
+   * Without that, a paste that silently did nothing would leave an empty field, and two of
+   * these three expect a *disabled* button — which an empty field also produces. The speed
+   * fix would have bought a test that passes for the wrong reason.
+   */
   it('disables submit past the limit', async () => {
     const user = userEvent.setup();
     renderPage();
     await screen.findByText(/no projects yet/i);
 
-    await user.type(screen.getByLabelText(/^name$/i), 'a'.repeat(65));
+    const field = screen.getByLabelText(/^name$/i);
+    await user.click(field);
+    await user.paste('a'.repeat(65));
+
+    expect(field).toHaveValue('a'.repeat(65));
     expect(screen.getByRole('button', { name: /create project/i })).toBeDisabled();
     expect(screen.getByText(/too long/i)).toBeInTheDocument();
   });
@@ -98,7 +120,11 @@ describe('name length', () => {
     renderPage();
     await screen.findByText(/no projects yet/i);
 
-    await user.type(screen.getByLabelText(/^name$/i), 'a'.repeat(64));
+    const field = screen.getByLabelText(/^name$/i);
+    await user.click(field);
+    await user.paste('a'.repeat(64));
+
+    expect(field).toHaveValue('a'.repeat(64));
     expect(screen.getByRole('button', { name: /create project/i })).toBeEnabled();
   });
 });
@@ -274,8 +300,12 @@ describe('renaming', () => {
     await user.click(await screen.findByRole('button', { name: /rename/i }));
     const field = screen.getByLabelText(/new name/i);
     await user.clear(field);
-    await user.type(field, 'a'.repeat(65));
+    // Pasted, per the note above the create-form boundary cases. This is the one that
+    // actually timed out under coverage, and the one whose disabled-button assertion an
+    // empty field would satisfy on its own.
+    await user.paste('a'.repeat(65));
 
+    expect(field).toHaveValue('a'.repeat(65));
     expect(screen.getByRole('button', { name: /^save$/i })).toBeDisabled();
   });
 });
