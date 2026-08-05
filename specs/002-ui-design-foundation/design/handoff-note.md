@@ -375,18 +375,61 @@ retune**, which was the open risk carried in PROJECT-LOG since that entry.
   styleguide.
 - The masthead reads as a fixed plane with content scrolling under it, in both appearances.
 
-### Not yet verified
+### Mobile, verified at a real 390px viewport
+
+The Chrome window would not leave its maximized state — `resize_window` reported success while
+`innerWidth` stayed 1536 — so the check ran inside a **390px iframe**. An iframe has its own layout
+viewport, so `matchMedia('(max-width: 639.98px)')` genuinely matched and overflow was genuinely
+measured; this is a real narrow viewport, not a simulation.
+
+| Check | Result |
+|---|---|
+| FR-012 — no horizontal page scroll | ✅ `scrollWidth === clientWidth`, **zero** elements extending past the viewport |
+| Table → value card | ✅ Collapses, headers stay with values via `data-header`, reading order is column order (FR-010) |
+| Readout strip | ✅ Compresses, does not disappear — CR-Tenancy holds at mobile |
+| Masthead reflow | ✅ Three lines; navigation stays visible rather than hiding behind a disclosure |
+
+**This is where the one shipped layout bug was found** — see below.
+
+### All nine screens seen
+
+Signed-out: SignIn, Register, ConfirmEmail, ResetPassword. Signed-in: Dashboard, Projects,
+Settings, Sessions, plus the styleguide. Settings' warning notice carries glyph + text; Sessions'
+two collections band by ground and carry their status pills; the Projects table renders its datum
+rule, monumental subject column and row actions.
+
+### Still outstanding
 
 | Gap | Why |
 |---|---|
-| **Mobile width (<640px)** — the table→card collapse and the masthead reflow | The Chrome window would not leave its maximized state; `resize_window` reported success while `innerWidth` stayed 1536. Needs a manually resized window or device emulation |
-| **Projects, Settings, Sessions screens** | The extension disconnected before they were reached |
-| Scenarios 7–13 formally | Partly covered incidentally; not walked as written |
-| **SC-001, the five-user review** | Cannot be self-certified. Still unscheduled |
+| **SC-001, the five-user review** | Cannot be self-certified. Still unscheduled — the one criterion that would have caught the first execution's failure |
+| Scenarios 7–11 as written | Covered incidentally by the above rather than walked line by line |
 
-### Found by running it
+### Found by running it — the shipped layout bug
 
-Three defects, all in the Phase C gate itself — see the git history for 2026-08-05:
+**The mobile value card was discarding 39% of the screen.** Cards measured **208px inside a 343px
+container** at 390px wide.
+
+CSS table layout is established by the whole ancestor chain, not by one element. The reset set
+`display: block` on the table, `thead`, `tr`, `td` and `th` and left **`tbody` at
+`table-row-group`** — which keeps a table formatting context alive, and inside one a block-level
+row is still sized by the anonymous table box, so it shrinks to fit its content. Confirmed by
+setting `tbody` to `block` in the live page and watching the row jump to 343.2px.
+
+**483 passing tests had nothing to say about it**, and could not have: vitest runs under jsdom,
+which implements no layout engine. This is the same blind spot that keeps axe's colour-contrast
+rule disabled and keeps `primitives.test.tsx` off class names — and it is the argument for T049
+existing at all. A visual gate is not a formality when the automated suite is structurally unable
+to see the category of defect.
+
+The guard added is therefore a **stylesheet** test, not a rendering test:
+`tests/table-collapse.test.ts` asserts every element in the table's box chain appears in the reset
+**and** that the component puts that class on that element — a rule that resets a class nothing
+carries is a rule that applies to nothing. Verified by removing `.body` and watching it fail.
+
+### Found by running it — three defects in the Phase C gate itself
+
+See the git history for 2026-08-05:
 
 1. The accent section **did not render the accent that ships**. It marked deep indigo chosen and
    omitted blue entirely, while `tokens.css` has shipped blue since the retune.
@@ -416,6 +459,33 @@ Indigo is genuinely better in light (8.71 vs 5.82). It fails in dark, which is t
 product is designed for first — and its fill cannot carry the near-black `--text-inverse` at all.
 Making indigo work means reverting `--text-inverse` to white in both appearances, which is exactly
 the bug that token was inverted to fix.
+
+### Open questions the walkthrough raised, not yet acted on
+
+These are judgement calls against the direction's own rules rather than outright bugs, so they are
+recorded rather than changed. All three are visible on the Projects screen.
+
+**1 — The action hierarchy inverts on Projects.** `visual-language.md` gives the accent three jobs,
+the first being *the primary action*. Settings obeys it: `SAVE PROFILE` is a filled accent button.
+Projects does not — `CREATE PROJECT` is the quiet secondary variant on the screen where creating is
+the entire point, while each row's `DELETE` is a filled saturated red. **The loudest thing on the
+screen is the destructive action and the primary action is the quietest.** Either Projects' create
+button should take the accent, or Settings' should not, but they cannot both be right.
+
+**2 — Filled destructive, once per row.** At forty projects that is forty saturated red fills in a
+dense register. The contract requires destructive to carry `--action-destructive` *and* a word
+naming the consequence; it does not require a fill. A destructive **secondary** would still satisfy
+the contract and would stop the register reading as an alarm.
+
+**3 — The same empty state gets two treatments.** The Dashboard renders `FirstRunEmptyState` for
+"no projects" — a raised panel, an explanation and a primary action. Projects renders the same
+condition as a bare sentence: *"No projects yet. Create one above to get started."* FR-011 governs
+empty-versus-unavailable and does not forbid this, but two treatments of one state on two screens is
+the drift `component-inventory.md` exists to prevent.
+
+**4 — Cosmetic.** The styleguide's own monumental heading still reads **SPECIMEN**, the name of the
+direction reversed on 2026-08-04. It is the first word on the page that reviews the direction which
+replaced it.
 
 ### Dev-only observation, not a product defect
 
