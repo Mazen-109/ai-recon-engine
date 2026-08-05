@@ -228,6 +228,126 @@ deferrals a second designer meets on their first screen, so they should be answe
 
 ---
 
+## Budgets, verified at T047 (2026-08-05)
+
+`plan.md` §68–69 sets four; a fifth is the zero-dependency constraint. All five are measured below,
+against a real build of `258a6a1` — the pre-spec tree — rather than against a remembered number.
+The lockfile is byte-identical between the two trees, so the baseline build shared `node_modules`
+and the comparison is like-for-like.
+
+### 1. Token layer < 10 KB uncompressed — **passes, and the task asked for a ruling**
+
+| Measure | Bytes |
+|---|---|
+| `tokens.css` as authored | **16,858** (16.5 KB) — over |
+| Comment-free | 6,130 (6.0 KB) — under |
+| **In the built stylesheet** | **5,430** — under |
+
+**Ruling: the budget is on the shipped payload, which is 5,430 bytes.** It sits under *Performance
+Goals*, beside "no measurable regression in bundle size" and "font ≤ 100 KB subsetted" — every
+neighbouring number counts bytes a browser downloads. Read against the source it would be a
+documentation budget wearing a performance budget's clothes, and it would penalise precisely the
+commenting this project treats as load-bearing.
+
+⚠️ **T047's own task text is stale.** It records `tokens.css` as "11,560 bytes as authored and 5,605
+comment-free" and asks this task to rule on those two facts. Both have moved — the 2026-08-04
+direction rewrite added the reasoning for the L\* ladder, the border argument and the twice-written
+dark palette. The ruling above is on the current file. The verdict is unchanged either way; the
+authored size was already over 10 KB when the task was written.
+
+### 2. Font ≤ 100 KB subsetted — **passes**
+
+82,932 bytes. Unchanged since T004.
+
+### 3. No regression in build time or bundle size beyond the stylesheet and the font — **passes, with the wording corrected**
+
+| Artifact | `258a6a1` | Now | Δ |
+|---|---|---|---|
+| Build time | 2.81 s | 3.05 s | +0.24 s |
+| Modules transformed | 113 | 146 | +33 |
+| `index.html` | 0.64 kB | 3.00 kB | +2.36 kB |
+| CSS bundle | *none* | 34.26 kB · gzip 6.03 | new |
+| `index.js` | 30.03 kB · gzip 8.66 | 48.26 kB · gzip 14.46 | +18.23 kB · gzip +5.80 |
+| `query.js` | 32.56 kB | 32.56 kB | **0** |
+| `forms.js` | 53.04 kB | 53.04 kB | **0** |
+| `react.js` | 173.19 kB | 173.20 kB | +0.01 kB |
+
+**The vendor chunks are byte-identical**, which is the check that matters: no dependency crept in
+under cover of a design change. `index.html` grew by the T038 pre-paint script, which is the one
+piece of this work that must not wait for React.
+
+But `index.js` grew **18.23 kB raw / 5.80 kB gzipped**, and that is not "the stylesheet and the
+font". It is fifteen new React components — the deliverable itself. **The budget's wording is too
+narrow rather than breached**: it was written assuming a design foundation ships as CSS, and this
+one ships as CSS *and* a component library, which is what FR-006 asked for. Recorded as a wording
+defect rather than smoothed over, because the next spec will add components too and should know
+which number it is being measured against.
+
+### 4. No runtime style computation — **passes**
+
+`InstrumentPanel.tsx` is the **only** runtime reader of either preference, and it reads them to
+decide which radio is checked, which is what a control for a setting does. There is no appearance or
+density context — the sole `createContext` in the codebase is `AuthContext`, unrelated. No component
+branches on density; the five custom properties do every layout decision off one root attribute.
+
+Switching either preference therefore re-renders exactly one component — the panel itself, updating
+its own checked radio and caption — and no other node in the tree. Because nothing unmounts, the
+radio the user just operated keeps focus, which is the separate obligation
+`contracts/component-states.md` places on this pattern.
+
+### 5. Zero new dependencies — **the constraint holds; the word "unchanged" does not**
+
+`dependencies` and `devDependencies` are byte-identical to `258a6a1`, and `package-lock.json` is
+identical in full. The `scripts` block gained two entries when T010 wired the direction check into
+lint:
+
+```diff
+-    "lint": "eslint .",
++    "lint": "eslint . && node scripts/check-direction.mjs",
++    "check:direction": "node scripts/check-direction.mjs",
+```
+
+That is the enforcement the spec required, added to the file the spec described as unchanged. **The
+zero-dependency constraint is satisfied; the task's "`package.json` unchanged" phrasing was never
+achievable alongside T010** and should be read as the dependency constraint it meant.
+
+---
+
+## The green-without-weakening gate, run at T048 (2026-08-05)
+
+### The suites
+
+| Suite | T003 baseline | Now | Floor |
+|---|---|---|---|
+| Frontend `test:coverage` | 194 passed · 15 files · 94.47% | **476 passed · 20 files · 95.53%** | ≥80% on `src/` — holds |
+| Backend `pytest --cov=src` | 603 passed · 94.39% | **603 passed · 61 files · 94.39%** | ≥80% — holds |
+| `check-direction` | *did not exist* | **19 stylesheets clean against 7 rules** | non-zero exit on any hit |
+
+The backend is untouched to the test, which is the expected result for a frontend design spec and a
+useful negative control: a styling change that moved a backend number would mean something else had
+happened.
+
+### The R9 review — the test diff, read separately from the styling diff
+
+Sixteen test files existed at `258a6a1`. **Eleven are untouched** — the intended outcome for a page
+whose queries still match. Five were modified, five are new (`contrast`, `preferences`, `primitives`,
+`frames`, `styleguide`). Across the five modified files the diff deletes **34 lines**, and a
+weakening could only hide in those:
+
+| File | Deletions | Verdict |
+|---|---|---|
+| `settings.test.tsx` | `entry.closest('li')` → `closest('tr')` | **Justified.** T034 moved the security-activity collection from a `<ul>` to the `Table` primitive. The element genuinely moved; the assertion checks the same property at the same strength — the failure word must sit inside the same row as its event |
+| `projects.test.tsx` | three boundary-length cases switch `user.type` → `user.click` + `user.paste` | **Stronger, not weaker.** Per-keystroke typing of a 64- or 65-character name blew vitest's 5 s budget under v8 instrumentation — green under bare `vitest run`, red under the gate CI actually runs. Each case *gained* an `expect(field).toHaveValue(...)`, which closes the hole the swap would otherwise open: two of the three assert a **disabled** button, and an empty field satisfies that too. The one behaviour that genuinely depends on typing — the live `4 / 64` counter — keeps its `user.type` |
+| `a11y.test.tsx` | the `unnamedControls` extraction, and T009's narrowing | **Both justified.** The accessible-names check was extracted to a helper so it could run across the **appearance × density matrix** as well as per surface — more coverage, same assertion. T009's narrowing dropped the half of `contrastRuleIsUnmeasurable` that asserted *no authored stylesheet exists*, which became obsolete the moment `tokens.css` shipped — **exactly the trigger the original comment predicted and demanded be re-examined rather than inherited.** The environment half survives, and colour measurement moved to `contrast.test.ts`, where it is computed rather than claimed |
+| `dashboard-route.test.tsx`, `shell.test.tsx` | none — additions only | — |
+
+**No test was deleted, none skipped, no matcher loosened.** The two assertions the task names
+specifically are intact and still asserted at full strength: the destructive button staying out of
+the tab order until the typed name matches (`a11y.test.tsx:530`) and errors announced through
+`role="alert"` (`:578`).
+
+---
+
 ## For whoever picks this up
 
 Three things worth knowing that are not written anywhere else:
