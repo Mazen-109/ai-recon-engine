@@ -22,12 +22,21 @@
  * collections that carry the actual work. `workspace.module.css` has no `.card` rule at all,
  * which is the enforceable form of that decision.
  *
- * ## The activity table gained a column the page was already receiving
+ * ## Security activity lives in Account, not here
  *
- * Every audit entry carries an `outcome`, and the old list dropped it — so a failed login
- * and a successful one rendered identically on a **security** product's activity log. T031
- * calls for `StatusPill` here, and a pill needs the field it reports on. The outcome is not
- * new data; it was in `DashboardSummary` and on the wire the whole time.
+ * This page carried a "Your recent activity" table until 2026-08-05. It was removed rather
+ * than relocated, because `settings/Sessions.tsx` already rendered the same thing: the same
+ * `securityActivitySchema`, the same Event/Outcome/When columns, the same
+ * `describeAuditAction`/`describeAuditOutcome` helpers. The two endpoints were checked
+ * against each other and returned identical rows.
+ *
+ * So the account's security log has one home, under Account, where a user goes to answer
+ * "what happened to my account" — and the dashboard answers "what is the state of the
+ * workspace". Two surfaces showing one list is how they drift apart.
+ *
+ * `recent_activity` is still on `DashboardSummary` and still on the wire. It is left alone
+ * deliberately: the schema is Spec 001's contract, dropping a field is a breaking API change,
+ * and no client is obliged to render everything it receives.
  *
  * ## The no-digit rule survives a restyle because of where it is enforced
  *
@@ -45,43 +54,14 @@ import styles from './workspace.module.css';
 import { FirstRunEmptyState, UnavailableCapability } from '../components/EmptyState';
 import { Notice } from '../components/Notice';
 import { Skeleton } from '../components/Skeleton';
-import { StatusPill } from '../components/StatusPill';
 import { Table } from '../components/Table';
 import type { Column } from '../components/Table';
-import { describeAuditAction, describeAuditOutcome, formatWhen } from '../lib/format';
+import { formatWhen } from '../lib/format';
 import { describeProblem } from '../services/auth';
 import { fetchDashboardSummary } from '../services/dashboard';
 import type { DashboardSummary } from '../services/dashboard';
 
-type ActivityEntry = DashboardSummary['recent_activity'][number];
 type RecentProject = DashboardSummary['projects']['recent'][number];
-
-const ACTIVITY_COLUMNS: Column<ActivityEntry>[] = [
-  {
-    key: 'action',
-    header: 'Event',
-    monumental: true,
-    render: (entry) => describeAuditAction(entry.action),
-  },
-  {
-    key: 'outcome',
-    header: 'Outcome',
-    render: (entry) => {
-      const { tone, label } = describeAuditOutcome(entry.outcome);
-      return <StatusPill tone={tone} label={label} />;
-    },
-  },
-  {
-    key: 'occurred_at',
-    header: 'When',
-    technical: true,
-    render: (entry) => (
-      <time dateTime={entry.occurred_at} className={styles.timestamp}>
-        {formatWhen(entry.occurred_at)}
-      </time>
-    ),
-  },
-];
 
 const RECENT_PROJECT_COLUMNS: Column<RecentProject>[] = [
   {
@@ -158,7 +138,7 @@ export function DashboardPage(): JSX.Element {
     );
   }
 
-  const { projects, recent_activity: activity } = summary;
+  const { projects } = summary;
 
   return (
     <main className={styles.page}>
@@ -211,24 +191,6 @@ export function DashboardPage(): JSX.Element {
             />
           </div>
         )}
-      </section>
-
-      <section aria-labelledby="activity-panel-heading" className={styles.panel}>
-        <div className={styles.panelHead}>
-          <h2 id="activity-panel-heading" className={styles.panelTitle}>
-            Your recent activity
-          </h2>
-        </div>
-        {/* The caption is not the heading repeated: `Table` hides it visually, so an
-            identical string would announce the same words twice to a screen reader for no
-            added information. */}
-        <Table
-          caption="Recent account activity, most recent first"
-          columns={ACTIVITY_COLUMNS}
-          rows={activity}
-          rowKey={(entry) => entry.id}
-          empty={<p className={styles.prose}>Nothing recorded yet.</p>}
-        />
       </section>
 
       {/* Reserved for Specs 004 and 006. No zeros — see components/EmptyState.tsx. */}

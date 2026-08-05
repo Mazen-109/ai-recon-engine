@@ -178,11 +178,25 @@ describe('populated dashboard (US3 scenario 2)', () => {
     expect(screen.queryByTestId('first-run-empty-state')).not.toBeInTheDocument();
   });
 
-  it('renders audit action names as prose, not machine identifiers', async () => {
-    // `auth.login_succeeded` on screen makes a security log look like a stack trace.
+  it('does not render security activity, which belongs to Account', async () => {
+    // Replaces "renders audit action names as prose" (2026-08-05). That assertion did not
+    // weaken and did not disappear — it lives in `settings.test.tsx`, on the page that
+    // actually renders the log, where it is asserted identically.
+    //
+    // The section was removed from here rather than moved, because `settings/Sessions.tsx`
+    // already rendered the same `securityActivitySchema` through the same columns and the
+    // same describe helpers; both endpoints were checked and returned identical rows.
+    //
+    // The fixture above still carries a `recent_activity` entry on purpose. The payload
+    // continues to include it — `DashboardSummary` is Spec 001's contract and dropping a
+    // field is a breaking API change — so this asserts the page *declines to render data it
+    // receives*, which a fixture with an empty list could never prove.
     renderPage();
-    expect(await screen.findByText(/login succeeded/i)).toBeInTheDocument();
+    await screen.findByTestId('projects-total');
+
+    expect(screen.queryByText(/login succeeded/i)).not.toBeInTheDocument();
     expect(screen.queryByText('auth.login_succeeded')).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /recent activity/i })).not.toBeInTheDocument();
   });
 
   it('keeps the unavailable panels digit-free even when real counts are present', async () => {
