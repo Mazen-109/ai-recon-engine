@@ -18,7 +18,11 @@
  * that read a computed colour would be measuring nothing.
  */
 
-import { render, screen } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { Styleguide } from '../src/pages/styleguide/Styleguide';
@@ -33,7 +37,7 @@ describe('the styleguide', () => {
     render(<Styleguide />);
 
     for (const heading of [
-      'Accent candidates — the R11 decision, closed',
+      'Accent candidates — the R11 decision, reopened',
       'The token layer',
       'Type',
       'Wordmark',
@@ -79,6 +83,38 @@ describe('the styleguide', () => {
     expect(screen.getAllByRole('button', { name: 'Create project' }).length).toBeGreaterThanOrEqual(
       4,
     );
+  });
+
+  it('renders the accent that actually ships, marked as the chosen one', () => {
+    // The gap this closes: between 2026-08-04 and 2026-08-05 this section marked deep indigo
+    // as chosen while `tokens.css` shipped blue, and every test above stayed green. A
+    // candidate list that omits the shipped value is worse than no candidate list — it is a
+    // record that reads as complete and disagrees with the product.
+    //
+    // Asserted against `tokens.css` rather than against a literal, so the day the accent
+    // changes again this fails until the section is updated to match.
+    // `resolve(dirname(fileURLToPath(...)))`, not `new URL(...)` — jsdom's `URL` resolves a
+    // relative reference against the *document* base and yields an http: URL. Same reason
+    // `contrast.test.ts` reads the file this way.
+    const tokens = readFileSync(
+      resolve(dirname(fileURLToPath(import.meta.url)), '../src/styles/tokens.css'),
+      'utf8',
+    );
+    const shipped = /:root\[data-appearance='dark'\][^}]*?--action-primary:\s*(#[0-9a-f]{6})/is.exec(
+      tokens,
+    );
+    expect(shipped).not.toBeNull();
+
+    render(<Styleguide />);
+
+    const chosen = screen.getByRole('heading', { name: /— chosen$/, level: 3 });
+    const candidate = chosen.closest('article');
+    expect(candidate).not.toBeNull();
+    expect(within(candidate as HTMLElement).getByText((shipped as RegExpExecArray)[1] as string))
+      .toBeInTheDocument();
+
+    // Exactly one. Two chosen accents is the same defect wearing a different shape.
+    expect(screen.getAllByRole('heading', { name: /— chosen$/, level: 3 })).toHaveLength(1);
   });
 
   it('restores the root attributes it borrowed when it unmounts', () => {

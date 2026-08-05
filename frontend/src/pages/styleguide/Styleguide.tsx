@@ -151,6 +151,14 @@ interface AccentCandidate {
 
 const ACCENT_CANDIDATES: AccentCandidate[] = [
   {
+    id: 'blue',
+    name: 'Blue',
+    note: 'Superseded deep indigo on 2026-08-04 and is what ships in tokens.css today. The only candidate that clears both floors in both appearances with room to spare, and the only one that works with a genuinely inverted --text-inverse — which is the measurement below that actually decides this.',
+    light: '#1f5fd0',
+    dark: '#6099ff',
+    chosen: true,
+  },
+  {
     id: 'violet-indigo',
     name: 'Violet-indigo',
     note: 'The working direction, carried from the chosen world. Not chosen — it cleared the 3:1 non-text floor on the dark grounds with the least room of the two serious candidates (3.38:1 and 3.16:1).',
@@ -160,10 +168,9 @@ const ACCENT_CANDIDATES: AccentCandidate[] = [
   {
     id: 'indigo-deep',
     name: 'Deep indigo',
-    note: 'Chosen 2026-08-03. Cooler and bluer, and stronger as a rule on the dark grounds where the accent has least room. It sits nearer --status-pending, which is why that was checked: the accent is only ever a fill or a rule and a status colour is only ever text, so the two never carry the same kind of mark.',
+    note: 'Chosen on screen 2026-08-03, superseded on measurement 2026-08-04. Excellent in light — 8.71 as a rule on a raised surface. In dark it scrapes: 3.06 on a raised surface against a 3.0 floor, and its fill cannot carry the near-black --text-inverse at 3.68. It needs white text, at 5.41, which means reverting --text-inverse to white in both appearances — and "inverse" meaning "white" is exactly how the previous palette shipped 2.3–2.8:1 button labels. Read the dark column before re-choosing it.',
     light: '#3730c7',
     dark: '#5b57e0',
-    chosen: true,
   },
   {
     id: 'ultraviolet',
@@ -729,11 +736,13 @@ export function Styleguide(): JSX.Element {
 
       <Section
         id="accent"
-        title="Accent candidates — the R11 decision, closed"
-        lede="Deep indigo was chosen here on 2026-08-03 and now ships in tokens.css. The three
-        rejected candidates stay rendered beside it on purpose: a decision with its alternatives
-        deleted is indistinguishable from a default nobody examined, and the next person to want the
-        accent changed deserves to see what was already looked at."
+        title="Accent candidates — the R11 decision, reopened"
+        lede="Deep indigo was chosen here on 2026-08-03, from these candidates, on screen. It was
+        then superseded by blue on 2026-08-04 from computed contrast alone — a weaker method than
+        the one it overrode, which is why this section is reopened rather than closed. Blue is what
+        ships today and is marked chosen; indigo stays beside it with the measurements that
+        displaced it. Every ratio below is computed from the tokens as they render in the appearance
+        you are currently viewing, so toggle appearance and read both before deciding."
       >
         <div className={styles.candidates}>
           {ACCENT_CANDIDATES.map((candidate) => {
