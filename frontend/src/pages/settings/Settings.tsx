@@ -36,14 +36,61 @@ import { Button } from '../../components/Button';
 import { Field } from '../../components/Field';
 import { Notice } from '../../components/Notice';
 import { Skeleton } from '../../components/Skeleton';
+import { StatusPill } from '../../components/StatusPill';
+import { Table } from '../../components/Table';
+import type { Column } from '../../components/Table';
 import styles from '../workspace.module.css';
-import { changePassword, fetchCurrentUser, updateProfile } from '../../services/account';
-import type { CurrentUser } from '../../services/account';
+import { describeAuditAction, describeAuditOutcome, formatWhen } from '../../lib/format';
+import {
+  changePassword,
+  fetchCurrentUser,
+  listSecurityActivity,
+  updateProfile,
+} from '../../services/account';
+import type { CurrentUser, SecurityActivityEntry } from '../../services/account';
 import { describeProblem } from '../../services/auth';
 import { onSessionEnded } from '../../services/api';
 import { saveDraft, takeDraft } from '../../services/drafts';
 
 const PROFILE_DRAFT = 'settings.profile';
+
+/**
+ * Moved here from the Dashboard on 2026-08-05.
+ *
+ * "Your recent activity" belongs with the account it describes, not on the workspace
+ * summary. This page is where the Account nav item lands, so this is the section's home.
+ *
+ * Columns match `settings/Sessions.tsx` exactly, and that is deliberate rather than
+ * duplication left untidied: the same audit rows shown in two places on one product must
+ * not be shown two different ways. Sessions keeps the paginated log for the full history;
+ * this is the recent extract you meet on arrival.
+ */
+const ACTIVITY_COLUMNS: Column<SecurityActivityEntry>[] = [
+  {
+    key: 'action',
+    header: 'Event',
+    monumental: true,
+    render: (entry) => describeAuditAction(entry.action),
+  },
+  {
+    key: 'outcome',
+    header: 'Outcome',
+    render: (entry) => {
+      const { tone, label } = describeAuditOutcome(entry.outcome);
+      return <StatusPill tone={tone} label={label} />;
+    },
+  },
+  {
+    key: 'occurred_at',
+    header: 'When',
+    technical: true,
+    render: (entry) => (
+      <time dateTime={entry.occurred_at} className={styles.timestamp}>
+        {formatWhen(entry.occurred_at)}
+      </time>
+    ),
+  },
+];
 
 export function SettingsPage(): JSX.Element {
   const [user, setUser] = useState<CurrentUser | null>(null);
@@ -62,6 +109,11 @@ export function SettingsPage(): JSX.Element {
   const [passwordBusy, setPasswordBusy] = useState(false);
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [passwordChanged, setPasswordChanged] = useState(false);
+
+  // Kept out of the page's `loading` gate on purpose: the profile form is why a user comes
+  // here, and making it wait on a second request would trade the thing they asked for
+  // against the thing they did not. The section renders its own skeleton at full height.
+  const [activity, setActivity] = useState<SecurityActivityEntry[] | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -86,6 +138,16 @@ export function SettingsPage(): JSX.Element {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    // A failed activity fetch leaves the section empty rather than replacing the page with
+    // an error: the profile and password forms are independent of it and stay usable. The
+    // empty copy below reads the same either way, which is honest — "nothing to show" is
+    // what the user can act on, and a second error banner is not.
+    void listSecurityActivity()
+      .then((page) => { setActivity(page.items); })
+      .catch(() => { setActivity([]); });
+  }, []);
 
   // Profile fields only. Passwords are never written to storage.
   useEffect(
@@ -274,6 +336,25 @@ export function SettingsPage(): JSX.Element {
             </Button>
           </div>
         </form>
+      </section>
+
+      <section aria-labelledby="activity-panel-heading" className={styles.panel}>
+        <div className={styles.panelHead}>
+          <h2 id="activity-panel-heading" className={styles.panelTitle}>
+            Your recent activity
+          </h2>
+        </div>
+        {/* The caption is not the heading repeated: `Table` hides it visually, so an
+            identical string would announce the same words twice to a screen reader for no
+            added information. */}
+        <Table
+          caption="Recent account activity, most recent first"
+          columns={ACTIVITY_COLUMNS}
+          rows={activity ?? []}
+          rowKey={(entry) => entry.id}
+          loading={activity === null}
+          empty={<p className={styles.prose}>Nothing recorded yet.</p>}
+        />
       </section>
     </main>
   );

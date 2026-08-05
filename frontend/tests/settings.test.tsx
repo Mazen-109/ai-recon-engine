@@ -354,6 +354,51 @@ describe('active sessions (FR-027)', () => {
   });
 });
 
+describe('recent activity on the Account page', () => {
+  // Moved here from the Dashboard on 2026-08-05. This is the arrival half of that move;
+  // `dashboard.test.tsx` asserts the departure half. Split across the two files on purpose:
+  // a "move" that deleted the section instead of relocating it passes the departure test on
+  // its own, and only fails when something asserts it landed.
+  it('renders the section the Dashboard used to carry', async () => {
+    mocked.listSecurityActivity.mockResolvedValue({
+      items: [
+        {
+          id: '55555555-5555-5555-5555-555555555555',
+          action: 'auth.login_succeeded',
+          outcome: 'success' as const,
+          occurred_at: '2026-08-05T11:00:00Z',
+        },
+      ],
+      next_cursor: null,
+    });
+
+    renderSettings();
+
+    expect(
+      await screen.findByRole('heading', { name: /your recent activity/i }),
+    ).toBeInTheDocument();
+    // Prose, not machine identifiers — the rule the Dashboard's copy used to guard.
+    expect(await screen.findByText(/login succeeded/i)).toBeInTheDocument();
+    expect(screen.queryByText('auth.login_succeeded')).not.toBeInTheDocument();
+  });
+
+  it('says so plainly when there is nothing to show', async () => {
+    renderSettings();
+    expect(await screen.findByText(/nothing recorded yet/i)).toBeInTheDocument();
+  });
+
+  it('keeps the profile form usable when the activity request fails', async () => {
+    // The section is a passenger on this page. A failed audit fetch must not take the
+    // reason the user came here down with it.
+    mocked.listSecurityActivity.mockRejectedValue(new Error('boom'));
+
+    renderSettings();
+
+    expect(await screen.findByLabelText(/display name/i)).toHaveValue('Ada');
+    expect(screen.getByRole('button', { name: /save profile/i })).toBeEnabled();
+  });
+});
+
 describe('security activity (FR-028)', () => {
   it('renders action names as prose', async () => {
     mocked.listSecurityActivity.mockResolvedValue({

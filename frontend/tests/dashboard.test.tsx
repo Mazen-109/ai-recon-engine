@@ -178,14 +178,11 @@ describe('populated dashboard (US3 scenario 2)', () => {
     expect(screen.queryByTestId('first-run-empty-state')).not.toBeInTheDocument();
   });
 
-  it('does not render security activity, which belongs to Account', async () => {
-    // Replaces "renders audit action names as prose" (2026-08-05). That assertion did not
-    // weaken and did not disappear — it lives in `settings.test.tsx`, on the page that
-    // actually renders the log, where it is asserted identically.
-    //
-    // The section was removed from here rather than moved, because `settings/Sessions.tsx`
-    // already rendered the same `securityActivitySchema` through the same columns and the
-    // same describe helpers; both endpoints were checked and returned identical rows.
+  it('does not render security activity, which moved to Account', async () => {
+    // "Your recent activity" moved to `settings/Settings.tsx` on 2026-08-05. This asserts
+    // only the half that is this page's business — that it is gone from here. That it
+    // *arrived* is asserted in `settings.test.tsx`, so a move that dropped the section on
+    // the floor cannot pass both files.
     //
     // The fixture above still carries a `recent_activity` entry on purpose. The payload
     // continues to include it — `DashboardSummary` is Spec 001's contract and dropping a

@@ -22,17 +22,11 @@
  * collections that carry the actual work. `workspace.module.css` has no `.card` rule at all,
  * which is the enforceable form of that decision.
  *
- * ## Security activity lives in Account, not here
+ * ## "Your recent activity" moved to Account on 2026-08-05
  *
- * This page carried a "Your recent activity" table until 2026-08-05. It was removed rather
- * than relocated, because `settings/Sessions.tsx` already rendered the same thing: the same
- * `securityActivitySchema`, the same Event/Outcome/When columns, the same
- * `describeAuditAction`/`describeAuditOutcome` helpers. The two endpoints were checked
- * against each other and returned identical rows.
- *
- * So the account's security log has one home, under Account, where a user goes to answer
- * "what happened to my account" — and the dashboard answers "what is the state of the
- * workspace". Two surfaces showing one list is how they drift apart.
+ * It now lives on `settings/Settings.tsx`, which is where the Account nav item lands. The
+ * dashboard answers "what is the state of the workspace"; an account's own audit log answers
+ * a different question and belongs beside the profile it describes.
  *
  * `recent_activity` is still on `DashboardSummary` and still on the wire. It is left alone
  * deliberately: the schema is Spec 001's contract, dropping a field is a breaking API change,
