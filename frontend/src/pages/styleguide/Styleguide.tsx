@@ -542,7 +542,15 @@ function Blueprint({
   );
 }
 
-/** The frame of the imagined screen, so its edge is distinguishable from the commentary. */
+/**
+ * The frame of the imagined screen, so its edge is distinguishable from the commentary.
+ *
+ * The Readout strip is rendered by this wrapper rather than by each blueprint, and that is
+ * the CR-Tenancy obligation stated as code: organization and project appear in one fixed
+ * position on **every** signed-in screen, including the ones that do not exist yet. A
+ * per-blueprint strip would be four opportunities to put it somewhere else, which is
+ * precisely the drift a later spec is supposed to inherit its way out of.
+ */
 function BlueprintScreen({
   title,
   action,
@@ -554,6 +562,13 @@ function BlueprintScreen({
 }): JSX.Element {
   return (
     <div className={styles.screen}>
+      <Readout
+        label="Workspace context"
+        items={[
+          { label: 'Organization', value: 'Northwind Security Consulting', tenant: true },
+          { label: 'Project', value: 'Northwind external perimeter — Q3' },
+        ]}
+      />
       <div className={styles.screenHead}>
         <h3 className={styles.screenTitle}>{title}</h3>
         {action}
