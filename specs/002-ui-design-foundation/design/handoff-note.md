@@ -348,6 +348,84 @@ the tab order until the typed name matches (`a11y.test.tsx:530`) and errors anno
 
 ---
 
+## T049 — the quickstart walkthrough, partial (2026-08-05)
+
+**Run against the live app**: docker compose (postgres, redis, mailpit), backend on :8000, frontend
+on :5173, Chrome at 1536 CSS px. A real account was registered, confirmed through Mailpit, and
+signed in through the UI — so **the signed-in screens have now been seen since the 2026-08-04
+retune**, which was the open risk carried in PROJECT-LOG since that entry.
+
+### Confirmed on screen
+
+| Scenario | Result |
+|---|---|
+| 1 — Identity present, not the category default | ✅ Typographic wordmark, no shield, no robot glyph |
+| 2 — It is not a terminal | ✅ Sans leads, no prompt glyphs, no phosphor accent |
+| 3 — Both appearances are peers | ✅ Signed-in dashboard verified in **both**, not only signed-out |
+| 4 — Both densities are real | ✅ Comfortable → compact recomposes the whole document; **focus did not move** |
+| 5 — Status survives the screenshot | ✅ `SUCCEEDED` pill carries check glyph **and** text |
+| 6 — Empty is not unavailable | ✅ **The consequential one.** "No projects yet" is a solid raised panel with a primary action; SCANS and FINDINGS are dashed, sunken, `--status-unavailable`, and carry **no count**. Plainly different objects at a glance |
+
+**Signed-in specifics** — all first-time confirmations since the retune:
+
+- The masthead carries wordmark, three nav destinations, the instrument panel and sign-out, all
+  reachable from every signed-in screen (FR-007).
+- The **Readout strip renders in its fixed position** with the organization carrying the accent
+  tenant rule (T051) and the project beside it. CR-Tenancy holds on a real screen, not just in the
+  styleguide.
+- The masthead reads as a fixed plane with content scrolling under it, in both appearances.
+
+### Not yet verified
+
+| Gap | Why |
+|---|---|
+| **Mobile width (<640px)** — the table→card collapse and the masthead reflow | The Chrome window would not leave its maximized state; `resize_window` reported success while `innerWidth` stayed 1536. Needs a manually resized window or device emulation |
+| **Projects, Settings, Sessions screens** | The extension disconnected before they were reached |
+| Scenarios 7–13 formally | Partly covered incidentally; not walked as written |
+| **SC-001, the five-user review** | Cannot be self-certified. Still unscheduled |
+
+### Found by running it
+
+Three defects, all in the Phase C gate itself — see the git history for 2026-08-05:
+
+1. The accent section **did not render the accent that ships**. It marked deep indigo chosen and
+   omitted blue entirely, while `tokens.css` has shipped blue since the retune.
+2. The row labelled *"higher is further from red"* computed a **luminance ratio**, which measures
+   lightness and not hue. Against these candidates it inverted the answer — blue is 136° from the
+   destructive red and scored lowest; violet-indigo is 105° away and scored highest. Replaced with
+   real hue distance.
+3. Two of four candidate notes **quoted ratios from the specimen palette** the retune replaced.
+   Violet-indigo's cited 3.38:1; it now measures 2.83 against a 3.0 floor.
+
+The pattern in all three: the gate drifted when the palette changed underneath it, and nothing
+failed. There is now a test asserting the chosen candidate matches `--action-primary` as parsed
+from `tokens.css`.
+
+### The accent, confirmed
+
+Rendered as real components on the real grounds in both appearances. **Blue holds**, and the
+evidence is stronger than what had been written down:
+
+| Dark appearance | Blue | Deep indigo | Violet-indigo | Floor |
+|---|---|---|---|---|
+| Inverse text on the fill | **7.11** | 3.68 ✗ | 3.40 ✗ | 4.5 |
+| Rule on a raised surface | **5.91** | 3.06 | 2.83 ✗ | 3.0 |
+| Hue distance from destructive | **136°** | 113° | 105° | higher is better |
+
+Indigo is genuinely better in light (8.71 vs 5.82). It fails in dark, which is the appearance the
+product is designed for first — and its fill cannot carry the near-black `--text-inverse` at all.
+Making indigo work means reverting `--text-inverse` to white in both appearances, which is exactly
+the bug that token was inverted to fix.
+
+### Dev-only observation, not a product defect
+
+Confirming an email in the dev server shows **"That link did not work"** even when it worked.
+React StrictMode double-invokes the effect, the first call consumes the one-time token and the
+second correctly reports it used. Production builds do not double-invoke. Worth knowing before
+someone debugs a token bug that is not there.
+
+---
+
 ## For whoever picks this up
 
 Three things worth knowing that are not written anywhere else:
