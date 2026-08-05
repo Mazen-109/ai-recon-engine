@@ -115,6 +115,43 @@ function ratio(foreground: string, background: string): number | null {
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 }
 
+function hue(colour: string): number | null {
+  const parsed = parseColour(colour);
+  if (parsed === null) return null;
+
+  const [r, g, b] = parsed.map((channel) => channel / 255) as [number, number, number];
+  const max = Math.max(r, g, b);
+  const chroma = max - Math.min(r, g, b);
+  if (chroma === 0) return null; // A grey has no hue to be far from.
+
+  const sextant =
+    max === r ? (g - b) / chroma : max === g ? (b - r) / chroma + 2 : (r - g) / chroma + 4;
+  return (sextant * 60 + 360) % 360;
+}
+
+/**
+ * The shorter way round the hue circle, in degrees. 0 is the same hue, 180 is opposite.
+ *
+ * **Why this is not a contrast ratio.** Until 2026-08-05 the "further from red" measure below
+ * printed `ratio(accent, destructive)`, which is a *luminance* comparison — it answers "is one
+ * of these lighter than the other", and two colours can sit at opposite ends of the hue circle
+ * with identical luminance, or share a hue and differ wildly. Against these candidates it did
+ * not merely fail to answer the question, it **inverted** it: blue is 136° from the destructive
+ * red and scored lowest, violet-indigo is 105° away and scored highest. A reviewer reading that
+ * row would have concluded the opposite of the truth about the one property the direction
+ * actually names — that a destructive action must never be mistaken for the primary one.
+ *
+ * Hue distance is not the whole of that question either; it says nothing about how the pair
+ * reads to a dichromat. But it measures the axis the label claims, which the ratio never did.
+ */
+function hueDistance(a: string, b: string): number | null {
+  const ha = hue(a);
+  const hb = hue(b);
+  if (ha === null || hb === null) return null;
+  const raw = Math.abs(ha - hb) % 360;
+  return Math.min(raw, 360 - raw);
+}
+
 /**
  * Reads the named custom properties off the document.
  *
@@ -161,7 +198,7 @@ const ACCENT_CANDIDATES: AccentCandidate[] = [
   {
     id: 'violet-indigo',
     name: 'Violet-indigo',
-    note: 'The working direction, carried from the chosen world. Not chosen — it cleared the 3:1 non-text floor on the dark grounds with the least room of the two serious candidates (3.38:1 and 3.16:1).',
+    note: 'The working direction, carried from the chosen world, and never chosen. Its note used to cite 3.38:1 and 3.16:1 — measurements taken against the specimen palette that the 2026-08-04 retune replaced. Against the grounds it now renders on it does not clear at all: 2.83 on a raised surface in dark, against a 3.0 floor. Left in place as the record of what was looked at, not as a live option.',
     light: '#4f34d6',
     dark: '#6247e8',
   },
@@ -678,6 +715,10 @@ export function Styleguide(): JSX.Element {
     return value === null ? '—' : `${value.toFixed(2)}:1`;
   }
 
+  function formatDegrees(value: number | null): string {
+    return value === null ? '—' : `${value.toFixed(0)}°`;
+  }
+
   return (
     <main className={styles.page}>
       <header className={styles.masthead}>
@@ -787,10 +828,10 @@ export function Styleguide(): JSX.Element {
                     <dd>{formatRatio(ratio(value, raised))} · needs 3.0</dd>
                   </div>
                   <div>
-                    <dt>Against the destructive action</dt>
+                    <dt>Hue distance from the destructive action</dt>
                     <dd>
-                      {formatRatio(ratio(value, token('--action-destructive')))} · higher is
-                      further from red
+                      {formatDegrees(hueDistance(value, token('--action-destructive')))} · higher
+                      is further from red
                     </dd>
                   </div>
                 </dl>
