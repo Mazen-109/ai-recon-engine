@@ -218,7 +218,7 @@ resolved, because most of them are genuinely the consuming spec's to decide.
 | **2** | **Table has no sort affordance** and no state for a sorted column — not in the contract's state matrix, not in `Table.tsx` | A target list is sortable by definition. Needs a contracted state before someone invents one |
 | **3** | **No pattern for a collection larger than one screen** — no pagination, no load-more, no row cap | The shipped collections are small enough not to have raised it. A target list is not |
 | **4** | **The value card is contracted as "the standalone unit for a single asset" but exists only inside `Table.module.css`'s ≤639.98px media query.** There is no standalone card component | Half-built against its own contract. A finding-detail screen wants the standalone half |
-| **5** | **No detail-page layout and no return path.** Navigation is five flat destinations; nothing covers list → detail, a breadcrumb, or a back affordance | Genuinely Spec 003's to decide, but it will have to invent it with no rule to follow |
+| **5** | **No detail-page layout and no return path.** Navigation is three flat destinations (Dashboard, Projects, Account); nothing covers list → detail, a breadcrumb, or a back affordance | Genuinely Spec 003's to decide, but it will have to invent it with no rule to follow |
 | **6** | **Six `--status-*` tones against a conventional five-level severity scale** (critical / high / medium / low / info). The mapping is unstated | The scale's deferral is deliberate and correct; the *mapping* still needs deciding when it lands |
 
 **The honest reading**: items 1 and 4 are defects in this spec's own delivery — the contract names

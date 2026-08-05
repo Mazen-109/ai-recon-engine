@@ -38,10 +38,9 @@ Spec 001 is complete pending a CI run on a clean Linux checkout.
 > thirteen-phase list in the root `plan.md` is the product roadmap, where one phase means
 > one whole specification — roadmap Phase 1 **is** Spec 001, all of the above.
 >
-> `specs/` now holds `002-ui-design-foundation` as well: a written specification with a
-> passing requirements checklist and no implementation. Principle I gates *building* the
-> next specification on this one being deployable, not writing it — 002 is specified and
-> deliberately unstarted. The roadmap was renumbered when it was inserted, so every spec
+> `specs/` also holds `002-ui-design-foundation`, which is now **51 of 52 tasks complete** —
+> every phase closed except T049, the quickstart walkthrough, which needs a live session and
+> carries two gates that cannot be self-certified. The roadmap was renumbered when it was inserted, so every spec
 > after it shifted by one: targets moved from 002 to **003**, the scan engine from 003 to
 > **004**, results from 005 to **006**. References written before that insertion name the
 > old numbers and are wrong.
@@ -55,8 +54,8 @@ developer machine. The distinction was not available before 2026-07-31; see
 | Check | Result | Verified by |
 |---|---|---|
 | Backend tests | **603 collected, 0 failed** (was 567) | local ⚠️ |
-| Frontend tests | **467 passed** in 20 files — Spec 001's 194 with a single selector adapted at T035, plus Spec 002's 139-assertion contrast gate, 57 on the component primitives, 15 on the two frames, and Phase 4's 62 across `preferences.test.ts` and the extended a11y matrix | local ⚠️ |
-| Frontend coverage on `src/` | **95.49%** lines (floor 80%) — above the 94.47% T003 baseline the T048 gate is measured against. Measured from an **unpiped** `npm run test:coverage`; see the Phase 4 entry for why that matters | local ⚠️ |
+| Frontend tests | **476 passed** in 20 files — Spec 001's 194 with a single selector adapted at T035, plus Spec 002's 139-assertion contrast gate, 57 on the component primitives, 15 on the two frames, Phase 4's 62 across `preferences.test.ts` and the extended a11y matrix, and 5 on the styleguide | local ⚠️ |
+| Frontend coverage on `src/` | **95.53%** lines (floor 80%) — above the 94.47% T003 baseline. **T048 ran 2026-08-05 and passed**, including the R9 no-assertion-weakened review. Measured from an **unpiped** `npm run test:coverage`; see the Phase 4 entry for why that matters | local ⚠️ |
 | `ruff check` / `ruff format --check` | clean — 131 files | local ⚠️ |
 | `mypy --strict` | clean (56 source files) | local ⚠️ |
 | `eslint` / `tsc` | clean (0 errors, 8 pre-existing warnings) | local ⚠️ |
@@ -2422,6 +2421,140 @@ was touched.
 
 ---
 
+## Spec 002 T045–T048, T050 — the handoff, and what writing it down found
+
+2026-08-05. Five tasks, all of them documentation or measurement, and between them they found
+**three defects that four phases of implementation did not**. That is the entry's whole point: the
+artifacts at the end of a spec are not a formality that follows the work, they are a distinct
+instrument that catches a distinct class of error.
+
+### The scenario 12 walkthrough is a real test, and it failed twice
+
+`quickstart.md` scenario 12 asks whether a second designer could sketch a target-list screen and a
+finding-detail screen from the contracts, the component inventory and the styleguide alone. It has
+been sitting in the quickstart since the spec was written, and the obvious way to close T046 was to
+assert that it passes.
+
+Run properly — on paper, against the four sources — it produced six unanswered questions, and **two
+of them are defects in this spec's own delivery rather than deferrals**:
+
+- `contracts/component-states.md` carries a full required-state row for **checkbox / radio**, and no
+  primitive was ever built. Radios are hand-rolled in three places: `InstrumentPanel.tsx`,
+  `Projects.tsx`, `Styleguide.tsx`. Three independent implementations of one pattern is the exact
+  drift this specification exists to prevent, shipped inside the specification that prevents it.
+- The **value card** is contracted as "the table's collapse target **and** the standalone unit for a
+  single asset". Only the collapse target was built; it exists solely inside a `≤639.98px` media
+  query. Half a component, measured against its own contract.
+
+The other four — no sort affordance, no pattern for a collection larger than one screen, no
+detail-page layout or return path, no mapping from six `--status-*` tones onto a severity scale —
+are legitimate deferrals. But they are deferrals a second designer meets on their **first** screen,
+which is a different thing from a deferral nobody trips over.
+
+Recorded in the handoff note rather than fixed. The scenario says a question the four sources cannot
+answer *is a defect to record before Spec 003 begins*, and recording is the artifact that obligation
+asks for. Building two primitives is a scoping decision, not a documentation task.
+
+**Why this is worth an entry**: nothing in Phases 2–5 could have caught either one. The contract was
+satisfied task by task, every task was individually complete, and the gap only appears when someone
+tries to *use* the set as a set. A checklist verifies the parts; the walkthrough verifies the whole,
+and it is the only thing here that does.
+
+### T047 asked for a ruling and the facts had moved underneath it
+
+The task text was unusually careful: it recorded two facts — `tokens.css` at "11,560 bytes as
+authored and 5,605 comment-free" — and told this task to **rule on them rather than discover them**,
+precisely so the budget question got decided instead of re-measured.
+
+Both had moved. The file is now **16,858 authored / 6,130 comment-free**; the 2026-08-04 direction
+rewrite added the reasoning for the L\* ladder, the border argument and the twice-written dark
+palette. The verdict is unchanged — it was already over 10 KB as authored when the task was
+written — but a task that says *do not discover this* still has to check that what it is ruling on
+is true. A fact written into a task text is a snapshot with no mechanism to stay current.
+
+**The ruling**: the budget is on the shipped payload, **5,430 bytes** in the built stylesheet. It
+sits under *Performance Goals* beside "no regression in bundle size" and "font ≤ 100 KB subsetted",
+and every neighbouring number counts bytes a browser downloads. Read against the source it would be
+a documentation budget wearing a performance budget's clothes — and it would penalise exactly the
+commenting this project treats as load-bearing.
+
+### The bundle baseline was built, not remembered
+
+"No regression beyond the stylesheet and the font" is unfalsifiable without a number to compare
+against, and no build of the pre-spec tree had ever been measured. So `258a6a1` was checked out into
+a worktree and built. The lockfile is byte-identical between the two trees, so the baseline could
+share `node_modules` and the comparison is genuinely like-for-like.
+
+| | `258a6a1` | Now |
+|---|---|---|
+| `query.js` · `forms.js` | 32.56 · 53.04 kB | **identical** |
+| `react.js` | 173.19 kB | 173.20 kB |
+| `index.js` | 30.03 kB | 48.26 kB |
+| CSS | *none* | 34.26 kB · gzip 6.03 |
+| Build | 2.81 s · 113 modules | 3.05 s · 146 modules |
+
+The vendor chunks coming out byte-identical is the check that actually matters: **no dependency crept
+in under cover of a design change.** But `index.js` grew 18.23 kB for fifteen new components, and
+that is not "the stylesheet and the font". The budget's wording assumed a design foundation ships as
+CSS; this one ships as CSS *and* a component library, which is what FR-006 asked for. Recorded as a
+**wording defect rather than smoothed over**, because the next spec adds components too and deserves
+to know which number it is measured against.
+
+### T048: eleven of sixteen test files untouched, which is the result to want
+
+The R9 review reads the test diff separately from the styling diff, on the theory that a weakening
+hides best next to a large legitimate change. Sixteen frontend test files existed at `258a6a1`;
+**eleven were never touched**, which is the expected outcome for a page whose queries still match.
+All 34 deleted lines across the other five are accounted for, and two of the changes made the suite
+*stronger*:
+
+- `projects.test.tsx` swaps `user.type` for `paste` on three boundary-length cases. Typing a
+  65-character name one keystroke at a time passed under bare `vitest run` and **timed out under
+  `test:coverage`** — a test that fails only in the gate CI actually runs. Each case gained a
+  `toHaveValue` assertion, which closes the hole the swap opens: two of the three assert a *disabled*
+  button, and an empty field satisfies that too. Without the addition, the speed fix would have
+  bought a test that passes for the wrong reason.
+- `a11y.test.tsx`'s accessible-names check was extracted to a helper so it runs across the
+  **appearance × density matrix** as well as per surface.
+
+The one deletion worth naming: T009 dropped the assertion that *no authored stylesheet exists*. That
+assertion was written with a comment predicting its own obsolescence — "the day a stylesheet lands
+this fails and forces the contrast question to be reopened rather than inherited". It did exactly
+that, and the question was reopened into `contrast.test.ts`, where colour is computed instead of
+claimed. **A test designed to fail on a foreseen change, firing on that change, is the mechanism
+working — not a regression.**
+
+Frontend **476 / 20 files at 95.53%**; backend **603 / 61 at 94.39%**, untouched to the test — the
+expected negative control for a frontend spec.
+
+### T050 caught an error T045 introduced, which is the argument for writing it last
+
+`DESIGN.md` is specified to be written **from the built system, not from intention**. Verifying it
+line by line against source turned up a claim that navigation has "five flat destinations". It has
+three — Dashboard, Projects, Account.
+
+The instructive part is the provenance. The source comment in `WorkspaceShell.module.css` says
+*three* and always did. The error was introduced while writing `component-inventory.md` at T045, from
+memory rather than from the file, and by the time it was caught it had propagated into **three
+documents**. Nothing in the build could have caught it: prose does not typecheck.
+
+Which is precisely why T050 is scheduled at the end. A document written from intention defends the
+intention; a document written from the artifact has to agree with it, and the disagreements are the
+findings.
+
+### Where this leaves Spec 002
+
+**51 of 52 tasks.** Only **T049** remains — the end-to-end quickstart walkthrough, at both widths, in
+both appearances and both densities. It needs a live session, and it is the gate that finally puts
+eyes on the **signed-in screens**, which have not been seen since the 2026-08-04 retune because the
+access token lives in module memory by design and there is no session to borrow. It also carries the
+two things that cannot be self-certified: the SC-001 five-user review, and the **accent confirmation**
+— blue supersedes the product owner's deep indigo on computed contrast alone, which is a weaker
+method than the on-screen choice it overrode. Both candidates still render in the styleguide, and the
+product owner has asked to see them side by side before that closes.
+
+---
+
 ## Open items
 
 Carried deliberately. One of them — the npm advisories — now holds CI red, so it blocks the
@@ -2436,6 +2569,8 @@ Phase 8 release gate rather than merely waiting in line.
 | **`auth.py` module docstring still carries the disproved pre-auth claim** | Lines 10–14 say the unscoped registration and reset paths are safe because "RLS still matches nothing, so these paths address rows by primary key only". That is bug #1's exact reasoning and it is wrong for writes — `WITH CHECK` refused the insert. The artifact reconciliation on 2026-07-30 fixed this claim in `data-model.md`, `plan.md` and `research.md` and missed this copy. Comment-only fix. |
 | **`Retry-After ≈ 900` in T064/T143 task text** | The implementation asserts `880–900`; the task text still says "≈". |
 | **T016 describes grants that migration 0001 cannot make** | The role is created in `0001`, granted in `0003`, and given row visibility in `0004`. Cosmetic, but it is a task marked complete against a description its migration never satisfied. |
+| **No checkbox / radio primitive, against a contract that requires one** ⚠️ | `contracts/component-states.md` gives the pattern a full required-state row and nothing was built. Radios are hand-rolled in `InstrumentPanel.tsx`, `Projects.tsx` and `Styleguide.tsx` — three implementations of one pattern, inside the spec whose purpose is preventing exactly that. Found by the T046 scenario 12 walkthrough, not by any phase gate. **Build it before Spec 003 makes it four.** |
+| **The value card is half-built against its own contract** ⚠️ | Contracted as the table's collapse target *and* "the standalone unit for a single asset". Only the collapse target exists, inside a `≤639.98px` media query. A finding-detail screen wants the half that was never built. Same provenance as the row above. |
 | **MFA has no owning specification** | FR-035 keeps the door open and `auth_factors` ships, but the work is unscheduled across all twelve phases. Schedule before real customer data. |
 | **Quickstart Scenarios 3 and 4 not yet run by hand** — *Spec 001's* | US2 passes 399 automated tests; the manual walkthrough is a Phase 8 gate (T138). Qualified 2026-08-04 because Spec 002's quickstart now also has a scenario 3 and 4 — appearance and density — left to its own T049. Two different pairs, same numbers. |
 

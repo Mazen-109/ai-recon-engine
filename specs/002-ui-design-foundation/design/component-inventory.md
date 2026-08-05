@@ -368,7 +368,7 @@ Masthead (wordmark, navigation, instrument panel, account) + the Readout strip +
 
 - **Breakpoints**: below 640px the masthead reflows to two lines — navigation takes the full second
   line at `order: 3`, the account cluster moves to `order: 2`. **Navigation is never hidden behind a
-  disclosure**: five destinations do not earn a control that costs a tap and hides where you are,
+  disclosure**: three destinations do not earn a control that costs a tap and hides where you are,
   and a shell that hid its own navigation while pinning the tenant strip would have its priorities
   backwards.
 - Carries `--shadow-md` as the fixed plane the content scrolls under.
