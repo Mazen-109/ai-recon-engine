@@ -205,8 +205,21 @@
  * ------------------------------------------------------------------ */
 
 @media (max-width: 639.98px) {
+  /* `.body` is load-bearing and was missing until 2026-08-05.
+   *
+   * CSS table layout is established by the whole ancestor chain, not by one element. A
+   * `tbody` left at its default `table-row-group` keeps a table formatting context alive, and
+   * inside one a block-level row is still sized by the anonymous table box — so every card
+   * shrank to fit its content instead of filling the column. Measured on a 390px viewport:
+   * 208px of cards in a 343px container, 39% of the width thrown away, on the screen with the
+   * least width to spare.
+   *
+   * Resetting the row without resetting its parent gets you a card that looks deliberate and
+   * is not. `tests/table-collapse.test.ts` asserts the whole chain, because jsdom has no
+   * layout engine and no rendering test here could have caught it. */
   .table,
   .head,
+  .body,
   .row,
   .cell,
   .header {

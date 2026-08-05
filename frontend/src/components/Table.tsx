@@ -168,7 +168,7 @@ export function Table<Row>({
         </tr>
       </thead>
 
-      <tbody role="rowgroup">
+      <tbody role="rowgroup" className={styles.body}>
         {loading
           ? Array.from({ length: Math.max(1, loadingRows) }, (_unused, index) => (
               <tr role="row" key={`loading-${String(index)}`} className={styles.row}>
