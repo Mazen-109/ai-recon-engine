@@ -131,3 +131,31 @@ export function IconSearch(): JSX.Element {
     </Glyph>
   );
 }
+
+/**
+ * Menu — the account menu's disclosure.
+ *
+ * Three rules at even intervals, drawn to the same 16-unit box and the same 1.25 stroke as
+ * every other glyph here, so the masthead's one icon-only control is not a foreign object
+ * borrowed from an icon font. Equal length and equal spacing on purpose: the tapering
+ * three-line mark reads as decoration, and this direction's marks are drafted.
+ */
+export function IconMenu(): JSX.Element {
+  return (
+    <Glyph>
+      <path d="M2.5 4h11" />
+      <path d="M2.5 8h11" />
+      <path d="M2.5 12h11" />
+    </Glyph>
+  );
+}
+
+/** Close — dismisses the account menu's sheet presentation. */
+export function IconClose(): JSX.Element {
+  return (
+    <Glyph>
+      <path d="m3.6 3.6 8.8 8.8" />
+      <path d="m12.4 3.6-8.8 8.8" />
+    </Glyph>
+  );
+}

@@ -41,6 +41,7 @@ describe('the styleguide', () => {
       'The token layer',
       'Type',
       'Wordmark',
+      'Account menu',
       'Button',
       'Form field',
       'Status',

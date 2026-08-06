@@ -2,11 +2,15 @@
  * T039 — the instrument panel: appearance and density, on every signed-in screen (FR-007,
  * FR-017, FR-018, R10).
  *
- * Two axes in the masthead cluster, always visible rather than behind a disclosure. A
- * popover would need focus management, an escape key, an outside-click, and a decision
+ * Two axes, now rendered inside `AccountMenu` rather than laid out in the masthead itself.
+ *
+ * This header used to argue the other way: "always visible rather than behind a disclosure.
+ * A popover would need focus management, an escape key, an outside-click, and a decision
  * about where focus lands when it closes — new behaviour nothing scheduled, in service of
- * hiding two controls that are the direction's own motif. A laboratory instrument reads its
- * settings off the panel.
+ * hiding two controls that are the direction's own motif." That argument was answered rather
+ * than overruled — the disclosure exists, it pays all four costs, and `AccountMenu`'s header
+ * records what it bought. Nothing in *this* file changed for the move: it is the same
+ * fieldsets, the same radios, and the same guarantee about focus.
  *
  * ## Both axes are radio groups, and neither is a drag target
  *

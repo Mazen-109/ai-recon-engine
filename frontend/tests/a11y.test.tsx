@@ -49,6 +49,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { AccountMenu } from '../src/components/AccountMenu';
 import { ConfirmDelete } from '../src/components/ConfirmDelete';
 import { InstrumentPanel } from '../src/components/InstrumentPanel';
 import { DashboardPage } from '../src/pages/Dashboard';
@@ -359,6 +360,23 @@ describe('axe-core — WCAG 2.1 AA', () => {
     const results = await scan(container);
     expect(describeViolations(results)).toBe('');
   }, 20_000);
+
+  it('the account menu has no violations, open or closed', async () => {
+    // Scanned in both states because they are different documents: closed, the whole panel
+    // is unmounted and the surface is one icon-only button, which is the pattern that most
+    // often ships with no accessible name at all. Open, it is a disclosure holding two
+    // fieldsets — `aria-expanded`, `aria-controls` and the id they point at have to agree,
+    // and a dangling `aria-controls` is invisible to every behavioural test in the suite.
+    const user = userEvent.setup();
+    const { container } = render(<AccountMenu signOut={vi.fn().mockResolvedValue(undefined)} />);
+
+    expect(describeViolations(await scan(container))).toBe('');
+
+    await user.click(screen.getByRole('button', { name: /^menu$/i }));
+    await screen.findByRole('group', { name: /appearance/i });
+
+    expect(describeViolations(await scan(container))).toBe('');
+  }, 30_000);
 });
 
 describe('the presentation does not change the markup (R10)', () => {

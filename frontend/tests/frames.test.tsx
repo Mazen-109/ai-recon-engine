@@ -166,23 +166,49 @@ describe('the workspace shell', () => {
     expect(within(strip).getByText(/none selected/i)).toBeInTheDocument();
   });
 
-  it('ends the session when sign out is used', async () => {
+  /* Sign-out moved behind the account menu, so these three go through it.
+   *
+   * They are kept at the *shell* level rather than folded into `account-menu.test.tsx`,
+   * which owns the disclosure's own behaviour. What is asserted here is the wiring: that the
+   * signed-in frame still offers a way out, reachable from a cold render of the shell with
+   * nothing else on screen. A menu that worked perfectly in isolation and was never rendered
+   * by the shell would leave every one of its own tests green — which is the exact failure
+   * this file's header was written about. */
+
+  it('reaches sign out through the account menu', async () => {
     const user = userEvent.setup();
     renderShell();
-    await user.click(await screen.findByRole('button', { name: /sign out/i }));
+
+    await user.click(await screen.findByRole('button', { name: /^menu$/i }));
+    await user.click(screen.getByRole('button', { name: /sign out/i }));
+
     await waitFor(() => {
       expect(signOut).toHaveBeenCalledTimes(1);
     });
   });
 
+  it('keeps sign out out of reach until the menu is opened', async () => {
+    // The disclosure has to actually disclose. A panel left mounted and merely hidden with
+    // CSS would keep its five radios and this button in the tab order of every signed-in
+    // screen, which is a closed menu that is still fully operable.
+    renderShell();
+    await screen.findByRole('button', { name: /^menu$/i });
+
+    expect(screen.queryByRole('button', { name: /sign out/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: /^dark$/i })).not.toBeInTheDocument();
+  });
+
   it('announces a failed sign out and leaves the control usable', async () => {
     // A silent failure here tells the user they are signed out when they are not — the
-    // worst possible lie on a shared machine.
+    // worst possible lie on a shared machine. The menu stays open to hold the message:
+    // below 768px it is a sheet over a scrim, so a notice rendered behind it is a notice
+    // nobody reads.
     signOut.mockRejectedValue(new Error('offline'));
     const user = userEvent.setup();
     renderShell();
 
-    await user.click(await screen.findByRole('button', { name: /sign out/i }));
+    await user.click(await screen.findByRole('button', { name: /^menu$/i }));
+    await user.click(screen.getByRole('button', { name: /sign out/i }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/could not end your session/i);
     expect(screen.getByRole('button', { name: /sign out/i })).toBeEnabled();

@@ -8,6 +8,14 @@
  * `routes.tsx` into a nested one, and "the route table looks different but behaves the
  * same" is a claim that needs proving rather than asserting.
  *
+ * ## Account access is one component, and the shell holds no state for it
+ *
+ * Appearance, density, sign-out and sign-out's failure all live in `AccountMenu`. The shell
+ * used to own the sign-out request and render its error as a full-bleed band beneath the
+ * masthead; both moved, because below 768px the menu is a sheet and a message rendered
+ * behind it is a message the user never sees. What is left here is the frame and the tenant
+ * strip, which is the whole of what a shell should know.
+ *
  * ## It does not render `<main>`
  *
  * Each page already renders its own, and two nested `<main>` elements is a landmark error
@@ -42,13 +50,11 @@
  * for. Selection arrives with the specs that give a project something to contain.
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { JSX, ReactNode } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 
-import { Button } from './Button';
-import { InstrumentPanel } from './InstrumentPanel';
-import { Notice } from './Notice';
+import { AccountMenu } from './AccountMenu';
 import { Readout } from './Readout';
 import type { ReadoutItem } from './Readout';
 import { Wordmark } from './Wordmark';
@@ -82,14 +88,13 @@ const NAV: NavItem[] = [
 ];
 
 export function WorkspaceShell({ children }: { children: ReactNode }): JSX.Element {
+  // The one thing the shell still holds on the menu's behalf: the session it is a frame
+  // around. `AccountMenu` owns everything that happens after this is called.
   const { signOut } = useAuth();
 
   const [user, setUser] = useState<CurrentUser | null>(null);
   const [loadingUser, setLoadingUser] = useState(true);
   const [contextUnavailable, setContextUnavailable] = useState(false);
-
-  const [signingOut, setSigningOut] = useState(false);
-  const [signOutFailed, setSignOutFailed] = useState(false);
 
   useEffect(() => {
     // The same `cancelled` guard `AuthProvider` uses: the shell unmounts the moment a
@@ -109,22 +114,6 @@ export function WorkspaceShell({ children }: { children: ReactNode }): JSX.Eleme
       cancelled = true;
     };
   }, []);
-
-  const onSignOut = useCallback(() => {
-    setSigningOut(true);
-    setSignOutFailed(false);
-    // `.catch` is terminal here, never `.finally`: `.finally` re-throws rather than
-    // handling, which is how `ResetPassword.tsx` turned a failed request into an unhandled
-    // rejection and a non-zero exit from the frontend suite.
-    //
-    // Nothing resets `signingOut` on the success path, and that is deliberate — a
-    // successful sign-out flips `authenticated`, which redirects to `/sign-in` and unmounts
-    // this component. Resetting there would be a write to an unmounted tree.
-    void signOut().catch(() => {
-      setSignOutFailed(true);
-      setSigningOut(false);
-    });
-  }, [signOut]);
 
   const items: ReadoutItem[] = [
     {
@@ -161,25 +150,16 @@ export function WorkspaceShell({ children }: { children: ReactNode }): JSX.Eleme
           ))}
         </nav>
 
-        {/* The instrument panel sits before sign-out, so the destructive-adjacent control
-            stays last in the cluster and last in the tab order through it. FR-007 wants
-            appearance and density reachable from every signed-in screen, and the shell is
-            the one component every signed-in screen already has. */}
-        <div className={styles.account}>
-          <InstrumentPanel />
-          <Button onClick={onSignOut} loading={signingOut}>
-            Sign out
-          </Button>
-        </div>
+        {/* Appearance, density and sign-out, behind one disclosure at the trailing edge.
+            FR-007 wants appearance and density reachable from every signed-in screen, and
+            the shell is the one component every signed-in screen already has — "reachable"
+            is satisfied by a control that is present on every screen and one interaction
+            deep, which is what this is. `AccountMenu`'s header records why they stopped
+            being permanently visible. */}
+        <AccountMenu signOut={signOut} />
       </header>
 
       <Readout label="Current context" items={items} loading={loadingUser} />
-
-      {signOutFailed ? (
-        <Notice tone="error" alert className={cx(styles.signOutError)}>
-          We could not end your session. Check your connection and try again.
-        </Notice>
-      ) : null}
 
       <div className={styles.content}>{children}</div>
     </div>

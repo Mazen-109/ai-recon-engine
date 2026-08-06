@@ -9,7 +9,7 @@ records *what happened and what we learned* — especially decisions that were r
 assumptions that turned out wrong, and bugs that only surfaced under real infrastructure.
 Those are the things a task list cannot carry and the next person most needs.
 
-**Last updated**: 2026-08-04 · **Spec**: 002 UI Design Foundation (Phase 4 complete; the visual direction was then **reversed**, the artifacts reconciled, and **Phase 5R closed** — T051 tenant marker and T052 surface-over-line pass both done. Phase 5, the blueprints and inventory, is next)
+**Last updated**: 2026-08-06 · **Spec**: 002 UI Design Foundation — **closed at 52 / 52**, all five open design decisions ruled and SC-001 carried out by the product owner. Post-close work since: the masthead's appearance, density and sign-out controls moved behind an `AccountMenu` disclosure (see the last timeline entry).
 
 ---
 
@@ -2753,6 +2753,130 @@ One new piece of debt was created by this work, and it is worth naming while it 
 `ConfirmDelete` now contains a correct focus trap, focus restore, scroll lock and Escape handler.
 **That is a dialog primitive wearing one component's name.** Extract it when the second dialog
 arrives — from the working one, rather than writing a second copy of the trap.
+
+---
+
+## The masthead collapses into an account menu, and a breakpoint that was never reached
+
+2026-08-06, after Spec 002 closed. Product-owner request: move **appearance, density and sign
+out** into a hamburger menu, responsive across desktop (≥1024), tablet (768–1023) and mobile
+(≤767). New `AccountMenu` component; the shell's account cluster is gone.
+
+### This reverses a decision that was argued, not defaulted into
+
+`InstrumentPanel`'s header refused exactly this: *"A popover would need focus management, an
+escape key, an outside-click, and a decision about where focus lands when it closes — new
+behaviour nothing scheduled, in service of hiding two controls that are the direction's own
+motif."*
+
+Every one of those costs is real and all four are now paid. What changed is the other side of the
+ledger, which that note never priced: **six controls were living permanently in the masthead** —
+three appearance stops, two density stops, a sign-out button — and below 640px they took a whole
+second row of a band that also carries the mark, three destinations, and the tenant Readout
+beneath it. Settings changed once a week were renting the most expensive strip on every signed-in
+screen, permanently.
+
+The old reasoning is **quoted in place rather than deleted**, in both the component and the new
+test file, because "we considered a popover and declined" and "we never thought about it" are
+different states and only one of them is worth inheriting.
+
+The navigation did **not** move. Three destinations behind a disclosure costs a tap and hides
+where you are, and the Readout may not disappear at any width — a shell that hid its own
+navigation while pinning the tenant strip would have its priorities backwards. That half of the
+original argument survives intact and is now written into the media query that keeps it.
+
+### What running it found, which reading it would not have
+
+The breakpoint pair was written `max-width: 767px` for the sheet against the base rules for the
+dropdown. At a nominal 767px viewport the browser reported a media-query width of **767.1844px** —
+viewport widths are fractional whenever a device pixel ratio or a zoom level does not divide
+evenly, which is the common case and not the exotic one. So `max-width: 767px` misses **every
+width in the open interval (767, 768)**, and a device sitting there got the dropdown on a screen
+the design intends to be a sheet.
+
+It fails *safe* — the base rules are the dropdown, so the gap degrades rather than breaking — and
+that is precisely why no gate and no reading would ever have caught it. Fixed with the standard
+`767.98px`, in all three places the number appears: both stylesheets and the `matchMedia` guard
+behind the swipe gesture. The guard is the one that would have hurt: a gesture that thought it was
+on a sheet while the cascade drew a dropdown.
+
+Two other observations from the same session are environment, not product, and are recorded so the
+next person does not chase them:
+
+- The browser pane was not compositing (`visibilityState: "hidden"`), which **freezes CSS
+  animations at keyframe zero** and serves **stale used-values after a resize**. The sheet measured
+  532px below the viewport bottom; with the animation removed it sat on the edge exactly. Fresh
+  nodes carrying the same class resolve correctly, and that is the probe to use — `getComputedStyle`
+  on an existing element is not trustworthy in that state.
+- A light-appearance panel measured near-white text on white at **1.19:1** and was not a cascade
+  failure: the custom property resolved to `#11151b` on the same element while the used value was
+  stale. A fresh probe node read `rgb(17,21,27)`. **The alarming number was the instrument, not the
+  interface** — worth stating plainly, because the honest response to a 1.19:1 reading is to check
+  the instrument before rewriting the palette.
+
+### Decisions inside the component
+
+- **A disclosure, not a `role="menu"` and not a modal.** `menu` requires `menuitem` children,
+  which would mean rebuilding two radio groups as `menuitemradio` and re-implementing the
+  arrow-key behaviour the platform gives for free — against T039's binding constraint that
+  operating these controls must not disturb focus. `aria-expanded` + `aria-controls` is the whole
+  contract. And no `aria-modal` in either presentation: `ConfirmDelete`'s note is the precedent —
+  a claim of modality the keyboard does not honour is worse than no claim. Tab walks in and out,
+  and leaving closes it.
+- **It does not close when a setting is chosen.** The request allowed "close on selection **or**
+  on tapping outside"; the second was taken. Closing on selection makes changing both axes a
+  two-open job and unmounts the radio group the user is arrowing through, which is the one place
+  the focus guarantee would actually be lost. Outside click, Escape, Tab-out, the sheet's close
+  button and a swipe down all dismiss it.
+- **Sign-out moved here whole, including its failure.** The Notice used to be a full-bleed band
+  under the masthead; below 768px this panel is a sheet over a scrim, so that band is *behind* the
+  thing the user is looking at. Being told nothing after pressing sign out on a shared machine is
+  the exact failure `frames.test.tsx` exists for. The menu now stays open to hold the message.
+- **The request arrives as a prop, the busy and failed states stay in the component.** Not
+  ceremony: it is what lets `/_styleguide` render the real thing. A `useAuth()` call inside would
+  have made the control that is now the entire masthead cluster the only one absent from the
+  review surface every other pattern appears on — and that page mounts outside any provider.
+- **`closing` is a real phase, not a CSS class on a permanently mounted panel.** Leaving it
+  mounted and hiding it would keep five radios and a sign-out button in the tab order and the
+  accessibility tree of every signed-in screen — a closed menu that is still fully operable.
+  Unmounting is driven by `animationend` with a 600ms backstop, so `--motion-base` can be retuned
+  in `tokens.css` without anyone remembering this file. The backstop is not theoretical: it is
+  what closed the menu in the frozen-animation environment above.
+- **One focus case worth naming.** An outside click does not restore focus — correct, the user is
+  aiming elsewhere — but `pointerdown` fires *before* the browser moves focus, so at that instant
+  the active element is still a radio in a panel with 600ms to live. Left alone it lands on
+  `<body>` and the next Tab starts from the top of the document. The unmount checks and hands
+  focus back to the trigger only when the panel still holds it.
+
+### Numbers
+
+**520 tests** (499 → 520, +21: a new `account-menu.test.tsx` at 19, plus a shell wiring test and an
+axe scan of the menu open and closed). Coverage **95.65%**, above the 95.56% baseline; `AccountMenu`
+itself at 97.45%. typecheck, lint and `check-direction` clean. Backend untouched.
+
+Build: `index.js` 49.89 → **53.08 kB**, CSS 35.07 → **39.27 kB**. The CSS is the honest cost of a
+component with two full presentations and four keyframe pairs; comments are stripped, so that is
+all rules. Vendor chunks unchanged. No menu, popover or dialog library was added.
+
+Measured in a real browser at 1280, 768, 767, 400 and 375: right-aligned 280px dropdown that stays
+in the viewport, full-width sheet on the bottom edge with a scrim covering the viewport, every
+target at or above 44px in the sheet and 24px in the dropdown, no child overflowing the panel. A
+DOM probe confirmed the shell's `position: sticky` masthead does **not** establish a containing
+block for the fixed sheet — the one structural assumption the styleguide could not exercise.
+
+### What this leaves open
+
+The interactive walkthrough was done against `/_styleguide`, **not against the signed-in shell**,
+because reaching the shell needs a password and that is not something this session could type. The
+component was measured in a real browser and the shell's containing-block behaviour was probed
+directly, but the assembled masthead at 375px — mark, three destinations and the trigger, wrapping
+to two lines — has not been seen. That is the one claim here resting on reading rather than on
+running.
+
+`AccountMenu` also now carries an outside-click handler, an Escape handler, a focus-out close and a
+mount/close phase. Paired with the focus trap `ConfirmDelete` grew on the same day, **there are now
+two hand-rolled overlay components and no overlay primitive.** Extract when the third arrives, from
+the working two.
 
 ---
 

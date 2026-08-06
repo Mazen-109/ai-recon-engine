@@ -39,6 +39,7 @@
 import { useEffect, useState } from 'react';
 import type { CSSProperties, JSX, ReactNode } from 'react';
 
+import { AccountMenu } from '../../components/AccountMenu';
 import { Button } from '../../components/Button';
 import { FirstRunEmptyState, UnavailableCapability } from '../../components/EmptyState';
 import { Field } from '../../components/Field';
@@ -911,6 +912,25 @@ export function Styleguide(): JSX.Element {
         </Specimen>
         <Specimen state="large — signed-out frame">
           <Wordmark size="lg" />
+        </Specimen>
+      </Section>
+
+      {/* ---------------------------------------------------------------- */}
+
+      <Section
+        id="account-menu"
+        title="Account menu"
+        lede="The masthead disclosure: appearance, density and sign out. Open it — the panel is a
+        dropdown at 768px and up and a bottom sheet below, so this is the one section to review by
+        narrowing the window rather than by reading. Escape, an outside click, and Tab past the last
+        control all close it; on the sheet, so does a swipe down."
+      >
+        {/* The real component, with a `signOut` that resolves and does nothing. It takes the
+            request as a prop precisely so it can appear here — a control that is now the
+            entire masthead cluster and cannot be reviewed on the review page is the gap this
+            section closes. */}
+        <Specimen state="closed · open">
+          <AccountMenu signOut={() => Promise.resolve()} />
         </Specimen>
       </Section>
 

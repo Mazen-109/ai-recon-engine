@@ -125,26 +125,10 @@
   font-weight: var(--weight-semibold);
 }
 
-.account {
-  display: flex;
-  align-items: center;
-  gap: var(--density-gap);
-  margin-inline-start: auto;
-}
-
-/* The sign-out button keeps its intrinsic width against the instrument panel beside it.
- * The panel asks for `flex-basis: 100%` of this cluster below 640px, which squeezed the
- * button's label box to 38px and broke "Sign out" onto two lines. The panel's stops already
- * wrap, so it is the one that should absorb the difference. */
-.account > button {
-  flex-shrink: 0;
-}
-
-/* Full-bleed, matching the Readout band above it: a failed sign-out is about the workspace,
- * not about the page, so it reads at the frame's width rather than the content's. */
-.signOutError {
-  border-block-end: var(--rule-hairline) solid var(--border-subtle);
-}
+/* The account cluster is gone: `AccountMenu` owns its own trailing-edge placement, and the
+ * sign-out failure Notice moved inside it. The band that used to carry that message
+ * full-bleed under the masthead is not replaced — see `AccountMenu.tsx` for why a message
+ * about a control belongs beside the control, and why below 768px it has to. */
 
 .content {
   flex: 1 1 auto;
@@ -156,10 +140,16 @@
 /* ------------------------------------------------------------------
  * Below the collapse breakpoint.
  *
- * The masthead wraps to two lines rather than collapsing into a menu button. Three
- * destinations do not earn a disclosure that costs a tap and hides where you are — and the
- * Readout beneath it may not disappear at any width, so a shell that hid its own navigation
- * while pinning the tenant strip would have its priorities backwards.
+ * **The navigation does not go into the hamburger, and that is the point of this block.**
+ * Appearance, density and sign-out did (see `AccountMenu`), because they are settings and an
+ * exit. The three destinations stay on the surface: a disclosure that hides them costs a tap
+ * and, worse, hides *where you are* — and the Readout beneath may not disappear at any
+ * width, so a shell that hid its own navigation while pinning the tenant strip would have
+ * its priorities backwards.
+ *
+ * The masthead therefore still wraps to two lines here. It has one fewer thing to fit than
+ * it did: five radios and a button left the band, so the row is now mark · nav · one 44px
+ * disclosure, and the second line is the nav's alone.
  * ------------------------------------------------------------------ */
 
 @media (max-width: 640px) {
@@ -168,13 +158,9 @@
   }
 
   .nav {
-    /* Takes the full second line, ahead of the account cluster. */
+    /* Takes the full second line, below the mark and the menu. */
     order: 3;
     flex-basis: 100%;
-  }
-
-  .account {
-    order: 2;
   }
 
   .content {

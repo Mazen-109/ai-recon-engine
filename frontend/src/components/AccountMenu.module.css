@@ -1,0 +1,389 @@
+/**
+ * The account menu.
+ *
+ * ## One markup, two presentations, and the breakpoint is 768px
+ *
+ * Dropdown from 768px up — desktop and tablet get the same anchored popover, because both
+ * have a pointer and both have room beside the masthead for a 17.5rem panel. Bottom sheet
+ * below 768px, where an anchored popover would either overflow the viewport or shrink to a
+ * column too narrow for "Comfortable" to sit beside a radio.
+ *
+ * 768px is a **new** breakpoint in this codebase; everything else collapses at 640px. It is
+ * not a drift: the sheet is a different kind of surface, not a reflow, and the width where a
+ * fixed-width popover stops fitting comfortably is genuinely further up than the width where
+ * a flex row wants to wrap. Both are written here in one file, so the pair stays visible.
+ *
+ * ## Why the query says 767.98 and not 767
+ *
+ * Found by running it, not by reading it. At a nominal 767px viewport the browser reported
+ * a media-query width of **767.1844px** — viewport widths are fractional whenever a device
+ * pixel ratio or a browser zoom does not divide evenly, and this is the common case rather
+ * than the exotic one. `max-width: 767px` misses every width in the open interval (767, 768)
+ * by up to a pixel, so a device sitting there gets the dropdown rules on a screen the design
+ * intends to be a sheet.
+ *
+ * It fails safe — the base rules *are* the dropdown, so the gap degrades rather than
+ * breaking — which is exactly why it would never have been noticed. `.98` is the standard
+ * remedy and `InstrumentPanel.module.css` carries the same value for the same reason; the
+ * two must flip together or the stops grow to 44px inside a 280px popover.
+ *
+ * ## The panel is an overlay surface, so it is the third thing in the product to float
+ *
+ * `--surface-overlay` and `--shadow-lg` were spent on exactly one thing before this — the
+ * delete dialog — and the elevation ladder the masthead's own note sets out is **sm rests,
+ * md floats over moving content, lg is the modal.** A dropdown is not a modal, but it is the
+ * only other surface that is genuinely detached rather than laid out, and on the sheet it
+ * sits over a scrim. `lg` is the honest step for both; `md` would leave the panel reading as
+ * a piece of the masthead that had come loose.
+ */
+
+.menu {
+  position: relative;
+  display: flex;
+  align-items: center;
+  /* Takes the slack from the nav beside it, so the disclosure sits hard against the
+   * trailing edge. This is what `.account` did before the controls moved inside. */
+  margin-inline-start: auto;
+}
+
+/* ------------------------------------------------------------------
+ * The trigger.
+ *
+ * The one icon-only control in the product. It is square rather than sized from
+ * `--density-*` for the same reason the instrument panel inside it is: this is the way to
+ * the control that changes density, and a button that resized itself the moment the setting
+ * behind it changed would move out from under the pointer that had just been using it.
+ *
+ * 2.5rem clears WCAG 2.2 SC 2.5.8's 24px floor with room to spare, and reaches 2.75rem in
+ * the sheet presentation, where the input is a thumb rather than a cursor.
+ * ------------------------------------------------------------------ */
+
+.trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+
+  inline-size: 2.5rem;
+  block-size: 2.5rem;
+  padding: 0;
+
+  border: var(--rule-hairline) solid var(--border-default);
+  border-radius: var(--radius-sm);
+  background-color: transparent;
+  color: var(--text-secondary);
+
+  /* The glyph is drawn in `em`, so this is what sets its size. */
+  font-size: var(--size-lg);
+  line-height: 1;
+  cursor: pointer;
+
+  transition:
+    background-color var(--motion-fast) ease-out,
+    border-color var(--motion-fast) ease-out,
+    color var(--motion-fast) ease-out;
+}
+
+.trigger:hover {
+  background-color: var(--action-secondary-hover);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.trigger:active {
+  background-color: var(--action-secondary-active);
+}
+
+/* Held open: the trigger keeps the pressed surface while its panel is up, so the masthead
+ * says where the panel came from. This is `aria-expanded` given a visual form — the same
+ * state, stated twice, neither of them colour alone. */
+.trigger[aria-expanded='true'] {
+  background-color: var(--action-secondary);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+/* Declared here rather than inherited: `contracts/component-states.md` requires every
+ * focusable pattern to own its ring, so a change to this control's fill is made by someone
+ * looking at the rule that has to stay 3:1 against it. */
+.trigger:focus-visible {
+  outline: var(--rule-medium) solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+/* ------------------------------------------------------------------
+ * The scrim — sheet presentation only.
+ *
+ * Absent above the breakpoint, where a dropdown that dimmed the whole workspace to offer two
+ * display settings would be claiming an importance it does not have. Below it the sheet
+ * covers the width of the screen, and the scrim is both the "outside" a tap lands on and the
+ * statement that the panel is in front.
+ * ------------------------------------------------------------------ */
+
+.scrim {
+  display: none;
+}
+
+/* ------------------------------------------------------------------
+ * The panel.
+ * ------------------------------------------------------------------ */
+
+.panel {
+  position: absolute;
+  inset-block-start: calc(100% + var(--space-3));
+  inset-inline-end: 0;
+  z-index: 20;
+
+  inline-size: 17.5rem;
+  /* Never wider than the viewport it is anchored inside — a long organization name in the
+   * Readout does not widen this, but a 320px window would otherwise push it off-screen. */
+  max-inline-size: calc(100vw - var(--space-5));
+
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+
+  padding: var(--space-5);
+  border: var(--rule-hairline) solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+  background-color: var(--surface-overlay);
+
+  animation: dropdown-in var(--motion-base) ease-out;
+}
+
+/* `forwards` is load-bearing, not habit: the exit ends at `opacity: 0` and the component
+ * unmounts on the same event that ends the animation. Without the fill the panel would snap
+ * back to fully opaque for the one frame between those two things. */
+.panel.closing {
+  animation: dropdown-out var(--motion-base) ease-in forwards;
+}
+
+@keyframes dropdown-in {
+  from {
+    opacity: 0;
+    transform: translateY(-0.375rem);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes dropdown-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+
+  to {
+    opacity: 0;
+    transform: translateY(-0.375rem);
+  }
+}
+
+/* The sheet's grab handle and its header are the sheet's, not the dropdown's. */
+.grip,
+.header {
+  display: none;
+}
+
+/* ------------------------------------------------------------------
+ * Sign out.
+ *
+ * Last in the panel and last in the tab order through it, so the destructive-adjacent
+ * control is never something a user passes *through* on the way to a display setting. The
+ * rule above it is the one border in this panel doing work no surface step can do: it
+ * separates two settings that take effect instantly from an action that ends the session.
+ * ------------------------------------------------------------------ */
+
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+
+  padding-block-start: var(--space-5);
+  border-block-start: var(--rule-hairline) solid var(--border-subtle);
+}
+
+.signOut {
+  inline-size: 100%;
+}
+
+/* ------------------------------------------------------------------
+ * Below 768px — the bottom sheet.
+ *
+ * `position: fixed` rather than absolute: the masthead is `sticky`, which does not establish
+ * a containing block for fixed descendants, so the sheet is measured against the viewport
+ * and sits on the bottom edge no matter where the page is scrolled to.
+ *
+ * It stays inside the masthead's stacking context (`z-index: 2`), which puts it over the
+ * Readout band and the page and *under* the delete dialog's scrim at 10 — a confirmation of
+ * an irreversible action outranks a settings sheet, and that ordering is worth being able to
+ * read off two numbers.
+ * ------------------------------------------------------------------ */
+
+@media (max-width: 767.98px) {
+  .trigger {
+    inline-size: 2.75rem;
+    block-size: 2.75rem;
+  }
+
+  .scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 19;
+    background-color: var(--surface-scrim);
+    animation: scrim-in var(--motion-base) ease-out;
+  }
+
+  /* The scrim carries the closing class too, so the ground fades on the same clock the sheet
+   * slides on. A scrim that vanished in one frame while the sheet was still travelling would
+   * make the sheet look like it had fallen off the page. */
+  .scrim.closing {
+    animation: scrim-out var(--motion-base) ease-in forwards;
+  }
+
+  .panel {
+    position: fixed;
+    inset-block-start: auto;
+    inset-block-end: 0;
+    inset-inline: 0;
+
+    inline-size: auto;
+    max-inline-size: none;
+    /* Never the full screen: the masthead stays visible above it, so the sheet reads as a
+     * panel the workspace is behind rather than as a page the user navigated to. */
+    max-block-size: 80vh;
+    overflow-y: auto;
+
+    padding: var(--space-3) var(--space-5) var(--space-7);
+    border: 0;
+    border-block-start: var(--rule-hairline) solid var(--border-subtle);
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+
+    /* Set by the drag handler while a finger is on the sheet; 0 the rest of the time. */
+    transform: translateY(var(--sheet-drag, 0px));
+    transition: transform var(--motion-fast) ease-out;
+    /* Vertical panning is the sheet's own gesture and the browser's, in that order: the
+     * dismiss only starts when the content is already scrolled to the top. */
+    touch-action: pan-y;
+
+    animation-name: sheet-in;
+  }
+
+  .panel.closing {
+    animation-name: sheet-out;
+  }
+
+  /* The affordance for the swipe, and the only purely decorative mark in the component. It
+   * says "this edge is draggable" in the one vocabulary every touch user already has. */
+  .grip {
+    display: block;
+    align-self: center;
+
+    inline-size: 2.25rem;
+    block-size: var(--rule-heavy);
+    border-radius: var(--radius-full);
+    background-color: var(--border-subtle);
+  }
+
+  .header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+  }
+
+  .heading {
+    color: var(--text-primary);
+    font-size: var(--size-lg);
+    font-weight: var(--weight-semibold);
+    line-height: var(--leading-tight);
+  }
+
+  .close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+
+    /* A 44px target for a control whose job is dismissing: the mistap on this one costs the
+     * user the settings they came to change. */
+    inline-size: 2.75rem;
+    block-size: 2.75rem;
+    /* Pulled toward the edge so the target is generous without the glyph looking inset. */
+    margin-inline-end: calc(var(--space-3) * -1);
+
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background-color: transparent;
+    color: var(--text-secondary);
+
+    font-size: var(--size-lg);
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .close:hover {
+    color: var(--text-primary);
+  }
+
+  .close:focus-visible {
+    outline: var(--rule-medium) solid var(--border-focus);
+    outline-offset: 2px;
+  }
+
+  .actions {
+    /* The sheet is already generous; the rule stays, the padding above it grows with it. */
+    padding-block-start: var(--space-5);
+  }
+
+  .signOut {
+    /* Explicitly taller than the density axis would make it. Sign-out on a phone is the
+     * control a user reaches for while walking away from a machine, and `--density-row-height`
+     * in compact is 28px — a target the guidelines and the situation both refuse. */
+    min-block-size: 2.75rem;
+  }
+}
+
+@keyframes sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+
+  to {
+    transform: translateY(0);
+  }
+}
+
+@keyframes sheet-out {
+  from {
+    transform: translateY(0);
+  }
+
+  to {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes scrim-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes scrim-out {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+  }
+}
