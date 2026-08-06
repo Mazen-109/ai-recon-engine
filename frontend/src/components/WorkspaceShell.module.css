@@ -69,6 +69,13 @@
   /* The mark is the product's name, not a link decoration — the underline global.css gives
    * every link would read as one more navigation item. */
   text-decoration: none;
+
+  /* It is still a link to the dashboard, so SC 2.5.8's 24px floor applies to it as much as
+   * to the nav items beside it. It measured 126x23 — one pixel short on the axis nobody
+   * checks, because the mark's own line box decided its height. */
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 1.5rem;
 }
 
 .markLink:hover {
@@ -123,6 +130,14 @@
   align-items: center;
   gap: var(--density-gap);
   margin-inline-start: auto;
+}
+
+/* The sign-out button keeps its intrinsic width against the instrument panel beside it.
+ * The panel asks for `flex-basis: 100%` of this cluster below 640px, which squeezed the
+ * button's label box to 38px and broke "Sign out" onto two lines. The panel's stops already
+ * wrap, so it is the one that should absorb the difference. */
+.account > button {
+  flex-shrink: 0;
 }
 
 /* Full-bleed, matching the Readout band above it: a failed sign-out is about the workspace,

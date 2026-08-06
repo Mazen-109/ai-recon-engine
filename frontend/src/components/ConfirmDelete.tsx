@@ -38,7 +38,7 @@
  * meets it as guidance about the control instead of as the thing that just went wrong.
  */
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, JSX } from 'react';
 
 import { Button } from './Button';
@@ -63,11 +63,38 @@ export function ConfirmDelete({
   onCancel,
 }: ConfirmDeleteProps): JSX.Element {
   const [typed, setTyped] = useState('');
+  const dialogRef = useRef<HTMLDivElement>(null);
 
   // Trimmed comparison, matching the server. A trailing space picked up by
   // double-click-to-select would otherwise leave the button dead with nothing on screen
   // to explain why.
   const matches = typed.trim() === projectName.trim();
+
+  /* Found by opening this dialog in a browser: it declared `aria-modal="true"` and then
+   * left `document.activeElement` on `<body>`. Two consequences, both real —
+   *
+   * - the confirmation field is the whole safety mechanism, and a keyboard user arrived
+   *   with focus still on the row behind, needing an unknown number of Tabs to reach it;
+   * - the dialog renders *below* the table in normal flow, so on a long list a user could
+   *   press Delete and see nothing change.
+   *
+   * Focusing the field fixes both: it moves the caret to the thing that must be typed and
+   * brings the dialog into view. `preventScroll` is deliberately *not* set. */
+  useEffect(() => {
+    const field = dialogRef.current?.querySelector<HTMLInputElement>('#confirm-name');
+    field?.focus();
+  }, []);
+
+  /* Escape dismisses. `aria-modal` promises modality and the platform convention for
+   * leaving a modal is Escape; without a handler the only exit was the Cancel button.
+   * Cancel, not confirm — the safe direction is the one a reflex should reach. */
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent): void {
+      if (event.key === 'Escape' && !busy) onCancel();
+    }
+    document.addEventListener('keydown', onKeyDown);
+    return () => { document.removeEventListener('keydown', onKeyDown); };
+  }, [busy, onCancel]);
 
   function submit(event: FormEvent): void {
     event.preventDefault();
@@ -76,6 +103,7 @@ export function ConfirmDelete({
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="confirm-delete-title"

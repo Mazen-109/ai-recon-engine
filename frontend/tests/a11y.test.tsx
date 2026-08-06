@@ -389,7 +389,19 @@ describe('the presentation does not change the markup (R10)', () => {
 function unnamedControls(container: HTMLElement): string[] {
   const controls = [
     ...container.querySelectorAll<HTMLElement>('input, select, textarea'),
-  ].filter((el) => el.getAttribute('type') !== 'hidden');
+  ].filter(
+    (el) =>
+      // A control that is not in the accessibility tree cannot carry an accessible name,
+      // and does not need one: this assertion is about the controls a user can actually
+      // reach. `type="hidden"` was the only such mechanism when this was written; the
+      // username field the password form carries for credential managers (see
+      // `settings/Settings.tsx`) is `type="text"` hidden by attribute instead, because
+      // Chrome does not accept `type="hidden"` as a username. Same rule, wider net —
+      // every control that *is* exposed is still held to the same requirement.
+      el.getAttribute('type') !== 'hidden' &&
+      !el.hasAttribute('hidden') &&
+      el.getAttribute('aria-hidden') !== 'true',
+  );
 
   return controls
     .filter((el) => {

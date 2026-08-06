@@ -70,6 +70,13 @@
   align-items: center;
   gap: var(--space-1);
 
+  /* WCAG 2.2 SC 2.5.8 (AA) asks for a 24x24 CSS px target. The label already extended the
+   * hit area across the word horizontally — 41-84px — but its *height* was the 13px line
+   * box, so every stop failed on one axis. Measured in the browser at both densities
+   * before and after. Fixed rather than `--density-*` for the reason in the header: this
+   * is the control that changes density, so it must not resize as it is operated. */
+  min-block-size: 1.5rem;
+
   color: var(--text-secondary);
   font-size: var(--size-xs);
   line-height: var(--leading-tight);

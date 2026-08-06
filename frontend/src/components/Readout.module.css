@@ -117,6 +117,12 @@
   text-overflow: clip;
   white-space: nowrap;
 
+  /* Each value is a tab stop (see the header note), so SC 2.5.8's 24px floor applies to it
+   * as much as to a button. Its line box came to 23px — the kind of miss that only shows up
+   * when the rendered boxes are measured rather than the type scale read. */
+  display: block;
+  min-block-size: 1.5rem;
+
   color: var(--text-technical);
   font-size: var(--size-md);
   line-height: var(--leading-normal);

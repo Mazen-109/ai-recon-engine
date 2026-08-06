@@ -9,6 +9,7 @@
  */
 
 import type React from 'react';
+import { StrictMode } from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -149,6 +150,31 @@ describe('sign in', () => {
     await waitFor(() => { expect(mocked.resendConfirmation).toHaveBeenCalledWith('someone@example.com'); });
   });
 
+  /**
+   * The form sets `noValidate` so it can present its own errors, which means an empty
+   * submit used to reach the API. It did, and the server's schema error came back word for
+   * word: "value is not a valid email address: An email address must have an @-sign.
+   * String should have at least 1 character" — two Pydantic internals shown to someone who
+   * pressed Sign in on an empty form. Seen on screen 2026-08-06.
+   *
+   * The button stays enabled deliberately, so the assertion is that the *request* is never
+   * made, not that the control is dead.
+   */
+  it('refuses an empty submit locally instead of quoting the server schema', async () => {
+    const user = userEvent.setup();
+    const signIn = vi.fn();
+    mocked.useAuth.mockReturnValue({ authenticated: false, ready: true, signIn, signOut: vi.fn() });
+
+    renderAt('/sign-in', <SignInPage />);
+    await user.click(screen.getByRole('button', { name: /^sign in$/i }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /enter your email address and password/i,
+    );
+    expect(signIn).not.toHaveBeenCalled();
+    expect(screen.queryByText(/@-sign/i)).not.toBeInTheDocument();
+  });
+
   it('shows how long to wait when throttled and disables submit', async () => {
     const user = userEvent.setup();
     mocked.useAuth.mockReturnValue({
@@ -206,5 +232,35 @@ describe('email confirmation', () => {
     );
 
     expect(await screen.findByText(/email confirmed/i)).toBeInTheDocument();
+  });
+
+  /**
+   * The link is single-use, so redeeming it twice spends a valid token and the second
+   * answer is a 400. Found in a browser on 2026-08-06: under StrictMode's deliberate
+   * double-mount two redemptions raced, and the screen showed whichever landed last — a
+   * first-use link reported "That link did not work" on an account the same page load had
+   * just confirmed. Verified against the database, which said `email_confirmed_at` was set.
+   *
+   * `<StrictMode>` here rather than a manual rerender: it reproduces the exact mount /
+   * unmount / remount React performs in development, which is what a `useState` guard would
+   * miss and the ref survives.
+   */
+  it('redeems a single-use token once, even across the StrictMode double mount', async () => {
+    mocked.confirmEmail.mockResolvedValue({ message: 'ok' });
+    const token = 'c'.repeat(43);
+
+    render(
+      <StrictMode>
+        <MemoryRouter initialEntries={['/confirm-email?token=' + token]}>
+          <Routes>
+            <Route path="/confirm-email" element={<ConfirmEmailPage />} />
+          </Routes>
+        </MemoryRouter>
+      </StrictMode>,
+    );
+
+    expect(await screen.findByText(/email confirmed/i)).toBeInTheDocument();
+    expect(mocked.confirmEmail).toHaveBeenCalledTimes(1);
+    expect(mocked.confirmEmail).toHaveBeenCalledWith(token);
   });
 });

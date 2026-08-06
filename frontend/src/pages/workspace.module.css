@@ -108,6 +108,26 @@
   border-block-end: var(--rule-hairline) solid var(--border-subtle);
 }
 
+/* A panel head's secondary destination — the counterpart to `.filter` on the projects
+ * panel, occupying the same trailing slot. Set in the label register so it reads as part of
+ * the panel's frame rather than as body copy, and held at the 24px target floor. */
+.panelLink {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 1.5rem;
+
+  color: var(--text-secondary);
+  font-size: var(--density-label-size);
+  font-weight: var(--weight-label);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.panelLink:hover {
+  color: var(--text-primary);
+}
+
 .panelTitle {
   color: var(--text-secondary);
   font-size: var(--density-label-size);
@@ -269,6 +289,12 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
+
+  /* WCAG 2.2 SC 2.5.8 (AA): 24x24 CSS px. The label carried the hit area across the word
+   * horizontally but was only 16px tall, so all three stops failed on the vertical axis.
+   * Same correction as `.stop` in InstrumentPanel.module.css — these are the same control
+   * doing the same job, and the header there explains why they stay visually identical. */
+  min-block-size: 1.5rem;
 
   color: var(--text-primary);
   font-size: var(--size-sm);

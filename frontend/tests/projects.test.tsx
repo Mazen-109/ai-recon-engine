@@ -221,6 +221,47 @@ describe('delete confirmation', () => {
     expect(screen.getByRole('button', { name: /delete permanently/i })).toBeEnabled();
   });
 
+  /**
+   * Both of these were found by opening the dialog in a browser on 2026-08-06. It declared
+   * `aria-modal="true"` and then left `document.activeElement` on `<body>`: the field that
+   * is the entire safety mechanism never received focus, and because the dialog renders in
+   * normal flow *below* the table, a user on a long list could press Delete and see nothing
+   * appear to happen.
+   */
+  it('moves focus to the confirmation field when it opens', () => {
+    render(<ConfirmDelete projectName="Acme Corp" onConfirm={vi.fn()} onCancel={vi.fn()} />);
+
+    expect(screen.getByLabelText(/type/i)).toHaveFocus();
+  });
+
+  it('cancels on Escape rather than trapping the user in the dialog', async () => {
+    const user = userEvent.setup();
+    const onCancel = vi.fn();
+    const onConfirm = vi.fn();
+    render(
+      <ConfirmDelete projectName="Acme Corp" onConfirm={onConfirm} onCancel={onCancel} />,
+    );
+
+    await user.keyboard('{Escape}');
+
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    // Escape is the *safe* direction. A handler wired to the wrong callback would delete a
+    // project on a keypress people use to mean "get me out of here".
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it('ignores Escape while the delete is in flight', async () => {
+    const user = userEvent.setup();
+    const onCancel = vi.fn();
+    render(
+      <ConfirmDelete projectName="Acme Corp" busy onConfirm={vi.fn()} onCancel={onCancel} />,
+    );
+
+    await user.keyboard('{Escape}');
+
+    expect(onCancel).not.toHaveBeenCalled();
+  });
+
   it('points the user at archiving as the non-destructive option', () => {
     render(
       <ConfirmDelete projectName="Acme Corp" onConfirm={vi.fn()} onCancel={vi.fn()} />,

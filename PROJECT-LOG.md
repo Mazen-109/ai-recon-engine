@@ -2555,6 +2555,121 @@ product owner has asked to see them side by side before that closes.
 
 ---
 
+## Spec 002 T049 closed, and the first interactive review of the signed-in screens
+
+2026-08-06. The application was started — infrastructure, API, Vite — and driven in a real Chrome
+over CDP: register, confirm through Mailpit, sign in, create a project, open the delete dialog. Every
+screen at two widths, both appearances, both densities. `DESIGN-REVIEW.md` holds the full report;
+this entry records what the exercise *taught*, which is mostly about instruments.
+
+**Sixteen issues, eleven fixed, five left for the product owner.** But the number that matters is
+that **the four most serious findings were all invisible to every gate this project owns**, and three
+of them were invisible to source reading too.
+
+### The gates that hold, and the space between them
+
+Three sweeps ran against the live DOM. Two came back perfect on the first attempt, before any fix:
+
+- **Contrast: zero failures** on every screen, both appearances, both densities, computing each text
+  node against its composited background at the correct floor for its size and weight. `contrast.test.ts`
+  is not a formality — it is load-bearing and it works.
+- **Horizontal overflow at 390px: zero elements.** FR-012 holds.
+
+The third found **eight controls under the WCAG 2.5.8 target-size floor** — the five appearance and
+density stops at 13px tall, the three status filters at 16px, the wordmark and the Readout values at
+23px. The instructive part is the stylesheet comment sitting directly above the failing rule:
+
+> Still a 12px target inside a label that extends the hit area across the whole word.
+
+That is true, and it is about the horizontal axis. The label was 44px wide and 13px tall. **A
+correct sentence about one axis reads as a claim about both**, and no test measured the boxes, so it
+stood for four phases. Contrast had a computing gate; target size had a comment.
+
+### Two screens the product could not reach
+
+`/settings/sessions` had **no link from anywhere**. Enumerating every anchor on every signed-in
+screen returned four destinations — wordmark, Dashboard, Projects, Account — and none was this one.
+It holds the paginated audit history and the only control that ends a session someone else is
+holding. Session revocation was reachable by typing a URL.
+
+The provenance is worth keeping, because nobody was careless. `5f7eef9`'s own docstring describes the
+split precisely — *"Sessions keeps the paginated log for the full history; this is the recent extract
+you meet on arrival"* — and that commit was written to fix an earlier move that had deleted the
+section instead of relocating it. The intent was correct and recorded. **The half of it that needed
+a link was never built, and no test asks whether a route is reachable**, only whether it renders when
+you go there. Both the earlier bug and this one are the same shape: a move verified at the departure
+and not at the arrival.
+
+### The confirmation link that told the truth about half the time
+
+Opening a fresh confirmation link showed *"That link did not work"* while the account it named was
+being successfully confirmed. Verified three ways: the page, the backend log — one 200 and one 400
+per confirmation, with `one_time_token_rejected` between them — and the database, where
+`email_confirmed_at` was set on the account being told to request a new link.
+
+The cause is StrictMode's deliberate double-mount racing two redemptions for a single-use token. It
+is development-only, which caps the severity, but it is **not** development-only as a *pattern*: the
+same shape produced 39 failed `/refresh` calls against 156 successes, because refresh tokens rotate.
+Any effect that performs a single-use or rotating-token mutation has this bug latent in it.
+
+The fix is the part worth recording. The obvious guard — a ref saying "already ran" — is wrong, and
+the new test proved it before it shipped: skipping the second run leaves the only live request owned
+by the first mount, whose cleanup has already set `cancelled`, so the answer arrives and is discarded
+and the page waits on a skeleton forever. **The ref has to hold the promise, not a boolean**, so the
+request is made once while every mount attaches its own handlers.
+
+### Measurement is not evidence, and neither are pixels
+
+Two mistakes were made during the review, in opposite directions, and they belong together.
+
+The T049 note recorded that Projects renders `CREATE PROJECT` as the quiet variant while `DELETE` is
+a filled red. Reading `getComputedStyle` on the enabled button returned `#1b2027` and `--text-muted`
+— the exact disabled treatment — while `button.disabled` was `false` and the engine's own
+`CSS.getMatchedStylesForNode` said `.primary` won with `var(--action-primary)`. Four measurements
+agreeing on an impossibility. **The screenshot settled it: the button is accent blue.** The reads
+were stale against a React-replaced node.
+
+The previous entry records the mirror of this — a screenshot that appeared to show overflow, which
+measurement disproved as a stale capture after a CDP timeout. So: *the screenshot was the unreliable
+instrument last time, and the measurement was this time.* The rule is not "trust pixels" or "trust
+numbers". It is that **a surprising result from one instrument is a reason to reach for a second
+one**, and the disagreement is the finding.
+
+The second mistake was mine and it shipped a regression, briefly. Fixing the two-line "Sign out"
+label by refusing to let the account cluster shrink produced **67px of horizontal overflow at 390px**
+— breaking the FR-012 property the same review had just certified. Caught by re-running the
+measurement rather than by assuming the fix worked. A fix is a change, and a change is exactly what
+the gates exist for; running them *after* the fix is not optional.
+
+### One test was widened, and why that is not a weakening
+
+The hidden `autocomplete="username"` field the password form now carries for credential managers
+tripped `a11y.test.tsx`'s accessible-name sweep. The helper already skipped `type="hidden"` for
+precisely this reason; it now also skips `[hidden]` and `[aria-hidden="true"]`. A control outside the
+accessibility tree cannot carry an accessible name and does not need one — **every control that is
+exposed is still held to the identical requirement.** R9 is about not lowering a bar; this widens the
+net the bar is applied through. Recorded here rather than buried in the diff because "I changed a
+test because my code failed it" deserves to be said out loud and checked.
+
+### Numbers
+
+**494 tests** (487 → 494, seven added for the behaviours fixed), coverage **95.61%** — above the
+95.53% baseline, because the new tests cover more than the new lines. Backend **603 at 94.39%**,
+untouched, the expected negative control for a frontend change. `check-direction` clean over 19
+stylesheets; typecheck and lint clean; production build succeeds. Console clean, no failed requests.
+
+Vendor chunks byte-identical to the `258a6a1` baseline — no dependency crept in. `index.js`
+48.26 → 49.12 kB, CSS 34.26 → 34.79 kB.
+
+### What this does not close
+
+**SC-001, the five-user review, remains unscheduled and is not substituted by this.** A single
+operator driving a browser is not five users, and the accent decision (D1) is still the product
+owner's — both candidates render live at `/_styleguide` with every ratio computed from the shipped
+tokens. T049's walkthrough is now complete; the two things it could never self-certify are unchanged.
+
+---
+
 ## Open items
 
 Carried deliberately. One of them — the npm advisories — now holds CI red, so it blocks the
@@ -2564,8 +2679,10 @@ Phase 8 release gate rather than merely waiting in line.
 |---|---|
 | **`npm audit` is red: 11 advisories, 9 of them dev-only** ⛔ | The only two that reach production (`react-router` open redirect and constructor injection) are rated moderate and do **not** trip `--audit-level=high`; the nine that do trip it never ship. All eleven need major bumps — vitest 2→4, eslint 9→10, react-router 6→7. Needs a Phase 8 task, and the gate's threshold needs rethinking alongside it: a gate that fires on test tooling while ignoring an auth-relevant open redirect is miscalibrated, not strict. |
 | **`password_changed_at` is written but never read** | `password_reset.py` opens by claiming it "invalidates refresh tokens by comparison". Nothing compares it — revocation is explicit, so nothing is broken. Either wire it as the belt-and-braces check the docstring describes, or delete the column and the claim. Belongs with US5's session work; **decide, don't leave a third state.** |
-| **The signed-in screens have not been seen since the retune** ⚠️ | The masthead, the counts readout and the tenant marker in its real context were verified from the token math, a harness, and the styleguide — not on the real pages, because the access token lives in module memory by design and there is no session to borrow. Everything signed-out was looked at directly, in both appearances. **T049 is the gate**; if those screens are wrong, this is where it surfaces. |
-| **The accent hue was chosen from ratios, not from the screen** | Blue supersedes the product owner's on-screen choice of deep indigo, and the supersession was decided from computed contrast. The method is weaker than the one it overrode. Confirm at T049, in both appearances, the way indigo was confirmed. |
+| **The accent hue was chosen from ratios, not from the screen** ⚠️ | Blue supersedes the product owner's on-screen choice of deep indigo, and the supersession was decided from computed contrast. The method is weaker than the one it overrode. Now the **only** thing left blocking Spec 002, alongside SC-001: T049 is otherwise complete. Both candidates render live at `/_styleguide` with every ratio computed from the shipped tokens — **D1 in `DESIGN-REVIEW.md`**. |
+| **StrictMode double-fire is a latent pattern, not one bug** ⚠️ | The confirm-email race was fixed 2026-08-06; `/refresh` has the same shape (39 failures against 156 successes) because refresh tokens rotate. Any effect performing a single-use or rotating-token mutation carries it. Development-only in effect, but it is the *shape* that recurs. Worth a shared `useOnce` or a lint rule **before Spec 003 adds more effects**. |
+| **The confirmation dialog misreports its own modality** | It declares `aria-modal="true"` and renders as an inline panel: no scrim, no elevation, page behind interactive. Focus-on-open and Escape were fixed 2026-08-06 so the pattern works either way, but the two coherent answers — make it a real overlay, or stop claiming it is one — are a direction call. **D3 in `DESIGN-REVIEW.md`.** `check-direction` bans `box-shadow` outside the token scale, which may mean the inline panel was always the intent. |
+| **No test asks whether a route is reachable** | `/settings/sessions` had no link from anywhere and rendered perfectly when visited directly, so every test passed. Fixed 2026-08-06 by adding the link and asserting it. The general gap stands: route coverage proves a page renders, not that a user can get to it. |
 | **`auth.py` module docstring still carries the disproved pre-auth claim** | Lines 10–14 say the unscoped registration and reset paths are safe because "RLS still matches nothing, so these paths address rows by primary key only". That is bug #1's exact reasoning and it is wrong for writes — `WITH CHECK` refused the insert. The artifact reconciliation on 2026-07-30 fixed this claim in `data-model.md`, `plan.md` and `research.md` and missed this copy. Comment-only fix. |
 | **`Retry-After ≈ 900` in T064/T143 task text** | The implementation asserts `880–900`; the task text still says "≈". |
 | **T016 describes grants that migration 0001 cannot make** | The role is created in `0001`, granted in `0003`, and given row visibility in `0004`. Cosmetic, but it is a task marked complete against a description its migration never satisfied. |
@@ -2573,6 +2690,15 @@ Phase 8 release gate rather than merely waiting in line.
 | **The value card is half-built against its own contract** ⚠️ | Contracted as the table's collapse target *and* "the standalone unit for a single asset". Only the collapse target exists, inside a `≤639.98px` media query. A finding-detail screen wants the half that was never built. Same provenance as the row above. |
 | **MFA has no owning specification** | FR-035 keeps the door open and `auth_factors` ships, but the work is unscheduled across all twelve phases. Schedule before real customer data. |
 | **Quickstart Scenarios 3 and 4 not yet run by hand** — *Spec 001's* | US2 passes 399 automated tests; the manual walkthrough is a Phase 8 gate (T138). Qualified 2026-08-04 because Spec 002's quickstart now also has a scenario 3 and 4 — appearance and density — left to its own T049. Two different pairs, same numbers. |
+
+**Closed 2026-08-06** by the interactive design review: *"the signed-in screens have not been seen
+since the retune"*, carried since 2026-08-04. They have now been driven in a real browser with a real
+session — registered, confirmed through Mailpit, signed in — at two widths, both appearances and both
+densities. The masthead, counts readout and tenant marker are right. What the exercise found instead
+was four defects none of them predicted: an unreachable route, a confirmation link that lied, a
+dialog that never took focus, and eight controls under the target-size floor. **A screen nobody has
+looked at is not a screen with nothing wrong with it — it is a screen with unknown defects**, and
+that is the argument for this item having been carried rather than closed on the token math.
 
 **Closed since the last entry**: SC-001 and SC-002 are **measured** (T169) — they had been carried
 here across three entries as prose, and a note is a thing nobody is assigned to do. The quickstart

@@ -66,6 +66,24 @@ export function SignInPage(): JSX.Element {
 
   async function onSubmit(event: FormEvent): Promise<void> {
     event.preventDefault();
+
+    /* `noValidate` is set on the form so this screen presents its own errors rather than
+     * the browser's bubbles — which means nothing stops an empty submit reaching the API.
+     * It did, and the server's schema error came back verbatim:
+     *
+     *   "value is not a valid email address: An email address must have an @-sign.
+     *    String should have at least 1 character"
+     *
+     * Two implementation details of a Pydantic model, shown to someone who pressed Sign in
+     * on an empty form. Observed on screen, not inferred. The submit button stays enabled
+     * on purpose — a control that is dead before you have typed explains nothing — so the
+     * guard belongs here, where it can say the one thing that is actually true. */
+    if (email.trim() === '' || password === '') {
+      setError('Enter your email address and password.');
+      setUnconfirmed(false);
+      return;
+    }
+
     setBusy(true);
     setError(null);
     setUnconfirmed(false);

@@ -37,6 +37,8 @@ import { Field } from '../../components/Field';
 import { Notice } from '../../components/Notice';
 import { Skeleton } from '../../components/Skeleton';
 import { StatusPill } from '../../components/StatusPill';
+import { Link } from 'react-router-dom';
+
 import { Table } from '../../components/Table';
 import type { Column } from '../../components/Table';
 import styles from '../workspace.module.css';
@@ -294,6 +296,24 @@ export function SettingsPage(): JSX.Element {
         </Notice>
 
         <form onSubmit={(e) => void onChangePassword(e)} className={styles.stack}>
+          {/* Chrome logs "Password forms should have (optionally hidden) username fields
+              for accessibility" against this form, and it is right: with no username in
+              scope a password manager cannot tell *which* account the new password belongs
+              to, so it either saves nothing or offers to overwrite an unrelated entry.
+              Hidden from both the screen and the accessibility tree — it carries no
+              information the user does not already have from "Signed in as" above; it
+              exists for the credential manager. */}
+          <input
+            type="text"
+            name="username"
+            autoComplete="username"
+            value={user.email}
+            readOnly
+            hidden
+            aria-hidden="true"
+            tabIndex={-1}
+          />
+
           <div className={styles.fieldRow}>
             <Field
               id="current-password"
@@ -343,6 +363,14 @@ export function SettingsPage(): JSX.Element {
           <h2 id="activity-panel-heading" className={styles.panelTitle}>
             Your recent activity
           </h2>
+          {/* The other half of the split this section's docstring describes. Until this
+              link existed, `/settings/sessions` was reachable only by typing the URL: no
+              page in the product linked to it, so the full history *and* the only control
+              that ends a session someone else is holding were both unreachable through the
+              interface. Found by enumerating every anchor on every signed-in screen. */}
+          <Link to="/settings/sessions" className={styles.panelLink}>
+            All sessions and activity
+          </Link>
         </div>
         {/* The caption is not the heading repeated: `Table` hides it visually, so an
             identical string would announce the same words twice to a screen reader for no

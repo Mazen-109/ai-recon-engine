@@ -177,10 +177,50 @@ describe('profile (FR-025)', () => {
   });
 });
 
+describe('reaching the full session log', () => {
+  /**
+   * Until 2026-08-06 `/settings/sessions` was reachable only by typing the URL: enumerating
+   * every anchor on every signed-in screen turned up four destinations — the wordmark,
+   * Dashboard, Projects and Account — and none of them was this one. The page holds the
+   * paginated history *and* the only control that ends a session someone else is holding,
+   * so an orphaned route made session revocation unreachable through the interface.
+   *
+   * This asserts the link exists and points at the right place, which is the part a future
+   * refactor of the panel head could silently drop.
+   */
+  it('links from the account page to sessions and activity', async () => {
+    renderSettings();
+
+    const link = await screen.findByRole('link', { name: /all sessions and activity/i });
+    expect(link).toHaveAttribute('href', '/settings/sessions');
+  });
+});
+
 describe('password change (FR-026)', () => {
   it('warns that other sessions will end before the user submits', async () => {
     renderSettings();
     expect(await screen.findByText(/signs you out everywhere else/i)).toBeInTheDocument();
+  });
+
+  /**
+   * Chrome logs "Password forms should have (optionally hidden) username fields for
+   * accessibility" without this, and it is not merely a console nag: with no username in
+   * scope a credential manager cannot tell which account the new password belongs to, so it
+   * saves nothing or offers to overwrite an unrelated entry.
+   *
+   * `type="hidden"` would not do — Chrome does not accept it as a username — which is why
+   * this is a text input hidden by attribute, and why `a11y.test.tsx`'s accessible-name
+   * sweep skips nodes outside the accessibility tree.
+   */
+  it('carries a username for credential managers, out of the accessibility tree', async () => {
+    const { container } = renderSettings();
+    await screen.findByLabelText(/current password/i);
+
+    const username = container.querySelector('input[autocomplete="username"]');
+    expect(username).not.toBeNull();
+    expect(username).toHaveValue('owner@example.com');
+    expect(username).toHaveAttribute('aria-hidden', 'true');
+    expect(username).toHaveAttribute('hidden');
   });
 
   it('submits both passwords', async () => {

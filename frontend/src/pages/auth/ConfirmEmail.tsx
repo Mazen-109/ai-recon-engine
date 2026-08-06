@@ -17,7 +17,7 @@
  * every string on this screen is deliberately vague about *why* a link failed.
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { JSX } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 
@@ -40,10 +40,36 @@ export function ConfirmEmailPage(): JSX.Element {
   const [email, setEmail] = useState('');
   const [resent, setResent] = useState(false);
 
+  /* The token this redeems is single-use, so this effect must fire *once per token* — not
+   * once per mount. The `cancelled` flag below guards the state update; it cannot guard the
+   * request, which has already left.
+   *
+   * Under StrictMode React deliberately mounts, unmounts and remounts in development, so
+   * two redemptions raced for the same token. The server answered one 200 and one 400, and
+   * the screen showed whichever landed last: a valid, first-use link displayed "That link
+   * did not work" about half the time, on an account it had just successfully confirmed.
+   * Reproduced in the browser against a fresh token, then verified in the database — the
+   * user was confirmed while being told to request a new link.
+   *
+   * What this must *not* become is a plain "have I run before" guard. Skipping the second
+   * run outright leaves the only live request owned by the first, whose cleanup already set
+   * `cancelled` — so the answer arrives and is discarded, and the page waits on a skeleton
+   * forever. The suite catches exactly that.
+   *
+   * So the ref holds the in-flight promise rather than a boolean: the request is created
+   * once per token, and every mount attaches its own handlers to it. One redemption, and
+   * whichever mount is alive when it settles is the one that renders the result. */
+  const pending = useRef<{ token: string; result: Promise<unknown> } | null>(null);
+
   useEffect(() => {
     if (!token) return;
     let cancelled = false;
-    confirmEmail(token)
+
+    if (pending.current?.token !== token) {
+      pending.current = { token, result: confirmEmail(token) };
+    }
+
+    pending.current.result
       .then(() => {
         if (!cancelled) setStatus('confirmed');
       })
@@ -53,6 +79,7 @@ export function ConfirmEmailPage(): JSX.Element {
           setStatus('failed');
         }
       });
+
     return () => {
       cancelled = true;
     };
