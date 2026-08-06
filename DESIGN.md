@@ -103,7 +103,7 @@ Fifteen modules in `frontend/src/components/`. Import them; do not re-implement 
 | **Primitives** | `Button` `Field` `Table` `StatusPill` `Notice` `Tabs` `Filter` `Skeleton` `Readout` `Wordmark` `icons` |
 | **Composites** | `WorkspaceShell` `InstrumentPanel` `EmptyState` `ConfirmDelete` |
 
-Two carry obligations beyond their appearance:
+Three carry obligations beyond their appearance:
 
 **`Readout`** is the tenant boundary made visible. Organization and current project occupy a fixed
 position on every signed-in screen; the strip may compress but may not disappear and may not scroll
@@ -123,6 +123,19 @@ consequential rule in the system:
 Rendering them alike tells a security practitioner the system checked and found nothing clean when in
 fact it never ran. The API already refuses to send a zero for unbuilt panels; the visual layer must
 not reintroduce the implication it was careful to avoid.
+
+**`ConfirmDelete`** is the system's only modal, and it is the only place `--surface-scrim`,
+`--shadow-lg` and a `z-index` above the masthead are spent. `aria-modal="true"` is a claim about
+behaviour, so the component has to make it true: focus moves into the dialog on open and returns to
+the opener on close, Tab and Shift+Tab cycle within it, Escape cancels, and the page behind does not
+scroll. The trap reads the focusable set on **every** keystroke rather than caching it — that is what
+keeps the disabled "Delete permanently" out of the cycle until the typed name matches, and that
+unreachability is the safety property, not the styling.
+
+The scrim is deliberately not click-to-dismiss. This flow is built to refuse reflexes; a
+click-outside would be the one reflex-sized exit in it.
+
+A second dialog should extract this behaviour from here rather than reimplement it.
 
 Full states, tokens, breakpoints and accessibility notes per component:
 **`specs/002-ui-design-foundation/design/component-inventory.md`**.

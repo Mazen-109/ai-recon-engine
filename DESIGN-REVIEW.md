@@ -22,10 +22,18 @@ Three sweeps ran against the live DOM on every screen, in both appearances and b
 
 ## Summary
 
-**16 issues found. 11 fixed. 5 need your decision.**
+**16 issues found. 12 fixed. 4 resolved by ruling. 1 still open.**
 
-Fixed issues carry the evidence that found them. The five left open are design or product calls,
-each with a screenshot in `docs/design-review/`.
+> **Resolved 2026-08-06.** The five decisions below were put to the product owner and answered the
+> same day. **Blue is the final accent**; the Projects hierarchy and the mobile masthead stay as they
+> are; the delete confirmation was **rebuilt as a true modal** and is now issue #12 in the fixed
+> list. **SC-001, the five-user review, was carried out by the product owner and is closed** — the
+> one criterion that could not be self-certified.
+>
+> **Still open: D5**, the two stale labels. It was not part of the ruling, and the wording is not
+> mine to choose.
+
+Fixed issues carry the evidence that found them.
 
 ---
 
@@ -166,6 +174,38 @@ each with a screenshot in `docs/design-review/`.
   than by assuming, and replaced.
 - **Status:** **Fixed** (`WorkspaceShell.module.css`)
 
+### 12. The dialog now *is* a modal, not just a claim of one
+
+- **Screen:** Projects → Delete
+- **Issue:** Raised below as **D3**, and ruled on: make it a true modal rather than drop the
+  `aria-modal` claim.
+- **Root cause:** The dialog rendered in normal flow at the foot of the page — no scrim, no
+  elevation, the list behind it fully interactive and, critically, **still reachable by Tab**. A
+  modality claim the keyboard does not honour is worse than no claim: the screen-reader user is told
+  the page is unreachable while it is not.
+- **Severity:** **High**, once the decision was to keep the claim.
+- **Fix, and what "true" had to mean:**
+  - a scrim on `--surface-scrim` — a token **declared in both palettes and consumed by nothing**
+    until now. `check-direction`'s own header calls a token no stylesheet may use *"a dead entry in
+    a contract"*; this was that entry.
+  - `--shadow-lg`, which the token layer already documents as the modal step of the elevation
+    ladder, so no new visual vocabulary was invented.
+  - **focus trap** on Tab and Shift+Tab, reading the focusable set on *every* keystroke rather than
+    caching it — that is what keeps the disabled "Delete permanently" out of the cycle until the
+    typed name matches, which is the property T097 depends on.
+  - **focus restored to the opener** on close. A modal that drops focus on `<body>` sends the next
+    Tab back to the top of the document.
+  - **scroll lock** on the page behind, released on close.
+  - The scrim is deliberately **not** click-to-dismiss. Every other part of this flow is built to
+    refuse reflexes — the typed name exists for that reason — so a click-outside would be the one
+    reflex-sized exit in it. Escape and Cancel are the ways out.
+- **Verified live:** focusing DELETE and pressing Enter opens it; focus lands on the field; Tab
+  cycles field → Cancel → field with the destructive button excluded; Escape closes and **focus
+  returns to the DELETE button**; body scroll released. Contrast and target sweeps clean over the
+  modal in both appearances; no overflow at 390px.
+- **Status:** **Fixed** (`ConfirmDelete.tsx`, `ConfirmDelete.module.css`, 5 tests in
+  `projects.test.tsx`)
+
 ### 9–11. Environment and hygiene
 
 | # | Issue | Detail | Status |
@@ -176,12 +216,19 @@ each with a screenshot in `docs/design-review/`.
 
 ---
 
-## Needs your decision
+## Decisions — all ruled 2026-08-06 except D5
 
-None of these were changed. Each is a design or product judgement, and three were already recorded
-as such by the T049 walkthrough — this review confirms them on screen rather than reopening them.
+Each was a design or product judgement, and three had already been recorded as such by the T049
+walkthrough. The rulings are recorded inline below, under the evidence that prompted them.
 
-### D1. The accent: blue or deep indigo
+### D1. The accent: blue or deep indigo — **RESOLVED: blue, final**
+
+> **Ruling:** keep blue as the primary accent. Final approved choice.
+>
+> This closes R11, which had been *reopened* rather than merely revisited — the objection was never
+> that blue looked wrong, it was that blue superseded an on-screen choice by computation alone. That
+> objection is now spent: the call has been made the way the original one was. The styleguide's
+> candidate section becomes a record of what was considered, not a live question.
 
 ![Accent candidates](docs/design-review/accent-candidates.png)
 
@@ -196,7 +243,9 @@ near-black `--text-inverse` and would need the palette reverting to white button
 how the previous palette shipped 2.3–2.8:1 labels. **That is an argument, not a decision**, and the
 decision is yours.
 
-### D2. Delete is the loudest thing on the Projects screen
+### D2. Delete is the loudest thing on the Projects screen — **RESOLVED: no change**
+
+> **Ruling:** leave it exactly as it is. The current visual hierarchy is approved.
 
 ![Projects hierarchy](docs/design-review/projects-hierarchy.png)
 
@@ -212,9 +261,15 @@ is the resting state of the screen, not a bug.
 Options: leave it; make row-level destructive actions text-or-outline and reserve the fill for the
 dialog's confirm; or accept the fill but reduce its frequency.
 
-### D3. The confirmation dialog is not visually modal
+### D3. The confirmation dialog is not visually modal — **RESOLVED: build the real modal**
 
-![Delete dialog](docs/design-review/delete-dialog-inline.png)
+> **Ruling:** convert it to a true modal, with proper focus trapping, initial focus, keyboard
+> navigation, Escape handling and modal behaviour to accessibility best practice.
+>
+> **Built the same day — see fixed issue #12 above** for what was implemented and how it was
+> verified. The screenshot below is the *old* behaviour, kept as the record of what was ruled on.
+
+![Delete dialog, before the ruling](docs/design-review/delete-dialog-inline.png)
 
 It declares `aria-modal="true"` but renders as a panel in normal flow at the bottom of the page:
 no scrim, no elevation, the page behind fully interactive. Screen-reader users get modality;
@@ -226,7 +281,9 @@ a scrim. The two coherent answers are "make it a real overlay" and "stop claimin
 choosing between them is a direction call. The focus and Escape fixes above make the current pattern
 work correctly either way.
 
-### D4. Preference controls take a fifth of the mobile viewport
+### D4. Preference controls take a fifth of the mobile viewport — **RESOLVED: no change**
+
+> **Ruling:** leave as is.
 
 ![Mobile masthead](docs/design-review/mobile-masthead.png)
 
@@ -235,14 +292,17 @@ navigation. FR-007 wants both reachable from every signed-in screen, and the she
 every screen has; but a settings control ranking above the nav on a phone is a hierarchy question.
 Moving them to the Account page would satisfy "reachable" differently.
 
-### D5. Naming: two stale labels
+### D5. Naming: two stale labels — **STILL OPEN**
 
 - The styleguide's `<h1>` still reads **"Specimen"**, the name of the direction reversed on
   2026-08-04.
 - The Account nav item lands on a page whose `<h1>` reads **"Settings"**.
 
-Both are one-word changes; which word wins is yours. (Suggestions, not decisions: "Design system"
-and "Account".)
+> **Not addressed in the 2026-08-06 ruling**, which answered the other four. Carried forward
+> unchanged rather than decided here — both are one-word changes, and which word wins is a naming
+> call, not a defect with a correct answer.
+
+Both are one-word changes. (Suggestions, not decisions: "Design system" and "Account".)
 
 ### Also deliberately unchanged
 
@@ -255,10 +315,12 @@ T049 recorded this as a judgement call. Confirming it, not deciding it.
 
 ## Verification
 
+Re-run after the D3 modal work; figures below are final.
+
 | Gate | Result |
 |---|---|
-| Frontend suite | **494 passed / 494**, 21 files (487 → 494; 7 tests added) |
-| Frontend coverage | **95.61%** — above the 95.53% baseline |
+| Frontend suite | **499 passed / 499**, 21 files (487 → 499; 12 tests added) |
+| Frontend coverage | **95.56%** — above the 95.53% baseline |
 | Backend suite | **603 passed**, coverage **94.39%** |
 | `tsc --noEmit` | clean |
 | `eslint` | 0 errors (8 pre-existing `react-refresh` warnings) |
@@ -272,10 +334,11 @@ Bundle against the `258a6a1` baseline recorded at T047:
 | | Baseline | Now |
 |---|---|---|
 | `query.js` · `forms.js` · `react.js` | 32.56 · 53.04 · 173.20 kB | **identical** |
-| `index.js` | 48.26 kB | 49.12 kB |
-| CSS | 34.26 kB (gzip 6.03) | 34.79 kB (gzip 6.10) |
+| `index.js` | 48.26 kB | 49.89 kB |
+| CSS | 34.26 kB (gzip 6.03) | 35.07 kB (gzip 6.16) |
 
-No new dependencies.
+No new dependencies — the modal is hand-rolled against the existing token layer rather than pulling
+in a dialog library.
 
 ## Technical debt found
 
@@ -295,12 +358,18 @@ No new dependencies.
 
 ## Recommended before Spec 003
 
-1. **Settle D1.** The accent is referenced by every stylesheet; changing it later is cheap in tokens
-   and expensive in re-review.
-2. **Build the checkbox/radio primitive**, deciding its form as part of D1's session. Spec 003 makes
-   it a fourth hand-rolled copy.
-3. **Answer D3.** A confirmation dialog that misreports its own modality is the kind of thing that
-   gets copied into the next dialog.
-4. **Schedule SC-001**, the five-user review. It is the one gate that cannot be self-certified and
-   it remains unscheduled — this review does not substitute for it.
-5. **Finish the value card** before a finding-detail screen needs the half that was never built.
+Updated after the 2026-08-06 rulings. D1, D3 and SC-001 are closed and have left the list.
+
+1. **Build the checkbox/radio primitive.** The largest remaining contract gap, and the one that gets
+   worse by waiting: three screens hand-roll the pattern today and Spec 003 makes it a fourth. Its
+   visual form is a design decision — the direction bans `border-radius` outside the token scale —
+   so it wants the same kind of session the accent just had.
+2. **Finish the value card** before a finding-detail screen needs the half that was never built.
+3. **Extract the modal.** `ConfirmDelete` now carries a correct focus trap, focus restore, scroll
+   lock and Escape handling. That is a *dialog primitive* wearing one component's name, and Spec 003
+   will want a second dialog. Extract it then, from the working one, rather than writing a second
+   copy of the trap.
+4. **Take the StrictMode double-fire seriously as a class.** Two instances are already known. A
+   shared `useOnce` or a lint rule costs less than finding the third in a browser.
+5. **Settle D5** whenever convenient. Two one-word changes, no urgency, but "Specimen" names a
+   direction that no longer exists.

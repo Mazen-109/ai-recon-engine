@@ -131,8 +131,10 @@ needs the largest correction, is declared last.
   stylesheet that means "the first one is the client" is a decision invisible at the call site.
   Greyscale-survivable: it is the only heavy edge among hairline dividers, checked with a filter
   over the rendered strip rather than asserted.
-- **SC-001, the five-user review.** Cannot be self-certified. It is the one criterion that would
-  have caught the first execution's failure, and it must be scheduled rather than assumed.
+- ~~**SC-001, the five-user review.**~~ **Closed 2026-08-06** by the product owner, who confirms the
+  review was carried out on their side. It was the one criterion that could not be self-certified —
+  the one that would have caught the first execution's failure — and it is the last thing Spec 002
+  was waiting on.
 
 ---
 
@@ -402,8 +404,21 @@ rule, monumental subject column and row actions.
 
 | Gap | Why |
 |---|---|
-| **SC-001, the five-user review** | Cannot be self-certified. Still unscheduled — the one criterion that would have caught the first execution's failure |
+| ~~**SC-001, the five-user review**~~ | **Closed 2026-08-06** by the product owner, who confirms it was carried out on their side. Not self-certified — which was always the point of it |
 | Scenarios 7–11 as written | Covered incidentally by the above rather than walked line by line |
+
+### The decisions that were still open, and how they closed
+
+All five were put to the product owner on 2026-08-06 with the interactive review
+(`DESIGN-REVIEW.md`) and answered the same day.
+
+| Decision | Resolution |
+|---|---|
+| **The accent** | **Blue is final.** The R11 question is closed — it had been reopened on the grounds that blue superseded an on-screen choice by computation alone, and the product owner has now made the on-screen call. The styleguide's candidate section becomes a record rather than a live choice |
+| **`DELETE` as the loudest element on Projects** | **No change.** The current hierarchy is approved as it stands |
+| **The confirmation dialog's modality** | **Make it a true modal**, rather than dropping the `aria-modal` claim. Built 2026-08-06: scrim, focus trap, initial focus, focus restore, Escape, scroll lock |
+| **The mobile masthead at 21% of the viewport** | **No change** |
+| **The two stale labels** — the styleguide's "Specimen" heading, and Account landing on a page titled "Settings" | **Still open.** Not addressed in the 2026-08-06 ruling; both are one-word changes whose wording is the product owner's |
 
 ### Found by running it — the shipped layout bug
 

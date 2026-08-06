@@ -397,12 +397,35 @@ panels; **the visual layer must not reintroduce the implication the API was care
 ### Destructive confirmation — `ConfirmDelete.tsx` · `ConfirmDelete.module.css`
 
 Typed-name control on `Field`, actions on `Button` (destructive), `--shadow-lg` on
-`--surface-overlay` — the one genuinely floating surface in the product.
+`--surface-overlay` — the one genuinely floating surface in the product — over a fixed
+`--surface-scrim` at `z-index: 10`, which clears the sticky masthead at 2.
 
-Three behaviours are asserted by `frontend/tests/a11y.test.tsx` and must survive any restyle: the
-typed-name gating, the confirm button staying **out of the tab order** until the typed name matches,
-and `role="alert"` on the error. Destructive actions use `--action-destructive` **and a word that
-names the consequence** — colour alone is not a warning.
+**It is a real modal, as of 2026-08-06.** It previously declared `aria-modal="true"` while rendering
+as a panel in normal flow at the foot of the page, which the interactive design review found: screen
+readers were given modality, sighted and keyboard users were not. The product owner ruled to build
+the modal rather than drop the claim. What that obliges, all of it asserted in
+`frontend/tests/projects.test.tsx`:
+
+| Obligation | Note |
+|---|---|
+| Focus moves into the dialog on open | To the typed-name field — the thing that must be operated |
+| Focus returns to the opener on close | Not to `<body>`; otherwise the next Tab restarts at the top of the document |
+| Tab and Shift+Tab cycle within the dialog | The focusable set is read on **every** keystroke, never cached |
+| Escape cancels | Never confirms. Ignored while a delete is in flight |
+| The page behind does not scroll | Released on close |
+| The scrim is **not** click-to-dismiss | This flow refuses reflexes by design; a click-outside would be the one reflex-sized exit in it |
+
+The uncached focusable set is the load-bearing detail: `:not([disabled])` is what keeps the confirm
+button out of the cycle until the name matches, so a cached list would reintroduce a hard delete as
+a tab stop.
+
+Three further behaviours are asserted by `frontend/tests/a11y.test.tsx` and must survive any
+restyle: the typed-name gating, the confirm button staying **out of the tab order** until the typed
+name matches, and `role="alert"` on the error. Destructive actions use `--action-destructive` **and a
+word that names the consequence** — colour alone is not a warning.
+
+**A second dialog should extract this behaviour from here rather than reimplement it.** It is a
+dialog primitive currently wearing one component's name.
 
 **Breakpoints**: below 640px the dialog drops its `max-width` and its actions go full-width and
 stack — on a phone, two controls side by side are narrow enough that a mistap lands on the wrong

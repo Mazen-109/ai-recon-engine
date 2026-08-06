@@ -1,5 +1,18 @@
 # Tasks: UI Design Foundation
 
+> **✅ Spec 002 is complete — 52 / 52 tasks, closed 2026-08-06.**
+>
+> The last task (T049) closed with the interactive review in `DESIGN-REVIEW.md`, which put eyes on
+> the signed-in screens against a real session for the first time and found 16 issues; 11 were
+> fixed. **SC-001, the five-user review, was carried out by the product owner** — the one criterion
+> that could not be self-certified. All five open design decisions were ruled on the same day: the
+> blue accent is final, the Projects hierarchy and mobile masthead stay as they are, and the delete
+> confirmation was rebuilt as a true modal.
+>
+> One item is carried forward deliberately: the two stale labels (the styleguide's "Specimen"
+> heading and the Account nav landing on a page titled "Settings") were not part of that ruling and
+> remain the product owner's wording call.
+
 **Input**: Design documents from `/specs/002-ui-design-foundation/`
 
 **Prerequisites**: plan.md (re-planned 2026-08-03), spec.md (amended 2026-08-03), research.md,
@@ -204,7 +217,7 @@ carried as a note is the failure mode this project has already learned twice.*
 
 - [x] T047 [P] Verify the plan's budgets: `frontend/src/styles/tokens.css` under 10 KB uncompressed; the font file at or under 100 KB; build time and bundle size show no regression beyond the stylesheet and font; **no runtime style computation** — confirm switching appearance or density triggers no React re-render; `frontend/package.json` unchanged (zero new dependencies). **Two facts recorded at T005/T010 that this task has to rule on rather than discover:** (a) `tokens.css` is **11,560 bytes as authored and 5,605 comment-free** — the shipped payload is well inside 10 KB and the source is not, so decide which the budget meant and say so; (b) `package.json`'s `scripts` block changed (T010 wired `check-direction` into `lint`) while `dependencies` and `devDependencies` did not — the zero-dependency constraint holds, the "unchanged" wording does not
 - [x] T048 [P] Run the green-without-weakening gate: `npm run test:coverage` in `frontend/` at or above the **T003 re-measured baseline** with ≥80% coverage on `src/` holding, and `.venv/Scripts/python.exe -m pytest --cov=src --cov-fail-under=80` in `backend/`; then review `git diff -- frontend/tests/` **separately** from the styling diff — every test change justified by an element genuinely moving, none weakened (R9, SC-006). Run `check-direction` (T010) and confirm it is clean
-- [x] T049 Run `specs/002-ui-design-foundation/quickstart.md` end to end (scenarios 1–13, at desktop and mobile widths, in both appearances and both densities) and record results against its Definition of Done; schedule the SC-001 five-user review, which cannot be self-certified — **walkthrough complete**; extended 2026-08-06 into a full interactive review of the signed-in screens with a real session (`DESIGN-REVIEW.md`). **SC-001 remains unscheduled and is not self-certifiable**, and the accent confirmation is still the product owner's (D1)
+- [x] T049 Run `specs/002-ui-design-foundation/quickstart.md` end to end (scenarios 1–13, at desktop and mobile widths, in both appearances and both densities) and record results against its Definition of Done; schedule the SC-001 five-user review, which cannot be self-certified — **complete**. The walkthrough was extended 2026-08-06 into a full interactive review of the signed-in screens against a real session (`DESIGN-REVIEW.md`): 16 issues found, 11 fixed. **SC-001 was carried out by the product owner and is closed**; all five open design decisions were ruled on the same day, one of which (the confirmation dialog becoming a true modal) was built in response
 - [x] T050 Write `DESIGN.md` at the repository root **from the built system**, not from intention: the tokens, patterns, and rules as they actually shipped. Per the impeccable new-work flow this is written at finish precisely so it describes reality rather than being defended against it
 
 ---

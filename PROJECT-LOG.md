@@ -38,9 +38,11 @@ Spec 001 is complete pending a CI run on a clean Linux checkout.
 > thirteen-phase list in the root `plan.md` is the product roadmap, where one phase means
 > one whole specification — roadmap Phase 1 **is** Spec 001, all of the above.
 >
-> `specs/` also holds `002-ui-design-foundation`, which is now **51 of 52 tasks complete** —
-> every phase closed except T049, the quickstart walkthrough, which needs a live session and
-> carries two gates that cannot be self-certified. The roadmap was renumbered when it was inserted, so every spec
+> `specs/` also holds `002-ui-design-foundation`, **complete at 52 / 52 since 2026-08-06**. T049
+> closed with the interactive review in `DESIGN-REVIEW.md` — the first to drive the signed-in
+> screens against a real session — and **SC-001, the five-user review, was carried out by the
+> product owner**, which was the one gate that could not be self-certified. All five open design
+> decisions were ruled the same day. The roadmap was renumbered when it was inserted, so every spec
 > after it shifted by one: targets moved from 002 to **003**, the scan engine from 003 to
 > **004**, results from 005 to **006**. References written before that insertion name the
 > old numbers and are wrong.
@@ -2670,6 +2672,90 @@ tokens. T049's walkthrough is now complete; the two things it could never self-c
 
 ---
 
+## Spec 002 complete — the five decisions ruled, and the modal built
+
+2026-08-06, later the same day. The product owner answered every open decision from
+`DESIGN-REVIEW.md`, and **SC-001 was carried out on their side**. Spec 002 is closed at **52 / 52**.
+
+### The rulings
+
+| Decision | Ruling |
+|---|---|
+| The accent | **Blue, final** |
+| `DELETE` as the loudest element on Projects | **No change** — hierarchy approved |
+| The confirmation dialog's modality | **Make it a true modal** |
+| The mobile masthead at 21% of the viewport | **No change** |
+| The two stale labels | *Not addressed* — carried forward |
+
+Three of the five are "leave it", and that is worth recording rather than skipping past. Two of
+those three were findings this review argued for at some length. **A design review's output is a
+list of things worth deciding, not a list of things owed a change** — and a reviewer who treats "no
+change" as a failed finding will start trimming the list to the ones likely to be accepted, which is
+how the awkward items stop being raised.
+
+### R11 closes on the ground it was reopened on
+
+The accent question had been *reopened*, not merely left. The objection was never that blue looked
+wrong: it was that blue superseded an on-screen choice **by computation alone**, a weaker method than
+the one it overrode. That is a procedural objection, and it is spent the moment the call is made the
+way the first one was. Blue would have been the likely outcome either way — 7.11:1 against indigo's
+3.68:1 for inverse text on the fill — but *"the measurements favoured it"* and *"it was chosen"* are
+different sentences, and only the second one closes R11.
+
+### The token that had been waiting for this
+
+Making the dialog a real modal needed a scrim, and `--surface-scrim` was **already declared in both
+palettes and consumed by nothing**. `check-direction`'s own header calls a token no stylesheet may
+use "a dead entry in a contract". `--shadow-lg` was likewise already documented as the modal step of
+the elevation ladder, and `ConfirmDelete.module.css` already carried a comment claiming the shadow
+was "the cue that the page behind is inert".
+
+So the design system had described this modal in three places before anything rendered one. **The
+gap was never a missing decision — it was a decision recorded in tokens and comments and never
+spent.** That is a more comfortable failure than the alternative, but it is still one an interactive
+review found and no gate did: a declared-and-unused token passes every check in the repository.
+
+### What "true modal" had to mean
+
+The ruling asked for focus trapping, initial focus, keyboard navigation, Escape and modal behaviour
+to best practice. Implemented, and each part is asserted:
+
+- **The trap reads the focusable set on every Tab rather than caching it.** This is the detail that
+  matters: `:not([disabled])` is what keeps "Delete permanently" out of the cycle until the typed
+  name matches, and that unreachability is the T097 safety property. A cached list would reintroduce
+  the hard delete as a tab stop the instant it was built.
+- **Focus returns to the opener**, not to `<body>`. Dropping focus on dismissal sends the next Tab
+  to the top of the document — for a user deleting the fortieth project, the whole page again.
+- **The scrim is not click-to-dismiss.** Every other part of this flow refuses reflexes; the typed
+  name exists for exactly that reason. A click-outside would be the single reflex-sized exit in it.
+- Scroll lock behind, released on close.
+
+Verified in the browser, not only in jsdom: focusing DELETE and pressing Enter opens it, focus lands
+on the field, Tab cycles field → Cancel → field with the destructive button excluded, Escape closes
+and focus returns to the DELETE button. Contrast and target sweeps clean over the modal in both
+appearances; no overflow at 390px.
+
+### Numbers
+
+**499 tests** (494 → 499), coverage **95.56%** — above the 95.53% baseline. Backend **603 at 94.39%**,
+untouched. typecheck, lint and `check-direction` clean; build succeeds. Vendor chunks still
+byte-identical; `index.js` 49.12 → 49.89 kB and CSS 34.79 → 35.07 kB. **No dialog library was
+added** — the modal is hand-rolled against tokens that already existed.
+
+### What Spec 002 leaves for Spec 003
+
+The two contract gaps found by the T046 walkthrough are still open and are now the largest items:
+**no checkbox/radio primitive** against a contract that specifies one, and **the value card built
+only as the table's collapse target**. Both were deferred deliberately; both get more expensive as
+soon as another spec consumes the component set.
+
+One new piece of debt was created by this work, and it is worth naming while it is fresh:
+`ConfirmDelete` now contains a correct focus trap, focus restore, scroll lock and Escape handler.
+**That is a dialog primitive wearing one component's name.** Extract it when the second dialog
+arrives — from the working one, rather than writing a second copy of the trap.
+
+---
+
 ## Open items
 
 Carried deliberately. One of them — the npm advisories — now holds CI red, so it blocks the
@@ -2679,9 +2765,9 @@ Phase 8 release gate rather than merely waiting in line.
 |---|---|
 | **`npm audit` is red: 11 advisories, 9 of them dev-only** ⛔ | The only two that reach production (`react-router` open redirect and constructor injection) are rated moderate and do **not** trip `--audit-level=high`; the nine that do trip it never ship. All eleven need major bumps — vitest 2→4, eslint 9→10, react-router 6→7. Needs a Phase 8 task, and the gate's threshold needs rethinking alongside it: a gate that fires on test tooling while ignoring an auth-relevant open redirect is miscalibrated, not strict. |
 | **`password_changed_at` is written but never read** | `password_reset.py` opens by claiming it "invalidates refresh tokens by comparison". Nothing compares it — revocation is explicit, so nothing is broken. Either wire it as the belt-and-braces check the docstring describes, or delete the column and the claim. Belongs with US5's session work; **decide, don't leave a third state.** |
-| **The accent hue was chosen from ratios, not from the screen** ⚠️ | Blue supersedes the product owner's on-screen choice of deep indigo, and the supersession was decided from computed contrast. The method is weaker than the one it overrode. Now the **only** thing left blocking Spec 002, alongside SC-001: T049 is otherwise complete. Both candidates render live at `/_styleguide` with every ratio computed from the shipped tokens — **D1 in `DESIGN-REVIEW.md`**. |
+| **Two stale labels** | The styleguide's `<h1>` reads "Specimen", naming the direction reversed on 2026-08-04; the Account nav lands on a page titled "Settings". Both are one-word changes and both were outside the 2026-08-06 ruling, which answered the other four decisions. **D5 in `DESIGN-REVIEW.md`** — the wording is the product owner's. |
+| **`ConfirmDelete` is a dialog primitive under another name** | The 2026-08-06 modal work put a correct focus trap, focus restore, scroll lock and Escape handler inside one component. Extract it when the second dialog arrives — **from the working one**, not by writing a second copy of the trap. |
 | **StrictMode double-fire is a latent pattern, not one bug** ⚠️ | The confirm-email race was fixed 2026-08-06; `/refresh` has the same shape (39 failures against 156 successes) because refresh tokens rotate. Any effect performing a single-use or rotating-token mutation carries it. Development-only in effect, but it is the *shape* that recurs. Worth a shared `useOnce` or a lint rule **before Spec 003 adds more effects**. |
-| **The confirmation dialog misreports its own modality** | It declares `aria-modal="true"` and renders as an inline panel: no scrim, no elevation, page behind interactive. Focus-on-open and Escape were fixed 2026-08-06 so the pattern works either way, but the two coherent answers — make it a real overlay, or stop claiming it is one — are a direction call. **D3 in `DESIGN-REVIEW.md`.** `check-direction` bans `box-shadow` outside the token scale, which may mean the inline panel was always the intent. |
 | **No test asks whether a route is reachable** | `/settings/sessions` had no link from anywhere and rendered perfectly when visited directly, so every test passed. Fixed 2026-08-06 by adding the link and asserting it. The general gap stands: route coverage proves a page renders, not that a user can get to it. |
 | **`auth.py` module docstring still carries the disproved pre-auth claim** | Lines 10–14 say the unscoped registration and reset paths are safe because "RLS still matches nothing, so these paths address rows by primary key only". That is bug #1's exact reasoning and it is wrong for writes — `WITH CHECK` refused the insert. The artifact reconciliation on 2026-07-30 fixed this claim in `data-model.md`, `plan.md` and `research.md` and missed this copy. Comment-only fix. |
 | **`Retry-After ≈ 900` in T064/T143 task text** | The implementation asserts `880–900`; the task text still says "≈". |
@@ -2690,6 +2776,15 @@ Phase 8 release gate rather than merely waiting in line.
 | **The value card is half-built against its own contract** ⚠️ | Contracted as the table's collapse target *and* "the standalone unit for a single asset". Only the collapse target exists, inside a `≤639.98px` media query. A finding-detail screen wants the half that was never built. Same provenance as the row above. |
 | **MFA has no owning specification** | FR-035 keeps the door open and `auth_factors` ships, but the work is unscheduled across all twelve phases. Schedule before real customer data. |
 | **Quickstart Scenarios 3 and 4 not yet run by hand** — *Spec 001's* | US2 passes 399 automated tests; the manual walkthrough is a Phase 8 gate (T138). Qualified 2026-08-04 because Spec 002's quickstart now also has a scenario 3 and 4 — appearance and density — left to its own T049. Two different pairs, same numbers. |
+
+**Closed 2026-08-06 by the product owner's rulings**: *SC-001, the five-user review* — carried
+across many entries as the one criterion that could not be self-certified, and the last thing Spec
+002 was waiting on. Also closed: *the accent hue chosen from ratios rather than the screen* (blue is
+final, ruled the way indigo originally was, which is the ground the question was reopened on), and
+*the confirmation dialog misreporting its own modality* (it is now a true modal — scrim, focus trap,
+focus restore, Escape, scroll lock). The mobile masthead and the Projects hierarchy were ruled **no
+change** and are not carried as items: a decision to leave something is a closed question, not an
+open one.
 
 **Closed 2026-08-06** by the interactive design review: *"the signed-in screens have not been seen
 since the retune"*, carried since 2026-08-04. They have now been driven in a real browser with a real

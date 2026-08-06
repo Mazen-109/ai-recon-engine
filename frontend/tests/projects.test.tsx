@@ -250,6 +250,100 @@ describe('delete confirmation', () => {
     expect(onConfirm).not.toHaveBeenCalled();
   });
 
+  /**
+   * The product owner's 2026-08-06 ruling: make it a true modal rather than drop the
+   * `aria-modal` claim. These four assertions are what "true" has to mean — the claim is
+   * only honest if the keyboard cannot leave, the page behind cannot move, and focus goes
+   * back where it came from.
+   */
+  it('traps Tab inside the dialog, so aria-modal is true for the keyboard too', async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <button type="button">outside before</button>
+        <ConfirmDelete projectName="Acme Corp" onConfirm={vi.fn()} onCancel={vi.fn()} />
+        <button type="button">outside after</button>
+      </>,
+    );
+
+    const field = screen.getByLabelText(/type/i);
+    const cancel = screen.getByRole('button', { name: /^cancel$/i });
+    expect(field).toHaveFocus();
+
+    // Forward from the last stop wraps to the first, rather than escaping to the page.
+    await user.tab();
+    expect(cancel).toHaveFocus();
+    await user.tab();
+    expect(field).toHaveFocus();
+
+    // And backwards.
+    await user.tab({ shift: true });
+    expect(cancel).toHaveFocus();
+
+    expect(screen.getByRole('button', { name: /outside after/i })).not.toHaveFocus();
+    expect(screen.getByRole('button', { name: /outside before/i })).not.toHaveFocus();
+  });
+
+  it('keeps the hard delete out of the tab cycle until the name matches', async () => {
+    const user = userEvent.setup();
+    render(<ConfirmDelete projectName="Acme Corp" onConfirm={vi.fn()} onCancel={vi.fn()} />);
+
+    // Two stops while disabled: the field and Cancel. The trap reads the focusable set on
+    // every Tab precisely so the destructive button joins it only once it is enabled.
+    await user.tab();
+    expect(screen.getByRole('button', { name: /^cancel$/i })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByLabelText(/type/i)).toHaveFocus();
+
+    await user.type(screen.getByLabelText(/type/i), 'Acme Corp');
+    await user.tab();
+    expect(screen.getByRole('button', { name: /^cancel$/i })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole('button', { name: /delete permanently/i })).toHaveFocus();
+  });
+
+  it('pulls focus back in if it lands outside while the modal is up', async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <button type="button">outside</button>
+        <ConfirmDelete projectName="Acme Corp" onConfirm={vi.fn()} onCancel={vi.fn()} />
+      </>,
+    );
+
+    // Focus can leave without a Tab — a click on the page behind, or anything that calls
+    // focus() directly. The trap has to recover on the next keystroke rather than assume
+    // it was never left, otherwise one stray click reopens the whole page to the keyboard.
+    screen.getByRole('button', { name: /outside/i }).focus();
+    await user.tab();
+
+    expect(screen.getByLabelText(/type/i)).toHaveFocus();
+  });
+
+  it('locks the page behind it and releases on close', () => {
+    const { unmount } = render(
+      <ConfirmDelete projectName="Acme Corp" onConfirm={vi.fn()} onCancel={vi.fn()} />,
+    );
+    expect(document.body).toHaveStyle({ overflow: 'hidden' });
+
+    unmount();
+    expect(document.body).not.toHaveStyle({ overflow: 'hidden' });
+  });
+
+  it('returns focus to the control that opened it', () => {
+    render(<button type="button">Delete</button>);
+    const opener = screen.getByRole('button', { name: /delete/i });
+    opener.focus();
+
+    const { unmount } = render(
+      <ConfirmDelete projectName="Acme Corp" onConfirm={vi.fn()} onCancel={vi.fn()} />,
+    );
+    expect(screen.getByLabelText(/type/i)).toHaveFocus();
+
+    unmount();
+    expect(opener).toHaveFocus();
+  });
+
   it('ignores Escape while the delete is in flight', async () => {
     const user = userEvent.setup();
     const onCancel = vi.fn();

@@ -70,28 +70,84 @@ export function ConfirmDelete({
   // to explain why.
   const matches = typed.trim() === projectName.trim();
 
-  /* Found by opening this dialog in a browser: it declared `aria-modal="true"` and then
-   * left `document.activeElement` on `<body>`. Two consequences, both real —
+  /* Initial focus, and focus returned on close.
    *
-   * - the confirmation field is the whole safety mechanism, and a keyboard user arrived
-   *   with focus still on the row behind, needing an unknown number of Tabs to reach it;
-   * - the dialog renders *below* the table in normal flow, so on a long list a user could
-   *   press Delete and see nothing change.
+   * Found by opening this dialog in a browser: it declared `aria-modal="true"` and then
+   * left `document.activeElement` on `<body>`. The confirmation field is the whole safety
+   * mechanism, and a keyboard user arrived with focus still on the row behind it.
    *
-   * Focusing the field fixes both: it moves the caret to the thing that must be typed and
-   * brings the dialog into view. `preventScroll` is deliberately *not* set. */
+   * The restore matters as much as the move. Dismissing a modal that dropped focus on
+   * `<body>` sends the next Tab back to the top of the document, which for a user deleting
+   * the fortieth project means traversing the whole page again. `previous` is captured
+   * before the field is focused, so it is the control that opened the dialog. */
   useEffect(() => {
-    const field = dialogRef.current?.querySelector<HTMLInputElement>('#confirm-name');
-    field?.focus();
+    const previous = document.activeElement as HTMLElement | null;
+    dialogRef.current?.querySelector<HTMLInputElement>('#confirm-name')?.focus();
+
+    return () => {
+      // The opener can be gone by now — deleting the project unmounts its row.
+      if (previous?.isConnected === true) previous.focus();
+    };
   }, []);
 
-  /* Escape dismisses. `aria-modal` promises modality and the platform convention for
-   * leaving a modal is Escape; without a handler the only exit was the Cancel button.
-   * Cancel, not confirm — the safe direction is the one a reflex should reach. */
+  /* The page behind does not scroll while the modal is up. Without this the scrim covers a
+   * surface the wheel still moves, which is the tell that a dialog is only pretending. */
+  useEffect(() => {
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = previous; };
+  }, []);
+
+  /* Escape, and the focus trap.
+   *
+   * `aria-modal="true"` tells assistive technology that everything outside is inert. Until
+   * 2026-08-06 nothing made that true for the keyboard: Tab walked straight out of the
+   * dialog into the table behind, where the same Delete buttons were still operable. A
+   * claim of modality the keyboard does not honour is worse than no claim, because the
+   * screen-reader user is told the page is unreachable while it is not.
+   *
+   * Escape cancels — never confirms. The safe direction is the one a reflex should reach. */
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent): void {
-      if (event.key === 'Escape' && !busy) onCancel();
+      const node = dialogRef.current;
+      if (node === null) return;
+
+      if (event.key === 'Escape') {
+        if (!busy) onCancel();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+
+      /* Read on every Tab rather than cached: `:not([disabled])` is what keeps the confirm
+       * button out of the cycle until the typed name matches, and that is exactly the
+       * property T097 relies on. A cached list would reintroduce the hard delete as a tab
+       * stop the moment it was built. */
+      const stops = [
+        ...node.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ];
+      const first = stops.at(0);
+      const last = stops.at(-1);
+      if (first === undefined || last === undefined) {
+        event.preventDefault();
+        return;
+      }
+
+      const active = document.activeElement;
+
+      if (active === null || !node.contains(active)) {
+        event.preventDefault();
+        first.focus();
+      } else if (event.shiftKey && active === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && active === last) {
+        event.preventDefault();
+        first.focus();
+      }
     }
+
     document.addEventListener('keydown', onKeyDown);
     return () => { document.removeEventListener('keydown', onKeyDown); };
   }, [busy, onCancel]);
@@ -102,58 +158,65 @@ export function ConfirmDelete({
   }
 
   return (
-    <div
-      ref={dialogRef}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="confirm-delete-title"
-      className={styles.dialog}
-    >
-      <h2 id="confirm-delete-title" className={styles.title}>
-        Delete this project?
-      </h2>
-      <p className={styles.body}>
-        This permanently deletes <b className={styles.subject}>{projectName}</b>. It cannot be
-        undone.
-      </p>
-      <p className={styles.body}>
-        If you want to hide it but keep it, <b>archive</b> it instead.
-      </p>
+    /* The scrim is presentation, not a control: clicking it does **not** dismiss. Every
+     * other confirmation in this product is deliberately hard to leave by reflex — the
+     * typed name exists for that reason — and a click-outside that discards the dialog
+     * would be the one reflex-sized exit in a flow built to refuse them. Escape is the
+     * keyboard convention and is handled; Cancel is the button. */
+    <div className={styles.scrim}>
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="confirm-delete-title"
+        className={styles.dialog}
+      >
+        <h2 id="confirm-delete-title" className={styles.title}>
+          Delete this project?
+        </h2>
+        <p className={styles.body}>
+          This permanently deletes <b className={styles.subject}>{projectName}</b>. It cannot be
+          undone.
+        </p>
+        <p className={styles.body}>
+          If you want to hide it but keep it, <b>archive</b> it instead.
+        </p>
 
-      <form onSubmit={submit} className={styles.form}>
-        <Field
-          id="confirm-name"
-          type="text"
-          label={
-            <>
-              Type <b className={styles.subject}>{projectName}</b> to confirm
-            </>
-          }
-          hint={matches ? 'Names match.' : 'The name must match exactly.'}
-          value={typed}
-          onChange={(e) => {
-            setTyped(e.target.value);
-          }}
-          autoComplete="off"
-        />
+        <form onSubmit={submit} className={styles.form}>
+          <Field
+            id="confirm-name"
+            type="text"
+            label={
+              <>
+                Type <b className={styles.subject}>{projectName}</b> to confirm
+              </>
+            }
+            hint={matches ? 'Names match.' : 'The name must match exactly.'}
+            value={typed}
+            onChange={(e) => {
+              setTyped(e.target.value);
+            }}
+            autoComplete="off"
+          />
 
-        {error !== null && (
-          <Notice tone="error" alert className={cx(styles.error)}>
-            {error}
-          </Notice>
-        )}
+          {error !== null && (
+            <Notice tone="error" alert className={cx(styles.error)}>
+              {error}
+            </Notice>
+          )}
 
-        {/* Cancel first in the DOM, so Tab from the field reaches the safe action before
-            the destructive one. `a11y.test.tsx` walks exactly this path. */}
-        <div className={styles.actions}>
-          <Button type="button" onClick={onCancel} disabled={busy}>
-            Cancel
-          </Button>
-          <Button type="submit" variant="destructive" disabled={!matches} loading={busy}>
-            {busy ? 'Deleting…' : 'Delete permanently'}
-          </Button>
-        </div>
-      </form>
+          {/* Cancel first in the DOM, so Tab from the field reaches the safe action before
+              the destructive one. `a11y.test.tsx` walks exactly this path. */}
+          <div className={styles.actions}>
+            <Button type="button" onClick={onCancel} disabled={busy}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="destructive" disabled={!matches} loading={busy}>
+              {busy ? 'Deleting…' : 'Delete permanently'}
+            </Button>
+          </div>
+        </form>
+      </div>
     </div>
   );
 }
