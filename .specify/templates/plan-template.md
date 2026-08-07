@@ -48,7 +48,7 @@ justified in Complexity Tracking. Principles marked NON-NEGOTIABLE admit no just
 | # | Gate | Status |
 |---|------|--------|
 | I | Feature is a single, independently deliverable increment; no work belongs to a later spec; no unversioned breaking change | |
-| II | **(NON-NEGOTIABLE)** Any target/scan path enforces authorization attestation, ownership verification, the reserved-range denylist, and rate limits; every dispatch is attributable | |
+| II | **(NON-NEGOTIABLE)** Any target/scan path enforces an authorization **basis** — ownership verification **or** a scoped, evidenced, expiring grant (attestation alone is never one) — plus the reserved-range denylist regardless of basis, and rate limits; every dispatch is attributable to a basis | |
 | III | Every new tenant-owned table has non-nullable `organization_id` + RLS; all access is tenant-scoped; every endpoint authorizes on (actor, org, resource) | |
 | IV | **(NON-NEGOTIABLE for auth/authz/tenancy)** Test-first tasks precede implementation for auth, authorization, tenant scoping, and attestation; contract/integration/state tests planned; coverage stays ≥80% | |
 | V | No scan tooling runs in the API process; jobs are idempotent; workers are sandboxed (non-root, read-only rootfs, timeout, resource caps); tool output is parsed into validated models | |

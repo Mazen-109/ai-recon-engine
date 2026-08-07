@@ -24,26 +24,35 @@ scan engine does not exist yet. What ships here is the gate that engine will be 
 
 | Control | What it asserts | Who supplies it | What it gates |
 |---|---|---|---|
-| **Authorization attestation** | "I am permitted to test this" | The user, at creation | Target creation — every target type |
-| **Ownership verification** | Proof of control of the name | The DNS/HTTP challenge | Traffic-generating scans against **domains** (Spec 004) |
+| **Authorization attestation** | "I intend to test this, and I say I may" | The user, at creation | Target creation — every target type |
+| **Authorization basis** | Proof of *authority to test* | An ownership proof **or** a recorded grant | Traffic-generating scans (Spec 004) |
 
-An attestation is a claim; a verification is a proof. Conflating them would let a checkbox authorize
-active traffic against infrastructure the tenant does not control — which is the specific failure
-mode Principle II exists to prevent.
+An attestation is a claim; a basis is evidence. Conflating them would let a checkbox authorize
+active traffic — the specific failure mode Principle II exists to prevent, and the reason the
+constitution now says in as many words that an attestation alone is never a basis.
 
-**IP and range targets carry only the claim.** Ruled 2026-08-07 (D2): they are scannable on
-attestation alone, permanently unverified. This is a **recorded exception to Principle II**, not an
-inference from it — see D2 in Resolved Decisions for the compensating controls and the amendment it
-requires.
+**A basis takes one of two forms** (constitution v1.1.0, ruling D4):
+
+| Form | For | Evidence |
+|---|---|---|
+| **Ownership verification** | Assets the tenant owns or controls | DNS TXT or HTTP file challenge (this spec); PTR and RDAP are available under the same model |
+| **Authorization grant** | Assets the tenant is authorized to test but does **not** control | A named scope + a retained artifact + an expiry |
+
+The second form is why this product exists. `PRODUCT.md` defines both primary users — the
+penetration tester and the bug bounty hunter — as practitioners "working outward at infrastructure
+they have been **authorized to test**". A bug bounty program's published scope authorizes a hunter
+who can never complete an ownership challenge, because they are not the owner. Requiring one would
+have made this spec unusable for the people it is for, and would have left an unsatisfiable rule to
+be worked around rather than met.
 
 ### Scope is a question, not a lookup
 
-Two of the three rulings below (D1, D3) change what "is this in scope?" means. It is no longer
+Three of the four rulings below (D1, D3, D4) change what "is this in scope?" means. It is no longer
 "find the target row" — a host may be **derived** from a verified parent domain it inherits
-authorization from, and any host may be **excluded** by a rule the user wrote. The single
-eligibility answer in FR-027 therefore resolves an arbitrary candidate host against the tenant's
-stored scope: inclusions, inheritance, and exclusions together. That shape is what Spec 004 and
-Spec 005 consume.
+authorization from, may be covered by a **grant's declared scope**, and may be **excluded** by a
+rule the user wrote. The single eligibility answer in FR-027 therefore resolves an arbitrary
+candidate host against the tenant's stored scope: inclusions, inheritance, grants, and exclusions
+together. That shape is what Spec 004 and Spec 005 consume.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -156,13 +165,52 @@ reason and does not change status.
    re-confirmed, **Then** it returns to unverified and is no longer eligible for active scanning.
 6. **Given** a verified target, **When** the user edits its value, **Then** verification is
    discarded and the target returns to unverified — a proof is bound to the value that was proven.
-7. **Given** an IP or range target, **When** the user opens it, **Then** no verification challenge
-   is offered, its state reads **Attested** rather than unverified, and the screen states plainly
-   that it is scan-eligible on attestation alone.
+7. **Given** an IP or range target, **When** the user opens it, **Then** no DNS or HTTP ownership
+   challenge is offered, and the screen offers attaching it to an authorization grant instead —
+   naming that as its route to scan-eligibility rather than presenting it as a failure.
 
 ---
 
-### User Story 4 - Carve out what must not be touched (Priority: P4)
+### User Story 4 - Record an engagement that authorizes what you don't own (Priority: P3)
+
+A bug bounty hunter joins a program whose published scope lists three domains and a `/24`. They
+record it once as an **authorization grant** — naming the program, pasting the scope, attaching the
+program page as the retained artifact, and setting an expiry — then attach targets to it. A
+penetration tester does the same with a signed engagement letter and the engagement's end date.
+Neither can complete an ownership challenge for any of it, and neither needs to.
+
+**Why this priority**: Equal to ownership verification, because it is the *other half of the same
+gate*. For this product's two named users it is the more common half — `PRODUCT.md` defines both as
+working outward at infrastructure they are authorized to test rather than infrastructure they own.
+Without it, a bug bounty domain cannot be added at all and an IP range has no route to eligibility.
+
+**Independent Test**: Record a grant with a scope and an artifact, attach an in-scope target, and
+confirm it becomes eligible; attach an out-of-scope target and confirm refusal; expire the grant and
+confirm every target it authorized becomes ineligible. No scan engine and no ownership proof needed.
+
+**Acceptance Scenarios**:
+
+1. **Given** the grants screen, **When** the user records a grant with a kind, a declared scope, an
+   evidence artifact, and an expiry, **Then** it is stored and available to attach targets to.
+2. **Given** the grant form, **When** the user submits without an evidence artifact, **Then** it is
+   refused — a grant with nothing to produce later is not a grant (FR-040).
+3. **Given** a grant scoped to `example.com`, **When** the user attaches a target for
+   `shop.example.com`, **Then** the attachment succeeds and the target becomes scan-eligible with
+   its basis shown as that grant.
+4. **Given** the same grant, **When** the user attaches a target for `unrelated.test`, **Then** the
+   attachment is refused as outside the grant's declared scope (FR-042).
+5. **Given** a target authorized only by a grant, **When** the grant expires or is revoked, **Then**
+   the target becomes scan-ineligible immediately, with the reason naming expiry or revocation.
+6. **Given** a grant carrying the program's out-of-scope list as exclusions, **When** eligibility is
+   asked about an excluded host, **Then** it is ineligible even though the grant's scope covers it.
+7. **Given** any target, **When** it carries only an attestation and no basis, **Then** it is
+   **not** scan-eligible (FR-046) — and the list says so without the user opening it.
+8. **Given** a target, **When** the user views the list or the detail screen, **Then** the
+   authorization basis is named — ownership proof, or which grant (FR-044).
+
+---
+
+### User Story 5 - Carve out what must not be touched (Priority: P4)
 
 A user whose authorization reads "all of `example.com` except `legacy.example.com` and the payment
 subnet" writes exactly that. They add exclusion entries to a target — a hostname, an address, or a
@@ -199,7 +247,7 @@ reason, the second is unaffected. Testable with no scan engine and no discovery.
 
 ---
 
-### User Story 5 - Correct, retire, and remove targets (Priority: P5)
+### User Story 6 - Correct, retire, and remove targets (Priority: P5)
 
 Scope changes. A user renames a mistyped domain, adds labels and a note explaining why a target is
 in scope, retires a target that is out of scope without losing its history, and permanently deletes
@@ -232,7 +280,7 @@ not. Each action is independently observable.
 
 ---
 
-### User Story 6 - Add an address range (Priority: P6)
+### User Story 7 - Add an address range (Priority: P6)
 
 A user with an allocated netblock adds it — a `/24` they hold — as a single target rather than 256
 individual addresses. The range is validated, capped at a policy-defined maximum size, and rejected
@@ -302,10 +350,18 @@ specific reason.
   stored target.
 - **A derived host that is later added explicitly**: the explicit target takes over, carries its own
   attestation, and the derived record does not produce a duplicate.
-- **Attested address target and a domain resolving into it**: an IP target is eligible on
-  attestation (D2) while a domain resolving to that same address may be ineligible for want of
-  verification. Both answers are correct for their own candidate, and FR-029's reason is what makes
-  the difference legible.
+- **Grant-authorized address and a domain resolving into it**: an IP covered by a grant is eligible
+  while a domain resolving to that same address may be ineligible for want of any basis. Both
+  answers are correct for their own candidate, and FR-029's reason is what makes the difference
+  legible.
+- **A grant expires mid-scan-window**: every target it authorized becomes ineligible at expiry.
+  There is no grace period — an engagement that ended does not authorize traffic, and a grace
+  period is indistinguishable from a shorter engagement nobody agreed to.
+- **A target inside two grants**: eligible while at least one live grant covers it, and it survives
+  the expiry of the other. The basis recorded against a scan is the grant that authorized *that*
+  dispatch.
+- **A grant whose declared scope is narrowed after targets are attached**: targets that fall
+  outside the new scope lose eligibility immediately and are surfaced, not silently detached.
 
 ## Requirements *(mandatory)*
 
@@ -317,6 +373,7 @@ specific reason.
   they can access, and MUST be able to add type **range (CIDR)** where enabled.
 - **FR-002**: The system MUST refuse creation unless the user affirms an explicit authorization
   statement, and MUST store the attesting user, the timestamp, and the exact statement text shown.
+  An attestation permits the target to **exist**; it never makes it scan-eligible (FR-038).
 - **FR-003**: The system MUST validate domains for syntactic correctness, normalize them to a single
   canonical form (lowercase, trailing dot removed, IDN resolved to one representation), and refuse
   single-label names, public suffixes, and reserved-use names (`localhost`, `.local`, `.internal`,
@@ -367,7 +424,7 @@ specific reason.
 - **FR-020**: Target screens MUST be usable at the narrow breakpoint without horizontal scrolling,
   using the value card as the small-screen presentation.
 
-**Ownership verification** *(domains only — D2)*
+**Ownership verification** *(one of the two authorization bases — for assets the tenant controls)*
 
 - **FR-021**: The system MUST issue a unique, unguessable, per-target verification challenge for
   domain targets and display the exact record or file the user must publish.
@@ -378,19 +435,41 @@ specific reason.
 - **FR-024**: Verification MUST expire after a defined validity window, returning the target to
   unverified.
 - **FR-025**: Editing a target's value MUST discard its verification and return it to unverified.
-- **FR-026**: IP and range targets MUST NOT be offered a verification challenge, MUST report a
-  distinct **Attested** state rather than being displayed as failing verification, and MUST be
-  scan-eligible on attestation alone. This is the D2 exception and MUST be presented to the user as
-  a deliberate state, not as an incomplete one.
+- **FR-026**: IP and range targets MUST NOT be offered a DNS or HTTP ownership challenge, and MUST
+  NOT be displayed as failing verification for lacking one. Their route to scan-eligibility is an
+  authorization grant (FR-038 to FR-046) or a future address-appropriate ownership proof.
+
+**Authorization grants** *(the second basis — for assets the tenant does not control. D4)*
+
+- **FR-038**: Users MUST be able to record an **authorization grant** representing an external
+  right to test: a bug bounty program's published scope, a penetration-test engagement, or a
+  written customer authorization.
+- **FR-039**: A grant MUST carry a **declared scope** — one or more domains, addresses, or ranges —
+  validated by the same rules as targets (FR-003 to FR-005).
+- **FR-040**: A grant MUST carry a **retained evidence artifact**: a reference to the published
+  scope, or an uploaded authorization document. A grant without one MUST NOT be recordable.
+- **FR-041**: A grant MUST carry an **expiry**, MUST be revocable at any time, and MUST render its
+  targets scan-ineligible immediately on expiry or revocation.
+- **FR-042**: A target MUST be attachable to a grant, and the system MUST refuse the attachment
+  unless the target falls **within that grant's declared scope**.
+- **FR-043**: A grant MUST be able to carry exclusions of its own — a program's published
+  out-of-scope list — with the same absolute precedence as target exclusions (FR-013).
+- **FR-044**: A target's authorization basis MUST be visible wherever the target is: the list, the
+  detail screen, and the audit entry — naming which form authorized it and which grant, if any.
+- **FR-045**: Recording, amending, revoking, and expiring a grant, and attaching or detaching a
+  target, MUST be audited.
+- **FR-046**: An attestation MUST NOT satisfy the basis requirement. A target carrying only an
+  attestation is **not** scan-eligible.
 
 **The eligibility answer** *(what Spec 004 consults)*
 
 - **FR-027**: The system MUST expose a single machine-readable answer to "may traffic-generating
   reconnaissance be sent to this host or address?", resolving an arbitrary candidate against the
-  organization's stored scope — inclusions, inheritance (FR-009), and exclusions (FR-013) together.
-- **FR-028**: That answer MUST be false for any candidate that is excluded, that resolves to a
-  domain target which is unverified or expired, or whose target is retired, deleted, or in an
-  archived project.
+  organization's stored scope — inclusions, inheritance (FR-009), grants (FR-042), and exclusions
+  (FR-013) together.
+- **FR-028**: That answer MUST be false for any candidate that is excluded, that has no
+  authorization basis, whose basis is unverified, expired, or revoked, or whose target is retired,
+  deleted, or in an archived project.
 - **FR-029**: The answer MUST state the reason it is false, so the scan engine and the audit log
   record why a dispatch was refused rather than only that it was.
 
@@ -444,24 +523,22 @@ specific reason.
   validates today may resolve into reserved space tomorrow, and because a non-overridable control
   cannot live only in the layer the user is talking to.
 
-  **Recorded exception (D2), requiring a constitution amendment.** Principle II states that ownership
-  verification "MUST gate any scan type that generates traffic to the target". Ruling D2 makes IP and
-  range targets scannable on attestation alone (FR-026). No proof of control is collected for them,
-  so this specification does **not** satisfy Principle II for those two target types. Principle II is
-  marked NON-NEGOTIABLE, and the constitution states that NON-NEGOTIABLE principles "admit no
-  Complexity Tracking exception; they are resolved, not justified" — so this cannot be carried as a
-  plan-gate justification. It requires an amendment PR to `.specify/memory/constitution.md` naming
-  the exception, or a later ruling that supplies an equivalent proof for address-based targets.
-  **Until one of those lands, this specification is knowingly non-compliant on that point** and must
-  not pass the plan gate silently.
+  **Compliant with constitution v1.1.0 (amended 2026-08-07).** Every target resolves to exactly one
+  recorded authorization basis before it is scan-eligible: ownership verification for assets the
+  tenant controls (FR-021 to FR-025), or an authorization grant for assets it is authorized to test
+  but does not control (FR-038 to FR-046). An attestation alone is explicitly not a basis (FR-046),
+  which is the clause that keeps the grant form from collapsing into the checkbox it replaced.
 
-  Compensating controls that remain in force for IP and range targets: the attestation record with
-  attesting user, timestamp, and verbatim statement (FR-002); creation-time rejection of private,
-  loopback, link-local, multicast, reserved, CGNAT, and documentation space (FR-004, FR-005); the
-  policy size cap on ranges (FR-005); the non-overridable denylist re-applied at dispatch by Spec
-  004; per-tenant and per-target rate limits enforced by the worker; exclusions (FR-012 to FR-015);
-  and full audit attribution. These reduce the blast radius; they do not substitute for proof of
-  control, and this spec does not claim they do.
+  Grants are constrained by the three things a checkbox cannot supply: a declared scope the target
+  must fall inside (FR-042), a retained evidence artifact (FR-040), and an expiry (FR-041).
+  The reserved and critical-infrastructure denylist applies **regardless of basis** — a bug bounty
+  program that lists a shared range does not unlock it, which matters because third-party assets
+  inside published scopes are a well-documented way to reach infrastructure whose owner agreed to
+  nothing.
+
+  *Superseded: ruling D2 made address targets scannable on attestation alone and was recorded here
+  as a knowing violation of Principle II v1.0.0. The plan gate failed on it, and the failure
+  indicted the principle rather than the spec — see D4.*
 
 - **CR-Audit**: Target creation with its attestation, target value edits, retirement, restoration,
   deletion, verification challenge issuance, and every verification attempt with its outcome are
@@ -476,8 +553,12 @@ specific reason.
 - **Target**: A piece of third-party infrastructure claimed for reconnaissance. Belongs to exactly
   one project and one organization. Carries a type (domain, IP address, range), a raw value as
   entered, a normalized canonical value, a status (unverified, verified, verification failed,
-  **attested** — the D2 terminal state for address targets — or retired), timestamps, and the user
-  who created it.
+  **authorized** — basis is a grant — or retired), timestamps, and the user who created it.
+- **Authorization Grant**: An external right to test assets the tenant does not control. Carries a
+  kind (bug bounty program, pentest engagement, customer authorization), a declared scope, a
+  retained evidence artifact, an expiry, and a revocation state. Authorizes **a scope, not a
+  target** — which is what distinguishes it from an ownership proof, and what lets one grant cover
+  the many targets a single program's published scope names.
 - **Derived Target**: A host attributable to a parent target rather than claimed directly. Carries
   its own identity, discovery source, and audit trail, but no attestation of its own — it inherits
   the parent's, and loses eligibility whenever the parent does. Created by Spec 005's discovery;
@@ -512,8 +593,17 @@ specific reason.
   target while targets are being added.
 - **SC-005**: A user who publishes the issued challenge record can move a domain from unverified to
   verified without consulting documentation outside the screen.
-- **SC-006**: 100% of domain targets report scan-ineligible while unverified, retired, or in an
-  archived project — the single answer the Spec 004 dispatcher consults is never optimistic.
+- **SC-006**: 100% of targets report scan-ineligible while they carry no authorization basis, or
+  while retired or in an archived project — the single answer the Spec 004 dispatcher consults is
+  never optimistic.
+- **SC-013**: Zero targets are scan-eligible on an attestation alone, verified by a query over the
+  whole table rather than by inspecting a form. This is the measurable form of FR-046, and the one
+  criterion that would catch the grant model degrading back into a checkbox.
+- **SC-014**: 100% of targets authorized by a grant become ineligible within one evaluation of that
+  grant's expiry or revocation — no grace period.
+- **SC-015**: A bug bounty hunter can take a program's published scope — domains and ranges — and
+  reach a state where every in-scope target is eligible and every out-of-scope host is not, without
+  controlling DNS for any of it.
 - **SC-007**: 100% of excluded hosts report scan-ineligible, including hosts that would otherwise be
   eligible by inheritance from a verified parent, and the answer names the exclusion as the reason.
 - **SC-008**: The eligibility answer resolves a candidate host that is not itself a stored target —
@@ -574,8 +664,9 @@ specific reason.
 
 ## Resolved Decisions
 
-Three decisions materially changed scope and were not safely defaultable. All three were ruled by
-the product owner on **2026-08-07** and are folded into the requirements above.
+Four decisions materially changed scope and were not safely defaultable. All were ruled by the
+product owner on **2026-08-07** and are folded into the requirements above. **D4 supersedes D2** and
+carries a constitution amendment with it.
 
 ### D1 — A verified apex authorizes its subdomains, and discovered hosts are recorded as derived targets
 
@@ -591,30 +682,33 @@ exists. That cost is bounded deliberately: this specification defines the rule a
 creates no derived targets. The rule cannot wait for Spec 005, because FR-027 must already answer
 for hosts that are not stored targets.
 
-### D2 — IP and range targets are scannable on attestation alone
+### ~~D2 — IP and range targets are scannable on attestation alone~~ — SUPERSEDED by D4
 
-**Ruled**: attestation-only. No proof of control is collected for address targets; they carry a
-terminal **Attested** state and are scan-eligible. *(FR-026)*
+*Retained because the reasoning that overturned it is worth reading, and because the plan gate
+failing on it is what produced D4.*
 
-**This is a recorded exception to Principle II, not a reading of it.** The principle requires
-ownership verification to gate traffic-generating scans, and it is marked NON-NEGOTIABLE — which
-the constitution says means such principles "are resolved, not justified" and admit no Complexity
-Tracking exception. This specification therefore does not comply on that point, and says so rather
-than dressing the gap as a design choice. Closing it requires either an amendment PR to
+**Was ruled**: attestation-only. No proof of control for address targets; a terminal **Attested**
+state and scan-eligible. *(then FR-026)*
+
+**Recorded at the time as an exception to Principle II, not a reading of it.** The principle
+required ownership verification to gate traffic-generating scans, and it is marked NON-NEGOTIABLE —
+which the constitution says means such principles "are resolved, not justified" and admit no
+Complexity Tracking exception. The specification therefore did not comply, and said so rather than
+dressing the gap as a design choice. Closing it was to require either an amendment PR to
 `.specify/memory/constitution.md` naming the exception, or a later ruling supplying an equivalent
 proof for address-based targets — RDAP/WHOIS abuse-contact challenge, reverse-DNS PTR challenge, and
 manual operator review were the three alternatives considered and set aside.
 
-The compensating controls that remain in force are listed in CR-Scanning. They reduce blast radius;
-they are not proof of control.
-
-**Carry this into the plan gate explicitly.** It is the one item in this specification that a
-reviewer must not wave through.
+**What actually happened**: the plan gate failed on it, as intended. Then the failure was examined
+rather than worked around, and it turned out to indict **the principle**, not the ruling — see D4.
+The instruction "carry this into the plan gate explicitly; a reviewer must not wave it through" did
+its whole job. A violation that had been laundered into a Complexity Tracking row would have been
+waved through, and the product assumption underneath it would still be there.
 
 ### D3 — Exclusions are built now
 
 **Ruled**: a target may carry exclusion entries, and the eligibility answer accounts for them.
-*(FR-012 to FR-015, User Story 4)*
+*(FR-012 to FR-015, User Story 5)*
 
 This is D1's counterweight, and the two were ruled together for that reason. D1 makes a verified
 apex authorize every host beneath it including ones nobody has seen; without exclusions that
@@ -624,3 +718,44 @@ written as inclusions *and* exclusions, and the eligibility answer now expresses
 
 The cost is a larger data model, UI, and validation surface in this specification. Deferring it
 would have been cheaper here and would have made D1 unsafe.
+
+### D4 — Authorization, not ownership, is the requirement — and the constitution was amended
+
+**Ruled**: Principle II conflated *authorization to test* with *ownership of the asset*. It now
+distinguishes **ownership verification** from an **authorization grant**, and either is a valid
+basis. The minimum for a grant is a **named scope plus a retained evidence artifact**.
+*(FR-038 to FR-046; constitution v1.1.0)*
+
+**The product definition had said this all along.** `PRODUCT.md` describes both primary users as
+practitioners "working outward at infrastructure they have been **authorized to test**", and states
+the purpose as registering "targets they are authorized to test". The word *own* appears nowhere.
+Principle II introduced ownership as the gate and, in doing so, contradicted the document that
+defines who this product is for. This was drift, not a new decision — which is why the amendment is
+a MINOR version and not a change of direction.
+
+**Why the ownership-only rule was actively harmful, not merely strict.** A bug bounty program
+publishes a scope containing domains and IP ranges. The hunter is authorized by the program and is
+structurally incapable of completing any ownership challenge, because they are not the owner. Under
+D2, address targets were exempted and domains were not — meaning **a bug bounty domain could not be
+added at all**. The rule did not make the platform safer; it made the principle unsatisfiable for
+the primary personas, which is the condition under which a non-negotiable control gets worked
+around instead of met.
+
+**What stops this being D2 with a better name.** A grant must supply three things a checkbox
+cannot, and FR-046 says the quiet part explicitly:
+
+| Requirement | What it prevents |
+|---|---|
+| A **declared scope** the target must fall inside (FR-042) | A grant that authorizes everything |
+| A **retained artifact** (FR-040) | A claim with nothing to produce later |
+| An **expiry**, revocable (FR-041) | An engagement that authorizes traffic forever |
+| **An attestation is never a basis** (FR-046) | The rename this ruling could have become |
+
+The denylist remains non-overridable **regardless of basis** — a program listing a shared range does
+not unlock it. That floor matters here specifically: third-party assets inside published bug bounty
+scopes (shadow IT, shared hosting, SaaS subdomains) are a well-documented way to reach
+infrastructure whose owner agreed to nothing.
+
+**What it unblocked beyond the IP case**: a hunter can now add a bug bounty *domain* under a program
+grant without controlling its DNS. That was impossible in every prior version of this spec, and
+nobody had noticed, because the debate was about IP ranges.

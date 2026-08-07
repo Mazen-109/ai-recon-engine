@@ -8,22 +8,24 @@
 
 Build the record of what a tenant may scan, and the answer Spec 004 asks before it sends traffic.
 
-Six user stories, 37 functional requirements. The backend gains a `targets` table with its
-attestation, exclusions, verification challenges and attempts, and derived-target storage; the API
-gains a target resource under an existing project; the frontend gains a list, a detail screen, an
-add flow, and a verification flow — plus the two component patterns Spec 002 deferred and named this
-spec as the one that would need them.
+Seven user stories, 46 functional requirements. The backend gains a `targets` table with its
+attestation, **authorization grants**, exclusions, verification challenges and attempts, and
+derived-target storage; the API gains a target resource under an existing project plus a grants
+resource; the frontend gains a list, a detail screen, an add flow, a verification flow, and a grants
+flow — plus the two component patterns Spec 002 deferred and named this spec as the one that would
+need them.
 
 The load-bearing piece is not CRUD. It is **the eligibility resolver** (FR-027 to FR-029): given an
 arbitrary candidate host or address, decide whether traffic may be sent to it, by combining
-inclusions, inheritance from a verified parent domain, and exclusions — and say why when the answer
-is no. Rulings D1 and D3 mean the candidate may not be a stored row in either direction, so this
-cannot be a column lookup. It is a query, and it is the one piece of this spec that two later specs
-depend on.
+inclusions, inheritance from a verified parent domain, grants, and exclusions — and say why when the
+answer is no. Rulings D1, D3 and D4 mean the candidate may not be a stored row in either direction
+and its authority may come from a scope rather than a row, so this cannot be a column lookup. It is
+a query, and it is the one piece of this spec that two later specs depend on.
 
-**This plan does not pass the Constitution Check.** Gate II fails on ruling D2. See below — the
-failure is real, it is not justifiable under Complexity Tracking, and it blocks implementation of
-one slice rather than the whole spec.
+**This plan's Constitution Check passes — after the gate failed and the failure was acted on.**
+Gate II failed on ruling D2, and what it caught was a product assumption inside the constitution
+rather than a defect in this spec. Principle II was amended to v1.1.0 (ruling D4), separating
+ownership verification from an authorization grant. See Gate II below; the sequence is the point.
 
 ## Technical Context
 
@@ -73,53 +75,52 @@ justified in Complexity Tracking. Principles marked NON-NEGOTIABLE admit no just
 | # | Gate | Status |
 |---|------|--------|
 | I | Feature is a single, independently deliverable increment; no work belongs to a later spec; no unversioned breaking change | **PASS** |
-| II | **(NON-NEGOTIABLE)** Any target/scan path enforces authorization attestation, ownership verification, the reserved-range denylist, and rate limits; every dispatch is attributable | ⛔ **FAIL** |
+| II | **(NON-NEGOTIABLE)** Any target/scan path enforces an authorization **basis** — ownership verification **or** a scoped, evidenced, expiring grant (attestation alone is never one) — plus the reserved-range denylist regardless of basis, and rate limits; every dispatch is attributable to a basis | **PASS** *(was ⛔ FAIL; see below)* |
 | III | Every new tenant-owned table has non-nullable `organization_id` + RLS; all access is tenant-scoped; every endpoint authorizes on (actor, org, resource) | **PASS** |
 | IV | **(NON-NEGOTIABLE for auth/authz/tenancy)** Test-first tasks precede implementation for auth, authorization, tenant scoping, and attestation; contract/integration/state tests planned; coverage stays ≥80% | **PASS** |
 | V | No scan tooling runs in the API process; jobs are idempotent; workers are sandboxed; tool output is parsed into validated models | **N/A** |
 | VI | Structured logs carry request/org/user/scan IDs; no secrets logged; correlation ID propagates; security-relevant events hit the append-only audit log; operating metrics ship with the feature | **PASS** |
 | VII | AI output cites persisted evidence; AI never solely decides severity/status/existence; token and cost budgets bounded; prompts versioned; `stop_reason` refusal handled as a degraded path | **N/A** |
 
-### ⛔ Gate II — FAIL. This is the blocking item, and it is not a Complexity Tracking entry.
+### Gate II — resolved 2026-08-07 by amending the principle, not the spec
 
-Principle II requires ownership verification to gate any scan type that generates traffic to the
-target. **Ruling D2 makes IP and range targets scan-eligible on attestation alone** (FR-026). No
-proof of control is collected for them. That is a direct conflict, and the constitution forecloses
-the usual escape hatch in two places: NON-NEGOTIABLE principles "admit no Complexity Tracking
-exception; they are resolved, not justified", and an unjustified violation blocks the merge.
+**This gate failed, and the failure was correct.** What it caught was not a defect in the spec but a
+**product assumption inside the constitution**: Principle II v1.0.0 required *ownership*
+verification, while `PRODUCT.md` has always defined this product's users as practitioners "working
+outward at infrastructure they have been **authorized to test**" — penetration testers and bug
+bounty hunters, authorized precisely without owning.
 
-So this plan does **not** enter it in the Complexity Tracking table below. A violation recorded as a
-justified complexity is a violation that has been made to look handled, and the whole value of a
-non-negotiable gate is that it cannot be dressed.
+Ruling **D4** and **constitution v1.1.0** separate the two ideas. A target now needs an
+**authorization basis**, which is either an ownership proof *or* a recorded grant with a named
+scope, a retained evidence artifact, and an expiry. The gate passes because the requirement changed
+to the one the product always had, not because the spec was bent to fit an unsatisfiable rule.
 
-**What this actually blocks.** Not the spec. One slice of it:
+**Why this is a resolution and not a laundering.** The distinction matters, since the previous
+revision of this section argued at length that a NON-NEGOTIABLE violation must never become a
+Complexity Tracking row. It did not. Complexity Tracking is still empty. The principle was amended
+through the constitution's own procedure — proposal, rationale, migration plan, maintainer approval,
+Sync Impact Report, dependent templates realigned in the same change — and the amendment made the
+control *stronger* in three specific places:
 
-| Slice | Status under the failed gate |
+| Added in v1.1.0 | What it closes |
 |---|---|
-| Domain targets end to end — attestation, verification, eligibility | Unblocked. Principle II is satisfied for them. |
-| Exclusions, list, detail, lifecycle, audit, the resolver itself | Unblocked. None depends on D2. |
-| **IP and range targets reporting scan-eligible** | ⛔ Blocked. |
+| An attestation is **explicitly never** a basis | The rename this amendment could have been |
+| A grant authorizes only targets inside its **declared scope** | A grant that authorizes everything |
+| Every basis **expires and is revocable** | An engagement that authorizes traffic forever |
+| The denylist applies **regardless of basis** | A published scope unlocking reserved space |
 
-The resolver can be built and tested; what it must not do until this is closed is **return eligible
-for an address target**. Phase D therefore builds the address path to return ineligible with reason
-`address_target_unverifiable`, and the one-line change that flips it is gated on the resolution
-below. That keeps the whole spec buildable while the violation stays a violation.
+The old D2 exception is gone entirely: address targets are no longer scan-eligible on attestation,
+they are eligible when a grant covers them. `address_target_unverifiable` is removed from the
+resolver's reason set — it existed only to hold the gate closed, and the gate is open by resolution.
 
-**Two ways to close it, both outside this plan:**
+**What the amendment also unblocked**, which the D2 debate never surfaced because it was framed
+around IP ranges: a bug bounty **domain** could not previously be added at all, since the hunter
+cannot publish DNS for a domain they do not own. Every prior revision of this spec made the primary
+persona's most common target unusable.
 
-1. **Amendment PR** to `.specify/memory/constitution.md` following the constitution's own procedure —
-   stating the principle changed, the rationale, and the migration plan for code that becomes
-   non-compliant — approved by the project maintainer. This would be a MINOR or MAJOR version bump
-   depending on whether Principle II is narrowed or redefined.
-2. **An equivalent proof for address targets**, which returns the gate to PASS with no amendment.
-   Three were considered and set aside at D2: RDAP/WHOIS abuse-contact challenge, reverse-DNS PTR
-   challenge, manual operator review. Research R7 records what each would cost now that the
-   verification machinery is designed — the estimate changed, because the challenge/attempt model
-   built for domains is reusable by all three.
-
-**Recommendation**: read R7 before amending. Building the RDAP challenge on top of the verification
-model this plan already designs is materially cheaper than it looked when D2 was ruled, and it is
-the option that leaves the constitution intact.
+Research R7's estimate stands and is now optional rather than load-bearing — a reverse-DNS PTR proof
+remains nearly free once Phase E ships, and is worth adding as a *second* basis for tenants who do
+control their reverse DNS. It is no longer the only route out.
 
 ### Design notes for the other gates
 
@@ -131,7 +132,7 @@ the option that leaves the constitution intact.
   the wrong answer. Defining a table that stays empty is the smaller compromise, and it is named as
   one.
 
-- **III — PASS.** Five new tables, every one carrying non-nullable `organization_id` with
+- **III — PASS.** Eight new tables, every one carrying non-nullable `organization_id` with
   `enable_tenant_rls` forced, per `data-model.md`. Reads and writes go through a
   `TargetRepository` bound to `OrganizationContext`, matching `ProjectRepository`. Every
   id-addressed route joins the existing cross-tenant matrix, and cross-tenant requests return
@@ -168,14 +169,14 @@ specs/003-target-management/
 ├── plan.md                      # This file
 ├── spec.md                      # Six stories, 37 FRs, rulings D1–D3
 ├── research.md                  # Phase 0 output — R1–R10
-├── data-model.md                # Phase 1 output — five tables, RLS, state machine
+├── data-model.md                # Phase 1 output — eight tables, RLS, state machine
 ├── quickstart.md                # Phase 1 output — validation scenarios
 ├── contracts/
 │   ├── targets-api.md           #   HTTP contract for the target resource
 │   ├── eligibility.md           #   the FR-027 answer — the contract Spec 004 consumes
 │   └── component-states.md      #   the two Spec 002 gaps, contracted here
 └── checklists/
-    └── requirements.md          # Carries the D2 blocking item
+    └── requirements.md          # Records the Gate II failure and its resolution
 ```
 
 ### Source Code (repository root)
@@ -183,7 +184,7 @@ specs/003-target-management/
 ```text
 backend/
 ├── migrations/versions/
-│   └── 0008_targets.py              # NEW — five tables, RLS via helpers/rls.py
+│   └── 0008_targets.py              # NEW — eight tables, RLS via helpers/rls.py
 ├── src/
 │   ├── models/
 │   │   ├── target.py                # NEW — Target, TargetType, TargetStatus
@@ -194,8 +195,9 @@ backend/
 │   │   └── target.py                # NEW — org-scoped, mirrors project.py
 │   ├── services/targets/            # NEW package (email/ is the precedent)
 │   │   ├── validation.py            #   normalize + categorize. Pure, no I/O
-│   │   ├── denylist.py              #   reserved/critical ranges. Not tenant-overridable
+│   │   ├── denylist.py              #   reserved/critical ranges. Applies regardless of basis
 │   │   ├── lifecycle.py             #   create/edit/retire/delete + attestation + audit
+│   │   ├── grants.py                #   NEW basis (D4) — scope, evidence, expiry, revocation
 │   │   ├── exclusions.py            #   add/remove, precedence rules
 │   │   ├── eligibility.py           #   FR-027–029. What Spec 004 calls
 │   │   └── verification.py          #   challenge issue + DNS/HTTP check + attempts
@@ -246,10 +248,10 @@ phase real** — a phase whose gate has not been met does not unblock the next.
 | **A — Validation core** | `validation.py`, `denylist.py`, the unit truth table. Pure functions, test-first | Every category in R1/R2 refused **with its own reason**, not a generic failure; the table includes IDN, trailing dot, public suffix, CGNAT, IPv6 forms; mutation-checked — a weakened rule must fail a named test |
 | **B — Schema** | Migration `0008`, five models, `TargetRepository` | Applies from empty **and** round-trips through `downgrade base`; RLS forced on all five, proven by a cross-tenant test that fails when `FORCE` is removed |
 | **C — Targets CRUD + attestation** | `lifecycle.py`, `api/v1/targets.py`, audit actions | Test-first authz/tenancy tests written and failing before implementation; every id-addressed route in the cross-tenant matrix; **zero targets storable without an attestation**, proven by a query, not by a form |
-| **D — Exclusions + the resolver** | `exclusions.py`, `eligibility.py`, `contracts/eligibility.md` | The resolver's truth table passes, including candidates that are **not** stored rows in both directions; exclusion precedence proven org-wide, not per-target; **address targets return ineligible with reason `address_target_unverifiable`** pending Gate II |
+| **D — Grants, exclusions + the resolver** | `grants.py`, `exclusions.py`, `eligibility.py`, `contracts/eligibility.md` | The resolver's truth table passes, including candidates that are **not** stored rows in both directions; exclusion precedence proven org-wide, not per-target; **a target with no authorization basis returns ineligible, including one carrying only an attestation** (FR-046, SC-013) |
 | **E — Verification** | `verification.py`, challenge issuance, DNS + HTTP checkers | No test touches a real third-party host; SSRF hardening from R6 verified by test (redirect refused, non-global resolved address refused, size and time capped); rate limit refuses **before** any outbound call |
 | **F — Frontend patterns, then screens** | `Table` sort, `Pager`, then List/Detail/Add/Verify | **Patterns contracted in `contracts/component-states.md` and reviewed on `/_styleguide` before any screen consumes them**; then a11y matrix extended to the new screens, contrast/target-size/overflow sweeps green |
-| **G — Verification & handoff** | Quickstart run by hand, PROJECT-LOG entry | Full quickstart passes against a database created empty; all six local gates green; the D2 item still visible and still open, or closed by an amendment that is linked here |
+| **G — Verification & handoff** | Quickstart run by hand, PROJECT-LOG entry | Full quickstart passes against a database created empty; all six local gates green; SC-013 proven by query — zero targets scan-eligible on an attestation alone |
 
 **Phase F's ordering is the point.** Spec 002 recorded that `Table` has no sort affordance and the
 component set has no large-collection pattern, and predicted a target list would need both. Building
@@ -276,10 +278,15 @@ exception. Entering it here would convert a blocking violation into a recorded j
 is precisely the laundering this table must not perform. It is carried in the Constitution Check
 above and in `checklists/requirements.md` as an open blocking item.
 
-Five new tables is the only other thing that might look like complexity. It is not a deviation —
-each is a distinct entity with a distinct lifetime (`data-model.md` §Why five), and the alternative
-of JSON columns on `targets` was rejected because exclusions must be **queryable by containment**
-for the resolver, which is the one thing a JSON blob cannot be indexed for.
+Eight new tables is the only other thing that might look like complexity. It is not a deviation —
+each is a distinct entity with a distinct lifetime (`data-model.md` §Why eight), and the alternative
+of JSON columns on `targets` was rejected because exclusions and grant scopes must be **queryable by
+containment** for the resolver, which is the one thing a JSON blob cannot be indexed for.
+
+Three of the eight — `targets`, `grant_scope_entries`, `target_exclusions` — deliberately share one
+column shape and one set of operators, so the resolver's containment and ancestry logic is written
+once and pointed at all three. That is what keeps ruling D4's grant model from becoming a second
+scope system running alongside the first.
 
 ## Constitution Re-Check (post-design)
 
@@ -288,7 +295,7 @@ Re-evaluated after `research.md`, `data-model.md`, and the contracts were writte
 | # | Pre-design | Post-design | What changed |
 |---|---|---|---|
 | I | PASS | **PASS** | Derived-target storage is defined and empty, as planned. Nothing else leaked forward. |
-| II | ⛔ FAIL | ⛔ **FAIL** | Unchanged, and now with a cost estimate: R7 finds the RDAP challenge reuses the domain challenge/attempt model almost entirely. The gate is still failed; the cheapest route to passing it is clearer. |
+| II | ⛔ FAIL | **PASS** | Resolved by amending the principle, not the spec. v1.1.0 distinguishes ownership verification from an authorization grant, and adds four constraints that make the broadened rule stricter than the one it replaced. Complexity Tracking stayed empty throughout. |
 | III | PASS | **PASS** | Design added a decision the gate did not anticipate — the resolver is organization-scoped rather than global (R4). |
 | IV | PASS | **PASS** | Test-first set confirmed: attestation, tenancy, authorization, plus the validation core by choice. |
 | V | N/A | **N/A** | R6 confirms both outbound calls stay bounded and in-process; nothing became worker work. |

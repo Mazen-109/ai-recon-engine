@@ -17,12 +17,12 @@ docker compose up -d
 cd backend && .venv/Scripts/python.exe -m alembic upgrade head
 ```
 
-Confirm migration `0008_targets` applied and RLS is **forced** on all six new tables — not merely
+Confirm migration `0008_targets` applied and RLS is **forced** on all eight new tables — not merely
 enabled. `relrowsecurity` reporting true while the owner bypasses the policy is the failure mode
 `migrations/helpers/rls.py` documents, and it looks identical to success from the application.
 
 ```bash
-docker compose exec db psql -U postgres -d recon -c "SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname LIKE 'target%' OR relname LIKE 'verification%' OR relname LIKE 'derived%';"
+docker compose exec db psql -U postgres -d recon -c "SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname LIKE 'target%' OR relname LIKE 'verification%' OR relname LIKE 'derived%' OR relname LIKE '%grant%';"
 ```
 
 Both boolean columns must be `t` on every row.
@@ -92,7 +92,7 @@ Then try each of these:
 
 | Input | Expected |
 |---|---|
-| `203.0.113.0/24` | Refused — `address_documentation`. **The spec's own User Story 6 uses this as its example; it is TEST-NET-3 and must be refused** (research R9) |
+| `203.0.113.0/24` | Refused — `address_documentation`. **The spec's User Story 7 originally used this as its example; it is TEST-NET-3 and must be refused** (research R9) |
 | A block above the cap | Refused — `range_too_large`, naming the cap and the submitted size |
 | `203.0.112.0/23` | Refused — `range_overlaps_reserved` |
 
@@ -121,17 +121,56 @@ third-party host. This scenario is the manual counterpart run against a zone you
 
 ---
 
-## Scenario 6 — An address target offers no verification
+## Scenario 6 — An engagement authorizes what you do not own
 
-Open an IP or range target.
+This is the scenario the whole specification turns on, and the one a hunter or tester actually
+lives in. **No DNS control is used anywhere in it.**
 
-- No challenge is offered.
-- Status reads **Attested**, not "unverified" — a deliberate terminal state, not an incomplete one.
-- Requesting a challenge via the API returns `409` with rule `verification_not_applicable`.
+Record a grant: kind `bounty_program`, a name, the program page as the evidence artifact, an
+expiry, and a declared scope containing a domain you do not control plus a routable `/24`.
 
-⛔ **While the Gate II failure stands**, this target must also report **not scan-eligible**, with
-reason `address_target_unverifiable`. If it reports eligible, the D2 exception has been shipped
-without the constitution amendment that authorizes it — see [plan.md](./plan.md) Gate II.
+- Submitting **without** the evidence artifact is refused. A grant with nothing to produce later is
+  not a grant (FR-040).
+- Submitting **without** an expiry is refused. A grant that never expires authorizes traffic
+  forever (FR-041).
+- Submitting a scope entry in reserved space is refused — the denylist applies to grants too, so a
+  published scope cannot unlock reserved space (FR-039).
+
+Then attach targets:
+
+- Attach an in-scope domain target → succeeds; status becomes **Authorized**, `scan_eligible` is
+  true, and the basis names the grant.
+- Attach an out-of-scope target → refused with `outside_grant_scope` (FR-042).
+- Open an IP or range target → no DNS or HTTP challenge is offered, and the screen offers grant
+  attachment as the route instead. Requesting a challenge via the API returns `409` with rule
+  `verification_not_applicable`.
+
+Then take it away:
+
+- Revoke the grant → every target it authorized reports ineligible immediately with reason
+  `grant_revoked`. **No grace period.**
+- Set expiry in the past (or wait) → same, with reason `grant_expired`.
+- Narrow the grant's scope → targets outside the new scope lose eligibility and are returned in
+  `orphaned_target_ids`, not silently detached.
+
+**The check that matters most** (SC-013, FR-046) — a target with an attestation and nothing else is
+**not** scan-eligible.
+
+Eligibility is *computed, never stored* (see `contracts/eligibility.md`), so there is no column to
+query for it — the authoritative check is the resolver truth table in Phase D, which asserts that
+every target whose status is neither `verified` nor `authorized` resolves ineligible with reason
+`no_authorization_basis`.
+
+What SQL *can* check is the stored invariant underneath it — that nothing claims `authorized`
+without a live grant behind it:
+
+```bash
+docker compose exec db psql -U postgres -d recon -c "SELECT count(*) FROM targets t LEFT JOIN authorization_grants g ON g.id = t.authorization_grant_id WHERE t.status = 'authorized' AND (g.id IS NULL OR g.revoked_at IS NOT NULL OR g.expires_at <= now());"
+```
+
+Must be `0`. If it is not, a target is advertising an authority no live grant backs — which is the
+grant model degrading back into the checkbox it replaced, and exactly what constitution v1.1.0
+added FR-046 to prevent.
 
 ---
 
@@ -148,6 +187,9 @@ On a **verified** domain target `example.com`:
    would include `legacy.example.com`. Ask again → still **ineligible**. If it flips to eligible,
    precedence is being evaluated per-target and the narrowing can be defeated by adding a target.
 5. Remove the exclusion → eligible again. Both add and remove appear in the audit log.
+6. **Grant-level exclusions** (FR-043): add the program's published out-of-scope list to the grant
+   itself. A host it names is ineligible even though the grant's scope covers it — and the
+   exclusion is not copied onto each target, so amending the program's list is one edit.
 
 ---
 
@@ -213,7 +255,9 @@ cd frontend && npm run test:coverage
 | 3 | CGNAT and multicast both refused | Scenario 2 — the two that defeat single-flag checks |
 | 4 | A straddling range refused | Scenario 4 — `203.0.112.0/23` |
 | 5 | Verification succeeds, expires, rate-limits, and discards on edit | Scenario 5 |
-| 6 | Address targets offer no challenge and report the D2 state honestly | Scenario 6 |
+| 6 | A grant authorizes assets the tenant does not own; evidence, scope and expiry are all required | Scenario 6 |
+| 6a | **Zero targets scan-eligible on an attestation alone** (SC-013) | Scenario 6 query |
+| 6b | Revocation, expiry and scope-narrowing remove eligibility immediately | Scenario 6 |
 | 7 | Exclusion precedence is absolute and organization-wide | Scenario 7 step 4 |
 | 8 | Eligibility answers for hosts that are not stored rows, both directions | Scenario 7 steps 1 and 2 |
 | 9 | Paging repeats nothing and skips nothing under concurrent writes | Scenario 8 |
@@ -222,9 +266,10 @@ cd frontend && npm run test:coverage
 | 12 | RLS forced, and the cross-tenant test fails when `FORCE` is removed | Prerequisites query + Phase B gate |
 | 13 | Design contract met at both widths, appearances, densities | Scenario 10 |
 | 14 | All six local gates green | `plan.md` Phase G |
-| 15 | ⛔ **Gate II resolved, or explicitly still open** | Constitution amendment linked, or the item still visible in `checklists/requirements.md` |
+| 15 | Gate II satisfied under constitution **v1.1.0** | Every target's eligibility traces to an ownership proof or a live grant; SC-013 query returns 0 |
+| 16 | A bug bounty scope is workable end to end without DNS control (SC-015) | Scenario 6, start to finish |
 
-**Item 15 cannot be satisfied by silence.** If the Gate II failure is still open at the close of
-this spec, the honest outcome is that it is recorded as open — not that the checklist is quietly
-complete. A blocking item that disappears without a resolution is the failure mode this project's
-log already records for a skipped test nobody re-read.
+**Item 15 changed shape on 2026-08-07.** It was "Gate II resolved, or explicitly still open",
+carrying the D2 exception. The gate was resolved by amending Principle II rather than by amending
+the spec — see [plan.md](./plan.md) Gate II — so what is checked now is the positive property:
+nothing is scannable without a basis, and an attestation is not one.

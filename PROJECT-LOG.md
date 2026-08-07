@@ -9,7 +9,7 @@ records *what happened and what we learned* — especially decisions that were r
 assumptions that turned out wrong, and bugs that only surfaced under real infrastructure.
 Those are the things a task list cannot carry and the next person most needs.
 
-**Last updated**: 2026-08-07 · **Spec**: 003 Target Management — **specified, ruled, and planned**, on branch `003-target-management`. It carries Principle II and separates the authorization *attestation* (a claim, gates creation) from ownership *verification* (a proof, gates traffic). **The plan gate fails Gate II on ruling D2** and deliberately leaves Complexity Tracking empty rather than laundering a non-negotiable violation into a justification; the failure blocks one branch, not the spec. Research measured four things that contradict the obvious implementation — `is_private` misses CGNAT, `is_global` accepts multicast, network flags miss partial reserved overlap, and the IPv6 cap excluded every real netblock. Next is `/speckit-tasks`. See the last two timeline entries. · **Spec 002** UI Design Foundation — **closed at 52 / 52**, all five open design decisions ruled and SC-001 carried out by the product owner. Post-close work since: the masthead's settings moved behind an `AccountMenu` disclosure, and **all three items gated on Spec 003 are done** — the checkbox/radio primitive (retiring three hand-rolled copies), the value card's standalone half, and the StrictMode double-fire extracted to `useOncePerKey`. The first two were the defects Spec 002 identified in its own delivery. A review of that work then found two defects in it and one hole in the gates; all three are closed, and the review's own severity call was wrong in a way worth reading. See the last five timeline entries.
+**Last updated**: 2026-08-07 · **Spec**: 003 Target Management — **specified, ruled, planned, and its plan-gate failure resolved by amending the constitution to v1.1.0**, on branch `003-target-management`. It carries Principle II and separates the authorization *attestation* (a claim, gates creation) from ownership *verification* (a proof, gates traffic). The plan gate failed Gate II on ruling D2 and Complexity Tracking was deliberately left **empty** rather than laundering a non-negotiable violation into a justification — and the failure then turned out to indict **Principle II itself**, which required *ownership* where `PRODUCT.md` had always said *authorized to test*. **Principle II is now v1.1.0**, distinguishing ownership verification from a scoped, evidenced, expiring authorization grant; the amendment is stricter than what it replaced. Research also measured four things that contradict the obvious implementation — `is_private` misses CGNAT, `is_global` accepts multicast, network flags miss partial reserved overlap, and the IPv6 cap excluded every real netblock. Next is `/speckit-tasks`. See the last three timeline entries. · **Spec 002** UI Design Foundation — **closed at 52 / 52**, all five open design decisions ruled and SC-001 carried out by the product owner. Post-close work since: the masthead's settings moved behind an `AccountMenu` disclosure, and **all three items gated on Spec 003 are done** — the checkbox/radio primitive (retiring three hand-rolled copies), the value card's standalone half, and the StrictMode double-fire extracted to `useOncePerKey`. The first two were the defects Spec 002 identified in its own delivery. A review of that work then found two defects in it and one hole in the gates; all three are closed, and the review's own severity call was wrong in a way worth reading. See the last five timeline entries.
 
 ---
 
@@ -3430,6 +3430,109 @@ it. The quickstart's Definition of Done makes that explicit at item 15: if Gate 
 the close of this spec, the honest outcome is that it is **recorded as open**, not that the
 checklist quietly completes. A blocking item that vanishes without a resolution is the failure this
 file already recorded once for a skipped test nobody re-read.
+
+---
+
+## The gate was right about the wrong thing: Principle II is amended
+
+Gate II failed. The failure was correct, it was carried honestly rather than laundered, and then it
+was examined — at which point it turned out to be **a product assumption inside the constitution**,
+not a defect in Spec 003. Principle II is now **v1.1.0**.
+
+### What the product had said all along
+
+`PRODUCT.md` defines both primary users as *"offensive-security practitioners working **outward** at
+infrastructure they have been **authorized to test**"*, and states the purpose as registering
+"targets they are **authorized to test**". The word *own* appears nowhere in it. The success
+criterion is even scope-shaped: "from *here is a scope* to defensible evidence".
+
+Principle II v1.0.0 required **ownership** verification. That contradicted the document defining who
+the product is for, and nobody noticed for nine days because nothing had yet tried to satisfy it.
+
+### Why the ownership rule was actively harmful, not merely strict
+
+A bug bounty program publishes a scope. The hunter is authorized by that program and is
+**structurally incapable** of completing any ownership challenge — DNS, PTR, RDAP, HTTP file — because
+they are not the owner. No amount of engineering fixes that; it is a category error.
+
+Two consequences, one of which nobody had seen:
+
+- The known one: address targets had no route to eligibility, which is what ruling D2 exempted.
+- **The unseen one: a bug bounty *domain* could not be added at all.** D2 exempted addresses and
+  left domains requiring DNS control. Every revision of this spec made the primary persona's most
+  common target unusable, and the whole D2 debate missed it because the debate was framed around IP
+  ranges.
+
+A non-negotiable rule that the primary personas cannot satisfy does not get met. It gets worked
+around. That is the failure mode this amendment prevents.
+
+### The amendment makes the control stricter
+
+The obvious risk in broadening a security principle is that "authorization verification" quietly
+becomes attestation with extra steps — D2 wearing better clothes, and worse than D2 because D2 was
+at least visibly an exception. Four clauses v1.0.0 did not have close that:
+
+| Clause | What it prevents |
+|---|---|
+| **An attestation is never a basis** (FR-046) | The rename this amendment could have been |
+| A grant authorizes only targets inside its **declared scope** | A grant that authorizes everything |
+| Every basis **expires** and is revocable | An engagement that authorizes traffic forever |
+| The denylist applies **regardless of basis** | A published scope unlocking reserved space |
+
+The last one matters specifically here: third-party assets inside published bug bounty scopes —
+shadow IT, shared hosting, SaaS subdomains — are a documented way to reach infrastructure whose
+owner agreed to nothing. A program listing a shared range does not make it safe.
+
+The minimum for a grant was ruled at **named scope + retained artifact**, plus the expiry the
+principle now requires. `expires_at` is `NOT NULL` in the schema and `evidence_ref` is enforced by a
+`CHECK` rather than a Pydantic validator — a validator can be bypassed by a future service path, a
+constraint cannot.
+
+### The process point, which is the part worth keeping
+
+**Complexity Tracking stayed empty the whole way through.** The violation was never converted into a
+justification row; it was carried as a failure until the assumption underneath it was fixed. Had it
+been entered in that table at the plan gate — the template's most natural affordance — it would have
+read as handled, a reviewer would have waved it through, and the product assumption would still be
+sitting in the constitution today.
+
+The gate did not catch a bug. It caught a wrong requirement, which is the more valuable thing and
+only possible because the failure was left visible.
+
+The amendment followed the constitution's own procedure: principle changed, rationale, migration
+plan, maintainer approval, Sync Impact Report updated, and the two dependent templates
+(`plan-template.md`, `spec-template.md`) realigned in the same change — the governance section
+requires that last part and it is easy to skip.
+
+**MINOR, not MAJOR**: no compliant code is invalidated. The set of things satisfying Principle II is
+enlarged, not redefined; an ownership proof remains fully compliant, and no scan-dispatch code
+exists yet.
+
+### What it cost the spec
+
+Seven user stories (was six), **46 functional requirements** (was 37), fifteen success criteria (was
+twelve), eight tables (was six), 19 API operations (was 12). New: `authorization_grants`,
+`grant_scope_entries`, and a nullable `authorization_grant_id` on `targets` with `ON DELETE
+RESTRICT` — nulling it would leave a target that looks attested and is authorized by nothing, which
+is the exact state FR-046 exists to make impossible.
+
+The `attested` status is gone, replaced by `authorized`, and it is reachable by **any** target kind
+— a program's scope names domains as often as ranges.
+
+Three of the eight tables — `targets`, `grant_scope_entries`, `target_exclusions` — deliberately
+share one column shape and one operator set, so the resolver's containment and ancestry logic is
+written once and pointed at all three. That is what keeps the grant model from becoming a second
+scope system running beside the first.
+
+### The eligibility answer took its final shape
+
+D1 and D3 had already made it a resolution rather than a lookup. D4 added the last piece: a
+candidate's *authority* can come from a scope rather than a row, so **step 3 (is it in scope?) and
+step 4 (is it authorized?) are separate steps on purpose**. Collapsing them is precisely how an
+attestation quietly becomes a basis.
+
+The `Decision` now carries `basis` and `basis_grant_id`, because v1.1.0 requires that *what
+authorized this traffic* be answerable per dispatch rather than per tenant.
 
 ---
 

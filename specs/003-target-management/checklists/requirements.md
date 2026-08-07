@@ -38,32 +38,43 @@ specification that first records what a tenant may scan.
       organization-scoped project, RLS on all new tables
 - [x] **CR-Authorization** answered — authorization on `(actor, organization, target)`; cross-tenant
       requests return not-found, not forbidden
-- [x] **CR-Scanning** answered — attestation at creation, ownership verification before traffic for
-      domains, an explicit statement that creation-time denylisting is *not* the enforcement point,
-      and the D2 exception recorded rather than glossed
+- [x] **CR-Scanning** answered — attestation at creation, an authorization **basis** before traffic
+      (ownership proof or scoped, evidenced, expiring grant), an explicit statement that
+      creation-time denylisting is *not* the enforcement point, and the denylist applying
+      regardless of basis
 - [x] **CR-Audit** answered — creation, attestation, edit, retirement, deletion, exclusion changes,
       and every verification attempt are audited
 - [x] **CR-AI** answered — N/A with a reason (no inference in this specification)
-- [ ] ⛔ **Principle II is not satisfied for IP and range targets** — see Blocking Item below
+- [x] **Principle II satisfied under constitution v1.1.0** — every target resolves to an ownership proof or a scoped, evidenced, expiring grant; an attestation is never a basis (FR-046)
 
-## Blocking Item — carry into the plan gate
+## Blocking Item — RESOLVED 2026-08-07 by constitution v1.1.0
 
-**Ruling D2 makes address targets scannable without proof of control.** Principle II requires
-ownership verification to gate traffic-generating scans and is marked NON-NEGOTIABLE; the
-constitution states such principles "are resolved, not justified" and admit no Complexity Tracking
-exception. This specification is therefore **knowingly non-compliant** on that point and records it
-as an exception rather than as a design choice.
+**Was**: ruling D2 made address targets scannable without proof of control, violating Principle II,
+which is NON-NEGOTIABLE and admits no Complexity Tracking exception. Recorded here as a knowing
+non-compliance that a reviewer was obliged to stop on.
 
-Two ways to close it, both outside this specification:
+**Resolved by amending the principle, not the spec.** The gate failure was examined rather than
+worked around, and it turned out to indict a **product assumption inside the constitution**:
+Principle II v1.0.0 required *ownership* verification, while `PRODUCT.md` has always defined this
+product's users as practitioners "working outward at infrastructure they have been **authorized to
+test**" — pentesters and bug bounty hunters, authorized precisely without owning.
 
-1. An amendment PR to `.specify/memory/constitution.md` naming the exception, per the constitution's
-   own amendment procedure (proposal must state the principle changed, the rationale, and the
-   migration plan).
-2. A later ruling supplying an equivalent proof for address targets — RDAP/WHOIS abuse-contact
-   challenge, reverse-DNS PTR challenge, or manual operator review were the alternatives considered.
+Constitution **v1.1.0** (ruling D4) separates ownership verification from an **authorization
+grant**. The amendment followed the constitution's own procedure: principle changed, rationale,
+migration plan, maintainer approval, Sync Impact Report updated, dependent templates realigned in
+the same change.
 
-**This item must not pass the plan gate silently.** It is the one thing in this specification a
-reviewer is obliged to stop on.
+**Complexity Tracking stayed empty throughout.** The violation was never laundered into a
+justification row; it was carried as a failure until the underlying assumption was fixed. That is
+the distinction this checklist existed to enforce, and it held.
+
+**The amendment made the control stricter, not looser** — four clauses that v1.0.0 did not have:
+an attestation is explicitly never a basis; a grant authorizes only targets inside its declared
+scope; every basis expires and is revocable; the denylist applies regardless of basis.
+
+**It also unblocked something the D2 debate never surfaced**: a bug bounty *domain* could not
+previously be added at all, because the hunter cannot publish DNS for a domain they do not own.
+Every prior revision made the primary persona's most common target unusable.
 
 ## Validation Results
 
@@ -76,37 +87,39 @@ the requirements as **D1**, **D2**, and **D3**:
 | Ruling | Decision | Effect on requirements |
 |---|---|---|
 | **D1** | Apex verification covers subdomains; discovered hosts recorded as derived targets | New FR-009 to FR-011; new Derived Target entity |
-| **D2** | IP and range targets scannable on attestation alone | New FR-026; **recorded constitutional exception** — see Blocking Item |
-| **D3** | Exclusions built now | New FR-012 to FR-015; new User Story 4; new Exclusion entity |
+| ~~**D2**~~ | ~~IP and range targets scannable on attestation alone~~ | **Superseded by D4.** Was a recorded constitutional exception |
+| **D3** | Exclusions built now | New FR-012 to FR-015; new User Story 5; new Exclusion entity |
+| **D4** | Authorization, not ownership, is the requirement; minimum is a named scope + retained artifact | New FR-038 to FR-046; new User Story 4; new Authorization Grant entity; **constitution amended to v1.1.0** |
 
 **D1 and D3 together reshaped the eligibility answer.** It was originally a per-target flag; it is
 now FR-027 to FR-029 — resolving an arbitrary candidate host against the organization's stored
 scope (inclusions, inheritance, exclusions) and stating the reason when the answer is no. That shape
 is what Spec 004 dispatches against and what Spec 005's discovery output is evaluated by.
 
-Requirement count grew from 27 to 37, user stories from 5 to 6, success criteria from 10 to 12.
+Requirement count grew from 27 to 46, user stories from 5 to 7, success criteria from 10 to 15.
 
 ## Plan-Gate Outcome — 2026-08-07
 
 `/speckit-plan` ran. Artifacts: [plan.md](../plan.md), [research.md](../research.md),
 [data-model.md](../data-model.md), [contracts/](../contracts/), [quickstart.md](../quickstart.md).
 
-**Constitution Check: 5 PASS, 2 N/A, 1 ⛔ FAIL.** Gate II failed on D2, as this checklist predicted.
-The plan does **not** enter it in Complexity Tracking — that table is left empty and says why:
-recording a NON-NEGOTIABLE violation as a justified complexity is the laundering the gate exists to
-prevent.
+**Constitution Check at the gate: 5 PASS, 2 N/A, 1 ⛔ FAIL.** Gate II failed on D2, as this
+checklist predicted. The plan did **not** enter it in Complexity Tracking — that table was left
+empty and said why: recording a NON-NEGOTIABLE violation as a justified complexity is the laundering
+the gate exists to prevent.
 
-What the failure blocks turned out to be narrower than "the spec": domain targets, exclusions, the
-list, lifecycle, audit, and the resolver itself are all unblocked. Only *address targets reporting
-scan-eligible* is blocked, and the plan builds that path returning `address_target_unverifiable`
-behind a single branch so closing the gate is a reviewable one-line change with a test on each side.
+What the failure blocked turned out to be narrower than "the spec": domain targets, exclusions, the
+list, lifecycle, audit, and the resolver itself were all unblocked. Only *address targets reporting
+scan-eligible* was blocked.
 
-**Research R7 changed the economics of closing it.** The challenge/attempt model designed for
-domains is method-agnostic, so a reverse-DNS PTR proof is nearly free once Phase E ships, and an
-RDAP abuse-contact proof reuses everything but the RDAP client. That suggests an option D2 did not
-have available: PTR where the provider delegates reverse DNS, attestation-only where it does not —
-shrinking the exception from *all* address targets to *some*. Worth reading before amending the
-constitution.
+**Then the failure was examined instead of worked around, and it indicted the principle.** See the
+resolved Blocking Item above: the gate now passes under constitution v1.1.0, which distinguishes
+ownership verification from an authorization grant. **Final: 6 PASS, 2 N/A, 0 FAIL.**
+
+**Research R7 remains useful but is no longer load-bearing.** The challenge/attempt model designed
+for domains is method-agnostic, so a reverse-DNS PTR proof is nearly free once Phase E ships. Under
+v1.1.0 that is an optional *additional* basis for tenants who do control their reverse DNS, rather
+than the only route out of a failed gate.
 
 ### Four measured findings that contradict the obvious implementation
 

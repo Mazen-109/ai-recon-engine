@@ -2,10 +2,10 @@
 
 **Spec**: [spec.md](./spec.md) · **Plan**: [plan.md](./plan.md) · **Research**: [research.md](./research.md)
 
-Migration **0008_targets** (0001–0007 exist; projects landed in 0005). Five tables, every one
+Migration **0008_targets** (0001–0007 exist; projects landed in 0005). Eight tables, every one
 tenant-owned, every one through `migrations/helpers/rls.py`.
 
-## Why five tables
+## Why eight tables
 
 The plan's Complexity Tracking is empty and this is the thing most likely to be mistaken for
 complexity, so the reasoning is here rather than implied.
@@ -14,13 +14,17 @@ complexity, so the reasoning is here rather than implied.
 |---|---|
 | `targets` | The subject. Mutable. |
 | `target_attestations` | **Immutable and append-only.** It records a claim as it was worded when made. Storing it on `targets` would let an edit to the target silently rewrite the claim — and the claim is the legal artifact. |
-| `target_exclusions` | Queried by **containment** (`>>=`) and by domain ancestry. A JSON column on `targets` cannot be indexed for either, and the resolver calls this path once per candidate host (R5). |
+| `authorization_grants` | The second basis (D4). One grant covers many targets across many projects, so it cannot live on `targets`. |
+| `grant_scope_entries` | What a grant covers, queried by the same containment and ancestry operators as targets. A grant whose scope is free text cannot enforce FR-042. |
+| `target_exclusions` | Queried by **containment** (`>>=`) and by domain ancestry. A JSON column cannot be indexed for either, and the resolver calls this path once per candidate host (R5). |
 | `verification_challenges` | One live challenge per target, with a secret and an expiry. Different lifetime from the target. |
 | `verification_attempts` | **History.** A target that verified once and now fails is a different situation from one that never verified, and only a table can say which. |
-| `derived_targets` | Defined here, populated by Spec 005. Inherits authorization; holds none of its own. |
+| `derived_targets` | Defined here, populated by Spec 005. Inherits authorization; holds none of its own, and **ships empty**. |
 
-That is six names for five new tables plus one that stays empty — `derived_targets` is the sixth and
-the plan is explicit that it ships empty (Principle I note).
+Three of the eight — `targets`, `grant_scope_entries`, `target_exclusions` — share one column shape
+and one set of operators on purpose. The resolver's containment and ancestry logic is written once
+and pointed at all three, which is what keeps the grant model from becoming a second scope system
+running alongside the first.
 
 ---
 
@@ -56,12 +60,12 @@ OR (kind='range'   AND network IS NOT NULL AND normalized_value IS NULL AND addr
 
 ck_targets_verified_at_consistent    (status='verified') = (verified_at IS NOT NULL)
 ck_targets_retired_at_consistent     (status='retired')  = (retired_at IS NOT NULL)
-ck_targets_attested_is_address       status='attested' IMPLIES kind IN ('address','range')
+ck_targets_authorized_has_grant      (status='authorized') = (authorization_grant_id IS NOT NULL)
 ```
 
-The last one is the D2 exception expressed as a constraint: `attested` is the terminal state for
-address kinds only, and a domain can never reach it. If the D2 exception is later closed by an
-equivalent proof (R7), this constraint is the single place that changes.
+The last one ties status to basis: `authorized` requires an attached grant, so the status cannot
+claim an authority no row backs. This is FR-046 at the schema level — the state that means
+"scan-eligible without an ownership proof" is unreachable without a grant to point at.
 
 **Uniqueness** — a partial unique index per project over active rows, mirroring `projects`' three
 decisions:
@@ -94,10 +98,17 @@ gix_targets_address       GIST      (organization_id, address inet_ops)
                           │  ▼                    │            ├──retire──▶ retired ──restore──▶ (prior state)
                     verification_failed ◀─────────┘            │
                                                                │
-  create (address/range) ──▶ attested ─────────────────────────┘
+  attach to a live grant ──▶ authorized ───────────────────────┘
+        (any kind — D4)          │
+                       grant expires / revoked / scope narrowed
+                                 ▼
+                            unverified
 ```
 
-`attested` is terminal and reachable only by address kinds (D2). `verification_failed` is distinct
+`authorized` means the basis is a live grant, and it is reachable by **any** kind — a bug bounty
+program's scope names domains as often as ranges. It is not terminal: expiry, revocation, or a
+narrowed grant scope return the target to `unverified`, which is FR-041 expressed in the state
+machine. `verification_failed` is distinct
 from `unverified` because FR-022 requires the outcome to be visible — a target nobody has tried and
 a target that failed are different facts, and collapsing them is how "we tried and it did not work"
 becomes invisible.
@@ -132,18 +143,105 @@ attestation's identifying fields in its metadata.
 
 ---
 
+## `authorization_grants` — the second basis (D4)
+
+The record of an external right to test assets the tenant does not control.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | `uuid` PK | |
+| `organization_id` | `uuid` NOT NULL | RLS column |
+| `kind` | `grant_kind` NOT NULL | `bounty_program` \| `pentest_engagement` \| `customer_authorization` |
+| `name` | `varchar(120)` NOT NULL | "Acme Public Bug Bounty", "Q3 external assessment" |
+| `evidence_kind` | `evidence_kind` NOT NULL | `url` \| `document` |
+| `evidence_ref` | `text` NOT NULL | Program URL, or storage key of the uploaded authorization |
+| `scope_statement` | `varchar(4000)` NULL | The scope as published, verbatim. Human context |
+| `effective_from` | `timestamptz` NOT NULL | |
+| `expires_at` | `timestamptz` NOT NULL | **Not nullable.** FR-041 |
+| `revoked_at` | `timestamptz` NULL | |
+| `recorded_by_user_id` | `uuid` NOT NULL → `users.id` `ON DELETE RESTRICT` | |
+| `created_at` / `updated_at` | `timestamptz` NOT NULL | |
+
+```text
+ck_grants_evidence_present    length(btrim(evidence_ref)) > 0
+ck_grants_window_ordered      expires_at > effective_from
+ix_grants_org_live            (organization_id, expires_at) WHERE revoked_at IS NULL
+```
+
+**`expires_at` is NOT NULL, and that is the whole design.** A nullable expiry means "forever", and
+an engagement that authorizes traffic forever is the thing this basis most easily degrades into.
+The constraint is in the schema rather than the service for the same reason `projects` puts its
+name check there — it must hold for any caller.
+
+**`evidence_ref` is required by a `CHECK`, not by a Pydantic model.** FR-040 says a grant without a
+retained artifact is not recordable; a validator can be bypassed by a future service path, a
+constraint cannot.
+
+## `grant_scope_entries`
+
+What the grant actually covers. A target is authorized by a grant only if it falls inside one of
+these (FR-042).
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | `uuid` PK | |
+| `organization_id` | `uuid` NOT NULL | RLS column |
+| `grant_id` | `uuid` NOT NULL → `authorization_grants.id` `ON DELETE CASCADE` | |
+| `kind` | `target_kind` NOT NULL | `domain` \| `address` \| `range` |
+| `normalized_value` | `text` NULL | Domain, A-label |
+| `network` | `cidr` NULL | Addresses as `/32`/`/128`, as in exclusions |
+
+```text
+ux_grant_scope_value    UNIQUE (grant_id, kind, COALESCE(normalized_value, text(network)))
+ix_grant_scope_domain   (organization_id, normalized_value)
+gix_grant_scope_network GIST (organization_id, network inet_ops)
+```
+
+Same shape, same operators, same indexes as `targets` and `target_exclusions` — deliberately. The
+resolver's containment and ancestry logic is written once and applied to three tables, which is
+what keeps D4 from being a second scope system bolted alongside the first.
+
+**Scope entries are validated by the same rules as targets** (FR-039 → FR-003 to FR-005). A grant
+cannot declare reserved space into scope, which is the schema-level half of "the denylist applies
+regardless of basis".
+
+## Target ↔ grant attachment
+
+`targets` gains one nullable column:
+
+| Column | Type | Notes |
+|---|---|---|
+| `authorization_grant_id` | `uuid` NULL → `authorization_grants.id` `ON DELETE RESTRICT` | Set when the basis is a grant |
+
+`RESTRICT` rather than `SET NULL` or `CASCADE`: silently nulling the column would leave a target
+that *looks* attested and is no longer authorized by anything, which is precisely the state FR-046
+exists to make impossible. Deleting a grant with attached targets must be refused; **revoking** it
+is the supported action, and revocation is what FR-041 requires anyway — it preserves the record of
+what was authorized when.
+
+A target is authorized by **at most one grant at a time** in this specification. The spec's edge
+case for a target inside two grants is answered by the resolver rather than the schema: overlapping
+grants are a scope question, and the attachment records which one is the *basis of record*.
+
 ## `target_exclusions`
 
 | Column | Type | Notes |
 |---|---|---|
 | `id` | `uuid` PK | |
 | `organization_id` | `uuid` NOT NULL | RLS column |
-| `target_id` | `uuid` NOT NULL → `targets.id` `ON DELETE CASCADE` | |
+| `target_id` | `uuid` NULL → `targets.id` `ON DELETE CASCADE` | Set for a target-level exclusion |
+| `grant_id` | `uuid` NULL → `authorization_grants.id` `ON DELETE CASCADE` | Set for a grant-level exclusion — a program's published out-of-scope list (FR-043) |
 | `kind` | `target_kind` NOT NULL | `domain` \| `address` \| `range` |
 | `normalized_value` | `text` NULL | Domain form, A-label |
 | `network` | `cidr` NULL | Addresses stored as `/32` or `/128` so one column and one operator serve both |
 | `created_by_user_id` | `uuid` NOT NULL | |
 | `created_at` | `timestamptz` NOT NULL | |
+
+Exactly one of `target_id` / `grant_id` is set — `ck_exclusions_one_owner`. Grant-level exclusions
+exist because a bug bounty program's out-of-scope list belongs to the *program*, and copying it onto
+every target from that program is duplication that drifts the moment the program updates it.
+Precedence does not change: FR-013 is absolute and organization-wide, so both levels are read by the
+same first step of the resolver and neither outranks the other.
 
 ```text
 ck_exclusions_kind_value_consistent   (as for targets, address folded into network)
@@ -242,7 +340,7 @@ to put them is cheaper than reshaping the resolver later. The plan's Gate I note
 
 ## Audit actions
 
-Nine new members on `AuditAction`, following the existing `project.*` naming:
+Fourteen new members on `AuditAction`, following the existing `project.*` naming:
 
 ```text
 target.created              # metadata carries the attestation: attesting user, statement version
@@ -254,6 +352,11 @@ target.exclusion_added
 target.exclusion_removed
 target.verification_issued
 target.verification_attempted   # metadata carries outcome; never the token
+grant.recorded                  # metadata carries kind, scope size, evidence kind — never the artifact
+grant.amended
+grant.revoked
+grant.target_attached           # the moment a target gains a basis
+grant.target_detached
 ```
 
 `target.created` is named in the constitution's own list of security-relevant events. The
@@ -264,7 +367,7 @@ where "never the token" is enforced, not the call site, because a call site can 
 
 ## RLS
 
-All six tables through `enable_tenant_rls(...)` + `grant_app_crud(...)`, forced, per the helper's
+All eight tables through `enable_tenant_rls(...)` + `grant_app_crud(...)`, forced, per the helper's
 own documentation about `FORCE` and the `NULLIF` empty-string trap.
 
 **The cross-tenant test must fail when `FORCE` is removed.** That is the Phase B gate, not the

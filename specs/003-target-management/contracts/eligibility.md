@@ -10,10 +10,11 @@ because nothing exercised it. A contract written now is what the Phase D truth t
 > May traffic-generating reconnaissance be sent to **this host or address**, on behalf of **this
 > organization**?
 
-Not *"is this target scannable"*. Rulings D1 and D3 mean the candidate may not be a stored row in
-either direction: a host can be authorized by inheritance from a verified parent it was never
-entered under, and denied by an exclusion attached to a different target. A column lookup cannot
-answer it.
+Not *"is this target scannable"*. Rulings D1, D3 and D4 mean the candidate may not be a stored row
+in either direction, and its authority may come from a scope rather than a row: a host can be
+authorized by inheritance from a verified parent it was never entered under, authorized by a grant
+that names a scope it falls inside, and denied by an exclusion attached to a different target
+entirely. A column lookup cannot answer it.
 
 ## Signature
 
@@ -21,12 +22,21 @@ answer it.
 resolve(organization_id, candidate) -> Decision
 
 candidate  : a hostname, an IPv4/IPv6 address, or a CIDR network
-Decision   : { eligible: bool, reason: Reason, matched_target_id: uuid | null }
+Decision   : {
+               eligible          : bool,
+               reason            : Reason,
+               matched_target_id : uuid | null,
+               basis             : "ownership" | "grant" | null,
+               basis_grant_id    : uuid | null,
+             }
 ```
 
 `matched_target_id` is the target that **decided** the answer — the exclusion's target when denied
-by exclusion, the including target when allowed. It is what the audit entry and the scan record
-reference.
+by exclusion, the including target when allowed.
+
+`basis` and `basis_grant_id` are what Principle II v1.1.0 requires to travel with the scan record
+and the audit entry: *what authorized this traffic* must be answerable per dispatch, not merely per
+tenant. They are null when `eligible` is false, because nothing authorized anything.
 
 ## Reasons
 
@@ -37,14 +47,17 @@ cannot be reviewed.
 | `reason` | `eligible` | Meaning |
 |---|---|---|
 | `verified_domain` | ✅ | Matched a verified domain target, or inherits from one (D1) |
-| `attested_address` | ✅ | Matched an address/range target in `attested` state (**D2 — see below**) |
+| `grant_authorized` | ✅ | Covered by a live authorization grant's declared scope (D4) |
 | `excluded` | ❌ | An exclusion matched. Absolute precedence, evaluated organization-wide |
 | `no_matching_target` | ❌ | Nothing in this organization's scope covers the candidate |
+| `no_authorization_basis` | ❌ | Matched a target carrying only an attestation. **FR-046** — an attestation is never a basis |
 | `target_unverified` | ❌ | Matched a domain target that has never been verified |
+| `grant_expired` | ❌ | The authorizing grant's window has closed |
+| `grant_revoked` | ❌ | The authorizing grant was revoked |
+| `outside_grant_scope` | ❌ | The grant exists and is live, but does not cover this candidate |
 | `verification_expired` | ❌ | Matched a domain target whose verification lapsed (FR-024) |
 | `target_retired` | ❌ | Matched target is retired (FR-031) |
 | `project_archived` | ❌ | Matched target's project is archived (FR-035) |
-| `address_target_unverifiable` | ❌ | **Gate II placeholder — see below** |
 | `denylisted` | ❌ | Candidate is in reserved/critical-infrastructure space (R2/R3) |
 
 ## Evaluation order
@@ -59,10 +72,16 @@ runs first.
    creation order, and it is **not** scoped to the target that would otherwise include the
    candidate. A host excluded on target A and included by target B's inheritance is **ineligible** —
    otherwise the narrowing could be defeated by adding a second target.
-3. **Inclusion**: exact match → domain ancestry (D1) → address containment.
-4. **Status** of whatever matched: verified/attested, not retired, project not archived.
+3. **Inclusion**: exact match → domain ancestry (D1) → address containment, over targets **and**
+   over live grants' scope entries (D4).
+4. **Basis** of whatever matched: an ownership verification that is current, or a grant that is
+   live and whose scope covers this candidate. A target carrying only an attestation fails here —
+   FR-046, and the single most important line in this contract.
+5. **Status**: not retired, project not archived.
 
-Steps 1 and 2 are denials; 3 and 4 are the only paths to `eligible: true`.
+Steps 1 and 2 are denials; 3, 4 and 5 are the only paths to `eligible: true`. Note that step 4 is a
+separate step from step 3 on purpose: *being in scope* and *being authorized* are different
+questions, and collapsing them is how an attestation quietly becomes a basis.
 
 ## Domain ancestry (D1)
 
@@ -85,16 +104,25 @@ resolver would either leak that fact or apply the wrong tenant's exclusions. RLS
 query like every other read — the resolver is not exempt because its subject is a host rather than
 a row.
 
-## ⛔ The D2 placeholder
+## Grants authorize a scope, not a target
 
-Until the Gate II failure is closed, **address and range targets must return
-`eligible: false, reason: "address_target_unverifiable"`**, not `attested_address`.
+This is the structural difference between the two bases and the reason step 3 reads two sources.
 
-The `attested_address` reason is defined above and implemented, and the truth table tests both
-behaviours. Flipping between them is a single branch in `eligibility.py`, and that branch is the
-whole of what the constitution amendment (or an equivalent proof per R7) unblocks. It is deliberately
-one line, in one place, with a test on each side — so that closing the gate is a reviewable change
-rather than an archaeology exercise.
+An **ownership proof** attaches to one target: it says *this name is mine*. A **grant** attaches to
+a scope: it says *I may test everything in here, until this date*. So a candidate can be authorized
+by a grant whose scope entry it falls inside even when the target row it matched is not itself the
+scope entry — the same way D1 lets a subdomain inherit from an apex.
+
+Consequences the truth table must cover:
+
+- A live grant covering `example.com` authorizes `admin.example.com` by ancestry, exactly as a
+  verified apex does. The reason differs (`grant_authorized`, not `verified_domain`), and the
+  distinction is what makes FR-044's "which basis authorized this" answerable.
+- Narrowing a grant's scope removes eligibility from everything that fell outside the new scope,
+  with no target row changing. That is why eligibility is computed, never stored.
+- A target attached to a grant that later expires returns `grant_expired`, not
+  `no_authorization_basis`. The reasons are different facts and a user fixes them differently — one
+  needs a renewed engagement, the other needs any basis at all.
 
 ## Guarantees
 

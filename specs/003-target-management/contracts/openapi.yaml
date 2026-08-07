@@ -7,9 +7,10 @@ info:
     Contract for Spec 003 — Target Management. Additive to `1.0.0-spec001`; no operation,
     schema, or status code defined there changes.
 
-    Scope: targets under a project, their authorization attestation, exclusions, and domain
-    ownership verification. **No scan is dispatched at this version** — the scan engine is
-    Spec 004, and what this version adds is the gate it will be required to consult.
+    Scope: targets under a project, their authorization attestation, exclusions, domain ownership
+    verification, and organization-level authorization grants. **No scan is dispatched at this
+    version** — the scan engine is Spec 004, and what this version adds is the gate it will be
+    required to consult.
 
     ## Conventions inherited from spec001 and binding here
 
@@ -29,8 +30,12 @@ info:
     - **Validation failures name the category.** The problem body carries a machine-readable
       `rule` (e.g. `address_private`, `range_overlaps_reserved`, `domain_public_suffix`) so the
       UI can explain the specific rule rather than "invalid". (FR-007)
-    - **Verification is domain-only.** Requesting a challenge for an `address` or `range` target
-      is `409` with rule `verification_not_applicable`. (FR-026, ruling D2)
+    - **A target needs an authorization basis to be scan-eligible.** Either an ownership proof
+      (domains, via challenge) or an attachment to a live authorization grant. **An attestation is
+      never a basis** - FR-046, and the reason `scan_eligible` can be false on a target whose
+      creation succeeded. (Constitution v1.1.0, ruling D4)
+    - **Ownership challenges are domain-only.** Requesting one for an `address` or `range` target
+      is `409` with rule `verification_not_applicable`; those reach eligibility through a grant.
 
 servers:
   - url: https://api.example.com/api/v1
@@ -43,6 +48,8 @@ tags:
     description: Out-of-scope carve-outs on a target (authenticated)
   - name: verification
     description: Domain ownership proof (authenticated)
+  - name: grants
+    description: Authorization grants - the second basis, for assets the tenant does not own
 
 security:
   - bearerAuth: []
@@ -146,7 +153,10 @@ paths:
                   items: { type: string, maxLength: 32 }
       responses:
         '201':
-          description: Created. Domains begin `unverified`; addresses and ranges begin `attested`.
+          description: |
+            Created, with status `unverified` for every kind. Creation succeeds; it does not
+            confer a basis, so `scan_eligible` is false and `authorization_basis` is null until
+            an ownership proof or a grant attachment supplies one.
           headers:
             Location:
               schema: { type: string, format: uri-reference }
@@ -433,6 +443,215 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
 
+  # --------------------------- grants ---------------------------
+
+  /authorization-grants:
+    get:
+      tags: [grants]
+      summary: List authorization grants
+      description: |
+        Grants are organization-scoped, not project-scoped - one bug bounty program's scope
+        commonly covers targets in several projects.
+      parameters:
+        - name: state
+          in: query
+          schema: { type: string, enum: [live, expired, revoked, all], default: live }
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Grants.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Grant' }
+                  next_cursor: { type: [string, 'null'] }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+    post:
+      tags: [grants]
+      summary: Record an authorization grant
+      description: |
+        Records an external right to test assets the tenant does not control (FR-038). All three
+        of a declared scope, a retained evidence artifact, and an expiry are required - they are
+        what distinguish a grant from an attestation, and a request missing any of them is 400.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, name, evidence, expires_at, scope]
+              properties:
+                kind:
+                  type: string
+                  enum: [bounty_program, pentest_engagement, customer_authorization]
+                name: { type: string, minLength: 1, maxLength: 120 }
+                evidence:
+                  type: object
+                  required: [kind, ref]
+                  properties:
+                    kind: { type: string, enum: [url, document] }
+                    ref:
+                      type: string
+                      minLength: 1
+                      description: Program URL, or the storage key of an uploaded authorization.
+                scope_statement:
+                  type: [string, 'null']
+                  maxLength: 4000
+                  description: The scope as published, verbatim. Human context, not enforcement.
+                scope:
+                  type: array
+                  minItems: 1
+                  description: |
+                    The enforced scope. Each entry is validated by the same rules as a target, so
+                    a grant cannot declare reserved space into scope (FR-039).
+                  items: { type: string, maxLength: 255 }
+                effective_from: { type: string, format: date-time }
+                expires_at:
+                  type: string
+                  format: date-time
+                  description: Required. A grant without an expiry authorizes traffic forever.
+      responses:
+        '201':
+          description: Recorded.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Grant' }
+        '400':
+          description: |
+            Missing evidence, missing or empty scope, missing expiry, an expiry not after
+            effective_from, or a scope entry that fails target validation.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ValidationProblem' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /authorization-grants/{grant_id}:
+    parameters:
+      - $ref: '#/components/parameters/GrantId'
+    get:
+      tags: [grants]
+      summary: Get a grant
+      responses:
+        '200':
+          description: Grant, including scope entries, exclusions, and attached target count.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GrantDetail' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFoundOrForbidden' }
+    patch:
+      tags: [grants]
+      summary: Amend a grant
+      description: |
+        Narrowing the scope takes effect immediately: targets falling outside the new scope lose
+        eligibility and are reported in orphaned_target_ids rather than silently detached.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                name: { type: string, maxLength: 120 }
+                scope_statement: { type: [string, 'null'], maxLength: 4000 }
+                scope:
+                  type: array
+                  minItems: 1
+                  items: { type: string, maxLength: 255 }
+                expires_at: { type: string, format: date-time }
+      responses:
+        '200':
+          description: Amended.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/GrantDetail'
+                  - type: object
+                    properties:
+                      orphaned_target_ids:
+                        type: array
+                        description: Targets that fell outside the narrowed scope.
+                        items: { type: string, format: uuid }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFoundOrForbidden' }
+    delete:
+      tags: [grants]
+      summary: Revoke a grant
+      description: |
+        Revocation, not deletion. Every target it authorized becomes scan-ineligible immediately
+        with reason grant_revoked, and the record of what was authorized when is preserved
+        (FR-041). A grant with attached targets cannot be hard-deleted.
+      responses:
+        '200':
+          description: Revoked.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Grant' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFoundOrForbidden' }
+
+  /projects/{project_id}/targets/{target_id}/authorization:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/TargetId'
+    put:
+      tags: [grants]
+      summary: Attach a target to a grant
+      description: |
+        Refused unless the target falls inside the grant's declared scope (FR-042). On success the
+        target's status becomes authorized and its basis is that grant.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [grant_id]
+              properties:
+                grant_id: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Attached.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TargetDetail' }
+        '400':
+          description: |
+            The target falls outside the grant's declared scope (outside_grant_scope), or the
+            grant is expired or revoked.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ValidationProblem' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFoundOrForbidden' }
+        '409': { $ref: '#/components/responses/VersionConflict' }
+    delete:
+      tags: [grants]
+      summary: Detach a target from its grant
+      description: The target loses its basis and becomes scan-ineligible.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '200':
+          description: Detached.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TargetDetail' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFoundOrForbidden' }
+        '409': { $ref: '#/components/responses/VersionConflict' }
+
 components:
 
   securitySchemes:
@@ -448,6 +667,11 @@ components:
       schema: { type: string, format: uuid }
     TargetId:
       name: target_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    GrantId:
+      name: grant_id
       in: path
       required: true
       schema: { type: string, format: uuid }
@@ -481,16 +705,27 @@ components:
           description: The normalized canonical form. `raw_value` is returned only on detail.
         status:
           type: string
-          enum: [unverified, verified, verification_failed, attested, retired]
+          enum: [unverified, verified, verification_failed, authorized, retired]
           description: |
-            `attested` is terminal and reachable only by address and range kinds — the D2
-            exception expressed in the state machine. It is a deliberate state, not a failure.
+            `authorized` means the basis is a live grant, and it is reachable by any kind - a
+            bug bounty program's published scope names domains as often as ranges.
+        authorization_basis:
+          type: [object, 'null']
+          description: |
+            What authorizes traffic to this target. Null means nothing does - an attestation
+            alone is never a basis (FR-046). Shown in the list so eligibility is readable
+            without opening a row (FR-044, SC-012).
+          properties:
+            form: { type: string, enum: [ownership, grant] }
+            grant_id: { type: [string, 'null'], format: uuid }
+            grant_name: { type: [string, 'null'] }
+            expires_at: { type: [string, 'null'], format: date-time }
         scan_eligible:
           type: boolean
           description: |
-            The FR-027 answer for this target as a whole, denormalized for the list so a user
-            can see eligibility without opening each row (SC-012). Authoritative per-host
-            answers come from the eligibility resolver — see `contracts/eligibility.md`.
+            The FR-027 answer for this target as a whole, denormalized for the list.
+            Authoritative per-host answers come from the eligibility resolver - see
+            `contracts/eligibility.md`.
         exclusion_count: { type: integer, minimum: 0 }
         labels:
           type: array
@@ -579,6 +814,51 @@ components:
           type: string
           description: The target's status after this attempt.
 
+    Grant:
+      type: object
+      required: [id, kind, name, evidence, effective_from, expires_at, state, scope_count]
+      properties:
+        id: { type: string, format: uuid }
+        kind:
+          type: string
+          enum: [bounty_program, pentest_engagement, customer_authorization]
+        name: { type: string }
+        evidence:
+          type: object
+          required: [kind, ref]
+          properties:
+            kind: { type: string, enum: [url, document] }
+            ref: { type: string }
+        effective_from: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        revoked_at: { type: [string, 'null'], format: date-time }
+        state:
+          type: string
+          enum: [live, expired, revoked]
+          description: Derived from the window and revocation, never stored.
+        scope_count: { type: integer, minimum: 1 }
+        attached_target_count: { type: integer, minimum: 0 }
+
+    GrantDetail:
+      allOf:
+        - $ref: '#/components/schemas/Grant'
+        - type: object
+          properties:
+            scope_statement: { type: [string, 'null'] }
+            scope:
+              type: array
+              items:
+                type: object
+                required: [id, kind, value]
+                properties:
+                  id: { type: string, format: uuid }
+                  kind: { type: string, enum: [domain, address, range] }
+                  value: { type: string }
+            exclusions:
+              type: array
+              description: The program's published out-of-scope list (FR-043).
+              items: { $ref: '#/components/schemas/Exclusion' }
+
     Problem:
       type: object
       required: [type, title, status]
@@ -622,6 +902,14 @@ components:
                 - verification_not_applicable
                 - challenge_already_live
                 - version_conflict
+                - grant_evidence_missing
+                - grant_scope_empty
+                - grant_expiry_missing
+                - grant_window_invalid
+                - grant_expired
+                - grant_revoked
+                - outside_grant_scope
+                - no_authorization_basis
             field: { type: [string, 'null'] }
 
   responses:
