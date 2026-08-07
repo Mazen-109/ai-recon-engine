@@ -37,6 +37,24 @@
  * the contract calls the one a reader identifies the row by. A card announced as "article"
  * and nothing else is a card a screen-reader user has to enter before knowing what it is.
  *
+ * ## Selection does *not* mirror `Table`, and that is not a choice
+ *
+ * The row marks itself with `aria-selected`, which is valid on `role="row"`. This card is an
+ * `<article>`, and `aria-selected` is not allowed there — axe reports `aria-allowed-attr`
+ * against it, so the state was announced to nobody while looking correct in the source. It
+ * shipped that way because the attribute was carried over from the row this pattern collapses
+ * from, which is the one place a reviewer is least likely to question it.
+ *
+ * `aria-current` is the global attribute that says "this one, among a set" and is valid on any
+ * element. The visual treatment is unchanged and still hangs off `data-selected`.
+ *
+ * Worth knowing *why* no gate caught it: `a11y.test.tsx` ran axe over nine production screens
+ * and no production screen renders this yet, so a primitive built ahead of its caller sat
+ * outside the sweep entirely — and stayed outside for exactly as long as it went unused, which
+ * is when nobody is looking at it. `/_styleguide` is the tenth surface now, added in the same
+ * change. Restoring `aria-selected` here fails it with `aria-allowed-attr (critical)` on
+ * `sg-card-selected`, which is the check being real rather than merely present.
+ *
  * ## Activation mirrors `Table`, deliberately
  *
  * `tabIndex={0}` plus Enter and Space, the same as an activatable row, because these are the
@@ -63,7 +81,7 @@ export interface ValueCardProps<Row> {
    */
   columns: Column<Row>[];
   row: Row;
-  /** Selected carries `aria-selected`, a heavy leading rule and a weight change. */
+  /** Selected carries `aria-current`, a heavy leading rule and a weight change. */
   selected?: boolean;
   /** An action in flight on this card — being revoked, being archived. */
   busy?: boolean;
@@ -105,7 +123,10 @@ export function ValueCard<Row>({
       // While loading there is no value to be named by, and pointing at an id that holds a
       // skeleton would name the card after a placeholder.
       aria-labelledby={subjectId !== undefined && !loading ? subjectId : undefined}
-      aria-selected={selected || undefined}
+      // `aria-current`, not `aria-selected` — see the header. `data-selected` below is what
+      // the stylesheet reads, deliberately kept separate so the ARIA attribute could be
+      // corrected without a rule changing underneath it.
+      aria-current={selected || undefined}
       aria-busy={busy || loading || undefined}
       data-selected={selected || undefined}
       data-demo-state={demoState}
@@ -125,7 +146,7 @@ export function ValueCard<Row>({
       }
     >
       <dl className={styles.fields}>
-        {columns.map((column) => (
+        {columns.map((column, index) => (
           <div key={column.key} className={styles.field} data-column={column.key}>
             <dt className={styles.header}>{column.header}</dt>
             <dd
@@ -137,10 +158,7 @@ export function ValueCard<Row>({
               )}
             >
               {loading ? (
-                <LoadingValue
-                  first={column === columns[0]}
-                  monumental={column.monumental === true}
-                />
+                <LoadingValue first={index === 0} monumental={column.monumental === true} />
               ) : (
                 column.render(row)
               )}

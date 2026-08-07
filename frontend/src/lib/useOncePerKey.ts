@@ -31,6 +31,29 @@
  * every run attaches its own handlers to the same promise. Whichever mount is alive when it
  * settles is the one that renders the result.
  *
+ * ## Why a map and not one slot — the bug the first version shipped with
+ *
+ * That ref was originally a single `{ key, result }` slot, replaced whenever the key changed.
+ * It read as once-per-key and was once-per-*current*-key: leaving a key and coming back
+ * re-requested it. The review that caught it reproduced the original symptom end to end
+ * through `ConfirmEmail`, which reads its token from `useSearchParams()` and therefore stays
+ * mounted across a search-param change — open link A, open link B, press **Back**, and A is
+ * redeemed a second time and the page says *"That link did not work"* about an account it
+ * already confirmed.
+ *
+ * A single slot cannot express "at most once for each distinct key"; a map can, and nothing
+ * is ever deleted from it for the reason the next paragraph gives. It is bounded by the
+ * number of distinct keys one component instance sees, which for a token in a URL is one or
+ * two.
+ *
+ * The map is per hook instance rather than module-level, deliberately. A module-level cache
+ * keyed on a bare string would let two unrelated callers with the same key — `"1"`, a page
+ * number, an id — silently share an answer, which is a worse bug than the one being closed
+ * and a much quieter one. The cost of that choice is stated where it lands: a real unmount
+ * and remount (navigating to another route and back, rather than changing the search param)
+ * starts with an empty map and will redeem again. Closing that would mean moving this state
+ * outside React, and the collision above is the reason it has not been.
+ *
  * ## Why `api.ts`'s `refreshInFlight` is not folded into this
  *
  * It looks like the same thing and is not. `refresh()` clears its in-flight promise in a
@@ -42,13 +65,19 @@
  * flag would produce a helper that is a lie in one of its two modes. They stay separate, and
  * this paragraph is here so the next reader does not "unify" them.
  *
- * ## The guard was verified by breaking it
+ * ## The guard was verified by breaking it, twice
  *
- * `tests/use-once-per-key.test.tsx` was checked by mutation rather than by watching it go
- * green: replacing the keyed promise below with the boolean guard fails two of its eight
- * tests, and both fail by **hanging on `working`** rather than by reporting a wrong value —
- * which is the exact signature of the regression described above. A guard that cannot be
- * shown to fail is worse than none, because it gets trusted.
+ * `tests/use-once-per-key.test.tsx` is checked by mutation rather than by watching it go
+ * green, because a guard that cannot be shown to fail is worse than none — it gets trusted.
+ * Two mutations, two distinct signatures:
+ *
+ *   - **The boolean guard** — replacing the keyed promise with "have I already run" fails two
+ *     tests, and both fail by *hanging on `working`* rather than by reporting a wrong value.
+ *   - **The single slot** — evicting the map down to one entry, which is what this hook
+ *     actually shipped as, fails exactly three: the two returned-to-key tests here and
+ *     `does not redeem a token again when Back returns to it` in `auth.test.tsx`. The other
+ *     nineteen pass, which is the measurement that matters — it is precisely how the bug got
+ *     through the first time.
  */
 
 import { useEffect, useRef, useState } from 'react';
@@ -80,10 +109,17 @@ export function useOncePerKey<T>(
     key === null ? { status: 'idle' } : { status: 'working' },
   );
 
-  const pending = useRef<{ key: string; result: Promise<T> } | null>(null);
+  const pending = useRef(new Map<string, Promise<T>>());
 
+  // Written in an effect rather than during render: React forbids mutating a ref while
+  // rendering, a discarded concurrent render would leave a request here that never committed,
+  // and every other ref write in this codebase is already in a handler or an effect. No
+  // dependency array — it must track the latest render, and it is ordered before the effect
+  // below, which is what lets that one read the current identity.
   const latestRequest = useRef(request);
-  latestRequest.current = request;
+  useEffect(() => {
+    latestRequest.current = request;
+  });
 
   useEffect(() => {
     if (key === null) {
@@ -94,13 +130,15 @@ export function useOncePerKey<T>(
     let cancelled = false;
     setState({ status: 'working' });
 
-    // The one line the whole hook exists for: created once per key, reused by every
-    // subsequent run — including StrictMode's second mount.
-    if (pending.current?.key !== key) {
-      pending.current = { key, result: latestRequest.current(key) };
+    // The lines the whole hook exists for: created once per key, reused by every subsequent
+    // run — StrictMode's second mount, and a return to a key seen earlier.
+    let result = pending.current.get(key);
+    if (result === undefined) {
+      result = latestRequest.current(key);
+      pending.current.set(key, result);
     }
 
-    pending.current.result
+    result
       .then((value) => {
         if (!cancelled) setState({ status: 'done', value });
       })

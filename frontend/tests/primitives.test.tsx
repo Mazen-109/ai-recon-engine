@@ -806,15 +806,27 @@ describe('ValueCard', () => {
   it('reports selection to assistive technology, not only in the styling', () => {
     render(<ValueCard id="card" columns={columns} row={asset} selected />);
 
-    expect(screen.getByRole('article')).toHaveAttribute('aria-selected', 'true');
+    const card = screen.getByRole('article');
+
+    // `aria-current`, not `aria-selected`. The card is an `<article>`, and `aria-selected` is
+    // not allowed on that role — it shipped that way, carried over from `Table`'s `role="row"`
+    // where it *is* valid, and announced the state to nobody while reading correctly in the
+    // source. Asserting the absence of the old attribute is the half that keeps a future
+    // "restore parity with Table" from quietly undoing this.
+    expect(card).toHaveAttribute('aria-current', 'true');
+    expect(card).not.toHaveAttribute('aria-selected');
+    expect(card).toHaveAttribute('data-selected', 'true');
   });
 
-  it('omits aria-selected entirely when the card is not selectable', () => {
-    // `aria-selected="false"` on a card nothing can select tells a screen reader there is a
+  it('omits the current marker entirely when the card is not selectable', () => {
+    // `aria-current="false"` on a card nothing can select tells a screen reader there is a
     // selection model here. There is not.
     render(<ValueCard id="card" columns={columns} row={asset} />);
 
-    expect(screen.getByRole('article')).not.toHaveAttribute('aria-selected');
+    const card = screen.getByRole('article');
+
+    expect(card).not.toHaveAttribute('aria-current');
+    expect(card).not.toHaveAttribute('aria-selected');
   });
 
   it('marks a card with an action in flight as busy', () => {

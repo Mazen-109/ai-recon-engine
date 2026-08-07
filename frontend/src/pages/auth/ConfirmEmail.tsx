@@ -98,7 +98,15 @@ export function ConfirmEmailPage(): JSX.Element {
             className={styles.stack}
             onSubmit={(e) => {
               e.preventDefault();
-              void resendConfirmation(email).then(() => { setResent(true); });
+              // Same shape and same reasoning as `ResetPassword`'s request form, which
+              // documents it at length: the reply below is deliberately uniform, so there is
+              // nothing to tell the user either way — but the promise still rejects on a
+              // transport failure or a 429, and an unhandled rejection is a console error in
+              // the browser and a non-zero `vitest` exit when a test walks this path.
+              // Swallowing is the deliberate half of refusing to be an enumeration oracle.
+              void resendConfirmation(email)
+                .catch(() => undefined)
+                .finally(() => { setResent(true); });
             }}
           >
             <Field

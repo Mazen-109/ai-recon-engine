@@ -9,7 +9,7 @@ records *what happened and what we learned* — especially decisions that were r
 assumptions that turned out wrong, and bugs that only surfaced under real infrastructure.
 Those are the things a task list cannot carry and the next person most needs.
 
-**Last updated**: 2026-08-06 · **Spec**: 002 UI Design Foundation — **closed at 52 / 52**, all five open design decisions ruled and SC-001 carried out by the product owner. Post-close work since: the masthead's settings moved behind an `AccountMenu` disclosure, and **all three items gated on Spec 003 are done** — the checkbox/radio primitive (retiring three hand-rolled copies), the value card's standalone half, and the StrictMode double-fire extracted to `useOncePerKey`. The first two were the defects Spec 002 identified in its own delivery. See the last four timeline entries.
+**Last updated**: 2026-08-07 · **Spec**: 002 UI Design Foundation — **closed at 52 / 52**, all five open design decisions ruled and SC-001 carried out by the product owner. Post-close work since: the masthead's settings moved behind an `AccountMenu` disclosure, and **all three items gated on Spec 003 are done** — the checkbox/radio primitive (retiring three hand-rolled copies), the value card's standalone half, and the StrictMode double-fire extracted to `useOncePerKey`. The first two were the defects Spec 002 identified in its own delivery. A review of that work then found two defects in it and one hole in the gates; all three are closed, and the review's own severity call was wrong in a way worth reading. See the last five timeline entries.
 
 ---
 
@@ -56,8 +56,8 @@ developer machine. The distinction was not available before 2026-07-31; see
 | Check | Result | Verified by |
 |---|---|---|
 | Backend tests | **603 collected, 0 failed** (was 567) | local ⚠️ |
-| Frontend tests | **558 passed** in 23 files — Spec 001's suite plus Spec 002's contrast gate, the component primitives (including 20 on `Choice`/`ChoiceGroup`), the two frames, `preferences.test.ts`, the extended a11y matrix, `account-menu.test.tsx` and the styleguide | local ⚠️ |
-| Frontend coverage on `src/` | **95.85%** lines (floor 80%) — above the 94.47% T003 baseline and the 95.65% figure before the choice primitive. **T048 ran 2026-08-05 and passed**, including the R9 no-assertion-weakened review. Measured from an **unpiped** `npm run test:coverage`; see the Phase 4 entry for why that matters | local ⚠️ |
+| Frontend tests | **565 passed** in 23 files — Spec 001's suite plus Spec 002's contrast gate, the component primitives (including 20 on `Choice`/`ChoiceGroup`), the two frames, `preferences.test.ts`, the a11y matrix now covering **ten** surfaces, `account-menu.test.tsx` and the styleguide | local ⚠️ |
+| Frontend coverage on `src/` | **95.79%** lines (floor 80%) — above the 94.47% T003 baseline. Down 0.06 from 95.85% on 2026-08-06: the review fixes added lines to `useOncePerKey` and `ValueCard` faster than they added covered branches, which is a real number and not a regression to chase. **T048 ran 2026-08-05 and passed**, including the R9 no-assertion-weakened review. Measured from an **unpiped** `npm run test:coverage`; see the Phase 4 entry for why that matters | local ⚠️ |
 | `ruff check` / `ruff format --check` | clean — 131 files | local ⚠️ |
 | `mypy --strict` | clean (56 source files) | local ⚠️ |
 | `eslint` / `tsc` | clean (0 errors, 8 pre-existing warnings) | local ⚠️ |
@@ -3109,6 +3109,113 @@ unchanged through the refactor, and it proves the wiring the hook's own tests ca
 
 ---
 
+## The review of the three gated items, and a severity call that was wrong
+
+The work above was committed and then read back against the clean-code guard. Three findings
+survived, all three are fixed, and the most interesting outcome is that **the finding rated
+Critical was not Critical** — which took driving a real browser to establish, and is the same
+lesson this file has recorded twice before from the other direction.
+
+### `useOncePerKey` did not hold the guarantee in its own name
+
+The docstring said *"Runs `request(key)` at most once for each distinct key"*. The ref was one
+`{ key, result }` slot, evicted whenever the key changed, so leaving a key and returning to it
+requested it again — once per *current* key. Measured: three calls for two keys.
+
+Fixed with a `Map`, which is what "per key" needs to be expressible at all. The map is
+per-hook-instance and never cleared. Module-level was considered and rejected: a global cache
+keyed on a bare string lets two unrelated callers sharing a key — `"1"`, a page number, an id —
+silently receive each other's answer, which is a quieter bug than the one being closed.
+
+### The part the review got wrong, and how it was caught
+
+The review rated this **Critical** on a reproduction: a synthetic navigator driving
+`ConfirmEmail` from token A to token B and back re-redeemed A and rendered *"That link did not
+work"* over an account confirmed seconds earlier. The reproduction is real. The severity was not.
+
+Driving it in Chrome against the live API showed why. A user reaches a confirmation link by
+clicking it in an email client — a **full document load**, not a client-side route change. So
+the app remounts, the map starts empty, and pressing Back re-requests regardless of this fix.
+The server log for the walkthrough is `200`, `200`, `400`: two clean confirmations and one spent
+token on the way back. The map changes nothing about that path, because the path never had a
+mounted component to remember anything.
+
+What the fix actually buys is the hook's *stated contract* for callers that navigate in-app —
+which the single caller does not do today and which Spec 003's detail screens, keyed on an id
+the user moves between and returns to, will. That is worth having and is not what the review
+said it was.
+
+Two things worth separating, because the review ran them together. The original bug **lied**: it
+reported failure on a link's first use, while the account was being confirmed, and the log
+carried a 200 and a 400 for one action. The Back case **tells the truth** — that token is spent —
+just unhelpfully, since the account behind it is already active. A screen that recognised "you
+have already confirmed this" would be an improvement, and it is a different piece of work from
+the race that started all this.
+
+**A reproduction proves reachability in the harness it ran in, not in the product.** The
+harness here was a component written to make the navigation happen. That is the mirror image of
+the entry above about a browser walkthrough finding four defects no gate could see: the browser
+is what settles this in both directions, and this time it settled it *against* the finding.
+
+### The value card announced its selection to nobody
+
+`aria-selected` on an `<article>` — valid on `Table`'s `role="row"`, which is where it was
+copied from, and not allowed on `article`. axe reports `aria-allowed-attr (critical)`. It is now
+`aria-current`, and the visual treatment never moved: it hangs off `data-selected`, which is why
+correcting the ARIA attribute changed no rule.
+
+The gate hole is the real finding. `a11y.test.tsx` scanned nine **production screens**, and this
+card has no production caller — the finding-detail screen is Spec 006. A primitive built ahead of
+its caller sat outside the sweep entirely, and stayed outside for exactly as long as it went
+unused, which is precisely when nobody is looking at it. `/_styleguide` is the tenth surface now.
+It passes clean in all four presentations, and restoring `aria-selected` fails it — the check is
+real, not merely present.
+
+This spec is *obliged* to build primitives ahead of callers; the contract names them. So "gates
+only cover shipped pages" was never a small gap here, and it would have swallowed the next one
+the same way.
+
+### Verified by breaking it, in both directions
+
+Neither fix was accepted on a green run. The single-slot behaviour was restored precisely — a map
+holding at most one entry — and it fails **exactly three** tests: the two returned-to-key tests
+in `use-once-per-key.test.tsx` and `does not redeem a token again when Back returns to it` in
+`auth.test.tsx`. The other nineteen pass. That number is the finding: the suite that shipped
+covered the mount lifecycle thoroughly and the key lifecycle barely, **because the bug it was
+extracted from was a mount bug**. A suite shaped by one incident tests the incident, not the
+contract.
+
+A first mutation attempt was thrown away for being too strong — clearing the map on every effect
+run also broke StrictMode dedup, so it failed six tests and would have "proved" the new ones
+caught something they do not. A mutation that breaks more than the bug did is not a
+demonstration.
+
+### Also fixed
+
+The render-phase `latestRequest.current = request` moved into an effect. React forbids mutating a
+ref while rendering, and it was the only such write in the codebase — the other four are all in
+handlers or effects. Nil impact today, in the one module whose whole purpose is correctness under
+StrictMode.
+
+`resendConfirmation` had no `.catch`, so a 429 or a transport failure was an unhandled rejection
+and the button appeared to do nothing. Pre-existing, not from this work. It now matches
+`ResetPassword`'s form, which had already met the same problem and written down why swallowing is
+the deliberate half of refusing to be an enumeration oracle.
+
+### Numbers
+
+**565 tests** in 23 files (558 → 565: +2 on the hook, +1 screen-level, +4 from the styleguide
+joining the a11y matrix). Coverage **95.79%**, down 0.06 from 95.85% and above the 95.53%
+baseline. `useOncePerKey.ts` 97.43%, `ValueCard.tsx` 98.63%, `Choice.tsx` 99.17%. typecheck
+clean, eslint 0 errors and the same 8 pre-existing warnings, `check-direction` clean over 22
+stylesheets. Backend untouched.
+
+Driven in Chrome against the live API and Mailpit: two accounts registered, both confirmed from
+real single-use tokens, **one `POST /confirm-email → 200` each** and no
+`one_time_token_rejected` — the original StrictMode race does not reproduce.
+
+---
+
 ## Open items
 
 Carried deliberately. One of them — the npm advisories — now holds CI red, so it blocks the
@@ -3121,11 +3228,13 @@ Phase 8 release gate rather than merely waiting in line.
 | **Two stale labels** | The styleguide's `<h1>` reads "Specimen", naming the direction reversed on 2026-08-04; the Account nav lands on a page titled "Settings". Both are one-word changes and both were outside the 2026-08-06 ruling, which answered the other four decisions. **D5 in `DESIGN-REVIEW.md`** — the wording is the product owner's. |
 | **`ConfirmDelete` is a dialog primitive under another name** | The 2026-08-06 modal work put a correct focus trap, focus restore, scroll lock and Escape handler inside one component. Extract it when the second dialog arrives — **from the working one**, not by writing a second copy of the trap. |
 | **No lint rule points new effects at `useOncePerKey`** | The hook exists and `ConfirmEmail` uses it, so the shape is no longer unowned — but nothing *stops* the next single-use mutation being written as a raw effect. A rule would have to recognise "this effect performs a single-use mutation", which is not statically decidable; the realistic substitute is review. Downgraded from the ⚠️ it carried, not closed. |
+| **Gates cover screens, and this spec ships primitives before screens** | Closed for axe on 2026-08-07 by adding `/_styleguide` as a tenth surface, after `ValueCard` carried an invalid `aria-selected` that no sweep could see. The *shape* is still open for every other gate: `contrast.test.ts`, the target-size sweep and the overflow check all walk production screens, and `Choice` and `ValueCard` were reviewed by hand on the styleguide instead. Point the rest at it too, or accept that a primitive is unmeasured until a caller arrives. |
 | **No test asks whether a route is reachable** | `/settings/sessions` had no link from anywhere and rendered perfectly when visited directly, so every test passed. Fixed 2026-08-06 by adding the link and asserting it. The general gap stands: route coverage proves a page renders, not that a user can get to it. |
 | **`auth.py` module docstring still carries the disproved pre-auth claim** | Lines 10–14 say the unscoped registration and reset paths are safe because "RLS still matches nothing, so these paths address rows by primary key only". That is bug #1's exact reasoning and it is wrong for writes — `WITH CHECK` refused the insert. The artifact reconciliation on 2026-07-30 fixed this claim in `data-model.md`, `plan.md` and `research.md` and missed this copy. Comment-only fix. |
 | **`Retry-After ≈ 900` in T064/T143 task text** | The implementation asserts `880–900`; the task text still says "≈". |
 | **T016 describes grants that migration 0001 cannot make** | The role is created in `0001`, granted in `0003`, and given row visibility in `0004`. Cosmetic, but it is a task marked complete against a description its migration never satisfied. |
 | **CI has not run green since 2026-08-04** ⛔ | The 2026-08-06 push failed with *"The job was not acquired by Runner of type hosted even after multiple attempts"* on **all three** jobs. That is runner capacity, not code — no step executed, so the run proves nothing either way. Every figure since 2026-08-04 is therefore local and unwitnessed, which this file's own status table warns about. **Needs `gh run rerun 31127067467` before any of it is believed.** |
+| **Revisiting a spent confirmation link still says "That link did not work"** | Not the original race — that one lied while confirming, and is fixed and browser-verified. This one is accurate and unhelpful: the token *is* spent, and the account behind it is already active. `useOncePerKey`'s map cannot reach it, because clicking an email link is a full document load and the map starts empty on every mount; the header says so in place. Closing it means either recognising an already-confirmed account on the failure path or persisting redemption outside React — and **persisting single-use tokens in web storage is a security decision, not a refactor.** Decide before Spec 003 adds a second token-redeeming screen. |
 | **`ValueCard` has no production caller** | Built 2026-08-06 to close the contract's standalone half; reviewed on `/_styleguide` across all five states. The screens that want it — target detail, finding detail — are Specs 003 and 006. A primitive ahead of its caller is not drift, but it is unexercised by any real data path until one arrives. |
 | **MFA has no owning specification** | FR-035 keeps the door open and `auth_factors` ships, but the work is unscheduled across all twelve phases. Schedule before real customer data. |
 | **Quickstart Scenarios 3 and 4 not yet run by hand** — *Spec 001's* | US2 passes 399 automated tests; the manual walkthrough is a Phase 8 gate (T138). Qualified 2026-08-04 because Spec 002's quickstart now also has a scenario 3 and 4 — appearance and density — left to its own T049. Two different pairs, same numbers. |

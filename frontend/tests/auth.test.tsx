@@ -12,7 +12,7 @@ import type React from 'react';
 import { StrictMode } from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ConfirmEmailPage } from '../src/pages/auth/ConfirmEmail';
@@ -263,4 +263,75 @@ describe('email confirmation', () => {
     expect(mocked.confirmEmail).toHaveBeenCalledTimes(1);
     expect(mocked.confirmEmail).toHaveBeenCalledWith(token);
   });
+
+  /**
+   * The same bug as the test above, reached by a different door — and the door the first
+   * `useOncePerKey` left open. The hook kept one `{ key, result }` slot rather than a map, so
+   * a token that was replaced and returned to looked new.
+   *
+   * This screen reads its token from `useSearchParams()`, so moving between two confirmation
+   * links is a search-param change on one route: the page never unmounts, and pressing Back
+   * lands on the first token again. Opening link A, opening link B, then Back redeemed A a
+   * second time and rendered "That link did not work" over an account confirmed seconds
+   * earlier — the original symptom exactly.
+   *
+   * The mock spends each token the way the server does, so a second redemption rejects
+   * instead of quietly returning `ok`. A count-only assertion would pass against a mock that
+   * always resolves, which is the shape that let this through the first time.
+   */
+  it('does not redeem a token again when Back returns to it', async () => {
+    const first = 'd'.repeat(43);
+    const second = 'e'.repeat(43);
+    const spent = new Set<string>();
+
+    // Spends each token the way the server does. An `Error` rather than the API's `{ detail }`
+    // shape only because nothing here reads the message — what the test needs is that a second
+    // redemption *fails*, so a mock that always resolves cannot carry it.
+    mocked.confirmEmail.mockImplementation((token: string) => {
+      if (spent.has(token)) return Promise.reject(new Error('one_time_token_rejected'));
+      spent.add(token);
+      return Promise.resolve({ message: 'ok' });
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/confirm-email?token=' + first]}>
+        <Routes>
+          <Route path="/confirm-email" element={<ConfirmEmailNavigator to={second} />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText(/email confirmed/i)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'open the second link' }));
+    expect(await screen.findByText(/email confirmed/i)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'back' }));
+
+    // Still confirmed: the answer replayed from the map rather than a second redemption.
+    expect(await screen.findByText(/email confirmed/i)).toBeInTheDocument();
+    expect(mocked.confirmEmail).toHaveBeenCalledTimes(2);
+    expect(mocked.confirmEmail.mock.calls.map((call) => String(call[0]))).toEqual([first, second]);
+  });
 });
+
+/**
+ * Stands in for the browser's address bar and Back button. Real navigation is what makes this
+ * a search-param change on a mounted route rather than a remount, and the distinction is the
+ * whole point of the test that uses it.
+ */
+function ConfirmEmailNavigator({ to }: { to: string }): React.JSX.Element {
+  const navigate = useNavigate();
+
+  return (
+    <>
+      <button type="button" onClick={() => { void navigate('/confirm-email?token=' + to); }}>
+        open the second link
+      </button>
+      <button type="button" onClick={() => { void navigate(-1); }}>
+        back
+      </button>
+      <ConfirmEmailPage />
+    </>
+  );
+}

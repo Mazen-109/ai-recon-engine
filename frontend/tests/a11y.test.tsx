@@ -60,6 +60,7 @@ import { SignInPage } from '../src/pages/auth/SignIn';
 import { ProjectsPage } from '../src/pages/projects/Projects';
 import { SessionsPage } from '../src/pages/settings/Sessions';
 import { SettingsPage } from '../src/pages/settings/Settings';
+import { Styleguide } from '../src/pages/styleguide/Styleguide';
 import * as accountApi from '../src/services/account';
 import * as auth from '../src/services/auth';
 import * as dashboardApi from '../src/services/dashboard';
@@ -309,6 +310,24 @@ const SURFACES: { name: string; mount: () => { container: HTMLElement }; settle:
     name: 'Sessions',
     mount: () => at('/settings/sessions', <SessionsPage />),
     settle: () => screen.findByText(/Chrome on Windows/i),
+  },
+  /**
+   * The styleguide, added 2026-08-07 after a review found `aria-selected` on `ValueCard`'s
+   * `<article>` — invalid there, so the state was announced to nobody while reading correctly
+   * in the source. The nine surfaces above could not have caught it: no production screen
+   * renders that card, and this list was production screens only.
+   *
+   * That is the general hole, not one component's slip. A primitive built ahead of its caller
+   * — which the contract obliges this spec to do — is outside an axe sweep that only walks
+   * shipped pages, and it stays outside for exactly as long as it goes unused, which is when
+   * nobody is looking at it. `/_styleguide` renders every pattern in every contracted state,
+   * so scanning it is the cheapest way to hold primitives to the bar their callers are held
+   * to before a caller exists.
+   */
+  {
+    name: 'Styleguide',
+    mount: () => at('/_styleguide', <Styleguide />),
+    settle: () => screen.findByRole('heading', { level: 1 }),
   },
 ];
 
