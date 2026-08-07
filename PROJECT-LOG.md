@@ -9,7 +9,7 @@ records *what happened and what we learned* — especially decisions that were r
 assumptions that turned out wrong, and bugs that only surfaced under real infrastructure.
 Those are the things a task list cannot carry and the next person most needs.
 
-**Last updated**: 2026-08-07 · **Spec**: 003 Target Management — **specification written and its three open questions ruled**, on branch `003-target-management`. It carries Principle II, the constitution's non-negotiable authorized-use rule, and separates the authorization *attestation* (a claim, gates creation) from ownership *verification* (a proof, gates traffic). One ruling — D2, address targets scannable on attestation alone — is a **recorded exception to Principle II** and is carried as a blocking item into the plan gate. See the last timeline entry. · **Spec 002** UI Design Foundation — **closed at 52 / 52**, all five open design decisions ruled and SC-001 carried out by the product owner. Post-close work since: the masthead's settings moved behind an `AccountMenu` disclosure, and **all three items gated on Spec 003 are done** — the checkbox/radio primitive (retiring three hand-rolled copies), the value card's standalone half, and the StrictMode double-fire extracted to `useOncePerKey`. The first two were the defects Spec 002 identified in its own delivery. A review of that work then found two defects in it and one hole in the gates; all three are closed, and the review's own severity call was wrong in a way worth reading. See the last five timeline entries.
+**Last updated**: 2026-08-07 · **Spec**: 003 Target Management — **specified, ruled, and planned**, on branch `003-target-management`. It carries Principle II and separates the authorization *attestation* (a claim, gates creation) from ownership *verification* (a proof, gates traffic). **The plan gate fails Gate II on ruling D2** and deliberately leaves Complexity Tracking empty rather than laundering a non-negotiable violation into a justification; the failure blocks one branch, not the spec. Research measured four things that contradict the obvious implementation — `is_private` misses CGNAT, `is_global` accepts multicast, network flags miss partial reserved overlap, and the IPv6 cap excluded every real netblock. Next is `/speckit-tasks`. See the last two timeline entries. · **Spec 002** UI Design Foundation — **closed at 52 / 52**, all five open design decisions ruled and SC-001 carried out by the product owner. Post-close work since: the masthead's settings moved behind an `AccountMenu` disclosure, and **all three items gated on Spec 003 are done** — the checkbox/radio primitive (retiring three hand-rolled copies), the value card's standalone half, and the StrictMode double-fire extracted to `useOncePerKey`. The first two were the defects Spec 002 identified in its own delivery. A review of that work then found two defects in it and one hole in the gates; all three are closed, and the review's own severity call was wrong in a way worth reading. See the last five timeline entries.
 
 ---
 
@@ -3331,6 +3331,105 @@ Specification only. No plan, no tasks, no code. Six user stories, **37 functiona
 (27 before the rulings), twelve success criteria. The quality checklist passes all sixteen items and
 four of five constitution-alignment rows; **the fifth is the D2 exception, carried as a blocking
 item**. Next is `/speckit-plan`, which must not wave that item through.
+
+---
+
+## The plan gate fails, on purpose, and four things the interpreter said that memory would not have
+
+`/speckit-plan` ran for Spec 003. Five artifacts: `plan.md`, `research.md`, `data-model.md`,
+`contracts/` (three files), `quickstart.md`. **Constitution Check: 5 PASS, 2 N/A, 1 FAIL.**
+
+### The empty Complexity Tracking table is the entry
+
+Gate II fails on D2. The obvious move — and the one the template invites — is a Complexity Tracking
+row: *violation, why needed, simpler alternative rejected because*. The plan leaves that table
+**empty** and says why in the space where the row would have gone.
+
+A NON-NEGOTIABLE principle that appears in Complexity Tracking has been converted from a blocker
+into a justification. It reads as handled. Every later reviewer sees a table entry, which is what a
+resolved thing looks like, and the gate has been laundered rather than failed. The constitution
+anticipates exactly this — "resolved, not justified" — and the only way to honour that in an
+artifact whose main affordance is a justification table is to refuse to use it.
+
+### The failure is narrower than the spec, which is worth knowing before panicking
+
+Enumerating what Gate II actually blocks turned up: almost nothing. Domain targets end to end,
+exclusions, the list, lifecycle, audit, and the resolver itself are all unblocked, because none of
+them depends on D2. **Only "an address target reports scan-eligible" is blocked.**
+
+So the plan builds that path returning `address_target_unverifiable`, behind one branch in
+`eligibility.py`, with a test on each side. Closing the gate becomes a reviewable one-line change
+instead of an archaeology exercise. The whole spec stays buildable while the violation stays a
+violation — which is a better outcome than either shipping it or stopping.
+
+### R7 found the exception could be smaller than the ruling assumed
+
+Designing the domain verification model made the challenge/attempt tables **method-agnostic**:
+a method, an expected value, an expiry, an outcome, an evidence field. Three of the four D2
+alternatives reuse that almost entirely, and the reverse-DNS PTR proof is nearly free once the DNS
+checker exists in Phase E.
+
+That opens an option D2 did not have when it was ruled: **PTR where the provider delegates reverse
+DNS, attestation-only where it does not** — shrinking the constitutional exception from *all*
+address targets to *those whose provider withholds it*. The estimate changed because the design
+happened, which is the argument for planning before amending governance.
+
+### Four things measured, three of which contradict the obvious code
+
+Run in the project's own venv rather than recalled, and each one is a defect the plan now prevents:
+
+| Measured | The trap |
+|---|---|
+| `100.64.0.1` has `is_private=False` | `if addr.is_private: reject` lets **carrier-grade NAT** through |
+| `224.0.0.1` and `ff02::1` have `is_global=True` | `if not addr.is_global: reject` **accepts multicast** — a target that makes a scanner spray a segment |
+| `203.0.112.0/23` has `is_global=True` and contains all of TEST-NET-3 | Network flags describe the network's **own address, not its contents**. FR-005 requires refusing partial overlap, and the flag check passes precisely the partial case |
+| 1,024 IPv6 addresses is a `/118` | The spec's IPv6 cap, read literally, **excluded every real netblock** |
+
+The third is the one worth remembering. It is invisible to a test suite that tries a fully-reserved
+range and a fully-public range, which is the suite anyone would write. The fix is `overlaps()`
+against an explicit table; the gate is that a **straddling** range is a named test.
+
+The first two are the reason `validation.py` holds an ordered category table rather than a boolean.
+One flag cannot both decide and explain, and FR-007 requires the explanation.
+
+### Two spec corrections, applied rather than raised
+
+Both were demonstrable errors, so the careful-colleague reading is to fix them and say so:
+
+**User Story 6's example was `203.0.113.0/24`** — TEST-NET-3, which this feature is required to
+refuse. The spec's own example failed the spec's own rule. Neither half was wrong in isolation: the
+range is what documentation ranges are for, and refusing it is what the validator is for. Every
+RFC 5737 / RFC 3849 range is non-routable, so **a valid-target example cannot be written with a
+documentation range at all** — the story now carries no literal and a note explaining why. The
+implementation consequence is real: the obvious happy-path fixture is the one everybody reaches
+for, and it fails, and the tempting repair is to weaken the validator.
+
+**The IPv6 cap** now caps by prefix length and states that IPv6 ranges are containment tests, never
+enumerations. The cap exists to bound scan volume; volume comes from enumeration; IPv6 `/64` cannot
+be enumerated by anybody. An address-count cap was answering a question IPv6 does not pose.
+
+### The pattern that got decided by the backend
+
+`contracts/component-states.md` settles the two gaps Spec 002 deferred and named this spec for.
+Sortable columns went as expected — a `<button>` inside the `<th>`, `aria-sort` on the `<th>`
+because that is the only element it is valid on, checked by the axe sweep rather than by inspection,
+since `ValueCard` already shipped one invalid ARIA attribute copied from a context where it was
+legal.
+
+The large-collection pattern was decided somewhere unexpected: `pagination.py` exposes `next_cursor`
+and nothing else, deliberately, because offset pagination lets a concurrent insert shift every later
+row. **Numbered pages are therefore not implementable without giving up FR-017's no-repeat
+guarantee.** So the component is "Load more" — not as a style preference but because the contract
+forecloses the alternative. Worth recording as the direction that argument ran: the component
+followed the contract instead of the contract bending toward a familiar component.
+
+### Status
+
+Design artifacts only. No tasks, no code. Next is `/speckit-tasks` — and the D2 item travels with
+it. The quickstart's Definition of Done makes that explicit at item 15: if Gate II is still open at
+the close of this spec, the honest outcome is that it is **recorded as open**, not that the
+checklist quietly completes. A blocking item that vanishes without a resolution is the failure this
+file already recorded once for a skipped test nobody re-read.
 
 ---
 

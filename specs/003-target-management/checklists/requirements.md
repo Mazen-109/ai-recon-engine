@@ -86,6 +86,57 @@ is what Spec 004 dispatches against and what Spec 005's discovery output is eval
 
 Requirement count grew from 27 to 37, user stories from 5 to 6, success criteria from 10 to 12.
 
+## Plan-Gate Outcome — 2026-08-07
+
+`/speckit-plan` ran. Artifacts: [plan.md](../plan.md), [research.md](../research.md),
+[data-model.md](../data-model.md), [contracts/](../contracts/), [quickstart.md](../quickstart.md).
+
+**Constitution Check: 5 PASS, 2 N/A, 1 ⛔ FAIL.** Gate II failed on D2, as this checklist predicted.
+The plan does **not** enter it in Complexity Tracking — that table is left empty and says why:
+recording a NON-NEGOTIABLE violation as a justified complexity is the laundering the gate exists to
+prevent.
+
+What the failure blocks turned out to be narrower than "the spec": domain targets, exclusions, the
+list, lifecycle, audit, and the resolver itself are all unblocked. Only *address targets reporting
+scan-eligible* is blocked, and the plan builds that path returning `address_target_unverifiable`
+behind a single branch so closing the gate is a reviewable one-line change with a test on each side.
+
+**Research R7 changed the economics of closing it.** The challenge/attempt model designed for
+domains is method-agnostic, so a reverse-DNS PTR proof is nearly free once Phase E ships, and an
+RDAP abuse-contact proof reuses everything but the RDAP client. That suggests an option D2 did not
+have available: PTR where the provider delegates reverse DNS, attestation-only where it does not —
+shrinking the exception from *all* address targets to *some*. Worth reading before amending the
+constitution.
+
+### Four measured findings that contradict the obvious implementation
+
+Established by running Python in the project venv, not from recollection:
+
+| Finding | Why it matters |
+|---|---|
+| `100.64.0.1` (CGNAT) has `is_private=False` | `if addr.is_private: reject` lets carrier-grade NAT through |
+| `224.0.0.1` / `ff02::1` (multicast) have `is_global=True` | `if not addr.is_global: reject` **accepts multicast** |
+| `203.0.112.0/23` reports `is_global=True` yet contains all of TEST-NET-3 | Network flags describe the network's own address, not its contents — the partial-overlap case FR-005 names is exactly the one the flag check passes |
+| 1,024 IPv6 addresses is a `/118` | The spec's IPv6 cap excluded every real netblock |
+
+### Two spec corrections applied
+
+Both were errors, not preferences, so they were fixed rather than raised:
+
+1. **User Story 6's example** was `203.0.113.0/24` — TEST-NET-3, which this feature must refuse.
+   Replaced with a non-literal, plus a note that no documentation range can serve as a valid-target
+   example because they are all non-routable by definition.
+2. **The IPv6 size cap** now caps by prefix length and states that IPv6 ranges are containment
+   tests, never enumerations.
+
+### Two Spec 002 gaps contracted, as this gate required
+
+[contracts/component-states.md](../contracts/component-states.md) settles both before any screen
+consumes them, and Phase F reviews them on `/_styleguide` first. The large-collection pattern turned
+out to be decided by the backend: opaque cursors expose no offset and no total, so numbered pages
+are not implementable without giving up the no-repeat guarantee — the component follows the
+contract rather than the contract bending to a familiar component.
+
 ## Notes
 
 - Two Spec 002 design gaps are inherited and recorded in Assumptions: `Table` has no sort affordance

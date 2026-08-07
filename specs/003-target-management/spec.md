@@ -234,9 +234,16 @@ not. Each action is independently observable.
 
 ### User Story 6 - Add an address range (Priority: P6)
 
-A user with an allocated netblock adds `203.0.113.0/24` as a single target rather than 256
+A user with an allocated netblock adds it — a `/24` they hold — as a single target rather than 256
 individual addresses. The range is validated, capped at a policy-defined maximum size, and rejected
 if any part of it overlaps a reserved or non-routable block.
+
+> **No literal example appears here, deliberately.** This story originally used `203.0.113.0/24`,
+> which is TEST-NET-3 — a documentation range, and therefore one this feature is required to
+> **refuse**. Every RFC 5737 / RFC 3849 range reserved for use in examples is non-routable, so a
+> correct example of a valid target cannot be written with one. Measured in research R9; the
+> consequence for implementation is that happy-path fixtures must use routable space and the
+> documentation ranges belong in the refusal tests.
 
 **Why this priority**: `plan.md` marks CIDR support optional for this phase. It multiplies scan
 volume by up to the size of the block, so it is the piece most safely deferred and the one whose
@@ -538,9 +545,13 @@ specific reason.
   current one" — the *rule* is needed now because FR-027 must answer for hosts that are not stored
   targets; the *rows* are not.
 - **Subdomains**: Settled by ruling D1 — no longer an assumption.
-- **CIDR size cap**: A policy default of 1,024 addresses (IPv4 /22 and narrower) is assumed, set by
-  operator configuration rather than tenant preference. IPv6 ranges are capped by the same address
-  count.
+- **CIDR size cap**: A policy default of 1,024 addresses (IPv4 `/22` and narrower) is assumed, set
+  by operator configuration rather than tenant preference. **IPv6 ranges are capped by prefix
+  length, not by address count, and are never enumerated** — corrected 2026-08-07 from "the same
+  address count", which research R8 measured as incoherent: 1,024 IPv6 addresses is a `/118`, a
+  prefix no registry allocates, so the rule as originally written excluded every real IPv6
+  netblock. An IPv6 range is meaningful only as a containment test — *is this discovered address
+  inside my allocation?* — which the eligibility answer already performs at any prefix size.
 - **No resolution at creation**: Domains are not resolved to addresses at creation time. A name that
   resolves into reserved space is caught at scan dispatch, which is where the constitution places
   the non-overridable control.
