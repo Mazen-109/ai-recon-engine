@@ -9,7 +9,7 @@ records *what happened and what we learned* — especially decisions that were r
 assumptions that turned out wrong, and bugs that only surfaced under real infrastructure.
 Those are the things a task list cannot carry and the next person most needs.
 
-**Last updated**: 2026-08-06 · **Spec**: 002 UI Design Foundation — **closed at 52 / 52**, all five open design decisions ruled and SC-001 carried out by the product owner. Post-close work since: the masthead's appearance, density and sign-out controls moved behind an `AccountMenu` disclosure (see the last timeline entry).
+**Last updated**: 2026-08-06 · **Spec**: 002 UI Design Foundation — **closed at 52 / 52**, all five open design decisions ruled and SC-001 carried out by the product owner. Post-close work since: the masthead's settings moved behind an `AccountMenu` disclosure, and **all three items gated on Spec 003 are done** — the checkbox/radio primitive (retiring three hand-rolled copies), the value card's standalone half, and the StrictMode double-fire extracted to `useOncePerKey`. The first two were the defects Spec 002 identified in its own delivery. See the last four timeline entries.
 
 ---
 
@@ -56,8 +56,8 @@ developer machine. The distinction was not available before 2026-07-31; see
 | Check | Result | Verified by |
 |---|---|---|
 | Backend tests | **603 collected, 0 failed** (was 567) | local ⚠️ |
-| Frontend tests | **476 passed** in 20 files — Spec 001's 194 with a single selector adapted at T035, plus Spec 002's 139-assertion contrast gate, 57 on the component primitives, 15 on the two frames, Phase 4's 62 across `preferences.test.ts` and the extended a11y matrix, and 5 on the styleguide | local ⚠️ |
-| Frontend coverage on `src/` | **95.53%** lines (floor 80%) — above the 94.47% T003 baseline. **T048 ran 2026-08-05 and passed**, including the R9 no-assertion-weakened review. Measured from an **unpiped** `npm run test:coverage`; see the Phase 4 entry for why that matters | local ⚠️ |
+| Frontend tests | **558 passed** in 23 files — Spec 001's suite plus Spec 002's contrast gate, the component primitives (including 20 on `Choice`/`ChoiceGroup`), the two frames, `preferences.test.ts`, the extended a11y matrix, `account-menu.test.tsx` and the styleguide | local ⚠️ |
+| Frontend coverage on `src/` | **95.85%** lines (floor 80%) — above the 94.47% T003 baseline and the 95.65% figure before the choice primitive. **T048 ran 2026-08-05 and passed**, including the R9 no-assertion-weakened review. Measured from an **unpiped** `npm run test:coverage`; see the Phase 4 entry for why that matters | local ⚠️ |
 | `ruff check` / `ruff format --check` | clean — 131 files | local ⚠️ |
 | `mypy --strict` | clean (56 source files) | local ⚠️ |
 | `eslint` / `tsc` | clean (0 errors, 8 pre-existing warnings) | local ⚠️ |
@@ -2880,6 +2880,235 @@ the working two.
 
 ---
 
+## The checkbox/radio primitive, built before Spec 003 made it a fourth copy
+
+The contract gave "Checkbox / radio" a full required-state row — default, hover, focus-visible,
+selected, disabled, error — and nothing was ever built. Three screens hand-rolled it instead:
+`InstrumentPanel.tsx`, `Projects.tsx` and `Styleguide.tsx`. This has been carried as an open item
+since the T046 walkthrough found it, with the note **"build it before Spec 003 makes it four"**.
+Spec 003 is target management, and a target form wants a record-type radio group on its first
+screen. So it was built now.
+
+### The stylesheets had already written the case for it
+
+`workspace.module.css` carried this, in a comment, above the projects filter:
+
+> Same correction as `.stop` in InstrumentPanel.module.css — these are the same control doing the
+> same job, and the header there explains why they stay visually identical.
+
+That comment was added while fixing the WCAG 2.2 SC 2.5.8 target-size bug in the *second* of the
+three copies. The third never got the fix. **A comment asking two files to stay in step is a
+missing component with extra steps** — and the copy nobody wrote the comment in is the one that
+stayed broken. This is the same lesson as the unreachable route and the seven-point coverage
+overstatement: a note is not a mechanism.
+
+### The one real variant, and the one that was invented
+
+`scale="fixed"` is real. `InstrumentPanel` must not ride the density axis because it is the control
+that *changes* density, and a panel that resized itself as it was operated would move the stop out
+from under the pointer that just clicked it. That was a documented decision in one file; it is now
+a prop the rest of the system can find.
+
+The AccountMenu sheet's 44px-row treatment below 768px stayed with the caller, because **768px is
+AccountMenu's breakpoint** — new in this codebase, where everything else collapses at 640px. A
+general pattern must not inherit one surround's breakpoint. Making that override work without a
+specificity war is why every scale variant in `Choice.module.css` is written through `:where()`:
+the primitive's rules contribute zero specificity and say so in the selector, so a caller's single
+class wins outright instead of escalating toward `!important`.
+
+### Two things running it corrected
+
+**The focus ring.** The first version drew the ring around the whole label — mark plus word, the
+thing the user actually operates — which needs `outline: none` on the input to avoid two nested
+rings. `a11y.test.tsx` failed it: *"never removes an outline without drawing a replacement"*. The
+gate is right. That suppression is indistinguishable, in a diff, from the one that silently deletes
+a focus ring, and all three copies put the ring on the control anyway. Reverted to ring-on-control.
+**A gate refusing a change that is arguably an improvement is the gate working**, not an obstacle:
+the rule it enforces cannot tell good intentions from bad ones, which is the entire point of it.
+
+**Two dead rules, and a comment that justified them with a falsehood.** Both the projects filter
+and the styleguide preview got a `flex-direction: row` override "to keep the legend beside its
+stops, as it looked before the extraction". Measured in Chrome at 1280px against the stacked
+default: **pixel-identical, to one decimal, in both callers.** A `<legend>` is rendered out of a
+fieldset's flex flow whatever the container declares, and with the stops in a single child there is
+no second item for a direction to order. The pre-extraction markup laid out identically for exactly
+the same reason — so the rules were never restoring anything.
+
+Worth recording because of *how* it was found. Both rules type-check, lint clean, pass every test,
+and read as obviously correct. Nothing but measuring the rendered box could have caught them, and
+the comment attached to them was more wrong than the code — it asserted a visual consequence that
+does not exist. **A plausible explanation beside a no-op is worse than the no-op alone**, because
+the next reader inherits the false belief and preserves the rule.
+
+### Numbers
+
+**538 tests** (518 → 538, +20 on `Choice` and `ChoiceGroup` in `primitives.test.tsx`). Coverage
+**95.78%**, above the 95.53% baseline; `Choice.tsx` at 99.17%. typecheck clean, eslint 0 errors and
+the same 8 pre-existing warnings, `check-direction` clean over 21 stylesheets.
+
+Measured in a real browser against a real session — registered, confirmed through Mailpit, signed
+in — at 1280px and 375px, both scales. Every label is a **24px** target on both axes at the density
+scale and at the fixed scale, which is the floor all three copies had failed on the vertical axis
+at one time or another. The AccountMenu sheet still restacks to 44px rows with 16px marks below
+768px, confirming the `:where()` hooks carry the override. Selected renders at weight 500 against
+400, so the state is not carried by colour alone even before the native mark is counted.
+
+### What this does not close
+
+`Choice` covers checkbox and radio and `ChoiceGroup` covers a radio group. **A multi-select
+checkbox group was deliberately not built** — it is a different control (`role="group"`, no
+arrow-key roving, an array value) and no screen wants one today. When one does it gets built from
+`Choice`, not by adding a mode to `ChoiceGroup`.
+
+The other item gated on Spec 003 — the **StrictMode double-fire pattern** — is untouched and still
+open. The value card is closed by the entry below.
+
+---
+
+## The value card gets its other half, and a placeholder that cannot lie
+
+`contracts/component-states.md` contracts this pattern as two things: the table's collapse target
+below 640px, **and** the standalone unit for a single asset. Only the first was built, inside
+`Table.module.css`'s `≤639.98px` media query. `design/handoff-note.md` item 4 is blunt about what
+that is — not a deferral but *"a defect in this spec's own delivery"*, alongside the checkbox row
+above. Both of Spec 002's self-identified defects are now closed; items 2, 3, 5 and 6 in that table
+remain legitimate deferrals for Spec 003 to answer.
+
+### The design is one line of the API
+
+`ValueCard` takes **the same `Column<Row>[]` array `Table` takes**. Not the same shape — the same
+array, passed to both. Field set, order, header text, which column is monumental, which is
+technical: one object.
+
+The contract's requirement is that the card carries *"the same fields as its table row, in the
+FR-010 priority order"*. Written as a second list of fields it is a promise somebody keeps; written
+as a shared array it is a property that cannot be false. That is the same move as the checkbox
+extraction and it is the lesson this file keeps re-learning: **the fix for two things that must
+agree is one thing, not a comment.**
+
+The markup deliberately differs — `<dl>` here, re-displayed `<tr>` there. `Table`'s card must
+restate every ARIA role because `display: block` strips table semantics; none of that applies to a
+single asset, where `<dt>`/`<dd>` gives real header-to-value association instead of the
+`attr(data-header)` copy that exists for the eye only.
+
+### Running it found the styleguide lying, not the component
+
+The state matrix rendered the default card at **475px** and the loading card at **107px**. The
+obvious reading is that the loading state fails the contract's *"skeletons occupy the final
+dimensions"*.
+
+The obvious reading was wrong. Dropped into a plain 600px block container, loaded and loading both
+measure **exactly 600px**. The specimen wrapper — a flex row with `align-items: flex-start` — was
+content-sizing every card, and skeleton bars are narrower than a domain. Right for a button, wrong
+for a card, and it made the one property that section exists to let a reviewer check unreviewable.
+
+**A styleguide that misrepresents how the real screens behave is worse than no styleguide**, which
+this file already recorded once for a timestamp breaking mid-digit in a blueprint. Same failure,
+different section. The card matrix is now an equal-track grid.
+
+### The placeholder was then wrong, and the fix has a stated limit
+
+With the widths equal, the loading card was genuinely 23.7px short: a default-height bar under a
+`--size-xl` subject. Placeholder heights are now derived from the same tokens the values are set in
+— `calc(var(--size-xl) * var(--leading-tight))` for the subject — rather than pixel constants, so
+retuning the type scale moves them with it.
+
+Measured after: in a 700px container **four of five fields match to 0.0px** and the card is 3px
+short, the residual being a `StatusPill` at 22.5px against a 19.5px text line. At 358px the same
+card is 30px short because that domain wraps to two lines there and one line at 700px.
+
+That gap is not closeable and the component says so rather than leaving it to be rediscovered as a
+bug: **a placeholder can reserve a line box; it cannot reserve a line count.** `Table` has the same
+limit for the same reason. The intermediate measurement — where the fix looked like it made things
+*worse*, 23.7px → 30.6px — was the wrap, not the change, and checking at a second width is what
+distinguished them. One measurement would have reverted a correct fix.
+
+### Numbers
+
+**550 tests** (538 → 550, +12 on `ValueCard`). Coverage **95.85%**; `ValueCard.tsx` at 98.68%.
+typecheck clean, eslint 0 errors and the same 8 pre-existing warnings, `check-direction` clean over
+22 stylesheets.
+
+### What this does not close
+
+**No production screen consumes it yet.** The contract requires the pattern and the styleguide
+reviews all five of its states, but the finding-detail and target-detail screens that want a
+standalone card belong to Specs 003 and 006. This is a contracted primitive delivered ahead of its
+caller, which is the same position `Choice` was in until three screens adopted it in the same
+session — the difference is that those three already existed.
+
+One incident worth keeping: the styleguide threw `ReferenceError: ValueCard is not defined` on a
+hot update while every test and the typecheck passed. A full reload cleared it. Stale Vite HMR
+state, not a defect — but it is indistinguishable from a real import bug for the ten seconds before
+you reload, and it is worth knowing that this page's size makes it a repeat visitor.
+
+---
+
+## The StrictMode double-fire becomes a hook, and the guard is verified by breaking it
+
+The third and last item gated on Spec 003. The confirm-email race was fixed on 2026-08-06 in the
+one screen it was found on; what stayed open was the *shape*. Any effect performing a single-use or
+rotating-token mutation carries it latent, and Spec 003 adds screens, which add effects.
+
+`useOncePerKey` in `src/lib/` now owns the guarantee, and `ConfirmEmail.tsx` is its first caller —
+that screen dropped from ~45 lines of effect and three `useState`s to one hook call and a status
+mapping.
+
+### The name the open item suggested would have been the wrong one
+
+The item said *"worth a shared `useOnce` or a lint rule"*, and `useOnce` is precisely the mental
+model that produces the worse bug. The same entry says so two paragraphs earlier: a boolean "have I
+already run" guard strands the only live request on the first, unmounted run — whose cleanup has
+already set its cancelled flag — so the answer arrives, is discarded, and the page waits on a
+skeleton **forever**. That is not an intermittent wrong message; it never finishes.
+
+So the hook is keyed on the token and holds the **promise**, not a boolean, and it is named for the
+guarantee it actually makes. A note suggesting a name is not a design, and this is the second time
+in this session that acting on a carried item meant partly disagreeing with how it was written down.
+
+### What was deliberately *not* unified
+
+`api.ts` already has `refreshInFlight`, which looks like the same thing and is not. `refresh()`
+clears its in-flight promise in a `finally`, so it deduplicates *concurrent* callers and allows a
+later refresh to run again — the access token has to be renewable more than once. The hook never
+clears its entry: a consumed token must not be redeemed later at any distance.
+
+**Single-flight and once-per-key are different guarantees.** Merging them behind a mode flag would
+produce a helper that is a lie in one of its two modes, so they stay separate and the hook's header
+says why — because "these two look identical, unify them" is exactly the plausible-looking change
+someone makes next.
+
+### Verified by mutation, not by watching it go green
+
+The eight new tests were checked by replacing the keyed promise with the boolean guard. Two fail —
+`requests once across the StrictMode double mount` and `reports the result even though the first run
+was cancelled` — and both fail by **hanging on `working`** rather than by reporting a wrong value,
+which is the exact signature of the regression. A guard that cannot be shown to fail is worse than
+none, because it gets trusted; this file has recorded that twice before, for the contrast gate and
+the metrics-emission guard.
+
+Note what a call-count-only suite would have done here: the boolean guard *does* make exactly one
+request. It would have passed, and shipped a page that never finishes loading.
+
+### Verified in a browser, on a real single-use token
+
+Registered `once-per-key@example.com`, took the token from Mailpit, opened the link in the dev
+build — which runs under `<StrictMode>`, so the race is live. The screen showed **"Email confirmed.
+Your account is active."** The network panel shows **one** `POST /api/v1/auth/confirm-email → 200`,
+where the bug produced two, a 200 and a 400. The server log shows the matching single 200 and **no
+`one_time_token_rejected`**, which is the line that sat between them in the original diagnosis.
+
+### Numbers
+
+**558 tests** in 23 files (550 → 558, +8 in a new `use-once-per-key.test.tsx`). Coverage **95.85%**;
+`useOncePerKey.ts` at 97.14%. typecheck clean, eslint 0 errors and the same 8 pre-existing warnings,
+`check-direction` clean over 22 stylesheets.
+
+The screen-level test in `auth.test.tsx` stays. It is the one that caught the bug, it still passes
+unchanged through the refactor, and it proves the wiring the hook's own tests cannot see.
+
+---
+
 ## Open items
 
 Carried deliberately. One of them — the npm advisories — now holds CI red, so it blocks the
@@ -2891,15 +3120,22 @@ Phase 8 release gate rather than merely waiting in line.
 | **`password_changed_at` is written but never read** | `password_reset.py` opens by claiming it "invalidates refresh tokens by comparison". Nothing compares it — revocation is explicit, so nothing is broken. Either wire it as the belt-and-braces check the docstring describes, or delete the column and the claim. Belongs with US5's session work; **decide, don't leave a third state.** |
 | **Two stale labels** | The styleguide's `<h1>` reads "Specimen", naming the direction reversed on 2026-08-04; the Account nav lands on a page titled "Settings". Both are one-word changes and both were outside the 2026-08-06 ruling, which answered the other four decisions. **D5 in `DESIGN-REVIEW.md`** — the wording is the product owner's. |
 | **`ConfirmDelete` is a dialog primitive under another name** | The 2026-08-06 modal work put a correct focus trap, focus restore, scroll lock and Escape handler inside one component. Extract it when the second dialog arrives — **from the working one**, not by writing a second copy of the trap. |
-| **StrictMode double-fire is a latent pattern, not one bug** ⚠️ | The confirm-email race was fixed 2026-08-06; `/refresh` has the same shape (39 failures against 156 successes) because refresh tokens rotate. Any effect performing a single-use or rotating-token mutation carries it. Development-only in effect, but it is the *shape* that recurs. Worth a shared `useOnce` or a lint rule **before Spec 003 adds more effects**. |
+| **No lint rule points new effects at `useOncePerKey`** | The hook exists and `ConfirmEmail` uses it, so the shape is no longer unowned — but nothing *stops* the next single-use mutation being written as a raw effect. A rule would have to recognise "this effect performs a single-use mutation", which is not statically decidable; the realistic substitute is review. Downgraded from the ⚠️ it carried, not closed. |
 | **No test asks whether a route is reachable** | `/settings/sessions` had no link from anywhere and rendered perfectly when visited directly, so every test passed. Fixed 2026-08-06 by adding the link and asserting it. The general gap stands: route coverage proves a page renders, not that a user can get to it. |
 | **`auth.py` module docstring still carries the disproved pre-auth claim** | Lines 10–14 say the unscoped registration and reset paths are safe because "RLS still matches nothing, so these paths address rows by primary key only". That is bug #1's exact reasoning and it is wrong for writes — `WITH CHECK` refused the insert. The artifact reconciliation on 2026-07-30 fixed this claim in `data-model.md`, `plan.md` and `research.md` and missed this copy. Comment-only fix. |
 | **`Retry-After ≈ 900` in T064/T143 task text** | The implementation asserts `880–900`; the task text still says "≈". |
 | **T016 describes grants that migration 0001 cannot make** | The role is created in `0001`, granted in `0003`, and given row visibility in `0004`. Cosmetic, but it is a task marked complete against a description its migration never satisfied. |
-| **No checkbox / radio primitive, against a contract that requires one** ⚠️ | `contracts/component-states.md` gives the pattern a full required-state row and nothing was built. Radios are hand-rolled in `InstrumentPanel.tsx`, `Projects.tsx` and `Styleguide.tsx` — three implementations of one pattern, inside the spec whose purpose is preventing exactly that. Found by the T046 scenario 12 walkthrough, not by any phase gate. **Build it before Spec 003 makes it four.** |
-| **The value card is half-built against its own contract** ⚠️ | Contracted as the table's collapse target *and* "the standalone unit for a single asset". Only the collapse target exists, inside a `≤639.98px` media query. A finding-detail screen wants the half that was never built. Same provenance as the row above. |
+| **CI has not run green since 2026-08-04** ⛔ | The 2026-08-06 push failed with *"The job was not acquired by Runner of type hosted even after multiple attempts"* on **all three** jobs. That is runner capacity, not code — no step executed, so the run proves nothing either way. Every figure since 2026-08-04 is therefore local and unwitnessed, which this file's own status table warns about. **Needs `gh run rerun 31127067467` before any of it is believed.** |
+| **`ValueCard` has no production caller** | Built 2026-08-06 to close the contract's standalone half; reviewed on `/_styleguide` across all five states. The screens that want it — target detail, finding detail — are Specs 003 and 006. A primitive ahead of its caller is not drift, but it is unexercised by any real data path until one arrives. |
 | **MFA has no owning specification** | FR-035 keeps the door open and `auth_factors` ships, but the work is unscheduled across all twelve phases. Schedule before real customer data. |
 | **Quickstart Scenarios 3 and 4 not yet run by hand** — *Spec 001's* | US2 passes 399 automated tests; the manual walkthrough is a Phase 8 gate (T138). Qualified 2026-08-04 because Spec 002's quickstart now also has a scenario 3 and 4 — appearance and density — left to its own T049. Two different pairs, same numbers. |
+
+**Closed 2026-08-06 by building it**: *no checkbox / radio primitive, against a contract that
+requires one*. `Choice` and `ChoiceGroup` exist, the three hand-rolled copies are gone, and the
+target-size fix that had been applied twice and missed once is now in one place. Carried since the
+T046 walkthrough with the note "build it before Spec 003 makes it four"; closed with Spec 003 not
+yet started, which is the only time that note could still be acted on cheaply. See the entry above
+for the two defects measuring it corrected.
 
 **Closed 2026-08-06 by the product owner's rulings**: *SC-001, the five-user review* — carried
 across many entries as the one criterion that could not be self-certified, and the last thing Spec

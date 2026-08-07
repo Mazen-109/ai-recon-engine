@@ -41,6 +41,8 @@ import type { CSSProperties, JSX, ReactNode } from 'react';
 
 import { AccountMenu } from '../../components/AccountMenu';
 import { Button } from '../../components/Button';
+import { Choice, ChoiceGroup } from '../../components/Choice';
+import type { ChoiceOption } from '../../components/Choice';
 import { FirstRunEmptyState, UnavailableCapability } from '../../components/EmptyState';
 import { Field } from '../../components/Field';
 import { Filter } from '../../components/Filter';
@@ -52,6 +54,7 @@ import type { StatusTone } from '../../components/StatusPill';
 import { Table } from '../../components/Table';
 import type { Column } from '../../components/Table';
 import { TabPanel, Tabs } from '../../components/Tabs';
+import { ValueCard } from '../../components/ValueCard';
 import { Wordmark } from '../../components/Wordmark';
 import { cx } from '../../lib/ui';
 import styles from './Styleguide.module.css';
@@ -361,16 +364,36 @@ interface SpecimenRow {
   next: string;
 }
 
+/* Named separately, and then used as the collection's first row.
+ *
+ * The value-card specimens want *one* asset, and `SPECIMEN_ROWS[0]` is `SpecimenRow |
+ * undefined` under `noUncheckedIndexedAccess` — which the lint config forbids resolving with
+ * `!`. Writing a second literal for the card would give the two sections different data and
+ * quietly undermine the point that section is making. */
+const SPECIMEN_ROW: SpecimenRow = {
+  id: 'r1',
+  source: 'Manual entry',
+  target: 'app.staging.internal.example.com',
+  tone: 'verified',
+  status: 'Ownership proven',
+  when: '2026-08-01 09:14',
+  next: 'Ready to scope',
+};
+
+/* The long-FQDN row, for the card specimen that has to show a value wrapping on the
+ * character rather than hiding its middle. */
+const SPECIMEN_ROW_LONG: SpecimenRow = {
+  id: 'r4',
+  source: 'Imported list',
+  target: `verylongsubdomain.${'a'.repeat(63)}.${'b'.repeat(63)}.example.com`,
+  tone: 'danger',
+  status: 'Attestation expired',
+  when: '2026-07-28 16:20',
+  next: 'Re-attest authorization',
+};
+
 const SPECIMEN_ROWS: SpecimenRow[] = [
-  {
-    id: 'r1',
-    source: 'Manual entry',
-    target: 'app.staging.internal.example.com',
-    tone: 'verified',
-    status: 'Ownership proven',
-    when: '2026-08-01 09:14',
-    next: 'Ready to scope',
-  },
+  SPECIMEN_ROW,
   {
     id: 'r2',
     source: 'Manual entry',
@@ -389,15 +412,7 @@ const SPECIMEN_ROWS: SpecimenRow[] = [
     when: '2026-08-03 07:02',
     next: 'Narrow the range',
   },
-  {
-    id: 'r4',
-    source: 'Imported list',
-    target: `verylongsubdomain.${'a'.repeat(63)}.${'b'.repeat(63)}.example.com`,
-    tone: 'danger',
-    status: 'Attestation expired',
-    when: '2026-07-28 16:20',
-    next: 'Re-attest authorization',
-  },
+  SPECIMEN_ROW_LONG,
   {
     id: 'r5',
     source: 'Manual entry',
@@ -671,6 +686,33 @@ function Slots({ items }: { items: { name: string; fills: string }[] }): JSX.Ele
 type Appearance = 'system' | 'light' | 'dark';
 type Density = 'comfortable' | 'compact';
 
+/* Lowercase, matching what this preview has always shown. These label the *preview*, not the
+ * user's stored preference — `InstrumentPanel` is the shipped control and titles its own. */
+const PREVIEW_APPEARANCES: ChoiceOption<Appearance>[] = [
+  { value: 'system', label: 'system' },
+  { value: 'light', label: 'light' },
+  { value: 'dark', label: 'dark' },
+];
+
+const PREVIEW_DENSITIES: ChoiceOption<Density>[] = [
+  { value: 'comfortable', label: 'comfortable' },
+  { value: 'compact', label: 'compact' },
+];
+
+/* Spec 003's vocabulary, drawn here before that screen exists — the same reason the
+ * blueprints below are assembled from real primitives rather than from shapes. */
+const CHOICE_GROUP_OPTIONS: ChoiceOption<string>[] = [
+  { value: 'domain', label: 'Domain' },
+  { value: 'address', label: 'IP address' },
+  { value: 'range', label: 'CIDR range', disabled: true },
+];
+
+/* The specimens above are pinned states, not a working control: a change handler that did
+ * anything would make the matrix drift as it is reviewed. */
+function noop(): void {
+  /* intentionally empty */
+}
+
 export function Styleguide(): JSX.Element {
   const [appearance, setAppearance] = useState<Appearance>('dark');
   const [density, setDensity] = useState<Density>('comfortable');
@@ -736,37 +778,25 @@ export function Styleguide(): JSX.Element {
       {/* ---------------------------------------------------------------- */}
 
       <div className={styles.instruments}>
-        <fieldset className={styles.fieldset}>
-          <legend className={styles.legend}>Appearance</legend>
-          {(['system', 'light', 'dark'] as const).map((option) => (
-            <label className={styles.choice} key={option}>
-              <input
-                type="radio"
-                name="styleguide-appearance"
-                value={option}
-                checked={appearance === option}
-                onChange={() => { setAppearance(option); }}
-              />
-              {option}
-            </label>
-          ))}
-        </fieldset>
+        <ChoiceGroup
+          id="styleguide-appearance"
+          legend="Appearance"
+          name="styleguide-appearance"
+          className={styles.fieldset}
+          options={PREVIEW_APPEARANCES}
+          value={appearance}
+          onChange={setAppearance}
+        />
 
-        <fieldset className={styles.fieldset}>
-          <legend className={styles.legend}>Density</legend>
-          {(['comfortable', 'compact'] as const).map((option) => (
-            <label className={styles.choice} key={option}>
-              <input
-                type="radio"
-                name="styleguide-density"
-                value={option}
-                checked={density === option}
-                onChange={() => { setDensity(option); }}
-              />
-              {option}
-            </label>
-          ))}
-        </fieldset>
+        <ChoiceGroup
+          id="styleguide-density"
+          legend="Density"
+          name="styleguide-density"
+          className={styles.fieldset}
+          options={PREVIEW_DENSITIES}
+          value={density}
+          onChange={setDensity}
+        />
 
         <p className={styles.note}>
           The four combinations are reviewed by switching, not side by side — the token layer is
@@ -1016,6 +1046,95 @@ export function Styleguide(): JSX.Element {
       {/* ---------------------------------------------------------------- */}
 
       <Section
+        id="choice"
+        title="Checkbox / radio"
+        lede="The contract gave this pattern a full required-state row and, until now, nothing was
+        built — three screens hand-rolled it instead. Selected is carried by the native control's
+        own mark, which survives greyscale and a screenshot; the colour beside it is
+        reinforcement."
+      >
+        <div className={styles.matrix}>
+          <Specimen state="default">
+            <Choice id="sg-choice-default" type="checkbox" label="Include subdomains" />
+          </Specimen>
+          <Specimen state="hover">
+            <Choice
+              id="sg-choice-hover"
+              type="checkbox"
+              label="Include subdomains"
+              demoState="hover"
+            />
+          </Specimen>
+          <Specimen state="focus-visible">
+            <Choice
+              id="sg-choice-focus"
+              type="checkbox"
+              label="Include subdomains"
+              demoState="focus"
+            />
+          </Specimen>
+          <Specimen state="selected">
+            <Choice
+              id="sg-choice-selected"
+              type="checkbox"
+              label="Include subdomains"
+              defaultChecked
+            />
+          </Specimen>
+          <Specimen state="disabled">
+            <Choice
+              id="sg-choice-disabled"
+              type="checkbox"
+              label="Include subdomains"
+              disabled
+            />
+          </Specimen>
+          <Specimen state="error">
+            <Choice
+              id="sg-choice-error"
+              type="checkbox"
+              label="I am authorized to scan this target"
+              error="Confirm authorization before adding a target."
+            />
+          </Specimen>
+          <Specimen state="group">
+            <ChoiceGroup
+              id="sg-choice-group"
+              legend="Record type"
+              name="sg-choice-group"
+              options={CHOICE_GROUP_OPTIONS}
+              value="domain"
+              onChange={noop}
+            />
+          </Specimen>
+          <Specimen state="group, invalid">
+            <ChoiceGroup
+              id="sg-choice-group-error"
+              legend="Record type"
+              name="sg-choice-group-error"
+              options={CHOICE_GROUP_OPTIONS}
+              value={null}
+              onChange={noop}
+              error="Choose a record type."
+            />
+          </Specimen>
+          <Specimen state="group, fixed scale">
+            <ChoiceGroup
+              id="sg-choice-group-fixed"
+              legend="Record type"
+              name="sg-choice-group-fixed"
+              scale="fixed"
+              options={CHOICE_GROUP_OPTIONS}
+              value="domain"
+              onChange={noop}
+            />
+          </Specimen>
+        </div>
+      </Section>
+
+      {/* ---------------------------------------------------------------- */}
+
+      <Section
         id="status"
         title="Status"
         lede="Glyph and text label, always. Colour is reinforcement — every pill below is readable
@@ -1185,6 +1304,76 @@ export function Styleguide(): JSX.Element {
           rows={[]}
           rowKey={(row) => row.id}
           loading
+        />
+      </Section>
+
+      {/* ---------------------------------------------------------------- */}
+
+      <Section
+        id="value-card"
+        title="Value card — the standalone half"
+        lede="The contract calls this both the table's collapse target and the standalone unit for
+        a single asset. Only the collapse target existed; this is the other half. Every card below
+        is rendered from SPECIMEN_COLUMNS — the same array the table above takes — so the field set
+        and the FR-010 order cannot drift between the two presentations."
+      >
+        <div className={styles.cardMatrix}>
+          <Specimen state="default">
+            <ValueCard id="sg-card-default" columns={SPECIMEN_COLUMNS} row={SPECIMEN_ROW} />
+          </Specimen>
+          <Specimen state="hover">
+            <ValueCard
+              id="sg-card-hover"
+              columns={SPECIMEN_COLUMNS}
+              row={SPECIMEN_ROW}
+              demoState="hover"
+            />
+          </Specimen>
+          <Specimen state="focus-visible">
+            <ValueCard
+              id="sg-card-focus"
+              columns={SPECIMEN_COLUMNS}
+              row={SPECIMEN_ROW}
+              demoState="focus"
+            />
+          </Specimen>
+          <Specimen state="selected">
+            <ValueCard
+              id="sg-card-selected"
+              columns={SPECIMEN_COLUMNS}
+              row={SPECIMEN_ROW}
+              selected
+            />
+          </Specimen>
+          <Specimen state="loading">
+            <ValueCard
+              id="sg-card-loading"
+              columns={SPECIMEN_COLUMNS}
+              row={SPECIMEN_ROW}
+              loading
+            />
+          </Specimen>
+          <Specimen state="action in flight">
+            <ValueCard id="sg-card-busy" columns={SPECIMEN_COLUMNS} row={SPECIMEN_ROW} busy />
+          </Specimen>
+        </div>
+
+        <p className={styles.note}>
+          A 253-character FQDN. The subject wraps on the character and hides nothing — never a
+          middle ellipsis, because a domain missing its middle is a different domain:
+        </p>
+        <ValueCard id="sg-card-long" columns={SPECIMEN_COLUMNS} row={SPECIMEN_ROW_LONG} />
+
+        <p className={styles.note}>
+          Activatable — the whole card is the target, on Enter and Space as well as a click, matching
+          the table row it collapses from:
+        </p>
+        <ValueCard
+          id="sg-card-activatable"
+          columns={SPECIMEN_COLUMNS}
+          row={SPECIMEN_ROW}
+          selected={selectedRow === 'card'}
+          onActivate={() => { setSelectedRow(selectedRow === 'card' ? 'r1' : 'card'); }}
         />
       </Section>
 

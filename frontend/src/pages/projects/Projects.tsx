@@ -37,6 +37,8 @@ import { useCallback, useEffect, useState } from 'react';
 import type { FormEvent, JSX } from 'react';
 
 import { Button } from '../../components/Button';
+import { ChoiceGroup } from '../../components/Choice';
+import type { ChoiceOption } from '../../components/Choice';
 import { ConfirmDelete } from '../../components/ConfirmDelete';
 import { Field } from '../../components/Field';
 import { Notice } from '../../components/Notice';
@@ -55,6 +57,19 @@ import {
   updateProject,
 } from '../../services/projects';
 import type { Project, ProjectStatusFilter } from '../../services/projects';
+
+/**
+ * Lowercase on purpose. These are lifecycle values, and `workspace.module.css` capitalizes
+ * them for display — which keeps the accessible name lowercase, so
+ * `getByRole('radio', { name: 'archived' })` in `projects.test.tsx` keeps matching. Writing
+ * "Archived" here would have looked identical on screen and broken the assertion that exists
+ * to catch this control being replaced with something that is not a radio.
+ */
+const STATUS_FILTERS: ChoiceOption<ProjectStatusFilter>[] = [
+  { value: 'active', label: 'active' },
+  { value: 'archived', label: 'archived' },
+  { value: 'all', label: 'all' },
+];
 
 export function ProjectsPage(): JSX.Element {
   const [projects, setProjects] = useState<Project[]>([]);
@@ -305,21 +320,15 @@ export function ProjectsPage(): JSX.Element {
             Your projects
           </h2>
 
-          <fieldset className={styles.filter}>
-            <legend className={styles.filterLegend}>Show</legend>
-            {(['active', 'archived', 'all'] as const).map((value) => (
-              <label key={value} className={styles.filterOption}>
-                <input
-                  type="radio"
-                  name="status"
-                  value={value}
-                  checked={filter === value}
-                  onChange={() => { setFilter(value); }}
-                />
-                {value}
-              </label>
-            ))}
-          </fieldset>
+          <ChoiceGroup
+            id="project-filter"
+            legend="Show"
+            name="status"
+            className={styles.filter}
+            options={STATUS_FILTERS}
+            value={filter}
+            onChange={setFilter}
+          />
         </div>
 
         {error !== null && (

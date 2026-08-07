@@ -17,7 +17,7 @@
  * every string on this screen is deliberately vague about *why* a link failed.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import type { JSX } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 
@@ -27,6 +27,7 @@ import { Button } from '../../components/Button';
 import { Field } from '../../components/Field';
 import { Notice } from '../../components/Notice';
 import { Skeleton } from '../../components/Skeleton';
+import { useOncePerKey } from '../../lib/useOncePerKey';
 import { confirmEmail, describeProblem, resendConfirmation } from '../../services/auth';
 
 type Status = 'working' | 'confirmed' | 'failed' | 'missing';
@@ -35,55 +36,31 @@ export function ConfirmEmailPage(): JSX.Element {
   const [params] = useSearchParams();
   const token = params.get('token');
 
-  const [status, setStatus] = useState<Status>(token ? 'working' : 'missing');
-  const [error, setError] = useState<string | null>(null);
   const [email, setEmail] = useState('');
   const [resent, setResent] = useState(false);
 
-  /* The token this redeems is single-use, so this effect must fire *once per token* — not
-   * once per mount. The `cancelled` flag below guards the state update; it cannot guard the
-   * request, which has already left.
+  /* The token this redeems is single-use, so the request must be made *once per token* — not
+   * once per mount. `useOncePerKey` owns that guarantee and its header records the bug it was
+   * extracted from: StrictMode's double-mount racing two redemptions, which showed "That link
+   * did not work" on an account it had just confirmed.
    *
-   * Under StrictMode React deliberately mounts, unmounts and remounts in development, so
-   * two redemptions raced for the same token. The server answered one 200 and one 400, and
-   * the screen showed whichever landed last: a valid, first-use link displayed "That link
-   * did not work" about half the time, on an account it had just successfully confirmed.
-   * Reproduced in the browser against a fresh token, then verified in the database — the
-   * user was confirmed while being told to request a new link.
-   *
-   * What this must *not* become is a plain "have I run before" guard. Skipping the second
-   * run outright leaves the only live request owned by the first, whose cleanup already set
-   * `cancelled` — so the answer arrives and is discarded, and the page waits on a skeleton
-   * forever. The suite catches exactly that.
-   *
-   * So the ref holds the in-flight promise rather than a boolean: the request is created
-   * once per token, and every mount attaches its own handlers to it. One redemption, and
-   * whichever mount is alive when it settles is the one that renders the result. */
-  const pending = useRef<{ token: string; result: Promise<unknown> } | null>(null);
+   * Two footguns moved into the hook with it. The request cannot be guarded by the effect's
+   * cleanup flag, because by then it has already left; and the guard must not become a plain
+   * "have I run before" boolean, which strands the only live request on the unmounted first
+   * run and leaves this page on its skeleton forever. Both are asserted in
+   * `tests/use-once-per-key.test.tsx` now rather than only through this screen. */
+  const confirmation = useOncePerKey(token, confirmEmail);
 
-  useEffect(() => {
-    if (!token) return;
-    let cancelled = false;
+  const status: Status =
+    token === null
+      ? 'missing'
+      : confirmation.status === 'done'
+        ? 'confirmed'
+        : confirmation.status === 'failed'
+          ? 'failed'
+          : 'working';
 
-    if (pending.current?.token !== token) {
-      pending.current = { token, result: confirmEmail(token) };
-    }
-
-    pending.current.result
-      .then(() => {
-        if (!cancelled) setStatus('confirmed');
-      })
-      .catch((err: unknown) => {
-        if (!cancelled) {
-          setError(describeProblem(err));
-          setStatus('failed');
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [token]);
+  const error = confirmation.status === 'failed' ? describeProblem(confirmation.error) : null;
 
   if (status === 'working') {
     return (

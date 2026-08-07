@@ -68,29 +68,20 @@
   background-color: var(--surface-raised);
 }
 
+/* A `ChoiceGroup` with its border put back — the bordered-box preview this page has always
+ * drawn. Everything about the control itself now comes from `Choice.module.css`; what is
+ * left here is the box around it, which is why the reset there is written through `:where()`.
+ *
+ * No flex overrides: they were written and then measured, and changed nothing to the pixel.
+ * See the note on `.filter` in `pages/workspace.module.css` for why a fieldset's legend
+ * ignores its container's flex direction. */
 .fieldset {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
   padding: var(--space-2) var(--space-3);
   border: var(--rule-hairline) solid var(--border-subtle);
 }
 
-.legend {
+.fieldset legend {
   padding-inline: var(--space-2);
-  color: var(--text-secondary);
-  font-size: var(--density-label-size);
-  font-weight: var(--weight-label);
-  letter-spacing: var(--tracking-label);
-  text-transform: uppercase;
-}
-
-.choice {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-size: var(--size-sm);
-  cursor: pointer;
 }
 
 /* ------------------------------------------------------------------
@@ -130,6 +121,35 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-4);
+}
+
+/* ------------------------------------------------------------------
+ * The value-card matrix — one width for every state.
+ *
+ * `.matrix` is a wrapping flex row and `.specimenBody` is a flex container with
+ * `align-items: flex-start`, so every specimen is sized by its content. That is right for a
+ * button or a pill and wrong for a card, whose whole loading contract is *"skeletons occupy
+ * the final dimensions"*. Measured on this page before the fix: the default card rendered at
+ * 475px and the loading card at **107px**, because skeleton bars are narrower than a domain.
+ *
+ * A reviewer comparing those two boxes cannot tell whether the loading state reserves the
+ * layout — the one thing this section exists to let them check. The component is not at
+ * fault: dropped into a plain 600px block container, loaded and loading both measure exactly
+ * 600px. It was the specimen wrapper lying about how a real screen behaves, which is the
+ * failure the `.timestamp` note in `Styleguide.tsx` records for a different section.
+ *
+ * Equal grid tracks, and the body reverts to block so the card fills the one it is given.
+ * ------------------------------------------------------------------ */
+
+.cardMatrix {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.cardMatrix .specimenBody {
+  display: block;
 }
 
 .stack {

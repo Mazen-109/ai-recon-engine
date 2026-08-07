@@ -1,10 +1,17 @@
 /**
  * T039 — the instrument panel.
  *
- * Two axes, in the same vocabulary as the collection filter on the projects screen:
- * tracked-uppercase legend, native radio, plain label. They are the same control doing the
- * same job, and drawing them differently because one is chrome and one is content is how a
- * design system starts having two of everything.
+ * ## What is no longer here
+ *
+ * The legend, the stops row, the stop, its input and its focus ring have moved to
+ * `Choice.module.css`. This file used to carry the second of three copies of that control,
+ * and its own header argued the axes should look identical to the projects filter *"because
+ * they are the same control doing the same job"* — an argument that was right and that a
+ * shared stylesheet keeps without anyone having to remember it. The 24px-target correction
+ * below is the proof: it was made twice, in two files, and missed the third.
+ *
+ * What stays is what belongs to this panel rather than to the pattern — how the two axes sit
+ * relative to each other, the resolved-appearance caption, and the sheet presentation.
  *
  * ## It stacks, because it no longer competes for a row
  *
@@ -16,24 +23,14 @@
  * depending on the density in force — the control rearranging itself as you operate it,
  * which is the one thing the note below forbids.
  *
- * ## The radios stay radios
- *
- * No hidden input drawn over with a styled `<span>`, which is the usual way this control is
- * made to look bespoke. That technique loses the arrow-key group behaviour, the focus ring,
- * and the state assistive technology reads — all of which arrive free here and none of
- * which this panel is important enough to spend.
- *
- * `accent-color` is the one hook the platform gives for tinting a native control, and it is
- * enough: the stop the user chose carries the product accent, and the label beside it says
- * the same thing in words.
- *
  * ## It does not ride the density axis
  *
  * Every other control in this system sizes itself from `--density-*`. This one deliberately
  * does not: it is the control that *changes* those properties, and a panel that resized
  * itself the instant it was operated would move the stop out from under the pointer that
- * just clicked it — and, on the keyboard, shift the thing holding focus. Fixed micro-scale
- * instead, so the axis stays still while the workspace behind it recomposes.
+ * just clicked it — and, on the keyboard, shift the thing holding focus. That refusal is now
+ * `scale="fixed"` on the two `ChoiceGroup`s, which is where the rest of the system can find
+ * it.
  */
 
 .panel {
@@ -44,79 +41,13 @@
   min-width: 0;
 }
 
+/* Holds the appearance group together with its resolved-appearance caption. The density axis
+ * has no caption and needs no wrapper. */
 .axis {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
-
-  margin: 0;
-  padding: 0;
-  border: 0;
   min-width: 0;
-}
-
-.legend {
-  padding: 0;
-
-  color: var(--text-muted);
-  /* Fixed rather than `--density-label-size`: see the header note. 10px is the micro
-   * register, and it is held to the 4.5:1 body floor in `contrast.test.ts` because of it. */
-  font-size: 0.625rem;
-  font-weight: var(--weight-label);
-  letter-spacing: var(--tracking-label);
-  line-height: var(--leading-tight);
-  text-transform: uppercase;
-}
-
-.stops {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-4);
-  margin-block-start: var(--space-1);
-}
-
-.stop {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-
-  /* WCAG 2.2 SC 2.5.8 (AA) asks for a 24x24 CSS px target. The label already extended the
-   * hit area across the word horizontally — 41-84px — but its *height* was the 13px line
-   * box, so every stop failed on one axis. Measured in the browser at both densities
-   * before and after. Fixed rather than `--density-*` for the reason in the header: this
-   * is the control that changes density, so it must not resize as it is operated. */
-  min-block-size: 1.5rem;
-
-  color: var(--text-secondary);
-  font-size: var(--size-xs);
-  line-height: var(--leading-tight);
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.stop:hover {
-  color: var(--text-primary);
-}
-
-.stop input {
-  /* Smaller than the browser default, which is sized for a form field rather than for a
-   * masthead instrument. Still a 12px target inside a label that extends the hit area
-   * across the whole word. */
-  inline-size: 0.75rem;
-  block-size: 0.75rem;
-  margin: 0;
-
-  accent-color: var(--action-primary);
-  cursor: pointer;
-}
-
-/* Declared here rather than inherited: `contracts/component-states.md` requires every
- * focusable pattern to own its ring, so a change to this control is made by someone
- * looking at the rule that has to stay 3:1 against the surface behind it. */
-.stop input:focus-visible {
-  outline: var(--rule-medium) solid var(--border-focus);
-  outline-offset: 2px;
 }
 
 .caption {
@@ -139,23 +70,29 @@
  *
  * This is a *target* change, not a density one. The panel still refuses to ride the density
  * axis for the reason in the header — it is the control that changes density — and these
- * values are as fixed as the ones above them.
+ * values are as fixed as the ones the primitive sets.
+ *
+ * It lives here rather than in `Choice.module.css` because 768px is **AccountMenu's**
+ * breakpoint, new in this codebase and belonging to that disclosure; everything else in the
+ * system collapses at 640px. A general pattern must not inherit one surround's breakpoint.
+ * The selectors below are the hooks `Choice.module.css` publishes for exactly this, and they
+ * win on specificity because every scale variant there is written through `:where()`.
  * ------------------------------------------------------------------ */
 
 @media (max-width: 767.98px) {
-  .stops {
+  .panel [data-choice-stops] {
     flex-direction: column;
     align-items: stretch;
     gap: 0;
   }
 
-  .stop {
+  .panel [data-choice-stops] label {
     gap: var(--space-3);
     min-block-size: 2.75rem;
     font-size: var(--size-sm);
   }
 
-  .stop input {
+  .panel [data-choice-stops] input {
     inline-size: 1rem;
     block-size: 1rem;
   }

@@ -9,7 +9,7 @@
  * about where focus lands when it closes — new behaviour nothing scheduled, in service of
  * hiding two controls that are the direction's own motif." That argument was answered rather
  * than overruled — the disclosure exists, it pays all four costs, and `AccountMenu`'s header
- * records what it bought. Nothing in *this* file changed for the move: it is the same
+ * records what it bought. Nothing in this file changed for the move: it was the same
  * fieldsets, the same radios, and the same guarantee about focus.
  *
  * ## Both axes are radio groups, and neither is a drag target
@@ -24,6 +24,12 @@
  * without a `aria-valuetext` that restates what two radio labels say for free. The rule
  * the task actually binds is **never an unlabelled drag target**, and this clears it by not
  * being a drag target at all.
+ *
+ * That fieldset is now `ChoiceGroup` rather than markup written here. This file held the
+ * second of three hand-rolled copies of it, and its own stylesheet argued the axes should
+ * look identical to the projects filter *"because they are the same control doing the same
+ * job"* — which is the argument for the component, made here before the component existed.
+ * `scale="fixed"` carries the one thing that is genuinely this panel's: see below.
  *
  * ## Changing either must not move focus
  *
@@ -55,6 +61,8 @@
 import { useEffect, useState } from 'react';
 import type { JSX } from 'react';
 
+import { ChoiceGroup } from './Choice';
+import type { ChoiceOption } from './Choice';
 import styles from './InstrumentPanel.module.css';
 import {
   APPEARANCES,
@@ -78,6 +86,19 @@ const DENSITY_LABEL: Record<Density, string> = {
   comfortable: 'Comfortable',
   compact: 'Compact',
 };
+
+// Derived from the service's own tuples rather than written out again, so a fourth
+// appearance added there appears here without an edit — and cannot be added there and
+// silently missed here.
+const APPEARANCE_OPTIONS: ChoiceOption<Appearance>[] = APPEARANCES.map((value) => ({
+  value,
+  label: APPEARANCE_LABEL[value],
+}));
+
+const DENSITY_OPTIONS: ChoiceOption<Density>[] = DENSITIES.map((value) => ({
+  value,
+  label: DENSITY_LABEL[value],
+}));
 
 export function InstrumentPanel(): JSX.Element {
   // Seeded from storage rather than from a default, so the control agrees with what the
@@ -108,51 +129,40 @@ export function InstrumentPanel(): JSX.Element {
 
   return (
     <div className={styles.panel}>
-      <fieldset className={styles.axis}>
-        <legend className={styles.legend}>Appearance</legend>
-
-        <div className={styles.stops}>
-          {APPEARANCES.map((value) => (
-            <label key={value} className={styles.stop}>
-              <input
-                type="radio"
-                name="appearance"
-                value={value}
-                checked={appearance === value}
-                onChange={() => { chooseAppearance(value); }}
-              />
-              {APPEARANCE_LABEL[value]}
-            </label>
-          ))}
-        </div>
+      <div className={styles.axis}>
+        <ChoiceGroup
+          id="instrument-appearance"
+          legend="Appearance"
+          name="appearance"
+          scale="fixed"
+          options={APPEARANCE_OPTIONS}
+          value={appearance}
+          onChange={chooseAppearance}
+        />
 
         {/* Polite, and only present in system mode: a caption that appeared and disappeared
-            under an explicit choice would announce a change the user did not make. */}
+            under an explicit choice would announce a change the user did not make.
+
+            Outside the group rather than as its `hint`, because it is a live reading of what
+            the OS currently says and not guidance about the control. A hint is wired into
+            `aria-describedby` and would be read as part of the group's description on every
+            entry; this belongs to the "System" stop and announces only when it changes. */}
         {appearance === 'system' ? (
           <p className={styles.caption} aria-live="polite">
             Following your device: {resolved}.
           </p>
         ) : null}
-      </fieldset>
+      </div>
 
-      <fieldset className={styles.axis}>
-        <legend className={styles.legend}>Density</legend>
-
-        <div className={styles.stops}>
-          {DENSITIES.map((value) => (
-            <label key={value} className={styles.stop}>
-              <input
-                type="radio"
-                name="density"
-                value={value}
-                checked={density === value}
-                onChange={() => { chooseDensity(value); }}
-              />
-              {DENSITY_LABEL[value]}
-            </label>
-          ))}
-        </div>
-      </fieldset>
+      <ChoiceGroup
+        id="instrument-density"
+        legend="Density"
+        name="density"
+        scale="fixed"
+        options={DENSITY_OPTIONS}
+        value={density}
+        onChange={chooseDensity}
+      />
     </div>
   );
 }

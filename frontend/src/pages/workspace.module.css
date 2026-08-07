@@ -259,59 +259,29 @@
  * Mutually exclusive views of one collection, so it is a real `<fieldset>` of radios rather
  * than `Filter`'s `aria-pressed` toggles — those are for independent facets, and a user may
  * show active *or* archived *or* all, never two at once.
+ *
+ * The control itself is now `ChoiceGroup`. What is left here is the two things that belong
+ * to this panel head rather than to the pattern: the legend sits *beside* its stops on one
+ * line, and the three lifecycle values are capitalized for display.
+ *
+ * The 24px-target correction that used to live here is in `Choice.module.css`. The comment
+ * carrying it said "same correction as `.stop` in InstrumentPanel.module.css — these are the
+ * same control doing the same job", which was true, and is the reason there is one of them
+ * now instead of a note asking two files to stay in step.
  * ------------------------------------------------------------------ */
 
-.filter {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--density-gap);
-
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-.filterLegend {
-  padding: 0;
-
-  color: var(--text-secondary);
-  font-size: var(--density-label-size);
-  font-weight: var(--weight-label);
-  letter-spacing: var(--tracking-label);
-  text-transform: uppercase;
-}
-
-/* The control stays a visible radio: this is a form control doing a form control's job, and
- * hiding the input to draw a segmented button in its place is how the keyboard behaviour
- * the platform gives for free gets lost. */
-.filterOption {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-
-  /* WCAG 2.2 SC 2.5.8 (AA): 24x24 CSS px. The label carried the hit area across the word
-   * horizontally but was only 16px tall, so all three stops failed on the vertical axis.
-   * Same correction as `.stop` in InstrumentPanel.module.css — these are the same control
-   * doing the same job, and the header there explains why they stay visually identical. */
-  min-block-size: 1.5rem;
-
-  color: var(--text-primary);
-  font-size: var(--size-sm);
-  line-height: var(--leading-tight);
-  /* The three values are lifecycle words, not prose. */
+/* The three values are lifecycle words, not prose. Capitalizing in CSS rather than in the
+ * option labels keeps the accessible name lowercase, which is what `projects.test.tsx`
+ * queries — see the note on `STATUS_FILTERS` in `Projects.tsx`.
+ *
+ * This rule is the whole of what the filter still overrides. A `flex-direction: row` was
+ * written here first, to keep the legend beside its stops as it looked before the
+ * extraction — and measured in Chrome at 1280px it changed nothing, to the pixel. A
+ * `<legend>` is rendered out of the fieldset's flex flow whatever the container says, and
+ * with the stops in one child there is no second item for a direction to order. The
+ * pre-extraction markup laid out identically for the same reason. */
+.filter label {
   text-transform: capitalize;
-  cursor: pointer;
-}
-
-.filterOption input {
-  accent-color: var(--action-primary);
-  cursor: pointer;
-}
-
-.filterOption input:focus-visible {
-  outline: var(--rule-medium) solid var(--border-focus);
-  outline-offset: 2px;
 }
 
 /* ------------------------------------------------------------------
