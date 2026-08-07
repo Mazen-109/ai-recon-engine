@@ -9,7 +9,7 @@ records *what happened and what we learned* — especially decisions that were r
 assumptions that turned out wrong, and bugs that only surfaced under real infrastructure.
 Those are the things a task list cannot carry and the next person most needs.
 
-**Last updated**: 2026-08-07 · **Spec**: 002 UI Design Foundation — **closed at 52 / 52**, all five open design decisions ruled and SC-001 carried out by the product owner. Post-close work since: the masthead's settings moved behind an `AccountMenu` disclosure, and **all three items gated on Spec 003 are done** — the checkbox/radio primitive (retiring three hand-rolled copies), the value card's standalone half, and the StrictMode double-fire extracted to `useOncePerKey`. The first two were the defects Spec 002 identified in its own delivery. A review of that work then found two defects in it and one hole in the gates; all three are closed, and the review's own severity call was wrong in a way worth reading. See the last five timeline entries.
+**Last updated**: 2026-08-07 · **Spec**: 003 Target Management — **specification written and its three open questions ruled**, on branch `003-target-management`. It carries Principle II, the constitution's non-negotiable authorized-use rule, and separates the authorization *attestation* (a claim, gates creation) from ownership *verification* (a proof, gates traffic). One ruling — D2, address targets scannable on attestation alone — is a **recorded exception to Principle II** and is carried as a blocking item into the plan gate. See the last timeline entry. · **Spec 002** UI Design Foundation — **closed at 52 / 52**, all five open design decisions ruled and SC-001 carried out by the product owner. Post-close work since: the masthead's settings moved behind an `AccountMenu` disclosure, and **all three items gated on Spec 003 are done** — the checkbox/radio primitive (retiring three hand-rolled copies), the value card's standalone half, and the StrictMode double-fire extracted to `useOncePerKey`. The first two were the defects Spec 002 identified in its own delivery. A review of that work then found two defects in it and one hole in the gates; all three are closed, and the review's own severity call was wrong in a way worth reading. See the last five timeline entries.
 
 ---
 
@@ -3213,6 +3213,124 @@ stylesheets. Backend untouched.
 Driven in Chrome against the live API and Mailpit: two accounts registered, both confirmed from
 real single-use tokens, **one `POST /confirm-email → 200` each** and no
 `one_time_token_rejected` — the original StrictMode race does not reproduce.
+
+---
+
+## Spec 003 opens: the specification that carries Principle II
+
+`specs/003-target-management/spec.md` is written, on branch `003-target-management`. Five user
+stories, 27 functional requirements, ten success criteria, and — deliberately — three open
+questions that are *not* answered in it.
+
+### What this spec actually is
+
+`plan.md` describes Phase 3 as seven CRUD-shaped features: add domain, add IP, add range, edit,
+delete, validation, metadata. Read that way it is a form and a table.
+
+It is not. This is the first specification in which a tenant tells the platform what it intends to
+attack, which makes it the one that carries **Principle II (Authorized-Use Reconnaissance)** — the
+constitution's only NON-NEGOTIABLE principle besides test-first for auth. The deliverable is a
+defensible record of who claimed the right to scan what, on what evidence, and the validation that
+makes a target safe to hand to the Spec 004 engine.
+
+### The distinction the whole spec hangs on
+
+**An attestation is a claim; a verification is a proof.** They are separated everywhere in the
+document, including in a table in the overview, because collapsing them produces the exact failure
+Principle II exists to prevent: a checkbox authorizing live traffic against infrastructure the
+tenant does not control. Attestation gates *creation* (FR-002). Verification gates *traffic*
+(FR-014 to FR-019). One is user-supplied, one is not.
+
+Spec 002's handoff already assigned both steps here by name — "Targets | Where the authorization
+attestation and ownership-verification steps will live (CR-Scanning) | Spec 003" — so verification
+ships in this spec rather than in the scan engine that needs it. Spec 004 inherits a gate instead
+of building one.
+
+### The denylist is specified here and enforced somewhere else, on purpose
+
+The constitution puts the reserved/critical-infrastructure denylist "at the scan-dispatch layer"
+and makes it non-overridable. This spec applies it at creation too — but CR-Scanning states
+explicitly that creation-time validation is **not** the enforcement point, and that Spec 004 must
+re-apply it. Two reasons, both written into the spec so the next reader cannot mistake convenience
+for control: a name that validates today can resolve into reserved space tomorrow, and a
+non-overridable control cannot live only in the layer the user is talking to.
+
+`internal.example.com` resolving to `10.0.0.5` is in the edge-case list for exactly this reason. It
+passes every name check this spec can perform.
+
+### Three questions left open rather than defaulted, and ruled the same day
+
+The template allows informed guesses and caps clarifications at three. These three got no guess,
+because each had multiple defensible readings whose implications diverge sharply. All three were
+ruled by the product owner on 2026-08-07.
+
+**D1 — a verified apex authorizes its subdomains, and discovered hosts become derived targets.**
+Spec 005's pipeline opens with `subfinder`, whose entire job is producing hostnames nobody added.
+Verifying each host individually is the strictest reading of Principle II and unworkable at volume;
+the ruling keeps one proof per zone but records a per-host audit trail, so "what was scanned and
+under whose authorization" is answerable per host.
+
+**D3 — exclusions are built now.** Ruled together with D1 and for D1's sake: a verified apex now
+authorizes hosts nobody has seen, so without exclusions that authorization could not be narrowed at
+all. The first host Spec 005 discovered under a partially-authorized domain would be scannable with
+no way to say no. Real authorizations are written as inclusions *and* exclusions.
+
+**D2 — IP and range targets are scannable on attestation alone, and this is a recorded exception to
+Principle II.** DNS TXT and HTTP file challenges do not exist for a bare netblock. Three
+alternatives were offered — RDAP/WHOIS abuse-contact challenge, reverse-DNS PTR challenge, manual
+operator review — and set aside. The spec does not dress this as a design choice: Principle II
+requires verification to gate traffic-generating scans, it is NON-NEGOTIABLE, and the constitution
+says such principles "are resolved, not justified" and admit no Complexity Tracking exception.
+
+So the specification states plainly that it is **knowingly non-compliant on that point**, lists the
+compensating controls that remain (attestation record, creation-time rejection of non-routable
+space, the range size cap, the non-overridable denylist re-applied at dispatch, worker rate limits,
+exclusions, audit attribution), and says explicitly that those reduce blast radius and are not proof
+of control. Closing it needs an amendment PR to the constitution or a later ruling supplying an
+equivalent proof. It is carried as a **blocking item on the checklist**, not as a note.
+
+Writing a known violation down as a violation is the point. The alternative — describing
+attestation-only as "risk-tiered" or "pragmatic" — is how a non-negotiable principle quietly stops
+being one, and this file already records two occasions where a gate nobody could see fail got
+trusted anyway.
+
+### What the two compatible rulings did to the eligibility answer
+
+D1 and D3 together reshaped the thing Spec 004 actually consults. It began as a per-target flag:
+*is this target scannable?* It is now FR-027 to FR-029 — **resolve an arbitrary candidate host
+against the organization's stored scope**, combining inclusions, inheritance from a verified parent,
+and exclusions, and state the reason when the answer is no.
+
+That is a better shape and neither ruling asked for it directly. It falls out of the two together:
+once a host can be authorized without being stored (D1) and denied without being stored (D3), a
+lookup keyed on a target row cannot answer the question. Spec 005's discovery output can now be
+evaluated without creating rows first, which is SC-008.
+
+The reason field matters for the same argument the denylist entry makes: a dispatcher that records
+only *that* it refused, and not *why*, produces an audit trail that cannot be reviewed.
+
+### Two inherited design gaps, named before they get invented
+
+Spec 002's handoff deferred three component gaps with the note that a target list would need them.
+One — the checkbox/radio primitive — was closed 2026-08-06. The other two are still open and are
+now due: **`Table` has no sort affordance** (FR-009 needs one) and **no pattern exists for a
+collection larger than one screen** (FR-010 needs one). Both are recorded in the spec's Assumptions
+and in the checklist notes, with the instruction that they be contracted at the plan gate rather
+than invented during implementation.
+
+This is the deferral working as intended. Spec 002 wrote down what its own shipped screens were too
+small to force, and named the spec that would force it. That note is what makes these two gaps a
+scheduled decision now instead of an ad-hoc invention in three weeks.
+
+`ValueCard` — carried in the open items below as a primitive with no production caller — gets its
+first one here (FR-013).
+
+### Status
+
+Specification only. No plan, no tasks, no code. Six user stories, **37 functional requirements**
+(27 before the rulings), twelve success criteria. The quality checklist passes all sixteen items and
+four of five constitution-alignment rows; **the fifth is the D2 exception, carried as a blocking
+item**. Next is `/speckit-plan`, which must not wave that item through.
 
 ---
 
