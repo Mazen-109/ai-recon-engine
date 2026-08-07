@@ -1,0 +1,395 @@
+# Tasks: Target Management
+
+**Input**: Design documents from `/specs/003-target-management/`
+
+**Prerequisites**: [plan.md](./plan.md) (required), [spec.md](./spec.md) (7 user stories, 46 FRs),
+[research.md](./research.md) (R1–R10), [data-model.md](./data-model.md) (8 tables),
+[contracts/](./contracts/) (openapi.yaml · eligibility.md · component-states.md),
+[quickstart.md](./quickstart.md)
+
+**Constitution**: **v1.1.0**, amended 2026-08-07 by ruling D4. Principle II now requires an
+*authorization basis* — ownership verification **or** a scoped, evidenced, expiring grant — and
+states that an attestation is **never** a basis. That amendment is the reason FR-038 to FR-046 and
+Phase 6 exist.
+
+**Tests**: Required and risk-tiered per Constitution Principle IV.
+
+- **Test-first (NON-NEGOTIABLE)** — authentication, authorization, tenant scoping, and the
+  **authorization-basis path** (attestation, ownership verification, **and grants**, per v1.1.0).
+  Every such test task below is marked ⚠️ and **MUST be written and observed failing before** its
+  implementation task.
+- **Required before merge** — a contract test per endpoint (19 operations in `openapi.yaml`); an
+  integration test per tenant-isolation boundary; a state test per target-status transition.
+- **Required where logic is non-trivial** — the validation core is pure functions with no I/O and is
+  the cheapest place in this feature to be exhaustive. It is written test-first by choice, not by
+  mandate: a validation rule with no failing test is indistinguishable from a comment.
+- **No test touches a real third-party host.** DNS and HTTP are faked throughout Phase 5.
+- CI enforces ≥80% line coverage on `src/`.
+
+**Three tests exist because measurement contradicted the obvious code** (research R2, R3, R9). They
+are called out where they appear; do not simplify them away.
+
+## Format: `[ID] [P?] [Story] Description`
+
+- **[P]**: Can run in parallel (different files, no dependencies)
+- **[Story]**: Which user story this task belongs to
+- ⚠️: Test-first and NON-NEGOTIABLE — must fail before its implementation task
+
+## Path Conventions
+
+Web app layout per plan.md: `backend/src/`, `backend/tests/`, `frontend/src/`, `frontend/tests/`.
+
+---
+
+## Phase 1: Setup (Shared Infrastructure)
+
+**Purpose**: Dependencies, configuration, and a measured baseline
+
+- [ ] T001 Add `idna`, a bundled Public Suffix List package, and `dnspython` to `backend/pyproject.toml` and refresh the lockfile; confirm `pip-audit` stays clean
+- [ ] T002 [P] Add target policy settings to `backend/src/core/config.py`: IPv4 range address cap (default 1024), IPv6 minimum prefix (default /32), verification validity (default 90 days), verification rate limits, and the attestation statement text + version
+- [ ] T003 [P] Vendor and pin the Public Suffix List snapshot under `backend/src/services/targets/data/`, with a header recording its date and the refresh procedure — no runtime fetch (research R1)
+- [ ] T004 [P] Add target and grant factories to `backend/tests/conftest.py`, using **globally routable** values for happy paths (research R9 — documentation ranges are refusal fixtures, never happy-path ones)
+- [ ] T005 Record the pre-change baseline — backend test count, frontend test count, and both coverage figures — into `PROJECT-LOG.md`, so the Phase 10 delta is measured against a number rather than a memory
+
+---
+
+## Phase 2: Foundational (Blocking Prerequisites)
+
+**Purpose**: The validation core, the schema, and the resolver skeleton. **No user story can begin until this phase completes.**
+
+**⚠️ CRITICAL**: Plan Phase A (validation) precedes Phase B (schema) deliberately — writing the rules after the schema would mean discovering a normalization decision (R1: which IDN form is stored) after a column already holds the other one.
+
+### Validation core — tests first
+
+- [ ] T006 [P] Unit tests for domain normalization in `backend/tests/unit/test_target_validation.py`: A-label output, lowercasing, trailing-dot strip, IDN round-trip (`münchen.example` ≡ `xn--mnchen-3ya.example`), single-label refusal, public-suffix refusal, reserved-use names (`.local`, `.internal`, `.test`, `.example`, `.invalid`)
+- [ ] T007 [P] Unit tests for address classification in `backend/tests/unit/test_target_validation.py`: **must include `100.64.0.1` (CGNAT — `is_private` is False) and `224.0.0.1` / `ff02::1` (multicast — `is_global` is True)**. These two defeat each single-flag shortcut and are the reason the gate is `is_global AND NOT is_multicast` plus a category table (research R2)
+- [ ] T008 [P] Unit tests for range validation in `backend/tests/unit/test_target_validation.py`: **must include `203.0.112.0/23`, which reports `is_global=True` and `is_private=False` yet contains all of TEST-NET-3** — the partial-overlap case FR-005 names and the one network flags silently pass (research R3). Also the IPv4 size cap, the documentation ranges as refusals (R9), and IPv6 capped by prefix rather than address count (R8)
+- [ ] T009 [P] Unit tests for input sanitising in `backend/tests/unit/test_target_validation.py`: scheme, port, path, credentials, and query string are stripped to the host or refused with `value_carries_scheme_or_path`, never stored raw (FR-008)
+- [ ] T010 Implement `backend/src/services/targets/denylist.py`: an ordered `(network, category, message)` table with the stdlib flags as backstop, exposing both a verdict and the specific category. Pure — no database, no network, so Spec 004's worker can import it directly at dispatch
+- [ ] T011 Implement domain normalization in `backend/src/services/targets/validation.py` using `idna` UTS-46 (not the stdlib IDNA2003 codec) and the pinned PSL (FR-003, research R1)
+- [ ] T012 Implement address and range classification in `backend/src/services/targets/validation.py`, refusing ranges by `ip_network.overlaps()` against the denylist table rather than by the network's own flags (FR-004, FR-005, research R3)
+- [ ] T013 Mutation-check the validation core: weaken each rule in turn (`is_private` alone, `is_global` alone, flags instead of `overlaps()`) and confirm a **named** test fails for each. A rule that cannot be shown to fail is a comment
+
+### Schema
+
+- [ ] T014 Create `backend/migrations/versions/0008_targets.py`: enums (`target_kind`, `target_status`, `grant_kind`, `evidence_kind`, `verification_method`, `verification_outcome`) plus `targets` and `target_attestations` with their CHECK constraints and the partial unique index over non-retired rows
+- [ ] T015 Extend `0008_targets.py` with `authorization_grants` and `grant_scope_entries`, including `ck_grants_evidence_present`, `ck_grants_window_ordered`, and **`expires_at NOT NULL`** — a nullable expiry means "forever", which is what this basis most easily degrades into (FR-041)
+- [ ] T016 Extend `0008_targets.py` with `target_exclusions` (nullable `target_id` / `grant_id`, `ck_exclusions_one_owner`), `verification_challenges`, `verification_attempts`, and `derived_targets`
+- [ ] T017 Add the GiST and btree indexes from data-model.md across `targets`, `grant_scope_entries`, and `target_exclusions` — the three tables deliberately share one column shape so the resolver's containment and ancestry logic is written once
+- [ ] T018 Apply `enable_tenant_rls` and `grant_app_crud` to all eight new tables in `0008_targets.py`
+- [ ] T019 Write the `downgrade()` path and verify the migration applies from empty **and** round-trips through `downgrade base`
+- [ ] T020 [P] Create `backend/src/models/target.py` — `Target`, `TargetKind`, `TargetStatus`, with `authorization_grant_id` as `ON DELETE RESTRICT`
+- [ ] T021 [P] Create `backend/src/models/authorization_grant.py` — `AuthorizationGrant` and `GrantScopeEntry`
+- [ ] T022 [P] Create `backend/src/models/target_exclusion.py`
+- [ ] T023 [P] Create `backend/src/models/target_verification.py` — challenge and attempt
+- [ ] T024 [P] Create `backend/src/models/derived_target.py` — no attestation column, by design (FR-010)
+- [ ] T025 Add the fourteen new `AuditAction` members to `backend/src/models/audit_entry.py` and extend the `sanitize_metadata` allowlist in `backend/src/services/audit.py` — **the sanitizer is where "never log a challenge token" is enforced**, not the call sites, because a call site can be forgotten
+- [ ] T026 Create `backend/src/repositories/target.py`, org-scoped via `OrganizationContext`, mirroring `repositories/project.py`
+- [ ] T027 ⚠️ Tenant-isolation test in `backend/tests/security/test_cross_tenant.py` proving RLS is **forced** on all eight tables — the test **must fail when `FORCE` is removed**. `relrowsecurity` reporting true while the owner bypasses the policy looks identical to success from the application
+
+### Eligibility resolver — skeleton and contract
+
+- [ ] T028 ⚠️ Integration tests for the resolver's default-deny behaviour in `backend/tests/integration/test_eligibility.py`: an unknown candidate returns `no_matching_target`; a denylisted candidate returns `denylisted` **before** any tenant data is read; every error path resolves ineligible
+- [ ] T029 Implement the `Decision` shape and skeleton in `backend/src/services/targets/eligibility.py` per `contracts/eligibility.md` — org-scoped, denylist first, **fails closed**, carrying `reason`, `basis`, and `basis_grant_id`. Every rule is stubbed to ineligible; each user story flips on its own
+- [ ] T030 [P] Implement the ancestor-set function and its unit tests in `backend/tests/unit/test_target_validation.py`: `a.b.example.com` → `{a.b.example.com, b.example.com, example.com}`, stopping **before** the public suffix so a target can never be matched by a candidate that merely shares a TLD
+
+**Checkpoint**: Validation, schema, and a fail-closed resolver exist. User stories can now begin.
+
+---
+
+## Phase 3: User Story 1 — Register a target under an explicit authorization claim (P1) 🎯 MVP
+
+**Goal**: A user adds a domain or IP to a project and cannot do so without affirming a recorded authorization statement. Invalid, reserved, and non-routable values are refused by name.
+
+**Independent Test**: Add a domain and an IP; confirm both carry an attesting user, timestamp and verbatim statement; confirm every category in quickstart Scenario 2 is refused with its own reason.
+
+### Tests for User Story 1 ⚠️
+
+- [ ] T031 [P] [US1] ⚠️ Test-first in `backend/tests/contract/test_targets_api.py`: `POST /projects/{id}/targets` **refuses creation when the attestation is absent or unaffirmed**, and no row is written. This is the attestation path — NON-NEGOTIABLE
+- [ ] T032 [P] [US1] ⚠️ Test-first in `backend/tests/security/test_cross_tenant.py`: creating a target under another organization's project returns **404, not 403** — a 403 confirms the project exists
+- [ ] T033 [P] [US1] Contract test in `backend/tests/contract/test_targets_api.py` for `POST /targets`: 201 shape, `Location` header, and every `rule` value in the `ValidationProblem` enum reachable by a request
+- [ ] T034 [P] [US1] Integration test in `backend/tests/integration/test_target_lifecycle.py`: normalization and duplicate detection across casing, trailing dot, and IDN forms (FR-006)
+- [ ] T035 [P] [US1] Integration test asserting a created target is **not** scan-eligible — creation confers no basis (FR-046). The resolver returns `no_authorization_basis`
+
+### Implementation for User Story 1
+
+- [ ] T036 [US1] Implement create in `backend/src/services/targets/lifecycle.py`: validate, normalize, check duplicates advisorily, write target + attestation in one transaction, and catch `IntegrityError` into a clean 409 — the partial unique index is what actually arbitrates, exactly as `services/projects.py` argues
+- [ ] T037 [P] [US1] Pydantic v2 boundary models for the target resource in `backend/src/api/v1/targets.py`, matching `contracts/openapi.yaml`
+- [ ] T038 [US1] Implement `POST /projects/{project_id}/targets` in `backend/src/api/v1/targets.py` and register the router in `backend/src/api/v1/__init__.py`
+- [ ] T039 [US1] Emit `target.created` to the audit log with the attestation's attesting user and statement version in metadata (FR-045, Principle VI)
+- [ ] T040 [P] [US1] Create `frontend/src/services/targets.ts` with the create call and typed error handling that surfaces `rule`
+- [ ] T041 [US1] Build `frontend/src/pages/targets/AddTarget.tsx` using the `Choice` primitive for the authorization affirmation, showing the statement text that will be stored verbatim
+- [ ] T042 [US1] Render a minimal target list on the project page in `frontend/src/pages/projects/Projects.tsx` so a created target is visible — sorting, filtering and paging are US2
+- [ ] T043 [P] [US1] Frontend tests in `frontend/tests/targets.test.tsx`: the affirmation blocks submission and is named as the blocking field; each `rule` renders its own message rather than a generic error
+- [ ] T044 [US1] Verify SC-003 by query, not by form: `SELECT count(*) FROM targets t LEFT JOIN target_attestations a ON a.target_id = t.id WHERE a.id IS NULL` returns 0
+- [ ] T045 [US1] Extend `frontend/tests/a11y.test.tsx` to cover the add-target screen in both appearances and both densities
+
+**Checkpoint**: A tenant can record a defensible claim of intended scope. Nothing is scannable yet, which is correct.
+
+---
+
+## Phase 4: User Story 2 — Work through a project's targets (P2)
+
+**Goal**: Find a target among hundreds in seconds — sort, filter, page, and open one — and keep the list usable at 375px.
+
+**Independent Test**: Seed more targets than one page holds; sort, filter, page to the end while inserting concurrently, and open a detail view.
+
+**⚠️ Pattern-before-screen ordering is required.** Spec 002's handoff recorded that `Table` has no sort affordance and no large-collection pattern exists, and named this list as what would need them. Building screens first produces a third hand-rolled answer — the drift `Choice` was extracted to end after three copies.
+
+### Component patterns (contracted first)
+
+- [ ] T046 [US2] Add the sort affordance to `frontend/src/components/Table.tsx` per `contracts/component-states.md`: a `<button>` **inside** the `<th>`, `aria-sort` on the `<th>` (the only element it is valid on), indicator always present rather than hover-revealed
+- [ ] T047 [P] [US2] Tests in `frontend/tests/table-sort.test.tsx`: three states, ascending↔descending cycle, one sorted column at a time, direction announced, stable order for equal values
+- [ ] T048 [US2] Create `frontend/src/components/Pager.tsx` — "Load more" plus a shown-count. **No page numbers and no offset**: the backend's opaque cursor exposes neither, deliberately, and numbered pages cannot be built without giving up the no-repeat guarantee
+- [ ] T049 [P] [US2] Tests in `frontend/tests/pager.test.tsx`: exhausted removes the control rather than disabling it; an unknown total renders absent, never `0`; an error retains loaded rows and offers retry; appended rows are announced politely
+- [ ] T050 [US2] Add both patterns in every contracted state to `frontend/src/pages/styleguide/`, and confirm the axe sweep over `/_styleguide` covers them
+
+### Backend for User Story 2
+
+- [ ] T051 [P] [US2] Contract test in `backend/tests/contract/test_targets_api.py` for `GET /targets`: filters (`status`, `kind`, `label`), `sort`, `order`, cursor and limit bounds
+- [ ] T052 [P] [US2] Integration test in `backend/tests/integration/test_target_lifecycle.py`: paging to the end **while inserting concurrently** repeats nothing and skips nothing (FR-017)
+- [ ] T053 [US2] Implement the list query in `backend/src/repositories/target.py` reusing `backend/src/api/pagination.py`, with ordering tie-broken by `id` — without the tiebreak, equal values reorder between pages and the guarantee is silently lost
+- [ ] T054 [US2] Implement `GET /projects/{project_id}/targets` in `backend/src/api/v1/targets.py`
+- [ ] T055 [P] [US2] Contract test for `GET /targets/{target_id}` returning attestation, verification state, exclusions and labels
+- [ ] T056 [US2] Implement `GET /projects/{project_id}/targets/{target_id}` in `backend/src/api/v1/targets.py`
+
+### Frontend for User Story 2
+
+- [ ] T057 [US2] Build `frontend/src/pages/targets/TargetList.tsx` using `Table` + `Pager` + `Filter`, showing status and scan-eligibility per row
+- [ ] T058 [US2] Build `frontend/src/pages/targets/TargetDetail.tsx` showing value, kind, status, attestation, verification history, exclusions and labels (FR-018)
+- [ ] T059 [US2] Use `ValueCard` as the narrow-breakpoint presentation for the list — its **first production caller**, having been built in Spec 002 and carried in the project log as unexercised (FR-020)
+- [ ] T060 [US2] Add an honest empty state via `EmptyState` explaining what a target is, rather than an empty table (FR-019)
+- [ ] T061 [P] [US2] Frontend tests in `frontend/tests/targets.test.tsx` for list, filter, sort, pager and detail; extend `frontend/tests/a11y.test.tsx` with both new screens
+
+**Checkpoint**: The inventory is readable at volume, and the two Spec 002 gaps are closed against a contract.
+
+---
+
+## Phase 5: User Story 3 — Prove control of a domain (P3)
+
+**Goal**: A tenant that controls a domain proves it, and the target becomes scan-eligible with an ownership basis.
+
+**Independent Test**: Issue a challenge, verify it against a faked resolver, watch the status transition; confirm a wrong record fails with a specific reason and a rate-limited check performs no lookup.
+
+### Tests for User Story 3 ⚠️
+
+- [ ] T062 [P] [US3] ⚠️ Test-first in `backend/tests/integration/test_verification.py`: a successful check moves the target to `verified` and makes it scan-eligible with `basis: "ownership"`. This is the authorization-basis path — NON-NEGOTIABLE
+- [ ] T063 [P] [US3] ⚠️ Test-first: cross-tenant challenge issuance and checking both return 404, in `backend/tests/security/test_cross_tenant.py`
+- [ ] T064 [P] [US3] Tests for every `verification_outcome`: `record_absent`, `record_mismatch`, `lookup_failed`, each recorded as an attempt with observed evidence and **never** the token
+- [ ] T065 [P] [US3] ⚠️ SSRF hardening tests for the HTTP file method in `backend/tests/integration/test_verification.py` (research R6): a redirect is refused outright, a hostname resolving to non-global space is refused, the response is size- and time-capped, and the body is never returned to the caller
+- [ ] T066 [P] [US3] Test that a rate-limited check is refused **before any outbound lookup**, recorded as `refused_rate_limit`, and returns `Retry-After` (FR-023)
+- [ ] T067 [P] [US3] State tests in `backend/tests/integration/test_verification.py` for expiry (FR-024) and for a value edit discarding verification (FR-025)
+
+### Implementation for User Story 3
+
+- [ ] T068 [US3] Implement challenge issuance in `backend/src/services/targets/verification.py`: CSPRNG token via the `one_time_token` path, one live challenge per target enforced by service guard plus `IntegrityError` catch — the obvious partial index using `now()` is not creatable, as data-model.md records
+- [ ] T069 [US3] Implement the DNS TXT checker using `dnspython`, faked in all tests
+- [ ] T070 [US3] Implement the HTTP file checker with **resolve-then-connect**, no redirects, scheme allowlist, and size/time caps — the user supplies the host and the server makes the request, which is the definition of the vulnerability
+- [ ] T071 [US3] Wire per-target and per-organization rate limiting through `backend/src/core/rate_limit.py`
+- [ ] T072 [US3] Implement `POST` and `PUT /projects/{project_id}/targets/{target_id}/verification` in `backend/src/api/v1/targets.py`, returning `409 verification_not_applicable` for address and range kinds
+- [ ] T073 [US3] Enable the `verified_domain` rule in `backend/src/services/targets/eligibility.py`, including **ancestry inheritance (D1)** so `admin.example.com` resolves eligible under a verified apex it was never entered as
+- [ ] T074 [US3] Emit `target.verification_issued` and `target.verification_attempted`, with outcome in metadata and the token excluded by the sanitizer
+- [ ] T075 [US3] Build `frontend/src/pages/targets/VerifyTarget.tsx` with copy affordances for the record, DNS TXT presented as the default method, and specific failure reasons
+- [ ] T076 [P] [US3] Frontend tests in `frontend/tests/targets-verify.test.tsx` and a11y coverage for the verification screen in `frontend/tests/a11y.test.tsx`
+
+**Checkpoint**: Domains a tenant controls are scannable. Assets it does not control still are not — which US4 fixes.
+
+---
+
+## Phase 6: User Story 4 — Record an engagement that authorizes what you don't own (P3)
+
+**Goal**: A bug bounty hunter or pentester records an external grant, attaches in-scope targets, and reaches eligibility **without controlling DNS for any of it**.
+
+**Independent Test**: Record a grant with scope, evidence and expiry; attach an in-scope target and confirm eligibility; attach an out-of-scope target and confirm refusal; revoke and confirm immediate ineligibility.
+
+**This phase exists because of constitution v1.1.0.** Under v1.0.0 a bug bounty *domain* could not be added at all, because the hunter cannot publish DNS for a domain they do not own.
+
+### Tests for User Story 4 ⚠️
+
+- [ ] T077 [P] [US4] ⚠️ Test-first in `backend/tests/contract/test_grants_api.py`: a grant is refused without an evidence artifact (`grant_evidence_missing`), without scope (`grant_scope_empty`), and without an expiry (`grant_expiry_missing`). These three are what separate a grant from a checkbox — NON-NEGOTIABLE
+- [ ] T078 [P] [US4] ⚠️ Test-first in `backend/tests/integration/test_eligibility.py`: attaching a target **outside** the grant's declared scope is refused with `outside_grant_scope` (FR-042)
+- [ ] T079 [P] [US4] ⚠️ Test-first: **a target carrying only an attestation is not scan-eligible** — resolver returns `no_authorization_basis` (FR-046, SC-013). This is the test that catches the grant model degrading back into the checkbox it replaced
+- [ ] T080 [P] [US4] ⚠️ Test-first in `backend/tests/security/test_cross_tenant.py`: every grant route and the attach/detach route return 404 across tenants
+- [ ] T081 [P] [US4] Tests for revocation and expiry rendering attached targets ineligible **immediately, with no grace period**, returning `grant_revoked` and `grant_expired` as distinct reasons (FR-041, SC-014)
+- [ ] T082 [P] [US4] Test in `backend/tests/contract/test_grants_api.py` that a grant scope entry in reserved space is refused — the denylist applies regardless of basis, so a published scope cannot unlock it
+- [ ] T083 [P] [US4] Integration test in `backend/tests/integration/test_eligibility.py` for the full SC-015 journey: a program scope of domains plus a routable range reaches full eligibility with no DNS control anywhere
+
+### Implementation for User Story 4
+
+- [ ] T084 [US4] Implement `backend/src/services/targets/grants.py`: record, amend, revoke, and derive `state` (`live` / `expired` / `revoked`) rather than storing it
+- [ ] T085 [US4] Validate grant scope entries through `validation.py`, reusing the same rules as targets (FR-039)
+- [ ] T086 [US4] Implement `GET`/`POST /authorization-grants` and `GET`/`PATCH`/`DELETE /authorization-grants/{grant_id}` in a new `backend/src/api/v1/grants.py`, with `DELETE` performing **revocation, not deletion**
+- [ ] T087 [US4] Implement `PUT`/`DELETE /projects/{project_id}/targets/{target_id}/authorization` for attach and detach, refusing attachment outside scope and setting status to `authorized`
+- [ ] T088 [US4] Return `orphaned_target_ids` when an amendment narrows scope — targets falling outside lose eligibility and are surfaced, not silently detached
+- [ ] T089 [US4] Enable the `grant_authorized` rule in `backend/src/services/targets/eligibility.py`, with **step 3 (in scope?) and step 4 (authorized?) kept as separate steps** per `contracts/eligibility.md` — collapsing them is how an attestation quietly becomes a basis
+- [ ] T090 [US4] Emit `grant.recorded`, `grant.amended`, `grant.revoked`, `grant.target_attached`, `grant.target_detached` (FR-045)
+- [ ] T091 [US4] Build `frontend/src/pages/grants/` — list, record form (scope, evidence, expiry), and detail
+- [ ] T092 [US4] Show the authorization basis in `frontend/src/pages/targets/TargetList.tsx` and `TargetDetail.tsx` — which form, which grant, and when it expires (FR-044)
+- [ ] T093 [P] [US4] Frontend tests in `frontend/tests/grants.test.tsx` and a11y coverage for the grants screens in `frontend/tests/a11y.test.tsx`
+- [ ] T094 [US4] Verify the stored invariant by query: no target has status `authorized` without a live grant behind it
+
+**Checkpoint**: Both authorization bases work. The product is usable by the two personas `PRODUCT.md` names.
+
+---
+
+## Phase 7: User Story 5 — Carve out what must not be touched (P4)
+
+**Goal**: Express "all of `example.com` except `legacy.example.com`" and have the exclusion win absolutely.
+
+**Independent Test**: Add an exclusion; confirm the excluded host is ineligible with the exclusion named, and a sibling host is unaffected.
+
+### Tests for User Story 5 ⚠️
+
+- [ ] T095 [P] [US5] ⚠️ Test-first in `backend/tests/integration/test_eligibility.py`: an exclusion beats inheritance from a verified apex **and** a grant's declared scope, regardless of creation order
+- [ ] T096 [P] [US5] ⚠️ Test-first in `backend/tests/integration/test_eligibility.py`: **precedence is organization-wide, not per-target** — a host excluded on target A and included by target B's inheritance stays ineligible. Otherwise the narrowing is defeated by adding a second target
+- [ ] T097 [P] [US5] Contract tests for the three exclusion endpoints, including `exclusion_outside_target` refusal (FR-014)
+- [ ] T098 [P] [US5] Test grant-level exclusions in `backend/tests/integration/test_eligibility.py` — a program's published out-of-scope list attached to the grant rather than copied onto every target (FR-043)
+
+### Implementation for User Story 5
+
+- [ ] T099 [US5] Implement `backend/src/services/targets/exclusions.py` for both target-level and grant-level exclusions, sharing one containment path
+- [ ] T100 [US5] Implement the exclusion endpoints in `backend/src/api/v1/targets.py` and `grants.py`
+- [ ] T101 [US5] Enable the `excluded` rule in `backend/src/services/targets/eligibility.py` as **step 2** — after the denylist, before every inclusion path
+- [ ] T102 [US5] Emit `target.exclusion_added` and `target.exclusion_removed`
+- [ ] T103 [US5] Add exclusion management to `TargetDetail.tsx` and the grant detail screen, with the count visible in the list (FR-015)
+- [ ] T104 [P] [US5] Frontend tests in `frontend/tests/targets.test.tsx` and a11y coverage for exclusion management in `frontend/tests/a11y.test.tsx`
+
+**Checkpoint**: Scope can be narrowed as precisely as it can be granted.
+
+---
+
+## Phase 8: User Story 6 — Correct, retire, and remove targets (P5)
+
+**Goal**: Fix a mistyped value, retire what is out of scope, and delete what should never have been added — without losing the audit trail.
+
+**Independent Test**: Edit, retire, restore and delete a target; confirm the value frees on retirement and audit entries survive deletion.
+
+### Tests for User Story 6 ⚠️
+
+- [ ] T105 [P] [US6] ⚠️ Test-first in `backend/tests/security/test_cross_tenant.py`: edit, retire, restore and delete all return 404 across tenants
+- [ ] T106 [P] [US6] Test optimistic locking: a stale `If-Match` is 409 `version_conflict`, an absent one is 428 (FR-034, research R10)
+- [ ] T107 [P] [US6] State tests in `backend/tests/integration/test_target_lifecycle.py` for retire → restore returning the **prior** status, and for a lapsed verification coming back unverified
+- [ ] T108 [P] [US6] Test in `backend/tests/integration/test_audit_targets.py` that audit entries survive target deletion, and that a derived host loses eligibility when its parent is retired or deleted (FR-011)
+
+### Implementation for User Story 6
+
+- [ ] T109 [US6] Implement edit in `backend/src/services/targets/lifecycle.py`: re-validate, re-check duplicates, increment `version`, and discard verification on a value change
+- [ ] T110 [US6] Implement retire and restore in `backend/src/services/targets/lifecycle.py`, preserving the pre-retirement status
+- [ ] T111 [US6] Implement delete, refusing when a grant attachment would be orphaned by `ON DELETE RESTRICT`, and emit `target.deleted`
+- [ ] T112 [US6] Implement `PATCH`/`DELETE /targets/{id}` and `PUT`/`DELETE /targets/{id}/retirement` in `backend/src/api/v1/targets.py`
+- [ ] T113 [US6] Handle project archival suspending eligibility in `backend/src/services/targets/eligibility.py` and project deletion cascading to targets in `backend/src/services/projects.py` (FR-035)
+- [ ] T114 [US6] Add edit, retire, restore and delete to the frontend, reusing the existing `ConfirmDelete` modal for deletion
+- [ ] T115 [P] [US6] Frontend tests in `frontend/tests/targets.test.tsx` for the lifecycle actions and the version-conflict path
+
+**Checkpoint**: The inventory can be maintained over time.
+
+---
+
+## Phase 9: User Story 7 — Add an address range (P6)
+
+**Goal**: Add an allocated netblock as one target rather than 256 individual addresses.
+
+**Independent Test**: Add a routable range within the cap; confirm an over-large block and a straddling block are both refused by name.
+
+### Tests for User Story 7 ⚠️
+
+- [ ] T116 [P] [US7] Contract tests for range creation: within-cap success on **routable** space, `range_too_large` naming the cap and the submitted size, and `range_overlaps_reserved` for `203.0.112.0/23`
+- [ ] T117 [P] [US7] Integration test in `backend/tests/integration/test_eligibility.py` for containment: an address inside a stored range resolves eligible; an excluded sub-range inside it does not, while the remainder stays eligible
+- [ ] T118 [P] [US7] Test in `backend/tests/unit/test_target_validation.py` that IPv6 ranges are accepted by prefix length and treated as a **membership test, never an enumeration** (research R8)
+
+### Implementation for User Story 7
+
+- [ ] T119 [US7] Enable the `range` kind through the create path in `backend/src/services/targets/lifecycle.py`, storing the address count for display
+- [ ] T120 [US7] Enable range containment in `backend/src/services/targets/eligibility.py` via the GiST-indexed `>>=` operator
+- [ ] T121 [US7] Add range entry and address-count display to `frontend/src/pages/targets/AddTarget.tsx` and `TargetDetail.tsx`
+- [ ] T122 [P] [US7] Frontend tests in `frontend/tests/targets.test.tsx` for range entry and its refusal messages
+
+**Checkpoint**: All seven stories complete.
+
+---
+
+## Phase 10: Polish & Cross-Cutting Concerns
+
+- [ ] T123 [P] Confirm the cross-tenant matrix covers **all 19 id-addressed operations** in `contracts/openapi.yaml` — an endpoint outside the matrix is an untested IDOR
+- [ ] T124 [P] Assert `derived_targets` ships empty: no code path in Spec 003 inserts into it (plan Gate I)
+- [ ] T125 [P] Structured logging across the new services carrying `request_id`, `organization_id`, `user_id`, and target/grant ids — no tokens, no evidence artifacts (Principle VI)
+- [ ] T126 [P] Operating metrics in `backend/src/core/metrics.py`: target counts per organization, verification attempt outcomes, grant expiry horizon, and eligibility-refusal reasons
+- [ ] T127 Reconcile `contracts/openapi.yaml` against the implemented routes and update `docs/` — the contract was written before the code and must be checked against it, not assumed
+- [ ] T128 [P] Extend `frontend/tests/a11y.test.tsx` to every new surface; run the contrast, target-size and overflow sweeps in both appearances and both densities
+- [ ] T129 Run the full quickstart by hand against a database created empty by `docker compose down -v`, including Scenario 6 end to end with no DNS control
+- [ ] T130 Run all six local verification gates listed in `PROJECT-LOG.md` §Running it; confirm coverage stays ≥80% and record the delta from the T005 baseline
+- [ ] T131 Add the Spec 003 entry to `PROJECT-LOG.md`: what was decided, what measurement contradicted, and what the constitution amendment changed
+- [ ] T132 Push and confirm the workflow in `.github/workflows/` is green on a clean Linux checkout — every figure until then is local and unwitnessed
+
+---
+
+## Dependencies & Execution Order
+
+### Phase Dependencies
+
+- **Setup (Phase 1)**: no dependencies
+- **Foundational (Phase 2)**: depends on Setup — **BLOCKS every user story**
+- **US1 (Phase 3)**: depends on Foundational only
+- **US2 (Phase 4)**: depends on Foundational; reads better after US1 exists but is independently testable with seeded rows
+- **US3 (Phase 5)** and **US4 (Phase 6)**: both P3, both depend on Foundational, **independent of each other** — the two authorization bases, buildable in parallel
+- **US5 (Phase 7)**: depends on Foundational; its precedence tests are most meaningful once US3 or US4 can produce an eligible host
+- **US6 (Phase 8)**, **US7 (Phase 9)**: depend on Foundational
+- **Polish (Phase 10)**: depends on all desired stories
+
+### The one shared file, and how stories stay independent
+
+`eligibility.py` is touched by US3 (T073), US4 (T089), US5 (T101) and US7 (T120). T029 builds it **fails-closed with every rule stubbed**, so each story enables exactly one rule plus its truth-table rows. Stories remain independently testable because the default is deny: a story that has not shipped makes its rule unreachable, never wrong.
+
+### Within each user story
+
+- ⚠️ tests for authorization, tenant scoping, and the basis path must be **written and failing** before their implementation task (Principle IV)
+- Migration and models before repositories; repositories before services; services before endpoints; endpoints before frontend
+- **Component patterns before the screens that consume them** (T046–T050 before T057–T059)
+
+### Parallel Opportunities
+
+- T002, T003, T004 in Setup
+- T006–T009 (validation tests) all in parallel; T020–T024 (models) all in parallel
+- Once Foundational completes: US3 and US4 can be built by two people simultaneously
+- Every ⚠️ test task marked [P] within a story runs in parallel
+
+---
+
+## Parallel Example: Foundational validation core
+
+```bash
+Task: "Unit tests for domain normalization in backend/tests/unit/test_target_validation.py"
+Task: "Unit tests for address classification — CGNAT and multicast traps"
+Task: "Unit tests for range validation — the straddling 203.0.112.0/23 case"
+Task: "Unit tests for scheme/port/path stripping"
+```
+
+## Parallel Example: the two authorization bases
+
+```bash
+# After Phase 2, two developers:
+Developer A: Phase 5 (US3) — ownership verification, T062–T076
+Developer B: Phase 6 (US4) — authorization grants, T077–T094
+```
+
+---
+
+## Implementation Strategy
+
+### MVP (User Story 1 only)
+
+Phase 1 → Phase 2 → Phase 3, then **stop and validate**. The result is a defensible record of what a tenant claims the right to scan, with nothing scannable — which is the correct end state for an MVP under Principle II, not a shortfall.
+
+### Recommended increment order
+
+1. **Setup + Foundational** → validation, schema, fail-closed resolver
+2. **US1** → targets exist with attestations (MVP)
+3. **US2** → the inventory is workable, and the two Spec 002 component gaps close
+4. **US4 before US3** if optimising for the primary personas — a bug bounty scope is the more common basis for the users `PRODUCT.md` names, and it unblocks domains *and* ranges at once. US3 is listed first only because ownership is the stronger proof
+5. **US5** → scope can be narrowed
+6. **US6, US7** → maintenance and netblocks
+7. **Polish** → gates, quickstart, CI
+
+### What "done" means here
+
+Not "all boxes ticked". The quickstart's Definition of Done has 16 items, and the two that carry this spec are: **zero targets scan-eligible on an attestation alone** (SC-013), and **a bug bounty scope workable end to end without DNS control** (SC-015). Everything else supports those.
