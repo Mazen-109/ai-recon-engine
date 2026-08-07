@@ -71,10 +71,22 @@ paths:
       parameters:
         - name: status
           in: query
+          description: |
+            Filter by target status (FR-016, US2 AS3). Repeatable —
+            `?status=unverified&status=authorized` returns the union.
+
+            Absent means every status **except** `retired`, which is how FR-031's "excludes
+            retired targets unless explicitly requested" is expressed: retired rows are asked
+            for by name, through this parameter. One parameter carries one meaning — an earlier
+            revision had `status` enumerate `[active, retired, all]`, which could not express
+            "filter to unverified domains" at all, the literal opening line of User Story 2.
+          style: form
+          explode: true
           schema:
-            type: string
-            enum: [active, retired, all]
-            default: active
+            type: array
+            items:
+              type: string
+              enum: [unverified, verified, verification_failed, authorized, retired]
         - name: kind
           in: query
           schema: { type: string, enum: [domain, address, range] }
@@ -599,6 +611,88 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFoundOrForbidden' }
 
+  /authorization-grants/{grant_id}/exclusions:
+    parameters:
+      - $ref: '#/components/parameters/GrantId'
+    get:
+      tags: [exclusions]
+      summary: List a grant's exclusions
+      responses:
+        '200':
+          description: Exclusions.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Exclusion' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFoundOrForbidden' }
+    post:
+      tags: [exclusions]
+      summary: Exclude a host, address, or subnet from a grant
+      description: |
+        A program's published out-of-scope list belongs on the grant that carries its scope,
+        not copied onto every target the grant covers (FR-043). One grant commonly covers
+        targets in several projects, and an out-of-scope list transcribed per target drifts
+        the moment the program edits it.
+
+        Precedence is identical to a target exclusion's — absolute, evaluated
+        organization-wide, independent of creation order (FR-013), and it beats the grant's
+        own declared scope. An exclusion falling entirely outside that scope is refused with
+        `exclusion_outside_grant_scope`, the grant-side counterpart of
+        `exclusion_outside_target` (FR-014).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [value]
+              properties:
+                value: { type: string, maxLength: 255 }
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Exclusion' }
+        '400':
+          description: |
+            Malformed, or outside the grant's declared scope. `rule` is
+            `exclusion_outside_grant_scope` in the latter case.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ValidationProblem' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFoundOrForbidden' }
+        '409':
+          description: This exclusion already exists on this grant.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /authorization-grants/{grant_id}/exclusions/{exclusion_id}:
+    parameters:
+      - $ref: '#/components/parameters/GrantId'
+      - name: exclusion_id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    delete:
+      tags: [exclusions]
+      summary: Remove a grant exclusion
+      description: |
+        Every host the exclusion was suppressing becomes eligible again if the grant's scope
+        still covers it. Both add and remove are audited (FR-015).
+      responses:
+        '204': { description: Removed. }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFoundOrForbidden' }
+
   /projects/{project_id}/targets/{target_id}/authorization:
     parameters:
       - $ref: '#/components/parameters/ProjectId'
@@ -729,7 +823,12 @@ components:
         exclusion_count: { type: integer, minimum: 0 }
         labels:
           type: array
-          items: { type: string }
+          maxItems: 16
+          items: { type: string, maxLength: 32 }
+          description: |
+            Organization-scoped tags, filterable via the `label` query parameter (FR-037).
+            The count and per-label length bounds are enforced by CHECK constraints on
+            `targets`, not only here (FR-036) — see data-model.md.
         version: { type: integer, minimum: 1 }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
@@ -899,6 +998,9 @@ components:
                 - value_carries_scheme_or_path
                 - duplicate_target
                 - exclusion_outside_target
+                - exclusion_outside_grant_scope
+                - label_count_exceeded
+                - label_too_long
                 - verification_not_applicable
                 - challenge_already_live
                 - version_conflict

@@ -119,8 +119,10 @@ without editing, verification, or CIDR support.
 2. **Given** a target list, **When** the user sorts by a column, **Then** the sorted column reports
    its direction to assistive technology, and the order is stable for equal values.
 3. **Given** a target list, **When** the user filters by type (domain / IP / range) or status
-   (unverified / verified / verification failed / retired), **Then** only matching targets are
-   listed and the active filter is visible and clearable.
+   (unverified / verified / verification failed / **authorized** / retired), **Then** only matching
+   targets are listed and the active filter is visible and clearable. `authorized` is in that list
+   because D4 made a grant-backed target the primary personas' normal case — a filter that cannot
+   name it cannot answer "what is scannable, and on what basis".
 4. **Given** a project with no targets, **When** the user opens it, **Then** an empty state
    explains what a target is and offers the add action — it does not display a zero in a table.
 5. **Given** a target, **When** the user opens its detail view, **Then** the value, type, status,
@@ -491,16 +493,21 @@ specific reason.
 
 - **FR-036**: Users MUST be able to attach labels and a free-text note to a target, both bounded in
   length and count, enforced at the storage layer.
-- **FR-037**: Labels MUST be usable as a list filter and MUST be scoped to the organization.
+- **FR-037**: Labels MUST be usable as a list filter, and a label MUST NOT be readable or
+  filterable across organizations — their scoping is inherited from the target that carries them
+  rather than declared on a label record of their own.
 
 ### Constitution-Mandated Requirements
 
-- **CR-Tenancy**: This feature creates targets, authorization attestations, verification challenges
-  and attempts, and labels. Every one of these rows carries a non-nullable `organization_id` and is
-  reachable only through its parent project, which is itself organization-scoped. All reads and
-  writes go through the tenant-scoped session layer, with PostgreSQL Row-Level Security enabled on
-  every new table as the defense-in-depth backstop. Verification challenge tokens are
-  tenant-namespaced. No new table is exempt.
+- **CR-Tenancy**: This feature creates targets, authorization attestations, authorization grants and
+  their scope entries, exclusions, verification challenges and attempts, and derived-target storage.
+  Every one of these rows carries a non-nullable `organization_id` and is reachable only through its
+  parent project or grant, which is itself organization-scoped. All reads and writes go through the
+  tenant-scoped session layer, with PostgreSQL Row-Level Security enabled on every new table as the
+  defense-in-depth backstop. Verification challenge tokens are tenant-namespaced. No new table is
+  exempt. **Labels are the one thing here that is not a row**: they are a bounded array column on
+  the target, so their tenant scoping is inherited from the target rather than declared on a table
+  of their own, and the target's RLS policy is what protects them.
 
 - **CR-Authorization**: Spec 001 ships one user per organization and no role model, so every action
   here is available to the organization's authenticated member and to nobody else. Authorization is
@@ -574,7 +581,12 @@ specific reason.
 - **Verification Attempt**: One check of a challenge — method, time, outcome, and the evidence
   observed. Retained as history, since a target that verified once and now fails is a different
   situation from one that never verified.
-- **Label**: A short organization-scoped tag applied to targets for filtering.
+- **Label**: A short tag applied to a target for filtering, bounded in length and in count per
+  target. Not an entity with a life of its own — it is created and destroyed with the target that
+  carries it and is queried by equality, so it is stored on the target rather than in a table of its
+  own. It is organization-scoped by inheritance from that target. No shared label vocabulary exists
+  in this specification: no rename, no list-all, no autocomplete. Whichever specification wants one
+  is where a label table earns its place.
 - **Target Note**: Bounded free text explaining why a target is in scope.
 
 ## Success Criteria *(mandatory)*
@@ -637,9 +649,10 @@ specific reason.
 - **Subdomains**: Settled by ruling D1 — no longer an assumption.
 - **CIDR size cap**: A policy default of 1,024 addresses (IPv4 `/22` and narrower) is assumed, set
   by operator configuration rather than tenant preference. **IPv6 ranges are capped by prefix
-  length, not by address count, and are never enumerated** — corrected 2026-08-07 from "the same
-  address count", which research R8 measured as incoherent: 1,024 IPv6 addresses is a `/118`, a
-  prefix no registry allocates, so the rule as originally written excluded every real IPv6
+  length, not by address count, and are never enumerated** — a minimum prefix of `/32` is the
+  assumed default, which admits the netblocks registries actually allocate. Corrected 2026-08-07
+  from "the same address count", which research R8 measured as incoherent: 1,024 IPv6 addresses is a
+  `/118`, a prefix no registry allocates, so the rule as originally written excluded every real IPv6
   netblock. An IPv6 range is meaningful only as a containment test — *is this discovered address
   inside my allocation?* — which the eligibility answer already performs at any prefix size.
 - **No resolution at creation**: Domains are not resolved to addresses at creation time. A name that

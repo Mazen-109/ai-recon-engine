@@ -26,6 +26,25 @@ and one set of operators on purpose. The resolver's containment and ancestry log
 and pointed at all three, which is what keeps the grant model from becoming a second scope system
 running alongside the first.
 
+### Why labels are not a ninth table
+
+The same test the eight tables pass, labels fail. A label has no lifetime of its own — it is created
+and destroyed with the target that carries it — and it is queried by **equality**, not by containment
+or ancestry. `target_exclusions` earns its table precisely because a JSON or array column cannot be
+indexed for `>>=`; a label lookup is `labels @> ARRAY['prod']`, which a GIN index serves directly.
+
+So labels are a bounded array column on `targets` (FR-036, FR-037). Two consequences worth stating,
+because the spec's earlier wording implied a table:
+
+- **Organization scoping is inherited, not declared.** A label is not a row and carries no
+  `organization_id` of its own; it is reachable only through a target that has one, and the same RLS
+  policy that protects the target protects its labels. There is no label vocabulary shared across an
+  organization to leak, because this spec defines none — no rename, no list-all-labels endpoint, no
+  autocomplete. If a later spec wants one, that is when a table earns its place.
+- **The bounds are enforced by the column, not by the form.** FR-036 requires length and count
+  bounded *at the storage layer*, and the spec's edge case says so in as many words: "bounded and
+  enforced in the database, not only in the form."
+
 ---
 
 ## `targets`
@@ -45,6 +64,7 @@ running alongside the first.
 | `verification_expires_at` | `timestamptz` NULL | FR-024, 90-day default |
 | `retired_at` | `timestamptz` NULL | Non-null iff `status = 'retired'` |
 | `note` | `varchar(2000)` NULL | FR-036 |
+| `labels` | `varchar(32)[]` NOT NULL DEFAULT `'{}'` | FR-036, FR-037. Element length is the column type's own job — see below |
 | `version` | `integer` NOT NULL DEFAULT 1 | R10 — `If-Match`, 409 on mismatch |
 | `created_by_user_id` | `uuid` NOT NULL → `users.id` `ON DELETE RESTRICT` | Matches `projects` |
 | `created_at` / `updated_at` | `timestamptz` NOT NULL | `server_default=now()`, `onupdate` |
@@ -61,7 +81,16 @@ OR (kind='range'   AND network IS NOT NULL AND normalized_value IS NULL AND addr
 ck_targets_verified_at_consistent    (status='verified') = (verified_at IS NOT NULL)
 ck_targets_retired_at_consistent     (status='retired')  = (retired_at IS NOT NULL)
 ck_targets_authorized_has_grant      (status='authorized') = (authorization_grant_id IS NOT NULL)
+
+ck_targets_label_count               cardinality(labels) <= 16
+ck_targets_label_non_empty           '' <> ALL(labels)
 ```
+
+The **per-label length bound is carried by the column type**, not by a CHECK: `varchar(32)[]` applies
+its type modifier to each element. That is one fewer constraint to write and one more thing to prove
+rather than assume — the migration test inserts a 33-character label and expects the write to fail,
+because a bound nobody has watched reject anything is indistinguishable from a comment. The count and
+the empty-string rule need explicit CHECKs, since no type modifier expresses either.
 
 The last one ties status to basis: `authorized` requires an attached grant, so the status cannot
 claim an authority no row backs. This is FR-046 at the schema level — the state that means
@@ -86,6 +115,7 @@ ix_targets_project_status_created   (project_id, status, created_at DESC)   -- l
 ix_targets_org_normalized           (organization_id, normalized_value)     -- resolver ancestry, R4
 gix_targets_network       GIST      (organization_id, network inet_ops)      -- resolver containment
 gix_targets_address       GIST      (organization_id, address inet_ops)
+gin_targets_labels        GIN       (labels)                                 -- label filter, FR-037
 ```
 
 ### State machine

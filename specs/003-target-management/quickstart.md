@@ -188,8 +188,9 @@ On a **verified** domain target `example.com`:
    precedence is being evaluated per-target and the narrowing can be defeated by adding a target.
 5. Remove the exclusion → eligible again. Both add and remove appear in the audit log.
 6. **Grant-level exclusions** (FR-043): add the program's published out-of-scope list to the grant
-   itself. A host it names is ineligible even though the grant's scope covers it — and the
-   exclusion is not copied onto each target, so amending the program's list is one edit.
+   itself, through `POST /authorization-grants/{grant_id}/exclusions`. A host it names is ineligible
+   even though the grant's scope covers it — and the exclusion is not copied onto each target, so
+   amending the program's list is one edit.
 
 ---
 

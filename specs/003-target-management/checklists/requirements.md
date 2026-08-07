@@ -153,9 +153,13 @@ contract rather than the contract bending to a familiar component.
 ## Notes
 
 - Two Spec 002 design gaps are inherited and recorded in Assumptions: `Table` has no sort affordance
-  (needed by FR-009) and no pattern exists for a collection larger than one screen (needed by
-  FR-010). Both were deferred in Spec 002's handoff with the note that a target list would need
+  (needed by FR-016) and no pattern exists for a collection larger than one screen (needed by
+  FR-017). Both were deferred in Spec 002's handoff with the note that a target list would need
   them. They must be contracted at the plan gate rather than invented during implementation.
+  *(These three references read FR-009, FR-010 and FR-013 until 2026-08-08. Those numbers were
+  correct before D1, D3 and D4 renumbered the requirements, and by then pointed at inheritance,
+  derived targets and exclusion precedence instead — a stale cross-reference that still resolves is
+  worse than a broken one.)*
 - `ValueCard`, built in Spec 002 and carried in the project log as having no production caller,
-  gets its first one here (FR-013).
+  gets its first one here (FR-020).
 - Items marked incomplete require spec updates before `/speckit-clarify` or `/speckit-plan`.

@@ -3511,7 +3511,8 @@ exists yet.
 ### What it cost the spec
 
 Seven user stories (was six), **46 functional requirements** (was 37), fifteen success criteria (was
-twelve), eight tables (was six), 19 API operations (was 12). New: `authorization_grants`,
+twelve), eight tables (was six), 19 API operations (was 12 — and 22 after the cross-artifact analysis
+below found the grant-exclusion routes missing). New: `authorization_grants`,
 `grant_scope_entries`, and a nullable `authorization_grant_id` on `targets` with `ON DELETE
 RESTRICT` — nulling it would leave a target that looks attested and is authorized by nothing, which
 is the exact state FR-046 exists to make impossible.
@@ -3533,6 +3534,94 @@ attestation quietly becomes a basis.
 
 The `Decision` now carries `basis` and `basis_grant_id`, because v1.1.0 requires that *what
 authorized this traffic* be answerable per dispatch rather than per tenant.
+
+---
+
+## The cross-artifact analysis, and what an amendment leaves behind
+
+`/speckit-analyze` ran over spec, plan, tasks, data model, contracts, research and the checklist
+before implementation began. **Zero critical issues, zero constitution violations** — the axis this
+spec spent three entries getting right is the axis it is clean on. Eighteen findings, four of them
+HIGH, and the interesting thing is that three of the four share one cause.
+
+### D4 landed in the prose and not in the tables
+
+The amendment was written into every artifact's *argument* and into none of their *inventories*.
+`plan.md` still described `contracts/targets-api.md`, a file that no longer exists under that name;
+annotated `spec.md` as "Six stories, 37 FRs, rulings D1–D3"; listed five model files with
+`authorization_grant.py` and `derived_target.py` missing; said "nine audit actions" where the data
+model says fourteen; and gated Phase B on "RLS forced on all **five**" tables when there are eight.
+Its Complexity Tracking note still called Gate II "an open blocking item" three sections below the
+gate it marks PASS.
+
+None of that would have failed a test. All of it would have been read by whoever implements this as
+the current shape of the work. **A stale cross-reference that still resolves is worse than a broken
+one** — the checklist's Notes cited FR-009, FR-010 and FR-013 for the sort affordance, the pagination
+pattern and `ValueCard`, which were the right numbers before D1/D3/D4 renumbered the requirements and
+now point at inheritance, derived targets and exclusion precedence instead. A reader following them
+lands somewhere plausible and wrong.
+
+### Labels were an entity in four documents and a column in none
+
+The spec named **Label** a key entity, CR-Tenancy asserted label rows carry `organization_id`, SC-010
+put labels in the cross-tenant matrix, and `openapi.yaml` accepted them on create, on patch, as a
+filter and in the response. `data-model.md` has eight tables and not one of them stores a label.
+`targets` carries `note` and stopped there. No task created the storage; T051 tested a filter over
+data that had nowhere to live.
+
+Resolved as a **column, not a ninth table**, which is the answer the data model's own test gives: a
+label has no lifetime of its own and is queried by equality, where `target_exclusions` earns its
+table by being queried by containment. `varchar(32)[]` with `cardinality(labels) <= 16` — and the
+per-element bound is carried by the column type rather than a CHECK, so T017a inserts a
+33-character label and expects the write to fail. FR-036 says the bounds live "at the storage layer";
+that is only true once something has watched the storage layer refuse.
+
+The honest consequence is written into the spec rather than papered over: labels are **not** rows, so
+their tenant scoping is *inherited* from the target rather than declared, and FR-037 now says exactly
+that instead of "scoped to the organization", which had implied a registry this spec never builds.
+
+### One parameter, two meanings
+
+`GET /targets?status=` enumerated `[active, retired, all]`. `Target.status` enumerates
+`[unverified, verified, verification_failed, authorized, retired]`. Same name, different vocabulary,
+and the collision made User Story 2's opening sentence — "filter to unverified domains" —
+inexpressible against the contract that was supposed to serve it. It is now the five-value enum,
+repeatable, with absent meaning *everything but retired*: FR-031's default exclusion falls out of
+the filter rather than needing a second parameter to compete with it.
+
+The spec had its own half of this: US2's acceptance scenario listed four statuses and omitted
+`authorized` — the status D4 had just made the primary personas' normal case.
+
+### The endpoints nobody wrote down
+
+FR-043 gives a grant its own exclusions, so a bug bounty program's published out-of-scope list is one
+edit rather than a transcription onto every target. It had a test (T098), an implementation task
+(T100), a UI task (T103), a quickstart step, and a `GrantDetail.exclusions` array in the response —
+and **no route to create or delete one**. Three operations added, 19 → 22.
+
+FR-008 had the mirror-image gap: a test task for stripping schemes, ports, paths, credentials and
+query strings, and no implementation task. Test-first would have caught that one loudly, which is
+the system working; it is still a task that had to exist.
+
+### What was left alone, deliberately
+
+Two findings were not "fixed". The FR numbers run 001–026, then 038–046, then 027–037 — an artifact
+of grants being added late — and renumbering 46 requirements across eight files to tidy the sequence
+would invalidate every cross-reference in the repository for zero functional gain. That is precisely
+the churn that produced the stale-reference finding above. And the D4 rationale genuinely is restated
+in four places; the duplication is deliberate, and the entries above are what it costs. The fix for
+that is not deleting three copies, it is knowing that four copies drift.
+
+### Numbers
+
+Seven tasks added (T011a, T017a, T052a, T053a, T073a, T092a, T109a), taking 132 → 139, all suffixed
+rather than renumbered so no existing reference moved. Three API operations added, 19 → 22, of which
+20 are id-addressed and therefore owed a cross-tenant test. Three new `ValidationProblem` rules —
+`exclusion_outside_grant_scope`, `label_count_exceeded`, `label_too_long` — bringing the enum to 33,
+every one of which T127 now checks is reachable from *some* endpoint, because a rule defined and
+reachable from nowhere is an error message no user can ever be shown. **Requirement coverage 45/46 →
+46/46.** Nothing was implemented; every change is to a specification artifact, and the code this
+describes still does not exist.
 
 ---
 

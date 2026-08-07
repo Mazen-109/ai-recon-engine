@@ -151,10 +151,11 @@ control their reverse DNS. It is no longer the only route out.
   a few seconds and neither is scan traffic. R6 sets the timeout, size, and redirect limits that
   keep that true.
 
-- **VI — PASS.** Nine new audit actions (`data-model.md`), covering creation with attestation,
-  edit, retirement, restoration, deletion, exclusion add/remove, challenge issuance, and every
-  verification attempt with its outcome. Verification challenge tokens are secrets and are **not**
-  logged; the attempt record stores the outcome and the observed evidence, not the token.
+- **VI — PASS.** Fourteen new audit actions (`data-model.md`), covering creation with attestation,
+  edit, retirement, restoration, deletion, exclusion add/remove, challenge issuance, every
+  verification attempt with its outcome, and the five grant actions D4 added — recorded, amended,
+  revoked, target attached, target detached. Verification challenge tokens are secrets and are
+  **not** logged; the attempt record stores the outcome and the observed evidence, not the token.
 
 - **VII — N/A.** No model inference in this spec.
 
@@ -167,12 +168,12 @@ control their reverse DNS. It is no longer the only route out.
 ```text
 specs/003-target-management/
 ├── plan.md                      # This file
-├── spec.md                      # Six stories, 37 FRs, rulings D1–D3
+├── spec.md                      # Seven stories, 46 FRs, rulings D1–D4
 ├── research.md                  # Phase 0 output — R1–R10
 ├── data-model.md                # Phase 1 output — eight tables, RLS, state machine
 ├── quickstart.md                # Phase 1 output — validation scenarios
 ├── contracts/
-│   ├── targets-api.md           #   HTTP contract for the target resource
+│   ├── openapi.yaml             #   HTTP contract — 22 operations, 20 of them id-addressed
 │   ├── eligibility.md           #   the FR-027 answer — the contract Spec 004 consumes
 │   └── component-states.md      #   the two Spec 002 gaps, contracted here
 └── checklists/
@@ -187,10 +188,12 @@ backend/
 │   └── 0008_targets.py              # NEW — eight tables, RLS via helpers/rls.py
 ├── src/
 │   ├── models/
-│   │   ├── target.py                # NEW — Target, TargetType, TargetStatus
-│   │   ├── target_exclusion.py      # NEW
+│   │   ├── target.py                # NEW — Target, TargetKind, TargetStatus
+│   │   ├── authorization_grant.py   # NEW — Grant + GrantScopeEntry (D4)
+│   │   ├── target_exclusion.py      # NEW — target-owned and grant-owned
 │   │   ├── target_verification.py   # NEW — Challenge + Attempt
-│   │   └── audit_entry.py           #   + nine AuditAction members
+│   │   ├── derived_target.py        # NEW — defined here, populated by Spec 005
+│   │   └── audit_entry.py           #   + fourteen AuditAction members
 │   ├── repositories/
 │   │   └── target.py                # NEW — org-scoped, mirrors project.py
 │   ├── services/targets/            # NEW package (email/ is the precedent)
@@ -202,13 +205,16 @@ backend/
 │   │   ├── eligibility.py           #   FR-027–029. What Spec 004 calls
 │   │   └── verification.py          #   challenge issue + DNS/HTTP check + attempts
 │   └── api/v1/
-│       └── targets.py               # NEW — router under /api/v1/projects/{id}/targets
+│       ├── targets.py               # NEW — router under /api/v1/projects/{id}/targets
+│       └── grants.py                # NEW — router under /api/v1/authorization-grants
 └── tests/
     ├── unit/test_target_validation.py       # NEW — the exhaustive table
     ├── contract/test_targets_api.py         # NEW — per-endpoint schema + authz
+    ├── contract/test_grants_api.py          # NEW — the three things a checkbox cannot supply
     ├── integration/test_target_lifecycle.py # NEW
     ├── integration/test_eligibility.py      # NEW — the resolver's truth table
     ├── integration/test_verification.py     # NEW — faked DNS/HTTP, never a real host
+    ├── integration/test_audit_targets.py    # NEW — audit survives deletion
     └── security/test_cross_tenant.py        #   + every new id-addressed route
 
 frontend/
@@ -217,11 +223,15 @@ frontend/
 │   │   ├── Table.tsx                #   + sort affordance (Spec 002 gap 2)
 │   │   └── Pager.tsx                # NEW — large-collection pattern (Spec 002 gap 3)
 │   ├── pages/targets/               # NEW — List, Detail, Add, Verify
+│   ├── pages/grants/                # NEW — List, Record, Detail (D4)
 │   └── services/targets.ts          # NEW — API client
 └── tests/
     ├── targets.test.tsx             # NEW
+    ├── targets-verify.test.tsx      # NEW
+    ├── grants.test.tsx              # NEW
     ├── table-sort.test.tsx          # NEW
-    └── a11y.test.tsx                #   + the new screens (11th–14th surfaces)
+    ├── pager.test.tsx               # NEW
+    └── a11y.test.tsx                #   + the new screens
 ```
 
 **Structure Decision — `services/targets/` is a package, and the split inside it is the plan.**
@@ -246,7 +256,7 @@ phase real** — a phase whose gate has not been met does not unblock the next.
 | Phase | Output | Gate to proceed |
 |---|---|---|
 | **A — Validation core** | `validation.py`, `denylist.py`, the unit truth table. Pure functions, test-first | Every category in R1/R2 refused **with its own reason**, not a generic failure; the table includes IDN, trailing dot, public suffix, CGNAT, IPv6 forms; mutation-checked — a weakened rule must fail a named test |
-| **B — Schema** | Migration `0008`, five models, `TargetRepository` | Applies from empty **and** round-trips through `downgrade base`; RLS forced on all five, proven by a cross-tenant test that fails when `FORCE` is removed |
+| **B — Schema** | Migration `0008` — eight tables across five model modules — plus `TargetRepository` | Applies from empty **and** round-trips through `downgrade base`; RLS forced on all **eight**, proven by a cross-tenant test that fails when `FORCE` is removed; the label bounds shown refusing a 33rd character and a 17th label |
 | **C — Targets CRUD + attestation** | `lifecycle.py`, `api/v1/targets.py`, audit actions | Test-first authz/tenancy tests written and failing before implementation; every id-addressed route in the cross-tenant matrix; **zero targets storable without an attestation**, proven by a query, not by a form |
 | **D — Grants, exclusions + the resolver** | `grants.py`, `exclusions.py`, `eligibility.py`, `contracts/eligibility.md` | The resolver's truth table passes, including candidates that are **not** stored rows in both directions; exclusion precedence proven org-wide, not per-target; **a target with no authorization basis returns ineligible, including one carrying only an attestation** (FR-046, SC-013) |
 | **E — Verification** | `verification.py`, challenge issuance, DNS + HTTP checkers | No test touches a real third-party host; SSRF hardening from R6 verified by test (redirect refused, non-global resolved address refused, size and time capped); rate limit refuses **before** any outbound call |
@@ -272,11 +282,13 @@ already holds the other one.
 |-----------|------------|-------------------------------------|
 | *(empty)* | — | — |
 
-**The Gate II failure is deliberately not in this table.** Principle II is NON-NEGOTIABLE; the
-constitution states such principles "are resolved, not justified" and admit no Complexity Tracking
-exception. Entering it here would convert a blocking violation into a recorded justification, which
-is precisely the laundering this table must not perform. It is carried in the Constitution Check
-above and in `checklists/requirements.md` as an open blocking item.
+**The Gate II failure was deliberately never entered in this table.** Principle II is
+NON-NEGOTIABLE; the constitution states such principles "are resolved, not justified" and admit no
+Complexity Tracking exception. Entering it here would have converted a blocking violation into a
+recorded justification, which is precisely the laundering this table must not perform. It was
+carried instead in the Constitution Check above and in `checklists/requirements.md` as an **open
+blocking item, until constitution v1.1.0 resolved it** — and this table stayed empty through the
+whole of that, which is the part worth keeping.
 
 Eight new tables is the only other thing that might look like complexity. It is not a deviation —
 each is a distinct entity with a distinct lifetime (`data-model.md` §Why eight), and the alternative
@@ -299,7 +311,7 @@ Re-evaluated after `research.md`, `data-model.md`, and the contracts were writte
 | III | PASS | **PASS** | Design added a decision the gate did not anticipate — the resolver is organization-scoped rather than global (R4). |
 | IV | PASS | **PASS** | Test-first set confirmed: attestation, tenancy, authorization, plus the validation core by choice. |
 | V | N/A | **N/A** | R6 confirms both outbound calls stay bounded and in-process; nothing became worker work. |
-| VI | PASS | **PASS** | Nine audit actions enumerated in `data-model.md`. Challenge tokens excluded from logs and from attempt records. |
+| VI | PASS | **PASS** | Fourteen audit actions enumerated in `data-model.md` — nine at the pre-design gate, plus the five D4 added. Challenge tokens excluded from logs and from attempt records. |
 | VII | N/A | **N/A** | Unchanged. |
 
 **One design decision changed a gate's reasoning rather than its verdict.** The resolver was
