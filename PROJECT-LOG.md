@@ -9,7 +9,7 @@ records *what happened and what we learned* — especially decisions that were r
 assumptions that turned out wrong, and bugs that only surfaced under real infrastructure.
 Those are the things a task list cannot carry and the next person most needs.
 
-**Last updated**: 2026-08-07 · **Spec**: 003 Target Management — **specified, ruled, planned, and its plan-gate failure resolved by amending the constitution to v1.1.0**, on branch `003-target-management`. It carries Principle II and separates the authorization *attestation* (a claim, gates creation) from ownership *verification* (a proof, gates traffic). The plan gate failed Gate II on ruling D2 and Complexity Tracking was deliberately left **empty** rather than laundering a non-negotiable violation into a justification — and the failure then turned out to indict **Principle II itself**, which required *ownership* where `PRODUCT.md` had always said *authorized to test*. **Principle II is now v1.1.0**, distinguishing ownership verification from a scoped, evidenced, expiring authorization grant; the amendment is stricter than what it replaced. Research also measured four things that contradict the obvious implementation — `is_private` misses CGNAT, `is_global` accepts multicast, network flags miss partial reserved overlap, and the IPv6 cap excluded every real netblock. Next is `/speckit-tasks`. See the last three timeline entries. · **Spec 002** UI Design Foundation — **closed at 52 / 52**, all five open design decisions ruled and SC-001 carried out by the product owner. Post-close work since: the masthead's settings moved behind an `AccountMenu` disclosure, and **all three items gated on Spec 003 are done** — the checkbox/radio primitive (retiring three hand-rolled copies), the value card's standalone half, and the StrictMode double-fire extracted to `useOncePerKey`. The first two were the defects Spec 002 identified in its own delivery. A review of that work then found two defects in it and one hole in the gates; all three are closed, and the review's own severity call was wrong in a way worth reading. See the last five timeline entries.
+**Last updated**: 2026-08-09 · **Spec**: 003 Target Management — **specified, ruled, planned, tasked, analyzed, and now building: 5 of 139 tasks — Phase 1 complete (5/5)**, on branch `003-target-management`. It carries Principle II and separates the authorization *attestation* (a claim, gates creation) from ownership *verification* (a proof, gates traffic). The plan gate failed Gate II on ruling D2 and Complexity Tracking was deliberately left **empty** rather than laundering a non-negotiable violation into a justification — and the failure then turned out to indict **Principle II itself**, which required *ownership* where `PRODUCT.md` had always said *authorized to test*. **Principle II is now v1.1.0**, distinguishing ownership verification from a scoped, evidenced, expiring authorization grant; the amendment is stricter than what it replaced. Research also measured four things that contradict the obvious implementation — `is_private` misses CGNAT, `is_global` accepts multicast, network flags miss partial reserved overlap, and the IPv6 cap excluded every real netblock. `/speckit-tasks` then produced **139 task lines** (T001–T132 plus seven lettered inserts) and `/speckit-analyze` cleared them — zero critical, zero constitution violations, eighteen findings all reconciled. **Phase 1 landed 2026-08-09**: the three new dependencies, the pinned Public Suffix List, the target policy settings, the routable-by-default test factories, and the pre-change baseline — **backend 603 tests / 94.39%, frontend 565 tests / 95.79%**, both local. It also found that the IDN example used in four artifacts, `münchen.example`, is a name FR-003 requires refusing — **ruled the same day as D6**: the example moved to `münchen-fixture.com`, the reserved-use rule stands, and the old value is now a refusal fixture. **D5** fixed the attestation wording verbatim in the spec, pinned by a deliberately brittle test. Next is Phase 2, validation before schema. See the last four timeline entries. · **Spec 002** UI Design Foundation — **closed at 52 / 52**, all five open design decisions ruled and SC-001 carried out by the product owner. Post-close work since: the masthead's settings moved behind an `AccountMenu` disclosure, and **all three items gated on Spec 003 are done** — the checkbox/radio primitive (retiring three hand-rolled copies), the value card's standalone half, and the StrictMode double-fire extracted to `useOncePerKey`. The first two were the defects Spec 002 identified in its own delivery. A review of that work then found two defects in it and one hole in the gates; all three are closed, and the review's own severity call was wrong in a way worth reading. See the last five timeline entries.
 
 ---
 
@@ -55,13 +55,13 @@ developer machine. The distinction was not available before 2026-07-31; see
 
 | Check | Result | Verified by |
 |---|---|---|
-| Backend tests | **603 collected, 0 failed** (was 567) | local ⚠️ |
+| Backend tests | **615 passed, 0 failed** (was 603 before Spec 003's Phase 1) | local ⚠️ |
 | Frontend tests | **565 passed** in 23 files — Spec 001's suite plus Spec 002's contrast gate, the component primitives (including 20 on `Choice`/`ChoiceGroup`), the two frames, `preferences.test.ts`, the a11y matrix now covering **ten** surfaces, `account-menu.test.tsx` and the styleguide | local ⚠️ |
 | Frontend coverage on `src/` | **95.79%** lines (floor 80%) — above the 94.47% T003 baseline. Down 0.06 from 95.85% on 2026-08-06: the review fixes added lines to `useOncePerKey` and `ValueCard` faster than they added covered branches, which is a real number and not a regression to chase. **T048 ran 2026-08-05 and passed**, including the R9 no-assertion-weakened review. Measured from an **unpiped** `npm run test:coverage`; see the Phase 4 entry for why that matters | local ⚠️ |
-| `ruff check` / `ruff format --check` | clean — 131 files | local ⚠️ |
-| `mypy --strict` | clean (56 source files) | local ⚠️ |
+| `ruff check` / `ruff format --check` | clean — 134 files | local ⚠️ |
+| `mypy --strict` | clean (57 source files) | local ⚠️ |
 | `eslint` / `tsc` | clean (0 errors, 8 pre-existing warnings) | local ⚠️ |
-| Coverage gates | backend **94.39%** · frontend **94.47%** (floor 80%, both exit 0) | local ⚠️ |
+| Coverage gates | backend **94.42%** · frontend **95.79%** (floor 80%, both exit 0) | local ⚠️ |
 | Migrations | `0001` → `0007`, applied from empty **and** round-tripped through `downgrade base` | local ⚠️ |
 | Cross-tenant / security suite | zero failures; matrix covers **6 of 6** id-addressed tenant routes | local ⚠️ |
 | `npm audit` (production deps) | **no blocking advisories** — gate green, one dated exception | local ⚠️ |
@@ -3625,6 +3625,177 @@ describes still does not exist.
 
 ---
 
+## Spec 003 Phase 1: the baseline, and the example that cannot be used
+
+T001–T005. Dependencies, configuration, a pinned Public Suffix List, the test factories, and the
+number Phase 10 will be measured against. **First code of Spec 003** — though "code" overstates it:
+one empty package, one data file, seven settings and a block of fixtures. No behaviour yet.
+
+### The baseline, measured before the edits rather than after
+
+T005 asks for a pre-change number, so both suites were run before anything was touched. Both green,
+both unpiped — `npm run test:coverage | tail` returns `tail`'s status, which is how a red run once
+read as a green one here.
+
+| | Tests | Coverage | Exit |
+|---|---|---|---|
+| Backend | **603 passed**, 0 failed, 0 skipped | **94.39%** (2,423 statements, 107 missed) | 0 |
+| Frontend | **565 passed** in 23 files | **95.79%** lines · 89.17% branch · 92.27% functions | 0 |
+
+Two honest footnotes. First, `src/services/targets/__init__.py` was created while the backend run
+was in flight and appears in its coverage table; it holds zero statements, so the 94.39% is
+unaffected, but the file is not strictly pre-change. Second, **94.39% is the local figure and CI
+last measured 87.10%** — the seven-point gap this file already documents. The Phase 10 delta has to
+be read on one instrument or the other, never one against the other, and the CI number is the one
+that counts.
+
+### `münchen.example` is a name FR-003 requires refusing
+
+The IDN round-trip is illustrated with `münchen.example` ≡ `xn--mnchen-3ya.example` in four places:
+quickstart Scenario 3, research R1, the spec's Edge Cases, and T006 itself. FR-003 refuses
+reserved-use names and lists **`.example`** among them — in the same sentence T006 quotes.
+
+So the canonical example of a name that must round-trip is a name that must be refused, and T006 is
+written to assert both. This is R9's trap one layer up: there, the obvious fixture for "a valid
+CIDR" was a documentation range the validator has to reject; here, the obvious fixture for "a valid
+IDN" is a reserved-use name the validator has to reject. Both are cases where *the examples are
+reserved for being examples*, which is exactly what makes them non-examples for a validator.
+
+Measured, not assumed — the pinned list answers `publicsuffix('xn--mnchen-3ya.example') = 'example'`
+via the PSL's wildcard default rule, so it is not the public-suffix check that would catch it; it is
+the reserved-use check, and only if that check is written to the spec.
+
+**Flagged, not fixed.** R8 and R9 set the precedent: a correction to an example in the specification
+is the product owner's edit, not the implementer's. `tests/conftest.py` carries a routable pair
+instead — `münchen-fixture.com` ≡ `xn--mnchen-fixture-gsb.com`, verified through `idna` UTS-46 — and
+a comment saying which constant to change if the ruling goes the other way. Added to Open items.
+
+### The PSL is vendored byte-identical, and the header lives beside it
+
+T003 asked for a snapshot "with a header recording its date and the refresh procedure". The header
+is in `data/README.md` rather than prepended to the file, which is the one place this departs from
+the task's literal wording. The reason: a pin is only checkable if the bytes are the upstream bytes.
+With the file untouched, `sha256sum` settles what it is — `084a5674…`, upstream VERSION
+`2026-07-25_14-20-03_UTC`, COMMIT `e1b8015c` — and with a local preamble it would settle nothing.
+Upstream carries its own `// VERSION:` line in the first ten lines anyway, so the date is recorded
+inside the snapshot as well as beside it.
+
+The bundled copy inside `publicsuffixlist` is deliberately *not* the one used. That copy moves
+whenever the dependency is upgraded, which would make a validation boundary shift as a side effect
+of an unrelated version bump. The library is the parser; the vendored file is the data. Both were
+proved to work together before the phase closed — the list loads from disk and answers
+`is_public('co.uk') = True`, `is_public('example.com') = False`.
+
+The wheel was built and inspected to confirm `public_suffix_list.dat` actually ships inside it.
+A data file that exists in the repository and not in the image is the same outage as a runtime
+fetch that fails, arriving at the same moment.
+
+**And the pin nearly failed at the version-control layer**, which is where it was caught — at
+`git add`, not at design time. This repository has `core.autocrlf=true`, so Git would have rewritten
+the snapshot to CRLF on every Windows checkout: the same commit would hash to the documented
+`084a5674…` on Linux CI and to something else on a developer machine. The README would have been
+correct in exactly one environment, which is the failure this whole vendoring exercise exists to
+avoid. A `.gitattributes` marking the file `-text` closes it, and `git check-attr` confirms the
+attribute lands. It is the first entry in that file — the repository had none.
+
+### The attestation wording now exists, and it is a product decision
+
+FR-002 stores the statement verbatim, so something had to *be* the statement. It is in `Settings`
+(deployment-visible, not buried in a template) at version `2026-08-09`, and it names both bases the
+amended Principle II recognises — ownership *or* a named engagement or published program scope —
+because a wording that only mentions ownership would contradict the constitution this spec spent
+three entries amending. **The text is a first draft and the product owner's to rule on.** A
+`field_validator` refuses an empty one at startup, since an empty statement fails nowhere else:
+creation still succeeds and every target from then on carries an attestation that says nothing.
+
+**Phase 1 grew one test file that no task asked for**, and the reason is worth recording because it
+is this file's own argument turned on the work being done. The first post-change run came back at
+94.31% against a 94.39% baseline, and the missing lines were the guard just added — the validator
+that refuses an empty attestation statement had never been watched refuse anything, which is the
+exact standard T017a sets for the label bound. `tests/unit/test_target_policy_settings.py` closes
+it: the empty statement, the out-of-range IPv6 prefix, the zero cap, and the defaults themselves.
+Eleven tests, no container. Writing the guard and leaving it unexercised in the same commit that
+quotes the principle would have been the more expensive kind of inconsistency.
+
+Two settings carry a research finding in their defaults rather than in a comment nobody reads:
+`target_ipv6_min_prefix_length` (/32, because R8 measured that the address-count cap admits only
+/118 and narrower — excluding every real allocation) and `target_ipv4_range_max_addresses` (1,024,
+where the count is doing real work because IPv4 ranges are swept and IPv6 ranges are not).
+
+### The local interpreter is not the constitution's interpreter
+
+Noticed while running the fixtures: `backend/.venv` is **Python 3.14.2**, created 2026-07-29. The
+constitution says Python 3.12, `pyproject.toml` says `>=3.12`, and `ci.yml` pins **no Python version
+at all** — it has no `setup-python` step, so `uv sync` on the runner resolves whatever it likes
+inside that floor. Nothing is broken and every gate is green on both, but "runs identically in dev,
+CI, and production" is currently unenforced for the interpreter itself, which is the one dependency
+the lockfile cannot pin. Carried to Open items rather than fixed here — it is a CI change, and
+Phase 1 is not where it belongs.
+
+### Gates after the change
+
+**614 backend tests pass, 0 failed, coverage 94.42%** — above the 94.39% baseline, which is the
+eleven new tests paying back the two lines the new guard added and a little more. `ruff check` clean
+(134 files) · `ruff format --check` clean · `mypy --strict` clean (57 source files) ·
+`pip-audit --strict` on the exported lockfile: **no known vulnerabilities**. Three
+dependencies added and pinned — `idna` 3.18, `publicsuffixlist` 1.0.2.20260726, `dnspython` 2.8.0.
+`idna` and `dnspython` were already resolvable transitively — through `httpx` and `email-validator`
+respectively — so only `publicsuffixlist` is a genuinely new package. Declaring the other two
+directly is the difference between using a library and relying on someone else's use of it: a
+transitive dependency can vanish in a minor bump of the thing that pulled it in, and the import
+that breaks would be ours.
+
+**Phase 1 is 5/5. Phase 2 has not started** — validation core first, then schema, deliberately in
+that order so a normalization decision is not discovered after a column already holds the other form.
+
+---
+
+## D5 and D6: the wording is fixed, and the example that could never pass
+
+Both were ruled by the product owner on **2026-08-09**, the day the Phase 1 entry above flagged
+them. Neither changes a requirement — D5 fixes wording the requirements had always assumed existed,
+and D6 corrects an example that contradicted a rule. `spec.md`'s Resolved Decisions section now
+carries both, so the reasoning survives the artifacts that prompted it.
+
+### D6 — the example moved, the rule did not
+
+The ruling on `münchen.example` was the narrow one, and the narrow one is right: **change the
+example, keep the reserved-use rule.** `.example` stays on FR-003's refusal list; the IDN round-trip
+is now illustrated with `münchen-fixture.com` ≡ `xn--mnchen-fixture-gsb.com` in all four places that
+carried the contradiction — spec Edge Cases, quickstart Scenario 3, research R1, and T006 — plus
+`spec.md` now records D6 with the reasoning, so the next reader does not have to re-derive why the
+obvious example is the wrong one.
+
+The old value did not simply disappear. It is now a **refusal fixture**: `münchen.example` and
+`xn--mnchen-3ya.example` are both parametrized cases in the reserved-use test, which is the only
+place the previous confusion can be permanently settled. An example that was wrong and was deleted
+teaches nothing; an example that was wrong and is now asserted to be refused cannot come back.
+
+### D5 — the attestation wording is a spec artifact now, and a test holds it there
+
+The wording drafted in Phase 1 is ruled as-is and reproduced verbatim in `spec.md` under D5, with
+`data-model.md` and `config.py` both pointing at it as the authority rather than each restating it.
+FR-002 gained one sentence saying the wording is fixed by ruling.
+
+The interesting part is the test. `test_the_attestation_statement_is_ruling_d5_verbatim` pins the
+**entire string**, not a substring — deliberately the most brittle assertion in the backend. D5 says
+the version must move whenever the text does, and nothing in the schema can enforce that: change the
+text alone and every stored row stays accurate while every label on it silently becomes wrong. A
+brittle test is the only place that failure can surface, so a wording change is *meant* to land here
+and be updated on purpose. A second, non-brittle test asserts the property that survives rewording —
+that the statement names both authorization bases — so a future rewrite still has to satisfy the
+constitution and not merely match a string.
+
+### Gates
+
+Backend **615 tests pass, 0 failed**, coverage **94.42%** · `ruff check` and `ruff format --check`
+clean (134 files) · `mypy --strict` clean (57 source files) · `pip-audit --strict` on the exported
+lockfile reports no known vulnerabilities. Verified on this commit's tree with Phase 2's modules
+moved aside, so the claim that these two commits are independently reviewable is measured rather
+than asserted.
+
+---
+
 ## Open items
 
 Carried deliberately. One of them — the npm advisories — now holds CI red, so it blocks the
@@ -3646,6 +3817,7 @@ Phase 8 release gate rather than merely waiting in line.
 | **Revisiting a spent confirmation link still says "That link did not work"** | Not the original race — that one lied while confirming, and is fixed and browser-verified. This one is accurate and unhelpful: the token *is* spent, and the account behind it is already active. `useOncePerKey`'s map cannot reach it, because clicking an email link is a full document load and the map starts empty on every mount; the header says so in place. Closing it means either recognising an already-confirmed account on the failure path or persisting redemption outside React — and **persisting single-use tokens in web storage is a security decision, not a refactor.** Decide before Spec 003 adds a second token-redeeming screen. |
 | **`ValueCard` has no production caller** | Built 2026-08-06 to close the contract's standalone half; reviewed on `/_styleguide` across all five states. The screens that want it — target detail, finding detail — are Specs 003 and 006. A primitive ahead of its caller is not drift, but it is unexercised by any real data path until one arrives. |
 | **MFA has no owning specification** | FR-035 keeps the door open and `auth_factors` ships, but the work is unscheduled across all twelve phases. Schedule before real customer data. |
+| **CI pins no Python version, and the local venv is 3.14.2** — *follow-up, deliberately not Phase 1* | The constitution says Python 3.12 and `pyproject.toml` says `>=3.12`; `ci.yml` has no `setup-python` step, so `uv sync` picks for itself on the runner while `backend/.venv` has been 3.14.2 since 2026-07-29. Every gate is green on both, so nothing is broken today — but the interpreter is the one dependency the lockfile cannot pin, and "runs identically in dev, CI, and production" is currently unenforced for exactly it. **Fix**: add a `.python-version` (or a `setup-python` step) and let CI and the venv agree. Scheduled as its own change rather than folded into a phase, because a reproducibility fix that arrives inside an unrelated diff is one nobody reviews as a reproducibility fix. |
 | **Quickstart Scenarios 3 and 4 not yet run by hand** — *Spec 001's* | US2 passes 399 automated tests; the manual walkthrough is a Phase 8 gate (T138). Qualified 2026-08-04 because Spec 002's quickstart now also has a scenario 3 and 4 — appearance and density — left to its own T049. Two different pairs, same numbers. |
 
 **Closed 2026-08-06 by building it**: *no checkbox / radio primitive, against a contract that

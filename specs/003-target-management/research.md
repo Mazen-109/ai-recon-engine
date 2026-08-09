@@ -18,8 +18,8 @@ using **UTS-46** processing, not Python's built-in `str.encode("idna")`.
 matter — it maps `ß` to `ss` and strips zero-width joiners that are significant in several scripts,
 so two distinct names can normalize to one, and one name can fail to round-trip. The `idna` package
 implements IDNA2008 + UTS-46, which is what browsers and DNS resolvers actually use. Storing the
-A-label is what makes FR-006's duplicate check meaningful: `münchen.example` and
-`xn--mnchen-3ya.example` collide only if both reduce to the same stored string, and the A-label is
+A-label is what makes FR-006's duplicate check meaningful: `münchen-fixture.com` and
+`xn--mnchen-fixture-gsb.com` collide only if both reduce to the same stored string, and the A-label is
 the form the DNS lookup in verification will use anyway.
 
 Keeping the raw input is not sentiment — the edge case list requires displaying confusable names in

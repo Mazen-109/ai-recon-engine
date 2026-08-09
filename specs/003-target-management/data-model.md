@@ -166,6 +166,11 @@ Append-only. No `UPDATE`, no `DELETE` from application code — same treatment a
 claim mean whatever that version says *today*; the point of the record is what the user was actually
 shown. `statement_version` is kept alongside for grouping, not for resolution.
 
+**The wording in force is ruling D5, version `2026-08-09`** — held in `Settings` so it is
+deployment-visible, and reproduced verbatim in the spec. Changing the text without moving the
+version is the one corruption this table cannot detect: every stored row would be accurate and every
+label on it wrong.
+
 **`ON DELETE CASCADE` deliberately.** FR-022 keeps the *audit* entries after a target is deleted, not
 the attestation row — the audit log is the append-only record that survives, and duplicating that
 guarantee in two places invites them to disagree. The audit entry for `target.created` carries the

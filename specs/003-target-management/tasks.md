@@ -46,11 +46,11 @@ Web app layout per plan.md: `backend/src/`, `backend/tests/`, `frontend/src/`, `
 
 **Purpose**: Dependencies, configuration, and a measured baseline
 
-- [ ] T001 Add `idna`, a bundled Public Suffix List package, and `dnspython` to `backend/pyproject.toml` and refresh the lockfile; confirm `pip-audit` stays clean
-- [ ] T002 [P] Add target policy settings to `backend/src/core/config.py`: IPv4 range address cap (default 1024), IPv6 minimum prefix (default /32), verification validity (default 90 days), verification rate limits, and the attestation statement text + version
-- [ ] T003 [P] Vendor and pin the Public Suffix List snapshot under `backend/src/services/targets/data/`, with a header recording its date and the refresh procedure — no runtime fetch (research R1)
-- [ ] T004 [P] Add target and grant factories to `backend/tests/conftest.py`, using **globally routable** values for happy paths (research R9 — documentation ranges are refusal fixtures, never happy-path ones)
-- [ ] T005 Record the pre-change baseline — backend test count, frontend test count, and both coverage figures — into `PROJECT-LOG.md`, so the Phase 10 delta is measured against a number rather than a memory
+- [X] T001 Add `idna`, a bundled Public Suffix List package, and `dnspython` to `backend/pyproject.toml` and refresh the lockfile; confirm `pip-audit` stays clean
+- [X] T002 [P] Add target policy settings to `backend/src/core/config.py`: IPv4 range address cap (default 1024), IPv6 minimum prefix (default /32), verification validity (default 90 days), verification rate limits, and the attestation statement text + version
+- [X] T003 [P] Vendor and pin the Public Suffix List snapshot under `backend/src/services/targets/data/`, with a header recording its date and the refresh procedure — no runtime fetch (research R1)
+- [X] T004 [P] Add target and grant factories to `backend/tests/conftest.py`, using **globally routable** values for happy paths (research R9 — documentation ranges are refusal fixtures, never happy-path ones)
+- [X] T005 Record the pre-change baseline — backend test count, frontend test count, and both coverage figures — into `PROJECT-LOG.md`, so the Phase 10 delta is measured against a number rather than a memory
 
 ---
 
@@ -62,7 +62,7 @@ Web app layout per plan.md: `backend/src/`, `backend/tests/`, `frontend/src/`, `
 
 ### Validation core — tests first
 
-- [ ] T006 [P] Unit tests for domain normalization in `backend/tests/unit/test_target_validation.py`: A-label output, lowercasing, trailing-dot strip, IDN round-trip (`münchen.example` ≡ `xn--mnchen-3ya.example`), single-label refusal, public-suffix refusal, reserved-use names (`.local`, `.internal`, `.test`, `.example`, `.invalid`)
+- [ ] T006 [P] Unit tests for domain normalization in `backend/tests/unit/test_target_validation.py`: A-label output, lowercasing, trailing-dot strip, IDN round-trip (`münchen-fixture.com` ≡ `xn--mnchen-fixture-gsb.com` — **a registrable domain, per ruling D6; the old `münchen.example` is refused by the very list on the end of this line**), single-label refusal, public-suffix refusal, reserved-use names (`.local`, `.internal`, `.test`, `.example`, `.invalid`)
 - [ ] T007 [P] Unit tests for address classification in `backend/tests/unit/test_target_validation.py`: **must include `100.64.0.1` (CGNAT — `is_private` is False) and `224.0.0.1` / `ff02::1` (multicast — `is_global` is True)**. These two defeat each single-flag shortcut and are the reason the gate is `is_global AND NOT is_multicast` plus a category table (research R2)
 - [ ] T008 [P] Unit tests for range validation in `backend/tests/unit/test_target_validation.py`: **must include `203.0.112.0/23`, which reports `is_global=True` and `is_private=False` yet contains all of TEST-NET-3** — the partial-overlap case FR-005 names and the one network flags silently pass (research R3). Also the IPv4 size cap, the documentation ranges as refusals (R9), and IPv6 capped by prefix rather than address count (R8)
 - [ ] T009 [P] Unit tests for input sanitising in `backend/tests/unit/test_target_validation.py`: scheme, port, path, credentials, and query string are stripped to the host or refused with `value_carries_scheme_or_path`, never stored raw (FR-008)

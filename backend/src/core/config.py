@@ -128,6 +128,52 @@ class Settings(BaseSettings):
     # ── Projects (FR-017, clarified 2026-07-29) ───────────────────────────────
     project_name_max_length: int = 64
 
+    # ── Targets (Spec 003, T002) ──────────────────────────────────────────────
+    # The cap exists to bound scan volume, and volume comes from enumeration: /22
+    # means "sweep these 1,024 hosts", so on IPv4 the count is doing real work.
+    target_ipv4_range_max_addresses: int = Field(default=1_024, ge=1)
+    #: **IPv6 is capped by prefix length, never by address count** (research R8,
+    #: measured). Applying the count above to IPv6 admits only /118 and narrower — a
+    #: prefix no registry allocates and no tenant would enter — so the "same" rule does
+    #: not restrict IPv6 ranges, it excludes every real one. A /64 cannot be swept by
+    #: anybody, which is why an IPv6 range is only ever a containment question, and
+    #: containment costs the resolver nothing regardless of prefix size. Longer is
+    #: narrower: a range is accepted when its prefix length is >= this value. The floor
+    #: is 1 rather than 0 because `::/0` is not a range, it is the internet.
+    target_ipv6_min_prefix_length: int = Field(default=32, ge=1, le=128)
+
+    # ── Ownership verification (FR-023, FR-024) ───────────────────────────────
+    target_verification_validity_days: int = 90
+    #: Per target, then per organization. The per-target limit is sized for a human
+    #: waiting on DNS propagation — publish the record, then check every few minutes —
+    #: and the org limit is the one that matters for safety rather than patience: an
+    #: HTTP file challenge is an outbound fetch to a user-supplied host (research R6),
+    #: so this bounds how much traffic one tenant can aim at third parties by adding
+    #: targets and pressing "Check now". FR-023 requires the refusal to perform **no**
+    #: lookup, which is what makes these limits a control and not merely a queue.
+    verification_max_checks_per_target_per_hour: int = 10
+    verification_max_checks_per_org_per_hour: int = 100
+
+    # ── The authorization attestation (FR-002, ruling D5) ─────────────────────
+    # Stored verbatim on every target, because the record is what the user was actually
+    # shown — not a pointer to whatever this constant says later. `Settings` is where it
+    # lives so the wording is deployment-visible rather than buried in a template.
+    #
+    # ⚠️ **This wording is ruled, not drafted here.** It is spec 003's D5, reproduced
+    # verbatim; the spec is the authority and this is the deployment copy. Changing it is
+    # a product decision, and **the text and the version move in the same edit** — two
+    # wordings sharing one version makes `statement_version` useless for the one thing it
+    # is for (grouping attestations by what was in force), and nothing in the schema can
+    # catch it, because the stored text will be correct and only the label on it wrong.
+    attestation_statement_text: str = (
+        "I confirm that I am authorized to perform reconnaissance and security testing "
+        "against this target, either because my organization owns or controls it or "
+        "because a named engagement or published program scope authorizes it, and I "
+        "accept responsibility for the activity this platform performs against it on "
+        "my behalf."
+    )
+    attestation_statement_version: str = "2026-08-09"
+
     # ── Email (research.md R7) ────────────────────────────────────────────────
     email_adapter: EmailAdapter = "console"
     email_from: str = "no-reply@recon.local"
@@ -158,6 +204,18 @@ class Settings(BaseSettings):
         # cheap way to burn server CPU. This is a DoS control, not a policy.
         if v > 1024:
             msg = "PASSWORD_MAX_LENGTH above 1024 is a denial-of-service risk"
+            raise ValueError(msg)
+        return v
+
+    @field_validator("attestation_statement_text")
+    @classmethod
+    def _reject_empty_attestation(cls, v: str) -> str:
+        # FR-002 requires the exact statement shown to be stored. An empty one deployed
+        # by accident does not fail anywhere else: creation still succeeds, the row is
+        # still written, and every target from then on carries an attestation that says
+        # nothing. The one place this is catchable is startup.
+        if not v.strip():
+            msg = "ATTESTATION_STATEMENT_TEXT must not be empty"
             raise ValueError(msg)
         return v
 

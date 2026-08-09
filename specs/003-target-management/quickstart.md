@@ -77,9 +77,10 @@ one of them.
 
 Add `EXAMPLE.COM.` — it stores as `example.com`. Add `Example.Com` — refused as a duplicate.
 
-Add `münchen.example`, then `xn--mnchen-3ya.example` — the second is refused as a duplicate. If it
-is accepted, the A-label normalization in R1 is not being applied and two rows now represent one
-name.
+Add `münchen-fixture.com`, then `xn--mnchen-fixture-gsb.com` — the second is refused as a duplicate.
+**Not `münchen.example`**, which this scenario used until ruling D6: `.example` is on FR-003's
+reserved-use refusal list, so that pair tests refusal, not round-tripping. If the second value is
+accepted, the A-label normalization in R1 is not being applied and two rows now represent one name.
 
 ---
 

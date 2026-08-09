@@ -25,6 +25,23 @@ dependencies = [
     # developer machine than in CI — which runs ubuntu-latest and has one — and the
     # constitution requires every service to run identically in dev, CI, and production.
     "tzdata>=2024.2",
+    # ── Spec 003 (T001) — target validation ───────────────────────────────────
+    # IDNA2008 + UTS-46. Already present transitively via httpx; declared directly
+    # because src imports it, and because the *reason* it is here is a correctness
+    # one rather than a transport one. The stdlib `str.encode("idna")` codec is
+    # IDNA2003: it maps `ß` to `ss` and drops zero-width joiners, so two distinct
+    # names normalize to one and some names fail to round-trip (research R1). The
+    # A-label is the stored form, so getting this wrong is a storage bug, not a
+    # display one.
+    "idna>=3.10",
+    # Public Suffix List *parser*. The list itself is vendored and pinned under
+    # src/services/targets/data/ and read from disk — see that directory's README
+    # for why the bundled copy is deliberately not the one used.
+    "publicsuffixlist>=1.0.2",
+    # Async DNS for the TXT/CNAME ownership challenges (FR-020). `asyncio.getaddrinfo`
+    # cannot ask for a TXT record at all, so this is not a convenience over the stdlib
+    # — there is no stdlib path to the thing verification needs to read.
+    "dnspython>=2.7",
 ]
 
 [dependency-groups]
@@ -76,7 +93,10 @@ warn_unreachable = true
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["testcontainers.*", "argon2.*"]
+# `publicsuffixlist` ships no py.typed marker. Scoped to the import rather than relaxed
+# globally: it is used through one function in one module, and `_public_suffix_list()`
+# gives that untyped surface a typed boundary the rest of the codebase sees instead.
+module = ["testcontainers.*", "argon2.*", "publicsuffixlist.*"]
 ignore_missing_imports = true
 
 # ── T008: tests and the coverage gate ─────────────────────────────────────────

@@ -319,8 +319,12 @@ specific reason.
 
 ### Edge Cases
 
-- **Internationalized domains**: `münchen.example` and its punycode form `xn--mnchen-3ya.example`
-  are the same target and must not both be storable.
+- **Internationalized domains**: `münchen-fixture.com` and its punycode form
+  `xn--mnchen-fixture-gsb.com` are the same target and must not both be storable.
+  > The example is a **registrable** domain on purpose (ruling D6). It read
+  > `münchen.example` until 2026-08-09, and `.example` is on FR-003's own reserved-use
+  > refusal list — so the canonical illustration of a name that must round-trip was a name
+  > that must be refused, and the test written from it could not pass.
 - **Trailing dot, mixed case, surrounding whitespace**: all normalize to one stored form.
 - **Deceptive input**: a value containing a scheme, port, path, credentials, or query string
   (`https://example.com:8443/admin?x=1`) is either normalized to its host or refused — never stored
@@ -376,6 +380,7 @@ specific reason.
 - **FR-002**: The system MUST refuse creation unless the user affirms an explicit authorization
   statement, and MUST store the attesting user, the timestamp, and the exact statement text shown.
   An attestation permits the target to **exist**; it never makes it scan-eligible (FR-038).
+  **The wording is fixed by ruling D5** and is stored verbatim with the version that was in force.
 - **FR-003**: The system MUST validate domains for syntactic correctness, normalize them to a single
   canonical form (lowercase, trailing dot removed, IDN resolved to one representation), and refuse
   single-label names, public suffixes, and reserved-use names (`localhost`, `.local`, `.internal`,
@@ -677,9 +682,11 @@ specific reason.
 
 ## Resolved Decisions
 
-Four decisions materially changed scope and were not safely defaultable. All were ruled by the
-product owner on **2026-08-07** and are folded into the requirements above. **D4 supersedes D2** and
-carries a constitution amendment with it.
+Six decisions were not safely defaultable. D1–D4 materially changed scope and were ruled by the
+product owner on **2026-08-07**; **D4 supersedes D2** and carries a constitution amendment with it.
+D5 and D6 were ruled on **2026-08-09**, during Phase 1 implementation, and change no requirement —
+D5 fixes wording the requirements had always assumed existed, and D6 corrects an example that
+contradicted a rule. All are folded into the requirements above.
 
 ### D1 — A verified apex authorizes its subdomains, and discovered hosts are recorded as derived targets
 
@@ -772,3 +779,54 @@ infrastructure whose owner agreed to nothing.
 **What it unblocked beyond the IP case**: a hunter can now add a bug bounty *domain* under a program
 grant without controlling its DNS. That was impossible in every prior version of this spec, and
 nobody had noticed, because the debate was about IP ranges.
+
+### D5 — The authorization attestation wording, fixed verbatim at version `2026-08-09`
+
+**Ruled**: the statement a user affirms under FR-002 is the text below, at statement version
+`2026-08-09`. It is a product decision, not an implementation detail, because FR-002 stores it
+**verbatim** — what a user was shown is the whole content of the record.
+
+> I confirm that I am authorized to perform reconnaissance and security testing against this
+> target, either because my organization owns or controls it or because a named engagement or
+> published program scope authorizes it, and I accept responsibility for the activity this platform
+> performs against it on my behalf.
+
+**Why it names both bases.** A wording that spoke only of ownership would ask the user to affirm
+something D4 and constitution v1.1.0 explicitly do not require, and would put the checkbox back in
+the position the amendment removed it from — asking bug bounty hunters and pentesters, this
+product's two named personas, to claim ownership of assets they are authorized to test and do not
+own. The two clauses in the statement are the two bases, in the user's own words.
+
+**Why it names responsibility.** An attestation is not a basis (FR-046) and never authorizes
+traffic. What it does is attach a person and a moment to the claim, which is only meaningful if the
+person understands they are the one making it.
+
+**Changing it is a versioned change, and the version must move with the text.** Two different
+wordings sharing one `statement_version` makes the column useless for the one thing it exists for —
+grouping attestations by what was in force — and nothing in the schema can catch it, because the
+stored text will be correct and only the label on it will be wrong. The wording lives in `Settings`
+so it is deployment-visible, and an empty one is refused at startup.
+
+### D6 — The IDN example is a registrable domain; the reserved-use rule stands
+
+**Ruled**: the internationalized-domain example is `münchen-fixture.com` ≡
+`xn--mnchen-fixture-gsb.com`. **FR-003 is unchanged** — `.example` remains on the reserved-use
+refusal list, and the reserved-use rule was never the thing in question.
+
+**What was wrong.** Four artifacts — the Edge Cases above, quickstart Scenario 3, research R1, and
+task T006 — illustrated the IDN round-trip with `münchen.example`, while FR-003 requires refusing
+`.example` by name. T006 was therefore written to assert, in one line, that a value both round-trips
+and is refused. It could not have passed.
+
+**Measured before ruling.** The pinned Public Suffix List answers
+`publicsuffix('xn--mnchen-3ya.example') = 'example'` under its wildcard default rule, so the
+public-suffix check does not catch this either way: the reserved-use check is the only thing that
+answers, and FR-003 requires it to refuse.
+
+**Why the example moved rather than the rule.** The rule is a safety property and the example is a
+convenience. `.example`, `.test`, `.invalid` and the RFC 5737 address ranges are *reserved for being
+examples*, which is precisely what disqualifies them from illustrating anything a validator accepts.
+This is research R9 one layer up: there the trap was that the obvious "valid CIDR" is a
+documentation range the validator must reject; here it was that the obvious "valid IDN" is a
+reserved-use name the validator must reject. Both are cases where the most quotable example is the
+one guaranteed to fail, and where the cheap-looking fix is to weaken the validator instead.
