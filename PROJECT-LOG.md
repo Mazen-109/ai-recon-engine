@@ -9,7 +9,7 @@ records *what happened and what we learned* — especially decisions that were r
 assumptions that turned out wrong, and bugs that only surfaced under real infrastructure.
 Those are the things a task list cannot carry and the next person most needs.
 
-**Last updated**: 2026-08-09 · **Spec**: 003 Target Management — **specified, ruled, planned, tasked, analyzed, and now building: 14 of 139 tasks — Phase 1 complete and Phase 2's validation core complete**, on branch `003-target-management`. It carries Principle II and separates the authorization *attestation* (a claim, gates creation) from ownership *verification* (a proof, gates traffic). The plan gate failed Gate II on ruling D2 and Complexity Tracking was deliberately left **empty** rather than laundering a non-negotiable violation into a justification — and the failure then turned out to indict **Principle II itself**, which required *ownership* where `PRODUCT.md` had always said *authorized to test*. **Principle II is now v1.1.0**, distinguishing ownership verification from a scoped, evidenced, expiring authorization grant; the amendment is stricter than what it replaced. Research also measured four things that contradict the obvious implementation — `is_private` misses CGNAT, `is_global` accepts multicast, network flags miss partial reserved overlap, and the IPv6 cap excluded every real netblock. `/speckit-tasks` then produced **139 task lines** (T001–T132 plus seven lettered inserts) and `/speckit-analyze` cleared them — zero critical, zero constitution violations, eighteen findings all reconciled. **Phase 1 landed 2026-08-09**: the three new dependencies, the pinned Public Suffix List, the target policy settings, the routable-by-default test factories, and the pre-change baseline — **backend 603 tests / 94.39%, frontend 565 tests / 95.79%**, both local. It also found that the IDN example used in four artifacts, `münchen.example`, is a name FR-003 requires refusing — **ruled the same day as D6**: the example moved to `münchen-fixture.com`, the reserved-use rule stands, and the old value is now a refusal fixture. **D5** fixed the attestation wording verbatim in the spec, pinned by a deliberately brittle test. **Phase 2's validation core then landed (T006–T013)** — `denylist.py` and `validation.py`, 100% covered, tests first, and the tests caught two real defects before either module shipped. Next is Phase 2's schema half, T014. See the last four timeline entries. · **Spec 002** UI Design Foundation — **closed at 52 / 52**, all five open design decisions ruled and SC-001 carried out by the product owner. Post-close work since: the masthead's settings moved behind an `AccountMenu` disclosure, and **all three items gated on Spec 003 are done** — the checkbox/radio primitive (retiring three hand-rolled copies), the value card's standalone half, and the StrictMode double-fire extracted to `useOncePerKey`. The first two were the defects Spec 002 identified in its own delivery. A review of that work then found two defects in it and one hole in the gates; all three are closed, and the review's own severity call was wrong in a way worth reading. See the last five timeline entries.
+**Last updated**: 2026-08-09 · **Spec**: 003 Target Management — **specified, ruled, planned, tasked, analyzed, and now building: 15 of 139 tasks — Phase 1 complete, Phase 2's validation core complete, and T014 landed**, on branch `003-target-management`. It carries Principle II and separates the authorization *attestation* (a claim, gates creation) from ownership *verification* (a proof, gates traffic). The plan gate failed Gate II on ruling D2 and Complexity Tracking was deliberately left **empty** rather than laundering a non-negotiable violation into a justification — and the failure then turned out to indict **Principle II itself**, which required *ownership* where `PRODUCT.md` had always said *authorized to test*. **Principle II is now v1.1.0**, distinguishing ownership verification from a scoped, evidenced, expiring authorization grant; the amendment is stricter than what it replaced. Research also measured four things that contradict the obvious implementation — `is_private` misses CGNAT, `is_global` accepts multicast, network flags miss partial reserved overlap, and the IPv6 cap excluded every real netblock. `/speckit-tasks` then produced **139 task lines** (T001–T132 plus seven lettered inserts) and `/speckit-analyze` cleared them — zero critical, zero constitution violations, eighteen findings all reconciled. **Phase 1 landed 2026-08-09**: the three new dependencies, the pinned Public Suffix List, the target policy settings, the routable-by-default test factories, and the pre-change baseline — **backend 603 tests / 94.39%, frontend 565 tests / 95.79%**, both local. It also found that the IDN example used in four artifacts, `münchen.example`, is a name FR-003 requires refusing — **ruled the same day as D6**: the example moved to `münchen-fixture.com`, the reserved-use rule stands, and the old value is now a refusal fixture. **D5** fixed the attestation wording verbatim in the spec, pinned by a deliberately brittle test. **Phase 2's validation core then landed (T006–T013)** — `denylist.py` and `validation.py`, 100% covered, tests first, and the tests caught two real defects before either module shipped. **T014 then landed** - migration 0008's enums, `targets` and `target_attestations` - after the state machine and the lifecycle constraints were found to contradict each other and `retired_from_status` was ruled in. Next is T015. See the last four timeline entries. · **Spec 002** UI Design Foundation — **closed at 52 / 52**, all five open design decisions ruled and SC-001 carried out by the product owner. Post-close work since: the masthead's settings moved behind an `AccountMenu` disclosure, and **all three items gated on Spec 003 are done** — the checkbox/radio primitive (retiring three hand-rolled copies), the value card's standalone half, and the StrictMode double-fire extracted to `useOncePerKey`. The first two were the defects Spec 002 identified in its own delivery. A review of that work then found two defects in it and one hole in the gates; all three are closed, and the review's own severity call was wrong in a way worth reading. See the last five timeline entries.
 
 ---
 
@@ -55,10 +55,10 @@ developer machine. The distinction was not available before 2026-07-31; see
 
 | Check | Result | Verified by |
 |---|---|---|
-| Backend tests | **749 passed, 0 failed** (603 before Spec 003) | local ⚠️ |
+| Backend tests | **779 passed, 0 failed** — the enumeration timing check abstains under heavy load by design, and did not need to here (603 before Spec 003) | local ⚠️ |
 | Frontend tests | **565 passed** in 23 files — Spec 001's suite plus Spec 002's contrast gate, the component primitives (including 20 on `Choice`/`ChoiceGroup`), the two frames, `preferences.test.ts`, the a11y matrix now covering **ten** surfaces, `account-menu.test.tsx` and the styleguide | local ⚠️ |
 | Frontend coverage on `src/` | **95.79%** lines (floor 80%) — above the 94.47% T003 baseline. Down 0.06 from 95.85% on 2026-08-06: the review fixes added lines to `useOncePerKey` and `ValueCard` faster than they added covered branches, which is a real number and not a regression to chase. **T048 ran 2026-08-05 and passed**, including the R9 no-assertion-weakened review. Measured from an **unpiped** `npm run test:coverage`; see the Phase 4 entry for why that matters | local ⚠️ |
-| `ruff check` / `ruff format --check` | clean — 138 files | local ⚠️ |
+| `ruff check` / `ruff format --check` | clean — 140 files | local ⚠️ |
 | `mypy --strict` | clean (59 source files) | local ⚠️ |
 | `eslint` / `tsc` | clean (0 errors, 8 pre-existing warnings) | local ⚠️ |
 | Coverage gates | backend **94.87%** · frontend **95.79%** (floor 80%, both exit 0) | local ⚠️ |
@@ -3938,6 +3938,47 @@ in the suite, which is a statement about the machine rather than about this asse
 
 **749 backend tests pass, 0 failed** (was 748), coverage **94.87%**, `ruff` and `ruff format` clean
 on 138 files, `mypy --strict` clean on 59.
+
+---
+
+## T014: the constraint that could not be true
+
+The first attempt at `0008_targets` stopped before a line was written, because `data-model.md`
+contradicted itself. The state machine promised *"retirement preserves the prior state so restore
+returns a verified target to verified"*, while `ck_targets_verified_at_consistent` was an equality
+that forced `verified_at` to NULL the moment status became `retired` — destroying the proof the
+sentence above it promised to keep, with no column anywhere holding the interrupted state.
+
+Ruled: add `retired_from_status`, keep `verified_at` and `authorization_grant_id` intact through
+retirement, and make restore **conditional** — back to the previous state only while that basis is
+still live, otherwise `unverified`. The downgrade is the safe direction and the reason the amendment
+is not merely bookkeeping: a target must never return from retirement more trusted than time has
+left it, which is what FR-024 and FR-041 mean by an expiring basis.
+
+`ck_targets_authorized_has_grant` became an **implication rather than an equality** in the same
+pass. An expired or revoked grant stays attached — it is the record of what authorized the traffic
+already sent — so `unverified` with a grant attached is a legal row, and the constraint forbids only
+the reverse: an `authorized` target with nothing backing it.
+
+**Every comparison against the new nullable column is NULL-safe, and one test is the whole reason.**
+A CHECK admits a row when it evaluates to UNKNOWN, so `retired_from_status <> 'verified'` on a live
+target — where that column is NULL — passes the exact rows it was written to reject, and looks
+identical to a constraint that worked. `test_an_unverified_target_may_not_carry_a_verification_
+timestamp` is the discriminator: under `=`/`<>` it is admitted, under `IS DISTINCT FROM` it is
+refused. The spelling is not style.
+
+30 schema tests, written before the migration and watched fail against a database with no `targets`
+table. Two of the early failures were the fixture's fault rather than the migration's —
+`organizations` needs a `slug`, and its `owner_user_id` and `users.organization_id` reference each
+other, so the owner id is minted before either row exists.
+
+**T015 owns two things this revision could not**: `authorization_grant_id` and its CHECK, which
+cannot exist before `authorization_grants` does. **T018 must also extend `TENANT_TABLES` in
+`core/db.py`** — it is an explicit six-tuple, which is why adding `targets` without RLS does not
+trip the startup assertion today, and exactly why it would go unnoticed.
+
+**779 backend tests pass, 0 failed, 0 skipped** - the timing check measured cleanly on this run rather than abstaining - coverage **94.87%**, `ruff` and
+`ruff format` clean on 140 files, `mypy --strict` clean on 59. Phase 2 is 10 of 25.
 
 ---
 

@@ -60,9 +60,10 @@ because the spec's earlier wording implied a table:
 | `address` | `inet` NULL | Set for `address` |
 | `network` | `cidr` NULL | Set for `range` |
 | `status` | `target_status` NOT NULL | see state machine below |
-| `verified_at` | `timestamptz` NULL | Non-null iff `status = 'verified'` |
+| `verified_at` | `timestamptz` NULL | Non-null iff the target is verified **or was verified when retired** |
 | `verification_expires_at` | `timestamptz` NULL | FR-024, 90-day default |
 | `retired_at` | `timestamptz` NULL | Non-null iff `status = 'retired'` |
+| `retired_from_status` | `target_status` NULL | Non-null iff `status = 'retired'`. The state retirement interrupted, so restore has something to return to |
 | `note` | `varchar(2000)` NULL | FR-036 |
 | `labels` | `varchar(32)[]` NOT NULL DEFAULT `'{}'` | FR-036, FR-037. Element length is the column type's own job — see below |
 | `version` | `integer` NOT NULL DEFAULT 1 | R10 — `If-Match`, 409 on mismatch |
@@ -78,13 +79,33 @@ ck_targets_kind_value_consistent
 OR (kind='address' AND address IS NOT NULL AND normalized_value IS NULL AND network IS NULL)
 OR (kind='range'   AND network IS NOT NULL AND normalized_value IS NULL AND address IS NULL)
 
-ck_targets_verified_at_consistent    (status='verified') = (verified_at IS NOT NULL)
-ck_targets_retired_at_consistent     (status='retired')  = (retired_at IS NOT NULL)
-ck_targets_authorized_has_grant      (status='authorized') = (authorization_grant_id IS NOT NULL)
+ck_targets_retired_at_consistent     (status='retired') = (retired_at IS NOT NULL)
+
+ck_targets_retired_from_status_consistent
+   (status='retired') = (retired_from_status IS NOT NULL)
+   AND (retired_from_status IS DISTINCT FROM 'retired')
+
+ck_targets_verified_at_consistent
+   (verified_at IS NOT NULL)
+ = (status='verified' OR retired_from_status IS NOT DISTINCT FROM 'verified')
+
+ck_targets_authorized_has_grant                                        -- added by T015
+   authorization_grant_id IS NOT NULL
+OR (status <> 'authorized' AND retired_from_status IS DISTINCT FROM 'authorized')
 
 ck_targets_label_count               cardinality(labels) <= 16
 ck_targets_label_non_empty           '' <> ALL(labels)
 ```
+
+**`IS DISTINCT FROM` rather than `<>`, and that is not style.** A CHECK passes when it evaluates to
+NULL, so `retired_from_status <> 'verified'` on a row where that column is NULL yields UNKNOWN and
+the constraint silently admits the row it was written to reject. Every comparison against this
+nullable column is therefore NULL-safe, and the schema tests assert the NULL case directly rather
+than only the populated one — a constraint that passes by evaluating to UNKNOWN looks exactly like a
+constraint that passed.
+
+`ck_targets_authorized_has_grant` is marked for **T015**: it references `authorization_grant_id`,
+which arrives with `authorization_grants`, so it cannot exist in the revision that creates `targets`.
 
 The **per-label length bound is carried by the column type**, not by a CHECK: `varchar(32)[]` applies
 its type modifier to each element. That is one fewer constraint to write and one more thing to prove
@@ -92,9 +113,23 @@ rather than assume — the migration test inserts a 33-character label and expec
 because a bound nobody has watched reject anything is indistinguishable from a comment. The count and
 the empty-string rule need explicit CHECKs, since no type modifier expresses either.
 
-The last one ties status to basis: `authorized` requires an attached grant, so the status cannot
-claim an authority no row backs. This is FR-046 at the schema level — the state that means
-"scan-eligible without an ownership proof" is unreachable without a grant to point at.
+`ck_targets_authorized_has_grant` ties status to basis in **one direction only**: `authorized`
+requires an attached grant, so the status cannot claim an authority no row backs. This is FR-046 at
+the schema level — the state that means "scan-eligible without an ownership proof" is unreachable
+without a grant to point at.
+
+**It is an implication, not an equality, and the difference is FR-041.** When a grant expires or is
+revoked the target returns to `unverified`, and the grant stays attached: it is the record of what
+authorized the traffic that was already sent, and the audit trail is unreadable without it. An
+equality would force the service to null the column at exactly the moment the history becomes
+interesting, so `unverified` with a grant attached is a legal and expected row — a target whose basis
+has lapsed. What the constraint forbids is the reverse, an `authorized` target with nothing backing
+it. The same implication covers `retired_from_status = 'authorized'`, so retiring an authorized
+target cannot launder away the grant it stood on.
+
+Eligibility therefore never reads `authorization_grant_id` as a permission by itself. The resolver
+asks whether the grant is *live* — inside its window, unrevoked, and still covering the value — which
+is why an attached grant on an ineligible target is not a contradiction.
 
 **Uniqueness** — a partial unique index per project over active rows, mirroring `projects`' three
 decisions:
@@ -125,7 +160,7 @@ gin_targets_labels        GIN       (labels)                                 -- 
   create (domain) ──▶ unverified ──verify ok──▶ verified ──────┤
                           ▲  │                    │            │
               check fails │  │            expiry / value edit  │
-                          │  ▼                    │            ├──retire──▶ retired ──restore──▶ (prior state)
+                          │  ▼                    │            ├──retire──▶ retired ──restore──▶ (prior state if its basis still holds, else unverified)
                     verification_failed ◀─────────┘            │
                                                                │
   attach to a live grant ──▶ authorized ───────────────────────┘
@@ -143,8 +178,33 @@ from `unverified` because FR-022 requires the outcome to be visible — a target
 a target that failed are different facts, and collapsing them is how "we tried and it did not work"
 becomes invisible.
 
-**Retirement preserves the prior state** so restore returns a verified target to verified rather
-than making the user re-prove it. Verification expiry still applies on restore.
+**Retirement preserves the prior state, and `retired_from_status` is where it is kept.** Retiring a
+target writes the state it interrupted into that column and **leaves `verified_at` and
+`authorization_grant_id` intact** — the proof and the basis are facts about what happened, and
+deleting them to satisfy a status column would destroy the audit trail retirement is supposed to
+suspend rather than erase.
+
+**Restore is conditional, not automatic.** It returns the target to `retired_from_status` only if
+that basis is *still* good:
+
+| Retired from | Restores to | When |
+|---|---|---|
+| `verified` | `verified` | `verification_expires_at` is still in the future |
+| `verified` | `unverified` | verification lapsed while retired |
+| `authorized` | `authorized` | the attached grant is live — inside its window, unrevoked, still covering the value |
+| `authorized` | `unverified` | the grant expired, was revoked, or its scope no longer covers the target |
+| `unverified` / `verification_failed` | that state | nothing to re-check |
+
+**Downgrading to `unverified` is the default, and it is the safe direction.** A target comes back
+from retirement no more trusted than it was when it left, and never more trusted than its basis
+currently justifies. Restoring straight to `verified` on a lapsed proof would hand back scan
+eligibility that expired while nobody was looking, which is exactly what FR-024 and FR-041 exist to
+prevent — the whole point of an expiring basis is that time passing revokes it without anyone acting.
+
+This is why the retirement columns are checked rather than trusted: `verified_at` surviving
+retirement is what makes the first row of that table answerable at all, and
+`verification_expires_at` sitting beside it is what makes the second row answerable without a
+network call.
 
 ---
 
