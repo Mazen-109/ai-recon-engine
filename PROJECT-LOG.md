@@ -55,14 +55,14 @@ developer machine. The distinction was not available before 2026-07-31; see
 
 | Check | Result | Verified by |
 |---|---|---|
-| Backend tests | **779 passed, 0 failed** — the enumeration timing check abstains under heavy load by design, and did not need to here (603 before Spec 003) | local ⚠️ |
+| Backend tests | **803 passed, 0 failed** — the enumeration timing check abstains under heavy load by design, and did not need to here (603 before Spec 003) | local ⚠️ |
 | Frontend tests | **565 passed** in 23 files — Spec 001's suite plus Spec 002's contrast gate, the component primitives (including 20 on `Choice`/`ChoiceGroup`), the two frames, `preferences.test.ts`, the a11y matrix now covering **ten** surfaces, `account-menu.test.tsx` and the styleguide | local ⚠️ |
 | Frontend coverage on `src/` | **95.79%** lines (floor 80%) — above the 94.47% T003 baseline. Down 0.06 from 95.85% on 2026-08-06: the review fixes added lines to `useOncePerKey` and `ValueCard` faster than they added covered branches, which is a real number and not a regression to chase. **T048 ran 2026-08-05 and passed**, including the R9 no-assertion-weakened review. Measured from an **unpiped** `npm run test:coverage`; see the Phase 4 entry for why that matters | local ⚠️ |
 | `ruff check` / `ruff format --check` | clean — 140 files | local ⚠️ |
 | `mypy --strict` | clean (59 source files) | local ⚠️ |
 | `eslint` / `tsc` | clean (0 errors, 8 pre-existing warnings) | local ⚠️ |
 | Coverage gates | backend **94.87%** · frontend **95.79%** (floor 80%, both exit 0) | local ⚠️ |
-| Migrations | `0001` → `0007`, applied from empty **and** round-tripped through `downgrade base` | local ⚠️ |
+| Migrations | `0001` → `0008`, applied from empty **and** round-tripped through `downgrade base` with data present. **`0008` is incomplete by design** — T016 to T018 extend the same revision, and its tables carry no RLS until T018 | local ⚠️ |
 | Cross-tenant / security suite | zero failures; matrix covers **6 of 6** id-addressed tenant routes | local ⚠️ |
 | `npm audit` (production deps) | **no blocking advisories** — gate green, one dated exception | local ⚠️ |
 | Quickstart scenarios 1–9 | **all pass** against a database created empty by `docker compose down -v` | local |
@@ -3979,6 +3979,83 @@ trip the startup assertion today, and exactly why it would go unnoticed.
 
 **779 backend tests pass, 0 failed, 0 skipped** - the timing check measured cleanly on this run rather than abstaining - coverage **94.87%**, `ruff` and
 `ruff format` clean on 140 files, `mypy --strict` clean on 59. Phase 2 is 10 of 25.
+
+---
+
+## T015: the second basis, and a constraint that trimmed less than it read as
+
+`authorization_grants`, `grant_scope_entries`, `targets.authorization_grant_id` and
+`ck_targets_authorized_has_grant` land in the same `0008_targets.py`. This is the schema half of
+constitution v1.1.0 — the basis that lets a bug bounty hunter reach eligibility for a domain whose
+DNS they will never control.
+
+24 tests were written first and watched fail against a database with no `authorization_grants`
+table. Adding `authorization_grant_id` to the shared target-insert helper made the *existing* 30 fail
+too, which is the correct noise: the helper describes the post-T015 schema, and a fixture that still
+described the old one would have hidden the column being missing.
+
+### `btrim` trims spaces, and only spaces
+
+`data-model.md` specified `ck_grants_evidence_present` as `length(btrim(evidence_ref)) > 0`.
+Single-argument `btrim` removes **spaces** — not tabs, not newlines. So the constraint written to
+enforce FR-040's "a grant without a retained artifact is not recordable" accepted `"\t"` as a
+retained artifact.
+
+`test_whitespace_is_not_evidence` was the only red test after the migration was written, and it was
+red because the spec was wrong rather than because the migration was. The rule now names its
+character set — `btrim(evidence_ref, E' \t\r\n')` — and `data-model.md` carries the correction and
+the reason, because the next person to read that line will otherwise reintroduce the shorter
+spelling as a tidy-up.
+
+The general shape is the one this file keeps finding: a default that means less than it reads as. A
+required field satisfiable by an invisible character is not a stricter validator away from being
+correct — it is a bypass, and it was in the schema, where the argument for putting it there is
+precisely that a schema holds for callers that never met a validator.
+
+### A constraint the tables section did not list
+
+`grant_scope_entries` was specified with three indexes and no CHECK. Its uniqueness index is
+`(grant_id, kind, COALESCE(normalized_value, text(network)))`, and a row with *neither* value
+COALESCEs to NULL — NULLs are distinct, so any number of valueless rows fit. They would sit in the
+table looking like declared scope while authorizing nothing, and T077's `grant_scope_empty` refusal
+would be defeated by scope that is present and empty rather than absent.
+
+`ck_grant_scope_kind_value_consistent` is therefore added, mirroring `ck_targets_kind_value_
+consistent` with the address folded into `network` — which is what `target_exclusions` was already
+specified to do, under a line saying all three tables share one shape deliberately. The data model
+asked for the shape and omitted one of its constraints; the tests asked for the row and found the
+gap.
+
+### The test that tells an implication from an equality
+
+`ck_targets_authorized_has_grant` is one-directional: `authorized` requires a grant, but a target
+whose grant has lapsed returns to `unverified` **with the grant still attached**, because that row is
+the record of what authorized the traffic already sent. Written as an equality the constraint reads
+almost the same and is wrong in the direction that erases history at the moment history becomes
+interesting.
+
+`test_a_lapsed_basis_keeps_its_grant_attached` is the discriminator — under an equality it fails,
+under the implication it passes — and `test_retiring_an_authorized_target_cannot_launder_away_the_
+grant` covers the other half, where `status` becomes `retired` and the authority moves into
+`retired_from_status` where a constraint written only against `status` would never look.
+
+### Still open, and now two tables larger
+
+**T018 remains the gate.** `authorization_grants` and `grant_scope_entries` ship with **no
+row-level security**, exactly as `targets` and `target_attestations` did from T014, and the startup
+assertion says nothing about it because `TENANT_TABLES` in `core/db.py` is an explicit six-tuple.
+That assertion fails *open* for anything it was not told about: a tenant table missing from the
+tuple reports no problems, which is indistinguishable from a tenant table that is protected.
+
+T018's task text now says so — applying `enable_tenant_rls` in the migration is half the task, and
+the other half is the tuple. `tests/integration/test_migration_downgrade.py` keeps a second
+hardcoded copy of the same six names, so the round-trip test would otherwise go on proving FORCE
+survives for six tables while eight exist. Both copies move together or neither means anything.
+
+**803 backend tests pass, 0 failed, 0 skipped**, coverage **94.87%** (unchanged — the migration adds
+no `src/` lines), `ruff check` and `ruff format` clean on 140 files, `mypy --strict` clean on 59,
+and `0008` round-trips through `downgrade base` with data present. Frontend gates were not run:
+nothing under `frontend/` changed. Phase 2 is 11 of 25.
 
 ---
 

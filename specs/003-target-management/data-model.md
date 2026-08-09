@@ -258,7 +258,7 @@ The record of an external right to test assets the tenant does not control.
 | `created_at` / `updated_at` | `timestamptz` NOT NULL | |
 
 ```text
-ck_grants_evidence_present    length(btrim(evidence_ref)) > 0
+ck_grants_evidence_present    length(btrim(evidence_ref, E' \t\r\n')) > 0
 ck_grants_window_ordered      expires_at > effective_from
 ix_grants_org_live            (organization_id, expires_at) WHERE revoked_at IS NULL
 ```
@@ -271,6 +271,12 @@ name check there — it must hold for any caller.
 **`evidence_ref` is required by a `CHECK`, not by a Pydantic model.** FR-040 says a grant without a
 retained artifact is not recordable; a validator can be bypassed by a future service path, a
 constraint cannot.
+
+**The trim character set is named explicitly, and that was a correction.** This constraint read
+`length(btrim(evidence_ref)) > 0` until T015's tests were run against it: single-argument `btrim`
+trims **spaces only**, so a tab or a newline satisfied the rule. A required field that a user can
+fill with an invisible character is the exact bypass the CHECK was written to close, so the rule now
+names what it trims rather than relying on a default that means less than it reads as.
 
 ## `grant_scope_entries`
 

@@ -1,9 +1,25 @@
-"""T014 — the six target enums, `targets`, and `target_attestations`.
+"""T014 / T015 — the six target enums, `targets`, `target_attestations`, and the grants.
 
-The first migration of Spec 003. T015 extends this same file with the grant tables and
-the `authorization_grant_id` column, T016 with exclusions, challenges and derived
-targets, T017 with the containment indexes, and T018 applies RLS to all eight — so this
-revision is deliberately not the whole of Phase B.
+The first migration of Spec 003. T016 extends this same file with exclusions, challenges
+and derived targets, T017 with the containment indexes, and T018 applies RLS to all eight
+— so this revision is deliberately not the whole of Phase B. **Until T018 lands, the
+tables created here have no row-level security**, which is why `TENANT_TABLES` in
+`src/core/db.py` does not yet name them: the startup assertion must stay a statement of
+what is true, or it stops being evidence of anything.
+
+**T015 — the second authorization basis (constitution v1.1.0, ruling D4).**
+`authorization_grants` and `grant_scope_entries` record an external right to test assets
+the tenant does not control, and `targets.authorization_grant_id` attaches one as the
+basis of record. Three rules carry the design and all three are in the schema rather than
+in a Pydantic model, because a validator holds only for the callers that went through it:
+
+* `expires_at` is **NOT NULL**. A nullable expiry means "forever", and an engagement that
+  authorizes traffic forever is what this basis degrades into first (FR-041).
+* `ck_grants_evidence_present` uses `btrim`, so a required field cannot be satisfied by a
+  space — which is the shape a bypassed validator leaves behind (FR-040).
+* `ck_targets_authorized_has_grant` is an **implication, not an equality**. `authorized`
+  requires an attached grant; a lapsed grant stays attached while the status falls back to
+  `unverified`, because it is the record of what authorized the traffic already sent.
 
 **`retired_from_status` is here because the state machine and the constraints
 contradicted each other.** `data-model.md` promised that retirement preserves the prior
@@ -192,8 +208,140 @@ def upgrade() -> None:
 
     op.execute("CREATE INDEX ix_target_attestations_target ON target_attestations (target_id)")
 
+    # ── T015 — authorization grants ───────────────────────────────────────────────────
+
+    grant_kind = postgresql.ENUM(*GRANT_KIND, name="grant_kind", create_type=False)
+    evidence_kind = postgresql.ENUM(*EVIDENCE_KIND, name="evidence_kind", create_type=False)
+
+    op.create_table(
+        "authorization_grants",
+        sa.Column("id", sa.Uuid(), primary_key=True),
+        sa.Column("organization_id", sa.Uuid(), sa.ForeignKey("organizations.id"), nullable=False),
+        sa.Column("kind", grant_kind, nullable=False),
+        sa.Column("name", sa.String(120), nullable=False),
+        sa.Column("evidence_kind", evidence_kind, nullable=False),
+        sa.Column("evidence_ref", sa.Text(), nullable=False),
+        # The scope as published, verbatim. Human context beside the machine-readable
+        # entries below, never a substitute for them — FR-042 cannot be enforced against
+        # free text.
+        sa.Column("scope_statement", sa.String(4000), nullable=True),
+        sa.Column("effective_from", sa.DateTime(timezone=True), nullable=False),
+        # No server default. An expiry the caller did not choose is an expiry nobody
+        # agreed to, and a default here would make the NOT NULL above unfalsifiable.
+        sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("revoked_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column(
+            "recorded_by_user_id",
+            sa.Uuid(),
+            sa.ForeignKey("users.id", ondelete="RESTRICT"),
+            nullable=False,
+        ),
+        sa.Column(
+            "created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()
+        ),
+        sa.Column(
+            "updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()
+        ),
+        # data-model.md writes this as `length(btrim(evidence_ref)) > 0`. Single-argument
+        # `btrim` trims **spaces only**, so that expression admits a tab and a newline —
+        # a required field satisfied by an invisible character, which is precisely the
+        # defect the CHECK exists to catch. The character set is named explicitly here.
+        sa.CheckConstraint(
+            r"length(btrim(evidence_ref, E' \t\r\n')) > 0", name="ck_grants_evidence_present"
+        ),
+        # `>` and not `>=`: a window that closes as it opens authorizes nothing, and a row
+        # nobody can act under still reads as authority to whoever compares timestamps
+        # with the wrong operator later.
+        sa.CheckConstraint("expires_at > effective_from", name="ck_grants_window_ordered"),
+    )
+
+    # The resolver asks one question of this table — "live grants for this organization"
+    # — so revoked history is kept out of the index rather than filtered after it.
+    op.execute(
+        """
+        CREATE INDEX ix_grants_org_live
+            ON authorization_grants (organization_id, expires_at)
+         WHERE revoked_at IS NULL
+        """
+    )
+
+    op.create_table(
+        "grant_scope_entries",
+        sa.Column("id", sa.Uuid(), primary_key=True),
+        sa.Column("organization_id", sa.Uuid(), sa.ForeignKey("organizations.id"), nullable=False),
+        sa.Column(
+            "grant_id",
+            sa.Uuid(),
+            sa.ForeignKey("authorization_grants.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
+        sa.Column("kind", target_kind, nullable=False),
+        sa.Column("normalized_value", sa.Text(), nullable=True),
+        # Addresses fold into `network` as a /32 or /128, so one column and one operator
+        # serve both kinds — the shape `targets` and `target_exclusions` share, which is
+        # what lets the resolver's containment logic be written once.
+        sa.Column("network", postgresql.CIDR(), nullable=True),
+        # The unique index below cannot catch a valueless row: its COALESCE is NULL, and
+        # NULLs are distinct, so any number of them fit. They would sit in the table
+        # looking like scope while authorizing nothing.
+        sa.CheckConstraint(
+            "(kind = 'domain' AND normalized_value IS NOT NULL AND network IS NULL)"
+            " OR (kind IN ('address', 'range')"
+            " AND network IS NOT NULL AND normalized_value IS NULL)",
+            name="ck_grant_scope_kind_value_consistent",
+        ),
+    )
+
+    # Per grant, not per organization: two bounty programs naming the same domain is
+    # ordinary, and which one is the basis of record is the resolver's decision.
+    op.execute(
+        """
+        CREATE UNIQUE INDEX ux_grant_scope_value
+            ON grant_scope_entries (grant_id, kind,
+                                    COALESCE(normalized_value, text(network)))
+        """
+    )
+
+    # ── T015 — the attachment ─────────────────────────────────────────────────────────
+
+    op.add_column("targets", sa.Column("authorization_grant_id", sa.Uuid(), nullable=True))
+    # RESTRICT rather than SET NULL or CASCADE: silently nulling the column would leave a
+    # target that looks attested and is authorized by nothing, which is the state FR-046
+    # exists to make impossible. Deleting a grant with attachments is refused; revoking is
+    # the supported action, and revocation is what FR-041 wants anyway.
+    op.create_foreign_key(
+        "fk_targets_authorization_grant",
+        "targets",
+        "authorization_grants",
+        ["authorization_grant_id"],
+        ["id"],
+        ondelete="RESTRICT",
+    )
+    # One direction only: `authorized` needs a grant, an attached grant needs no status.
+    #
+    # `IS DISTINCT FROM` for consistency with every other comparison against this nullable
+    # column — and here, unusually, `<>` would give the *same* verdict on every row, because
+    # UNKNOWN and TRUE both admit and the two spellings only diverge where the constraint
+    # already admits. That is worth writing down: it is the one place in this file where a
+    # reader could "prove" the spelling is cosmetic, and carrying that conclusion across to
+    # `ck_targets_verified_at_consistent` — where UNKNOWN admits rows it was written to
+    # reject — is exactly the mistake the amended constraint above exists to prevent.
+    op.create_check_constraint(
+        "ck_targets_authorized_has_grant",
+        "targets",
+        "authorization_grant_id IS NOT NULL"
+        " OR (status <> 'authorized' AND retired_from_status IS DISTINCT FROM 'authorized')",
+    )
+
 
 def downgrade() -> None:
+    op.drop_constraint("ck_targets_authorized_has_grant", "targets", type_="check")
+    op.drop_constraint("fk_targets_authorization_grant", "targets", type_="foreignkey")
+    op.drop_column("targets", "authorization_grant_id")
+    op.drop_index("ux_grant_scope_value", table_name="grant_scope_entries")
+    op.drop_table("grant_scope_entries")
+    op.drop_index("ix_grants_org_live", table_name="authorization_grants")
+    op.drop_table("authorization_grants")
     op.drop_index("ix_target_attestations_target", table_name="target_attestations")
     op.drop_table("target_attestations")
     op.drop_index("ix_targets_project_status_created", table_name="targets")
