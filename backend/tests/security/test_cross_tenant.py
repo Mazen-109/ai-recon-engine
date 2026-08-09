@@ -1,7 +1,7 @@
-"""T047 — the generated cross-tenant matrix (SC-005).
+"""T047 — the generated cross-tenant matrix (SC-005), and T018/T027 — forced RLS.
 
-**Why this is generated rather than hand-written.** A hand-maintained list of
-tenant-scoped routes is correct on the day it is written and decays on the first busy
+**Why the route matrix is generated rather than hand-written.** A hand-maintained list
+of tenant-scoped routes is correct on the day it is written and decays on the first busy
 week: someone adds an endpoint, forgets the isolation test, and the suite still
 reports green. Deriving the list from the live FastAPI route table means a new route
 is picked up automatically and fails until it is correctly scoped.
@@ -9,15 +9,49 @@ is picked up automatically and fails until it is correctly scoped.
 The assertion is `404`, never `403` (FR-012, research.md R4). A `403` confirms the
 resource exists, which hands an attacker the identifiers of another organization's
 data — the exact leak the response-shape rule exists to prevent.
+
+**The database-level half, at the bottom of this file, is generated for the same
+reason.** `TENANT_TABLES` is a hand-written tuple and `assert_row_level_security()`
+checks nothing it was not told about — so a tenant table missing from that tuple
+reports no problems, which at startup is indistinguishable from a tenant table that is
+protected. The gate fails *open*. `test_every_table_with_a_tenant_column_is_a_tenant_
+table` closes that by deriving the expected set from the schema rather than from a
+second hand-written list, so the next table with an `organization_id` column is covered
+whether or not anyone remembers this file exists.
 """
 
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.core.db import (
+    TENANT_TABLES,
+    RowLevelSecurityError,
+    assert_row_level_security,
+    get_sessionmaker,
+    set_org_context,
+)
+
+#: Spec 003's eight, seeded one row at a time by `two_seeded_tenants` below. This is a
+#: list of what the isolation test *seeds*, not a second copy of `TENANT_TABLES` — the
+#: drift between the two is what `test_every_table_with_a_tenant_column_is_a_tenant_table`
+#: exists to catch.
+TARGET_MANAGEMENT_TABLES: tuple[str, ...] = (
+    "targets",
+    "target_attestations",
+    "authorization_grants",
+    "grant_scope_entries",
+    "target_exclusions",
+    "verification_challenges",
+    "verification_attempts",
+    "derived_targets",
+)
 
 #: Routes that are legitimately reachable without a tenant context.
 PUBLIC_PATH_PREFIXES: tuple[str, ...] = (
@@ -149,3 +183,327 @@ class TestCrossTenantIsolation:
             f"{route} returned {response.status_code} for a cross-tenant request; "
             f"expected 404 (or a validation error before authorization ran)."
         )
+
+
+# ── T018 / T027 — the gate under the routes ───────────────────────────────────────────
+
+
+async def _seed_one_tenant(session: AsyncSession) -> dict[str, UUID]:
+    """One organization with exactly one row in each of Spec 003's eight tables.
+
+    Arranged on the owner connection, which is a superuser and therefore bypasses row
+    security entirely — that is what makes it usable for arranging the *other* tenant's
+    data, and also why `FORCE` matters for anything that connects as owner.
+
+    Returns a map of table name to the id it seeded, so the isolation assertion can name
+    the exact row each tenant is allowed to see rather than counting.
+    """
+    ids = {table: uuid4() for table in TARGET_MANAGEMENT_TABLES}
+    org_id, user_id, project_id = uuid4(), uuid4(), uuid4()
+    marker = org_id.hex[:8]
+
+    await session.execute(
+        text("INSERT INTO organizations (id, name, slug, owner_user_id) VALUES (:id, :n, :n, :o)"),
+        {"id": org_id, "n": f"rls-{marker}", "o": user_id},
+    )
+    await session.execute(
+        text(
+            "INSERT INTO users (id, organization_id, email, email_normalized, password_hash,"
+            " status, timezone) VALUES (:id, :org, :e, :e, 'not-a-real-hash', 'active', 'UTC')"
+        ),
+        {"id": user_id, "org": org_id, "e": f"rls-{marker}@example.com"},
+    )
+    await session.execute(
+        text(
+            "INSERT INTO projects (id, organization_id, name, status, created_by_user_id,"
+            " created_at, updated_at) VALUES (:id, :org, :n, 'active', :u, now(), now())"
+        ),
+        {"id": project_id, "org": org_id, "n": f"rls-{marker}", "u": user_id},
+    )
+    await session.execute(
+        text(
+            "INSERT INTO targets (id, organization_id, project_id, kind, raw_value,"
+            " normalized_value, status, labels, created_by_user_id, created_at, updated_at)"
+            " VALUES (:id, :org, :p, 'domain', :v, :v, 'unverified', '{}', :u, now(), now())"
+        ),
+        {
+            "id": ids["targets"],
+            "org": org_id,
+            "p": project_id,
+            "v": f"rls-{marker}.example.com",
+            "u": user_id,
+        },
+    )
+    await session.execute(
+        text(
+            "INSERT INTO target_attestations (id, organization_id, target_id,"
+            " attested_by_user_id, statement_text, statement_version, attested_at)"
+            " VALUES (:id, :org, :t, :u, 'x', 'v1', now())"
+        ),
+        {"id": ids["target_attestations"], "org": org_id, "t": ids["targets"], "u": user_id},
+    )
+    await session.execute(
+        text(
+            "INSERT INTO authorization_grants (id, organization_id, kind, name, evidence_kind,"
+            " evidence_ref, effective_from, expires_at, recorded_by_user_id, created_at,"
+            " updated_at) VALUES (:id, :org, 'bounty_program', :n, 'url', :e,"
+            " now() - interval '1 day', now() + interval '90 days', :u, now(), now())"
+        ),
+        {
+            "id": ids["authorization_grants"],
+            "org": org_id,
+            "n": f"rls-{marker}",
+            "e": f"https://example.com/{marker}",
+            "u": user_id,
+        },
+    )
+    await session.execute(
+        text(
+            "INSERT INTO grant_scope_entries (id, organization_id, grant_id, kind,"
+            " normalized_value) VALUES (:id, :org, :g, 'domain', :v)"
+        ),
+        {
+            "id": ids["grant_scope_entries"],
+            "org": org_id,
+            "g": ids["authorization_grants"],
+            "v": f"scope-{marker}.example.com",
+        },
+    )
+    await session.execute(
+        text(
+            "INSERT INTO target_exclusions (id, organization_id, target_id, kind,"
+            " normalized_value, created_by_user_id, created_at)"
+            " VALUES (:id, :org, :t, 'domain', :v, :u, now())"
+        ),
+        {
+            "id": ids["target_exclusions"],
+            "org": org_id,
+            "t": ids["targets"],
+            "v": f"no-{marker}.example.com",
+            "u": user_id,
+        },
+    )
+    await session.execute(
+        text(
+            "INSERT INTO verification_challenges (id, organization_id, target_id, method, token,"
+            " expected_record, issued_at, expires_at)"
+            " VALUES (:id, :org, :t, 'dns_txt', :tok, :rec, now(), now() + interval '7 days')"
+        ),
+        {
+            "id": ids["verification_challenges"],
+            "org": org_id,
+            "t": ids["targets"],
+            "tok": uuid4().hex,
+            "rec": f"recon-verify={marker}",
+        },
+    )
+    await session.execute(
+        text(
+            "INSERT INTO verification_attempts (id, organization_id, target_id, challenge_id,"
+            " method, outcome, attempted_at)"
+            " VALUES (:id, :org, :t, :c, 'dns_txt', 'record_absent', now())"
+        ),
+        {
+            "id": ids["verification_attempts"],
+            "org": org_id,
+            "t": ids["targets"],
+            "c": ids["verification_challenges"],
+        },
+    )
+    await session.execute(
+        text(
+            "INSERT INTO derived_targets (id, organization_id, parent_target_id,"
+            " normalized_value, discovered_by, first_seen_at, last_seen_at)"
+            " VALUES (:id, :org, :t, :v, 'fixture', now(), now())"
+        ),
+        {
+            "id": ids["derived_targets"],
+            "org": org_id,
+            "t": ids["targets"],
+            "v": f"found-{marker}.example.com",
+        },
+    )
+
+    return {"organization_id": org_id, "user_id": user_id, **ids}
+
+
+@pytest.fixture
+async def two_seeded_tenants(
+    configured_environment: None, owner_session: AsyncSession
+) -> list[dict[str, UUID]]:
+    """Two organizations, each holding one row in each of the eight tables."""
+    tenants = [await _seed_one_tenant(owner_session), await _seed_one_tenant(owner_session)]
+    await owner_session.commit()
+    return tenants
+
+
+@pytest.mark.security
+class TestForcedRowLevelSecurity:
+    """T018 — the startup gate, checked against the database it claims to protect."""
+
+    async def test_every_table_with_a_tenant_column_is_a_tenant_table(
+        self, app_session: AsyncSession
+    ) -> None:
+        """The assertion that does not rely on anyone remembering to update a tuple.
+
+        `assert_row_level_security()` only inspects the tables `TENANT_TABLES` names, so
+        an omission there is silent: the startup check passes, the table serves every
+        tenant's rows to every tenant, and nothing anywhere reports a problem. Deriving
+        the expected set from the schema is the only version of this test that survives
+        the next table being added.
+        """
+        rows = await app_session.execute(
+            text(
+                "SELECT c.relname FROM pg_class c"
+                " JOIN pg_namespace n ON n.oid = c.relnamespace"
+                " JOIN pg_attribute a ON a.attrelid = c.oid"
+                " WHERE n.nspname = 'public' AND c.relkind = 'r'"
+                "   AND a.attname = 'organization_id'"
+                "   AND a.attnum > 0 AND NOT a.attisdropped"
+            )
+        )
+        tenant_owned = {str(row[0]) for row in rows}
+
+        assert tenant_owned, "no table carries an organization_id — the query is wrong"
+        missing = tenant_owned - set(TENANT_TABLES)
+        assert not missing, (
+            f"tables carry an organization_id but are absent from TENANT_TABLES: "
+            f"{sorted(missing)}. The startup assertion checks only what it is told "
+            f"about, so each of these is unprotected *and* reports no problem."
+        )
+
+    @pytest.mark.parametrize("table", TENANT_TABLES)
+    async def test_row_level_security_is_enabled_and_forced(
+        self, app_session: AsyncSession, table: str
+    ) -> None:
+        row = await app_session.execute(
+            text(
+                "SELECT c.relrowsecurity, c.relforcerowsecurity FROM pg_class c"
+                " JOIN pg_namespace n ON n.oid = c.relnamespace"
+                " WHERE n.nspname = 'public' AND c.relname = :t"
+            ),
+            {"t": table},
+        )
+        state = row.one_or_none()
+        assert state is not None, f"{table} is named in TENANT_TABLES but does not exist"
+        assert tuple(state) == (True, True), (
+            f"{table} reports (enabled, forced) = {tuple(state)}. Without FORCE the "
+            f"policy does not apply to the table owner, so anything connecting as owner "
+            f"bypasses isolation while relrowsecurity still reports true."
+        )
+
+    @pytest.mark.parametrize("table", TENANT_TABLES)
+    async def test_the_gate_fails_when_force_is_removed(
+        self, app_session: AsyncSession, owner_session: AsyncSession, table: str
+    ) -> None:
+        """The mutation. A gate nobody has watched refuse anything is a comment.
+
+        Safe to run against the shared container for a reason worth stating: `recon_app`
+        is not the owner of these tables, so removing FORCE changes nothing about what
+        the application can see. It changes only what an *owner* connection can see —
+        which is exactly the hole this flag closes and the reason the check exists — so
+        the blast radius of the window below is the assertion itself. The restore is in a
+        `finally`, and the check is re-run afterwards to prove it took.
+        """
+        # `table` is parametrized from this module's own constant, never from input.
+        await owner_session.execute(text(f"ALTER TABLE {table} NO FORCE ROW LEVEL SECURITY"))
+        await owner_session.commit()
+        try:
+            with pytest.raises(RowLevelSecurityError, match=table):
+                await assert_row_level_security()
+        finally:
+            await owner_session.execute(text(f"ALTER TABLE {table} FORCE ROW LEVEL SECURITY"))
+            await owner_session.commit()
+
+        await assert_row_level_security()
+
+    async def test_the_gate_passes_against_the_real_schema(self, app_session: AsyncSession) -> None:
+        """The other half of the mutation: it must also stay quiet when nothing is wrong.
+
+        A check that always fires is indistinguishable from a check that works, which is
+        the argument `test_schema_guard.py` already makes about its own guard.
+        """
+        await assert_row_level_security()
+
+
+@pytest.mark.security
+class TestTargetManagementRowsAreTenantScoped:
+    """T027 — the policies actually filter, on all eight tables.
+
+    `relrowsecurity` reporting true proves a flag is set, not that a policy compares the
+    right column. These assertions read the rows back through the application role with a
+    tenant context bound, which is the path production uses.
+    """
+
+    @pytest.mark.parametrize("table", TARGET_MANAGEMENT_TABLES)
+    async def test_each_tenant_sees_only_its_own_row(
+        self, two_seeded_tenants: list[dict[str, UUID]], table: str
+    ) -> None:
+        maker = get_sessionmaker()
+        for tenant in two_seeded_tenants:
+            async with maker() as session, session.begin():
+                await set_org_context(session, tenant["organization_id"])
+                # S608: `table` is parametrized from this module's own constant.
+                result = await session.execute(text(f"SELECT id FROM {table}"))  # noqa: S608
+                visible = set(result.scalars().all())
+
+            assert visible == {tenant[table]}, (
+                f"{table}: organization {tenant['organization_id']} sees {sorted(visible)}, "
+                f"expected only its own row {tenant[table]}"
+            )
+
+    @pytest.mark.parametrize("table", TARGET_MANAGEMENT_TABLES)
+    async def test_an_unscoped_session_sees_nothing(
+        self, two_seeded_tenants: list[dict[str, UUID]], table: str
+    ) -> None:
+        """Fail closed, asserted with rows present.
+
+        The same assertion against an empty table passes for the wrong reason, so the
+        seeded fixture is load-bearing here: both tenants' rows exist and none of them
+        may be visible without a context.
+        """
+        maker = get_sessionmaker()
+        async with maker() as session, session.begin():
+            count = (
+                await session.execute(text(f"SELECT count(*) FROM {table}"))  # noqa: S608
+            ).scalar_one()
+
+        assert count == 0, (
+            f"{table} returned {count} rows to a session with no tenant context. A "
+            f"missing context must never mean 'see everything'."
+        )
+
+    async def test_writing_another_organizations_id_is_refused(
+        self, two_seeded_tenants: list[dict[str, UUID]]
+    ) -> None:
+        """`WITH CHECK`, not just `USING`.
+
+        A policy with only a `USING` clause hides other tenants' rows on read and happily
+        *writes* rows stamped with their organization id — which is worse than a leak,
+        because the row is then invisible to the tenant who created it and real to the one
+        who did not.
+        """
+        from sqlalchemy.exc import DBAPIError, ProgrammingError
+
+        mine, theirs = two_seeded_tenants
+        maker = get_sessionmaker()
+
+        with pytest.raises((ProgrammingError, DBAPIError)) as exc_info:
+            async with maker() as session, session.begin():
+                await set_org_context(session, mine["organization_id"])
+                await session.execute(
+                    text(
+                        "INSERT INTO authorization_grants (id, organization_id, kind, name,"
+                        " evidence_kind, evidence_ref, effective_from, expires_at,"
+                        " recorded_by_user_id, created_at, updated_at)"
+                        " VALUES (:id, :org, 'bounty_program', 'smuggled', 'url', 'https://x',"
+                        " now(), now() + interval '1 day', :u, now(), now())"
+                    ),
+                    {
+                        "id": uuid4(),
+                        "org": theirs["organization_id"],
+                        "u": theirs["user_id"],
+                    },
+                )
+
+        assert "row-level security" in str(exc_info.value).lower()

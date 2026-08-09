@@ -55,15 +55,15 @@ developer machine. The distinction was not available before 2026-07-31; see
 
 | Check | Result | Verified by |
 |---|---|---|
-| Backend tests | **838 passed, 0 failed** — the enumeration timing check abstains under heavy load by design, and did not need to here (603 before Spec 003) | local ⚠️ |
+| Backend tests | **885 passed, 0 failed** — the enumeration timing check abstains under heavy load by design, and did not need to here (603 before Spec 003) | local ⚠️ |
 | Frontend tests | **565 passed** in 23 files — Spec 001's suite plus Spec 002's contrast gate, the component primitives (including 20 on `Choice`/`ChoiceGroup`), the two frames, `preferences.test.ts`, the a11y matrix now covering **ten** surfaces, `account-menu.test.tsx` and the styleguide | local ⚠️ |
 | Frontend coverage on `src/` | **95.79%** lines (floor 80%) — above the 94.47% T003 baseline. Down 0.06 from 95.85% on 2026-08-06: the review fixes added lines to `useOncePerKey` and `ValueCard` faster than they added covered branches, which is a real number and not a regression to chase. **T048 ran 2026-08-05 and passed**, including the R9 no-assertion-weakened review. Measured from an **unpiped** `npm run test:coverage`; see the Phase 4 entry for why that matters | local ⚠️ |
 | `ruff check` / `ruff format --check` | clean — 140 files | local ⚠️ |
 | `mypy --strict` | clean (59 source files) | local ⚠️ |
 | `eslint` / `tsc` | clean (0 errors, 8 pre-existing warnings) | local ⚠️ |
-| Coverage gates | backend **94.87%** · frontend **95.79%** (floor 80%, both exit 0) | local ⚠️ |
-| Migrations | `0001` → `0008`, applied from empty **and** round-tripped through `downgrade base` with data present. **`0008` is incomplete by design** — T017 and T018 extend the same revision, and **all eight of its tables carry no RLS until T018** ⛔ | local ⚠️ |
-| Cross-tenant / security suite | zero failures; matrix covers **6 of 6** id-addressed tenant routes | local ⚠️ |
+| Coverage gates | backend **95.00%** · frontend **95.79%** (floor 80%, both exit 0) | local ⚠️ |
+| Migrations | `0001` → `0008`, applied from empty **and** round-tripped through `downgrade base` with data present, with all **fourteen** tenant tables coming back RLS-forced. `0008` is still incomplete by design — T017 adds its containment indexes | local ⚠️ |
+| Cross-tenant / security suite | zero failures; matrix covers **6 of 6** id-addressed tenant routes, and RLS is **enabled and forced on all 14 tenant tables** — verified by removing `FORCE` from each in turn and watching the startup assertion refuse | local ⚠️ |
 | `npm audit` (production deps) | **no blocking advisories** — gate green, one dated exception | local ⚠️ |
 | Quickstart scenarios 1–9 | **all pass** against a database created empty by `docker compose down -v` | local |
 | Definition of Done | **9 of 9** checked by execution | local |
@@ -4133,6 +4133,79 @@ indistinguishable at startup from one that is protected.
 **838 backend tests pass, 0 failed, 0 skipped**, coverage **94.87%** (unchanged — no `src/` lines
 added), `ruff` and `ruff format` clean on 140 files, `mypy --strict` clean on 59, and `0008`
 round-trips through `downgrade base` with data present. Frontend untouched. Phase 2 is 12 of 25.
+
+---
+
+## T018 and T027: a gate that fails open, and the three lists that had already drifted
+
+Row-level security now applies to all eight target-management tables, `TENANT_TABLES` names all
+fourteen, and the startup assertion has been watched refuse each one of them.
+
+### The shape of the bug this task existed to prevent
+
+`assert_row_level_security()` reads `TENANT_TABLES`, queries `pg_class` for those names, and raises
+if any is not `(enabled, forced)`. It is a good check with one property that undoes it: **it
+inspects only what it is told about.** A tenant table missing from that tuple produces no row to
+inspect, therefore no problem to report, therefore a green startup. The failure mode is not "the
+check is wrong" — it is "the check is silent", and silence is what a passing gate looks like.
+
+Between T014 and now, eight tenant tables existed with no RLS and the assertion said nothing, four
+times over, across three commits. That was expected and sequenced. What would not have been
+noticed is the ninth.
+
+So the fix is not only "append eight names". `test_every_table_with_a_tenant_column_is_a_tenant_
+table` derives the expected set from `pg_attribute` — every table in `public` carrying an
+`organization_id` must appear in `TENANT_TABLES` — and fails with the missing names. The list is
+still hand-written; it is simply no longer *trusted*. The next tenant table is covered whether or
+not anyone remembers the tuple exists.
+
+### Three copies of the same list, and only one was ever updated
+
+- `src/core/db.py` — the real one, six names.
+- `tests/integration/test_migration_downgrade.py` — its own six-name copy, which meant the round
+  trip went on proving `FORCE` survives for six tables while eight more existed. Now **imported**.
+- `tests/security/test_auth_role_scope.py::FORBIDDEN_TABLES` — the tables `recon_auth` must not be
+  able to read. It never included the target tables, so nothing asserted that the pre-authentication
+  role cannot read `verification_challenges`, which holds live proof-of-ownership tokens. Extended
+  to all eight.
+
+That last file had a second, quieter problem: its guard was `assert checked`, where `checked` is
+the forbidden tables that actually exist. One surviving name kept it true, so a renamed or
+misspelled table would have dropped out of the loop silently — and **a forbidden table nobody
+probed reads exactly like one that refused the probe.** It now asserts every name was reached.
+
+### The mutation is performed for real, on all fourteen tables
+
+`test_the_gate_fails_when_force_is_removed` executes `ALTER TABLE … NO FORCE ROW LEVEL SECURITY`,
+commits, asserts `assert_row_level_security()` raises naming that table, restores in a `finally`,
+and then re-runs the check to prove the restore took. Doing this against the shared container is
+safe for a reason worth stating, because it is also the reason `FORCE` matters: **`recon_app` is
+not the owner of these tables, so removing `FORCE` changes nothing about what the application can
+see.** It changes only what an owner connection sees — migrations, and anything that ever runs as
+owner — which is precisely the hole the flag closes.
+
+The complementary test matters as much: `test_the_gate_passes_against_the_real_schema` asserts the
+check stays *quiet* when nothing is wrong. A guard that always fires is indistinguishable from a
+guard that works, which is the argument `test_schema_guard.py` already makes about its own.
+
+### Flags set is not rows filtered
+
+`relrowsecurity` being true proves a flag, not that a policy compares the right column. So two
+organizations are seeded with one row in each of the eight tables, and each is read back through
+the **application role with a tenant context bound** — the path production uses. Each tenant sees
+exactly its own row, an unscoped session sees zero rows *with both tenants' rows present*, and an
+insert stamped with the other organization's id is refused by `WITH CHECK` rather than merely
+hidden by `USING`. A `USING`-only policy hides other tenants on read and happily writes rows into
+their organization, which is worse than a leak: the row is invisible to whoever created it and real
+to whoever did not.
+
+### Numbers
+
+**885 backend tests pass, 0 failed, 0 skipped** (838 before; 47 new), coverage **95.00%**, up from
+94.87% — the rise is the failure branch of `assert_row_level_security()`, which until now had never
+been executed by anything. `ruff check`, `ruff format` clean on 140 files, `mypy --strict` clean on
+59, `0008` round-trips through `downgrade base` with data present and all fourteen tables come back
+forced. Frontend untouched. Phase 2 is 14 of 25 — T017 is the remaining Foundational task.
 
 ---
 

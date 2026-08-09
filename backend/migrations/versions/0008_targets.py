@@ -58,6 +58,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
+from migrations.helpers.rls import drop_tenant_rls, enable_tenant_rls, grant_app_crud
+
 revision: str = "0008_targets"
 down_revision: str | None = "0007_maintenance_role"
 branch_labels: str | None = None
@@ -74,6 +76,22 @@ VERIFICATION_OUTCOME = (
     "record_mismatch",
     "lookup_failed",
     "refused_rate_limit",
+)
+
+#: T018 — every table this revision creates, in dependency order. All eight carry an
+#: `organization_id`, so all eight get the same forced tenant policy and the same
+#: application grant. `src/core/db.py` names them again in `TENANT_TABLES`, and the
+#: cross-tenant suite derives the expected set from the schema rather than from either
+#: list, so the two cannot drift apart without a test saying so.
+TENANT_TABLES = (
+    "targets",
+    "target_attestations",
+    "authorization_grants",
+    "grant_scope_entries",
+    "target_exclusions",
+    "verification_challenges",
+    "verification_attempts",
+    "derived_targets",
 )
 
 #: All six are created here even though only two are used by this revision's tables. They
@@ -540,8 +558,20 @@ def upgrade() -> None:
         """
     )
 
+    # ── T018 — tenant isolation ───────────────────────────────────────────────────────
+
+    # Applied in one loop rather than beside each `create_table`, so "which tables are
+    # protected" is one readable list instead of eight lines scattered through 300. The
+    # startup assertion in `src/core/db.py` refuses to serve traffic unless every one of
+    # these reports RLS *enabled and forced*.
+    for table in TENANT_TABLES:
+        enable_tenant_rls(table)
+        grant_app_crud(table)
+
 
 def downgrade() -> None:
+    for table in reversed(TENANT_TABLES):
+        drop_tenant_rls(table)
     op.drop_index("ix_derived_org_normalized", table_name="derived_targets")
     op.drop_index("ux_derived_parent_value", table_name="derived_targets")
     op.drop_table("derived_targets")

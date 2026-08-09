@@ -38,19 +38,16 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from src.core.db import TENANT_TABLES
 from tests.conftest import BACKEND_ROOT, _require_docker
 
 pytestmark = pytest.mark.integration
 
-#: The six tables the application owns, all of which must be tenant-isolated.
-TENANT_TABLES = (
-    "organizations",
-    "users",
-    "projects",
-    "sessions",
-    "one_time_tokens",
-    "audit_entries",
-)
+#: `TENANT_TABLES` is **imported, not restated**. This module kept its own six-name copy
+#: until T018, and the two had already diverged: `0008` created eight more tenant tables
+#: and this tuple went on proving that FORCE survived a round trip for six of them. A
+#: second copy of a security-critical list does not stay in step with the first — it just
+#: stops being noticed, and it fails in the reassuring direction.
 
 APP_ROLE_PW = "recon_app_pw"
 AUTH_ROLE_PW = "recon_auth_pw"

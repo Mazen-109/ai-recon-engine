@@ -17,8 +17,24 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 AUTH_ROLE = "recon_auth"
 
-#: Tables the pre-authentication role must never be able to read.
-FORBIDDEN_TABLES = ("audit_entries", "projects", "sessions", "organizations")
+#: Tables the pre-authentication role must never be able to read. Spec 003's eight were
+#: added by T018: `verification_challenges` holds live proof-of-ownership tokens and
+#: `authorization_grants` holds the evidence behind every scan, and a role that exists to
+#: resolve an email address to a password hash has no business reaching either.
+FORBIDDEN_TABLES = (
+    "audit_entries",
+    "projects",
+    "sessions",
+    "organizations",
+    "targets",
+    "target_attestations",
+    "authorization_grants",
+    "grant_scope_entries",
+    "target_exclusions",
+    "verification_challenges",
+    "verification_attempts",
+    "derived_targets",
+)
 
 #: The only columns of ``users`` sign-in needs before an org context exists.
 PERMITTED_USER_COLUMNS = frozenset(
@@ -92,10 +108,17 @@ class TestAuthRolePrivilegeScope:
         self, auth_role_session: AsyncSession, app_session: AsyncSession
     ) -> None:
         present = await _existing_tables(app_session)
-        checked = [t for t in FORBIDDEN_TABLES if t in present]
-        assert checked, "no forbidden tables exist yet — nothing was actually verified"
+        # Every name in the list must actually be reached. The previous guard asked only
+        # that *some* table was checked, which stays true while a table is misspelled or
+        # renamed away — and a forbidden table nobody probed reads exactly like one that
+        # refused the probe.
+        absent = set(FORBIDDEN_TABLES) - present
+        assert not absent, (
+            f"forbidden tables that do not exist, so nothing was verified for them: "
+            f"{sorted(absent)}"
+        )
 
-        for table in checked:
+        for table in FORBIDDEN_TABLES:
             with pytest.raises((ProgrammingError, DBAPIError)) as exc_info:
                 async with auth_role_session.begin():
                     await auth_role_session.execute(text(f"SELECT * FROM {table} LIMIT 1"))  # noqa: S608
