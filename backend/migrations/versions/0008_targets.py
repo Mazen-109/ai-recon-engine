@@ -1,11 +1,10 @@
-"""T014 / T015 / T016 — the six target enums and all eight tables of Spec 003.
+"""Spec 003's schema: six enums, eight tables, their indexes, and forced tenant RLS.
 
-The first migration of Spec 003. T017 extends this same file with the containment
-indexes and T018 applies RLS to all eight — so this revision is deliberately not yet
-the whole of Phase B. **Until T018 lands, none of these tables has row-level
-security**, which is why `TENANT_TABLES` in `src/core/db.py` does not yet name them:
-the startup assertion must stay a statement of what is true, or it stops being
-evidence of anything.
+Built across T014 (`targets`, `target_attestations`), T015 (the grants and the
+attachment), T016 (exclusions, verification, derived hosts), T017 (the containment
+indexes) and T018 (row-level security on all eight). One revision rather than five,
+because a downgrade to any midpoint would leave a schema that is neither the old one
+nor the new one.
 
 **T015 — the second authorization basis (constitution v1.1.0, ruling D4).**
 `authorization_grants` and `grant_scope_entries` record an external right to test assets
@@ -31,6 +30,12 @@ for Spec 005. Two shapes here are worth reading before changing anything:
   still holds its target's slot — see the comment at the index.
 * An attempt has **no column a token could be written to**, and a derived target has none
   for an attestation. Both absences are the enforcement, not a convention on top of it.
+
+**T017 — one index shape for three tables, and a contrib dependency.** The GiST indexes
+are multicolumn and lead with `organization_id`, which is a `uuid`, and core PostgreSQL
+has no GiST operator class for `uuid` — so `btree_gist` is required for the indexes to be
+creatable at all, not as an optimisation. It is a trusted extension from PostgreSQL 13,
+and `0001` already creates `citext`.
 
 **`retired_from_status` is here because the state machine and the constraints
 contradicted each other.** `data-model.md` promised that retirement preserves the prior
@@ -558,6 +563,76 @@ def upgrade() -> None:
         """
     )
 
+    # ── T017 — the containment indexes ────────────────────────────────────────────────
+
+    # **Required, not optional.** Every GiST index below is multicolumn and leads with
+    # `organization_id`, which is a `uuid` — and core PostgreSQL ships no GiST operator
+    # class for `uuid`. Without this extension every `CREATE INDEX … USING gist
+    # (organization_id, …)` fails outright with "data type uuid has no default operator
+    # class for access method gist".
+    #
+    # `btree_gist` is a *trusted* extension from PostgreSQL 13 onward, so a database
+    # owner can install it without superuser — and this project already creates `citext`
+    # in `0001`, so contrib is an established dependency rather than a new one.
+    op.execute("CREATE EXTENSION IF NOT EXISTS btree_gist")
+
+    # The three tables share one column shape, so they share one index shape. Each leads
+    # with `organization_id` because the RLS policy adds that predicate to every tenant
+    # query whether the caller wrote it or not — an index that does not lead with it
+    # turns the resolver's first step into a scan of the whole organization.
+    op.execute(
+        """
+        CREATE INDEX ix_targets_org_normalized
+            ON targets (organization_id, normalized_value)
+        """
+    )
+    op.execute(
+        """
+        CREATE INDEX gix_targets_network
+            ON targets USING gist (organization_id, network inet_ops)
+        """
+    )
+    op.execute(
+        """
+        CREATE INDEX gix_targets_address
+            ON targets USING gist (organization_id, address inet_ops)
+        """
+    )
+    # FR-037 is an index lookup or it is a scan of every target in the project. `@>` is
+    # array containment and no btree can answer it — which is the whole of data-model.md's
+    # argument for labels being a column with a GIN index rather than a ninth table.
+    op.execute("CREATE INDEX gin_targets_labels ON targets USING gin (labels)")
+
+    op.execute(
+        """
+        CREATE INDEX ix_grant_scope_domain
+            ON grant_scope_entries (organization_id, normalized_value)
+        """
+    )
+    op.execute(
+        """
+        CREATE INDEX gix_grant_scope_network
+            ON grant_scope_entries USING gist (organization_id, network inet_ops)
+        """
+    )
+
+    # Organization-scoped rather than target-scoped, because FR-013's precedence is
+    # evaluated organization-wide: a host excluded on one target and included by another
+    # target's inheritance is ineligible, so the resolver's first step asks the question
+    # of the whole tenant at once.
+    op.execute(
+        """
+        CREATE INDEX ix_exclusions_org_normalized
+            ON target_exclusions (organization_id, normalized_value)
+        """
+    )
+    op.execute(
+        """
+        CREATE INDEX gix_exclusions_network
+            ON target_exclusions USING gist (organization_id, network inet_ops)
+        """
+    )
+
     # ── T018 — tenant isolation ───────────────────────────────────────────────────────
 
     # Applied in one loop rather than beside each `create_table`, so "which tables are
@@ -572,6 +647,19 @@ def upgrade() -> None:
 def downgrade() -> None:
     for table in reversed(TENANT_TABLES):
         drop_tenant_rls(table)
+
+    op.drop_index("gix_exclusions_network", table_name="target_exclusions")
+    op.drop_index("ix_exclusions_org_normalized", table_name="target_exclusions")
+    op.drop_index("gix_grant_scope_network", table_name="grant_scope_entries")
+    op.drop_index("ix_grant_scope_domain", table_name="grant_scope_entries")
+    op.drop_index("gin_targets_labels", table_name="targets")
+    op.drop_index("gix_targets_address", table_name="targets")
+    op.drop_index("gix_targets_network", table_name="targets")
+    op.drop_index("ix_targets_org_normalized", table_name="targets")
+    # Dropped after the indexes that depend on it, and only because this revision created
+    # it. `IF EXISTS` because a downgrade must not fail on a database where an operator
+    # installed it first for something else.
+    op.execute("DROP EXTENSION IF EXISTS btree_gist")
     op.drop_index("ix_derived_org_normalized", table_name="derived_targets")
     op.drop_index("ux_derived_parent_value", table_name="derived_targets")
     op.drop_table("derived_targets")

@@ -153,6 +153,23 @@ gix_targets_address       GIST      (organization_id, address inet_ops)
 gin_targets_labels        GIN       (labels)                                 -- label filter, FR-037
 ```
 
+**Every GiST index here requires the `btree_gist` extension**, and requires it to exist at all
+rather than as an optimisation: each leads with `organization_id`, which is a `uuid`, and core
+PostgreSQL ships no GiST operator class for `uuid`. It is a trusted extension from PostgreSQL 13,
+so a database owner can install it without superuser. Migration `0001` already creates `citext`.
+
+**⚠️ The containment indexes do not serve the application role, and that is a property of RLS
+rather than of the indexes.** T017 measured it: for the owner these plans are
+`Index Scan using gix_targets_network … Index Cond: (organization_id = … AND network >>= …)`; for
+`recon_app` the same query demotes `>>=` to a `Filter` and scans the tenant's rows. The cause is
+that `>>=` and `@>` are not marked leakproof, and PostgreSQL will not evaluate a non-leakproof
+expression ahead of a row-security qual — an index condition is evaluated inside the access method,
+which is ahead of everything. `texteq` **is** leakproof, so `ix_targets_org_normalized`,
+`ix_grant_scope_domain` and `ix_exclusions_org_normalized` are unaffected and the ancestry step
+indexes normally. The three candidate resolutions and the tests that pin the behaviour are in
+`backend/tests/integration/test_targets_indexes.py`; the decision is D7 in `tasks.md` and belongs
+to the resolver phase, not here.
+
 ### State machine
 
 ```text

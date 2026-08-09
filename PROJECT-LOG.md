@@ -55,10 +55,10 @@ developer machine. The distinction was not available before 2026-07-31; see
 
 | Check | Result | Verified by |
 |---|---|---|
-| Backend tests | **885 passed, 0 failed** — the enumeration timing check abstains under heavy load by design, and did not need to here (603 before Spec 003) | local ⚠️ |
+| Backend tests | **921 passed, 0 failed** — the enumeration timing check abstains under heavy load by design, and did not need to here (603 before Spec 003) | local ⚠️ |
 | Frontend tests | **565 passed** in 23 files — Spec 001's suite plus Spec 002's contrast gate, the component primitives (including 20 on `Choice`/`ChoiceGroup`), the two frames, `preferences.test.ts`, the a11y matrix now covering **ten** surfaces, `account-menu.test.tsx` and the styleguide | local ⚠️ |
 | Frontend coverage on `src/` | **95.79%** lines (floor 80%) — above the 94.47% T003 baseline. Down 0.06 from 95.85% on 2026-08-06: the review fixes added lines to `useOncePerKey` and `ValueCard` faster than they added covered branches, which is a real number and not a regression to chase. **T048 ran 2026-08-05 and passed**, including the R9 no-assertion-weakened review. Measured from an **unpiped** `npm run test:coverage`; see the Phase 4 entry for why that matters | local ⚠️ |
-| `ruff check` / `ruff format --check` | clean — 140 files | local ⚠️ |
+| `ruff check` / `ruff format --check` | clean — 141 files | local ⚠️ |
 | `mypy --strict` | clean (59 source files) | local ⚠️ |
 | `eslint` / `tsc` | clean (0 errors, 8 pre-existing warnings) | local ⚠️ |
 | Coverage gates | backend **95.00%** · frontend **95.79%** (floor 80%, both exit 0) | local ⚠️ |
@@ -4205,7 +4205,93 @@ to whoever did not.
 94.87% — the rise is the failure branch of `assert_row_level_security()`, which until now had never
 been executed by anything. `ruff check`, `ruff format` clean on 140 files, `mypy --strict` clean on
 59, `0008` round-trips through `downgrade base` with data present and all fourteen tables come back
-forced. Frontend untouched. Phase 2 is 14 of 25 — T017 is the remaining Foundational task.
+forced. Frontend untouched. Phase 2 is 14 of 25.
+
+---
+
+## T017: the indexes are right, and the application cannot use half of them
+
+Eight indexes across the three containment tables, plus `btree_gist`. The tests that were supposed
+to confirm them found something else.
+
+### An assertion that passed on the wrong plan
+
+The first version asserted that each index's **name** appeared in the query plan. Every one of these
+indexes leads with `organization_id`, so it can be chosen to satisfy the *tenant* predicate alone
+while the operator it was built for is applied afterwards by scanning — a plan that names the index
+and does none of the work it exists for. Two of the five specialised indexes passed on exactly that
+plan.
+
+They stopped passing when the seed grew from 601 rows to ~10,000, because at 10,000 rows a different
+index was the cheaper way to satisfy the tenant predicate. That is the tell: **an assertion whose
+result depends on table size was never testing what it claimed.** The fix was to assert on the
+`Index Cond` line, which is the only line that says the index answered the operator.
+
+### What that then exposed: `>>=` and `@>` are not leakproof
+
+With the assertion sharpened, five containment tests failed against the application role and none
+failed against the owner. The plans are unambiguous:
+
+```text
+owner      Index Scan using gix_targets_network   (cost=0.28..8.29)
+             Index Cond: (organization_id = … AND (network)::inet >>= '45.1.7.9')
+recon_app  Bitmap Heap Scan on targets            (cost=203.31..569.32)
+             Filter: ((network)::inet >>= '45.1.7.9')
+             ->  Bitmap Index Scan on ix_targets_org_normalized
+```
+
+A row-security policy contributes a *security* qual, and PostgreSQL will not evaluate a
+non-leakproof expression ahead of one — a non-leakproof function could reveal a row the policy was
+about to hide, through an error message or a side channel. An index condition is evaluated inside
+the access method, ahead of everything, so a non-leakproof operator cannot become one while a policy
+is in force. `pg_proc` settles it: `network_supeq` (`>>=`) and `arraycontains` (`@>`) are
+`proleakproof = false`; `texteq` is **true**.
+
+That last fact is why this was invisible. The three btree lookups — ancestry, grant scope, exclusion
+by name — all use `=` on text, index perfectly under RLS, and look like proof the whole scheme
+works. The half that does not work is the half FR-037 and the resolver's containment steps depend
+on.
+
+**So the indexes are correct and the application currently cannot use them for containment.** The
+resolver's exclusion step (T101), range containment (T120) and the label filter (T053a) would each
+scan every row in the organization. Three ways out, none of which belong inside an index task:
+mark the two operators `LEAKPROOF` — one statement, and they genuinely raise nothing, but it is
+superuser-only and cluster-wide, which makes it a security ruling; route containment through a
+`SECURITY DEFINER` function taking the organization id explicitly, which restores the index and
+reintroduces exactly one trusted code path that RLS exists to make unnecessary; or accept the scan
+while organizations stay small, and measure. Recorded as **D7** in `tasks.md`, to be decided before
+those three tasks.
+
+The behaviour is pinned by `TestContainmentIsFilteredUnderRowLevelSecurity`, which asserts the
+operators are not leakproof, that `texteq` is, and that the plans are filters. **If those tests
+start failing, the limitation is gone** and the class says so in its own failure message.
+
+### `btree_gist` is required, not preferred
+
+Every GiST index here is multicolumn and leads with `organization_id`. Core PostgreSQL has no GiST
+operator class for `uuid`, so without the extension the `CREATE INDEX` statements fail outright. It
+is trusted from PostgreSQL 13 — a database owner can install it without superuser — and `0001`
+already creates `citext`, so contrib was an established dependency rather than a new one.
+
+### T017a, asserted on the connection that matters
+
+The label bounds already had tests from T014, on the **owner** connection. T017a now runs the same
+two writes through the application role with a tenant context bound, which is the connection a
+request travels on and the one a future service path would use to route around a Pydantic
+validator. A bound that held only for the superuser would satisfy the letter of "enforced in the
+database, not only in the form" and none of its purpose.
+
+### Numbers
+
+**921 backend tests pass, 0 failed, 0 skipped** (885 before; 36 new), coverage **95.00%**,
+unchanged — the migration adds no `src/` lines. `ruff check` and `ruff format` clean on 141 files,
+`mypy --strict` clean on 59, and `0008` round-trips through `downgrade base` with data present,
+dropping and recreating the extension with it. T018's RLS suite is untouched and green. Frontend
+untouched. **Phase 2 is 16 of 25.** The schema is finished; what remains of Foundational is the ORM
+models (T020–T024), the audit actions and sanitizer allowlist (T025), the org-scoped repository
+(T026) and the fail-closed resolver skeleton (T028–T030). T019 is satisfied in substance — the
+`downgrade()` path exists and the round trip has been run against a seeded database on every one of
+the last four tasks — and is left unticked until someone confirms that is what it asked for.
 
 ---
 
@@ -4217,6 +4303,7 @@ Phase 8 release gate rather than merely waiting in line.
 | Item | Note |
 |---|---|
 | **`npm audit` is red: 11 advisories, 9 of them dev-only** ⛔ | The only two that reach production (`react-router` open redirect and constructor injection) are rated moderate and do **not** trip `--audit-level=high`; the nine that do trip it never ship. All eleven need major bumps — vitest 2→4, eslint 9→10, react-router 6→7. Needs a Phase 8 task, and the gate's threshold needs rethinking alongside it: a gate that fires on test tooling while ignoring an auth-relevant open redirect is miscalibrated, not strict. |
+| **D7: containment cannot be indexed under RLS** ⚠️ | `>>=` and `@>` are not leakproof, so PostgreSQL will not let them become index conditions while a row-security policy is in force. The GiST and GIN indexes T017 added are used by the owner and **not** by `recon_app`: the resolver's exclusion step, range containment, and the FR-037 label filter would each scan every row in the organization. `texteq` is leakproof, so the ancestry and by-name lookups are fine. Three ways out — mark the operators `LEAKPROOF` (superuser, cluster-wide, a security ruling); a `SECURITY DEFINER` containment function (one trusted path back); or accept the scan and measure. **Decide before T101, T120 and T053a.** Pinned by `TestContainmentIsFilteredUnderRowLevelSecurity`, which fails loudly if the limitation ever lifts. |
 | **`password_changed_at` is written but never read** | `password_reset.py` opens by claiming it "invalidates refresh tokens by comparison". Nothing compares it — revocation is explicit, so nothing is broken. Either wire it as the belt-and-braces check the docstring describes, or delete the column and the claim. Belongs with US5's session work; **decide, don't leave a third state.** |
 | **Two stale labels** | The styleguide's `<h1>` reads "Specimen", naming the direction reversed on 2026-08-04; the Account nav lands on a page titled "Settings". Both are one-word changes and both were outside the 2026-08-06 ruling, which answered the other four decisions. **D5 in `DESIGN-REVIEW.md`** — the wording is the product owner's. |
 | **`ConfirmDelete` is a dialog primitive under another name** | The 2026-08-06 modal work put a correct focus trap, focus restore, scroll lock and Escape handler inside one component. Extract it when the second dialog arrives — **from the working one**, not by writing a second copy of the trap. |
