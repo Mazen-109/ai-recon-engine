@@ -347,6 +347,7 @@ same first step of the resolver and neither outranks the other.
 ```text
 ck_exclusions_kind_value_consistent   (as for targets, address folded into network)
 ux_exclusions_target_value            UNIQUE (target_id, kind, COALESCE(normalized_value, text(network)))
+ux_exclusions_grant_value             UNIQUE (grant_id,  kind, COALESCE(normalized_value, text(network)))
 ix_exclusions_org_normalized          (organization_id, normalized_value)
 gix_exclusions_network      GIST      (organization_id, network inet_ops)
 ```
@@ -361,6 +362,17 @@ an exclusion the resolver only ever tests for containment.
 **organization-wide** (spec Edge Cases): a host excluded on one target and included by another
 target's inheritance is ineligible. Indexing by `target_id` alone would make the resolver's
 first step a per-target scan.
+
+**`ux_exclusions_grant_value` was added by T016, and its absence was a gap rather than a choice.**
+Uniqueness over `target_id` alone leaves the grant side unconstrained: a grant-level row carries
+NULL there, NULLs are distinct in a unique index, and a program's published out-of-scope list could
+therefore be entered twice. FR-015 puts an exclusion count in the list view, so the duplicate
+reaches the user as a wrong number rather than as harmless redundancy. Each index constrains only
+its own kind of exclusion, for the same NULL reason.
+
+**`created_by_user_id` references `users` with `ON DELETE RESTRICT`**, as every other `*_by_user_id`
+column in this schema does. The table above originally gave it no target, which would have admitted
+an exclusion attributed to a user who does not exist.
 
 ---
 

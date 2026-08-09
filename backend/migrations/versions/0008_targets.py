@@ -1,11 +1,11 @@
-"""T014 / T015 — the six target enums, `targets`, `target_attestations`, and the grants.
+"""T014 / T015 / T016 — the six target enums and all eight tables of Spec 003.
 
-The first migration of Spec 003. T016 extends this same file with exclusions, challenges
-and derived targets, T017 with the containment indexes, and T018 applies RLS to all eight
-— so this revision is deliberately not the whole of Phase B. **Until T018 lands, the
-tables created here have no row-level security**, which is why `TENANT_TABLES` in
-`src/core/db.py` does not yet name them: the startup assertion must stay a statement of
-what is true, or it stops being evidence of anything.
+The first migration of Spec 003. T017 extends this same file with the containment
+indexes and T018 applies RLS to all eight — so this revision is deliberately not yet
+the whole of Phase B. **Until T018 lands, none of these tables has row-level
+security**, which is why `TENANT_TABLES` in `src/core/db.py` does not yet name them:
+the startup assertion must stay a statement of what is true, or it stops being
+evidence of anything.
 
 **T015 — the second authorization basis (constitution v1.1.0, ruling D4).**
 `authorization_grants` and `grant_scope_entries` record an external right to test assets
@@ -20,6 +20,17 @@ in a Pydantic model, because a validator holds only for the callers that went th
 * `ck_targets_authorized_has_grant` is an **implication, not an equality**. `authorized`
   requires an attached grant; a lapsed grant stays attached while the status falls back to
   `unverified`, because it is the record of what authorized the traffic already sent.
+
+**T016 — narrowing, proving, and inheriting.** `target_exclusions` carries FR-013's
+absolute precedence at both levels a scope can be narrowed from, `verification_challenges`
+and `verification_attempts` carry the ownership basis, and `derived_targets` ships empty
+for Spec 005. Two shapes here are worth reading before changing anything:
+
+* `ux_challenges_one_live` cannot express the predicate the data model asked for, because
+  `now()` is not immutable. What it does express ignores expiry, so an expired challenge
+  still holds its target's slot — see the comment at the index.
+* An attempt has **no column a token could be written to**, and a derived target has none
+  for an attestation. Both absences are the enforcement, not a convention on top of it.
 
 **`retired_from_status` is here because the state machine and the constraints
 contradicted each other.** `data-model.md` promised that retirement preserves the prior
@@ -333,8 +344,214 @@ def upgrade() -> None:
         " OR (status <> 'authorized' AND retired_from_status IS DISTINCT FROM 'authorized')",
     )
 
+    # ── T016 — exclusions ─────────────────────────────────────────────────────────────
+
+    verification_method = postgresql.ENUM(
+        *VERIFICATION_METHOD, name="verification_method", create_type=False
+    )
+    verification_outcome = postgresql.ENUM(
+        *VERIFICATION_OUTCOME, name="verification_outcome", create_type=False
+    )
+
+    op.create_table(
+        "target_exclusions",
+        sa.Column("id", sa.Uuid(), primary_key=True),
+        sa.Column("organization_id", sa.Uuid(), sa.ForeignKey("organizations.id"), nullable=False),
+        sa.Column(
+            "target_id",
+            sa.Uuid(),
+            sa.ForeignKey("targets.id", ondelete="CASCADE"),
+            nullable=True,
+        ),
+        # CASCADE here while the target *attachment* is RESTRICT, deliberately: an
+        # exclusion is a narrowing of a grant that no longer exists, where an attachment
+        # is the record of authority a target still stands on.
+        sa.Column(
+            "grant_id",
+            sa.Uuid(),
+            sa.ForeignKey("authorization_grants.id", ondelete="CASCADE"),
+            nullable=True,
+        ),
+        sa.Column("kind", target_kind, nullable=False),
+        sa.Column("normalized_value", sa.Text(), nullable=True),
+        sa.Column("network", postgresql.CIDR(), nullable=True),
+        # data-model.md gives this column no target. Every other `*_by_user_id` in this
+        # schema references `users` with RESTRICT, and a uuid pointing at users with no
+        # foreign key is an omission rather than a design — it admits exclusions
+        # attributed to a user who does not exist.
+        sa.Column(
+            "created_by_user_id",
+            sa.Uuid(),
+            sa.ForeignKey("users.id", ondelete="RESTRICT"),
+            nullable=False,
+        ),
+        sa.Column(
+            "created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()
+        ),
+        # An ownerless exclusion is reachable by neither delete path and visible to neither
+        # list endpoint, so it would narrow scope with nothing able to widen it back.
+        sa.CheckConstraint("num_nonnulls(target_id, grant_id) = 1", name="ck_exclusions_one_owner"),
+        # A valueless exclusion is worse than a valueless scope entry: scope that matches
+        # nothing merely fails to widen, an exclusion that matches nothing is a promise
+        # the user believes they made.
+        sa.CheckConstraint(
+            "(kind = 'domain' AND normalized_value IS NOT NULL AND network IS NULL)"
+            " OR (kind IN ('address', 'range')"
+            " AND network IS NOT NULL AND normalized_value IS NULL)",
+            name="ck_exclusions_kind_value_consistent",
+        ),
+    )
+
+    # Rows owned by the other side carry NULL in the leading column, and NULLs are
+    # distinct, so each index constrains only its own kind of exclusion.
+    op.execute(
+        """
+        CREATE UNIQUE INDEX ux_exclusions_target_value
+            ON target_exclusions (target_id, kind,
+                                  COALESCE(normalized_value, text(network)))
+        """
+    )
+    # data-model.md specifies only the target-side index, which leaves a program's
+    # published out-of-scope list duplicable — and FR-015 shows an exclusion count in the
+    # list, so the duplicate reaches the user as a wrong number rather than as redundancy.
+    op.execute(
+        """
+        CREATE UNIQUE INDEX ux_exclusions_grant_value
+            ON target_exclusions (grant_id, kind,
+                                  COALESCE(normalized_value, text(network)))
+        """
+    )
+
+    # ── T016 — ownership verification ─────────────────────────────────────────────────
+
+    op.create_table(
+        "verification_challenges",
+        sa.Column("id", sa.Uuid(), primary_key=True),
+        sa.Column("organization_id", sa.Uuid(), sa.ForeignKey("organizations.id"), nullable=False),
+        sa.Column(
+            "target_id",
+            sa.Uuid(),
+            sa.ForeignKey("targets.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
+        sa.Column("method", verification_method, nullable=False),
+        # Secret. Never logged, never copied into an attempt (Principle VI).
+        sa.Column("token", sa.String(64), nullable=False),
+        sa.Column("expected_record", sa.Text(), nullable=False),
+        sa.Column("issued_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("consumed_at", sa.DateTime(timezone=True), nullable=True),
+    )
+
+    # One live challenge per target, arbitrated by an index rather than a service check,
+    # for the reason `0005_projects` gives about its name index: two concurrent issue
+    # requests both pass a check and only one can pass an index.
+    #
+    # **The predicate is narrower than data-model.md first wanted, and the difference is a
+    # trap.** `WHERE consumed_at IS NULL AND expires_at > now()` is not creatable — `now()`
+    # is not immutable — so what exists here ignores expiry, and an expired-but-unconsumed
+    # challenge holds the slot indefinitely. Reissuing after a timeout therefore fails with
+    # a duplicate key unless the issuance path (T068) retires the stale row first. The
+    # expiry half of the rule lives in the query, not in this index.
+    op.execute(
+        """
+        CREATE UNIQUE INDEX ux_challenges_one_live
+            ON verification_challenges (target_id)
+         WHERE consumed_at IS NULL
+        """
+    )
+
+    op.create_table(
+        "verification_attempts",
+        sa.Column("id", sa.Uuid(), primary_key=True),
+        sa.Column("organization_id", sa.Uuid(), sa.ForeignKey("organizations.id"), nullable=False),
+        sa.Column(
+            "target_id",
+            sa.Uuid(),
+            sa.ForeignKey("targets.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
+        # SET NULL, not CASCADE: this row is the evidence that a rate limit fired or a
+        # proof failed, and cleaning up spent challenges must not delete the history of
+        # what was attempted against them.
+        sa.Column(
+            "challenge_id",
+            sa.Uuid(),
+            sa.ForeignKey("verification_challenges.id", ondelete="SET NULL"),
+            nullable=True,
+        ),
+        sa.Column("method", verification_method, nullable=False),
+        # `refused_rate_limit` is one of these because FR-023 wants the refusal to perform
+        # no outbound lookup *and* every attempt recorded. A refusal that leaves no trace
+        # makes the rate limit unauditable.
+        sa.Column("outcome", verification_outcome, nullable=False),
+        # What was actually found, truncated. There is deliberately no column the token
+        # could be written to — the sanitizer and the log config enforce the same rule at
+        # call sites, and only this one cannot be forgotten.
+        sa.Column("observed_evidence", sa.String(1000), nullable=True),
+        sa.Column(
+            "attempted_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()
+        ),
+    )
+
+    op.execute(
+        """
+        CREATE INDEX ix_attempts_target_attempted
+            ON verification_attempts (target_id, attempted_at DESC)
+        """
+    )
+
+    # ── T016 — hosts nobody entered ───────────────────────────────────────────────────
+
+    # **Ships empty.** No production path in Spec 003 inserts here (plan Gate I, T124). It
+    # exists now because FR-027 must already answer for hosts that are not stored targets,
+    # and because giving Spec 005 a compliant place to put them is cheaper than reshaping
+    # the resolver later.
+    op.create_table(
+        "derived_targets",
+        sa.Column("id", sa.Uuid(), primary_key=True),
+        sa.Column("organization_id", sa.Uuid(), sa.ForeignKey("organizations.id"), nullable=False),
+        # FR-011 — inherited authorization cannot outlive its parent.
+        sa.Column(
+            "parent_target_id",
+            sa.Uuid(),
+            sa.ForeignKey("targets.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
+        sa.Column("normalized_value", sa.Text(), nullable=False),
+        sa.Column("discovered_by", sa.String(64), nullable=False),
+        sa.Column("first_seen_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("last_seen_at", sa.DateTime(timezone=True), nullable=False),
+        # No attestation column, no status, no grant — and that absence is the design
+        # (FR-010). A nullable attestation here would eventually be filled in by
+        # something, and inheritance would quietly stop being the rule.
+    )
+
+    op.execute(
+        """
+        CREATE UNIQUE INDEX ux_derived_parent_value
+            ON derived_targets (parent_target_id, normalized_value)
+        """
+    )
+    op.execute(
+        """
+        CREATE INDEX ix_derived_org_normalized
+            ON derived_targets (organization_id, normalized_value)
+        """
+    )
+
 
 def downgrade() -> None:
+    op.drop_index("ix_derived_org_normalized", table_name="derived_targets")
+    op.drop_index("ux_derived_parent_value", table_name="derived_targets")
+    op.drop_table("derived_targets")
+    op.drop_index("ix_attempts_target_attempted", table_name="verification_attempts")
+    op.drop_table("verification_attempts")
+    op.drop_index("ux_challenges_one_live", table_name="verification_challenges")
+    op.drop_table("verification_challenges")
+    op.drop_index("ux_exclusions_grant_value", table_name="target_exclusions")
+    op.drop_index("ux_exclusions_target_value", table_name="target_exclusions")
+    op.drop_table("target_exclusions")
     op.drop_constraint("ck_targets_authorized_has_grant", "targets", type_="check")
     op.drop_constraint("fk_targets_authorization_grant", "targets", type_="foreignkey")
     op.drop_column("targets", "authorization_grant_id")

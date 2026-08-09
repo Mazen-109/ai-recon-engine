@@ -208,6 +208,133 @@ async def _insert_scope_entry(
     )
 
 
+async def _insert_exclusion(
+    session: AsyncSession, tenant: dict[str, object], **overrides: object
+) -> None:
+    row: dict[str, object] = {
+        "id": uuid4(),
+        "organization_id": tenant["organization_id"],
+        "target_id": None,
+        "grant_id": None,
+        "kind": "domain",
+        "normalized_value": f"excluded-{uuid4().hex[:10]}.com",
+        "network": None,
+        "created_by_user_id": tenant["user_id"],
+    }
+    row.update(overrides)
+    await session.execute(
+        text(
+            "INSERT INTO target_exclusions (id, organization_id, target_id, grant_id, kind,"
+            " normalized_value, network, created_by_user_id, created_at)"
+            " VALUES (:id, :organization_id, :target_id, :grant_id, :kind, :normalized_value,"
+            " :network, :created_by_user_id, now())"
+        ),
+        row,
+    )
+
+
+async def _insert_challenge(
+    session: AsyncSession, tenant: dict[str, object], target_id: object, **overrides: object
+) -> object:
+    now = datetime.now(UTC)
+    row: dict[str, object] = {
+        "id": uuid4(),
+        "organization_id": tenant["organization_id"],
+        "target_id": target_id,
+        "method": "dns_txt",
+        "token": uuid4().hex,
+        "expected_record": f"recon-verify={uuid4().hex}",
+        "issued_at": now,
+        "expires_at": now + timedelta(days=7),
+        "consumed_at": None,
+    }
+    row.update(overrides)
+    await session.execute(
+        text(
+            "INSERT INTO verification_challenges (id, organization_id, target_id, method, token,"
+            " expected_record, issued_at, expires_at, consumed_at)"
+            " VALUES (:id, :organization_id, :target_id, :method, :token, :expected_record,"
+            " :issued_at, :expires_at, :consumed_at)"
+        ),
+        row,
+    )
+    return row["id"]
+
+
+async def _insert_attempt(
+    session: AsyncSession, tenant: dict[str, object], target_id: object, **overrides: object
+) -> None:
+    row: dict[str, object] = {
+        "id": uuid4(),
+        "organization_id": tenant["organization_id"],
+        "target_id": target_id,
+        "challenge_id": None,
+        "method": "dns_txt",
+        "outcome": "record_absent",
+        "observed_evidence": None,
+    }
+    row.update(overrides)
+    await session.execute(
+        text(
+            "INSERT INTO verification_attempts (id, organization_id, target_id, challenge_id,"
+            " method, outcome, observed_evidence, attempted_at)"
+            " VALUES (:id, :organization_id, :target_id, :challenge_id, :method, :outcome,"
+            " :observed_evidence, now())"
+        ),
+        row,
+    )
+
+
+async def _insert_derived(
+    session: AsyncSession, tenant: dict[str, object], parent_target_id: object, **overrides: object
+) -> None:
+    row: dict[str, object] = {
+        "id": uuid4(),
+        "organization_id": tenant["organization_id"],
+        "parent_target_id": parent_target_id,
+        "normalized_value": f"derived-{uuid4().hex[:10]}.example.com",
+        "discovered_by": "subfinder",
+    }
+    row.update(overrides)
+    await session.execute(
+        text(
+            "INSERT INTO derived_targets (id, organization_id, parent_target_id,"
+            " normalized_value, discovered_by, first_seen_at, last_seen_at)"
+            " VALUES (:id, :organization_id, :parent_target_id, :normalized_value,"
+            " :discovered_by, now(), now())"
+        ),
+        row,
+    )
+
+
+async def _column_names(session: AsyncSession, table: str) -> set[str]:
+    """The table's columns, for the assertions that are about absence.
+
+    "Never store the token" and "no attestation column" are properties of the *shape*, and
+    the only honest way to assert a column does not exist is to look at the column list.
+    A test that inserts without the column would pass just as happily if it were there.
+
+    Read from `pg_attribute` on the **owner** connection rather than from
+    `information_schema.columns` on the application one. `information_schema` is filtered
+    by privilege: it shows a role only the columns it holds a grant on, so before T018
+    grants `recon_app` anything these tables read as having *no* columns — and an
+    absence assertion against an empty set passes for the wrong reason. The `assert
+    columns` guard below is what caught that; the source is now one that cannot be
+    emptied by a privilege change.
+    """
+    rows = await session.execute(
+        text(
+            "SELECT a.attname FROM pg_attribute a"
+            " JOIN pg_class c ON c.oid = a.attrelid"
+            " JOIN pg_namespace n ON n.oid = c.relnamespace"
+            " WHERE n.nspname = 'public' AND c.relname = :t"
+            "   AND a.attnum > 0 AND NOT a.attisdropped"
+        ),
+        {"t": table},
+    )
+    return {str(row[0]) for row in rows}
+
+
 class TestEnums:
     @pytest.mark.parametrize(
         ("name", "expected"),
@@ -768,4 +895,387 @@ class TestAuthorizedStatusRequiresAGrant:
             await owner_session.execute(
                 text("DELETE FROM authorization_grants WHERE id = :id"), {"id": grant_id}
             )
+        await owner_session.rollback()
+
+
+# ── T016: exclusions, verification, and the hosts nobody entered ──────────────────────
+
+
+class TestExclusionOwnership:
+    """`ck_exclusions_one_owner` — an exclusion belongs to a target or to a grant.
+
+    Both levels exist because a bug bounty program's out-of-scope list belongs to the
+    *program*: copying it onto every target from that program is duplication that drifts
+    the moment the program updates it. Neither level outranks the other — FR-013 is
+    absolute and organization-wide, and the resolver reads both in the same first step.
+    """
+
+    async def test_a_target_level_exclusion_is_accepted(
+        self, owner_session: AsyncSession, tenant: dict[str, object]
+    ) -> None:
+        target_id = uuid4()
+        await _insert_target(owner_session, tenant, id=target_id)
+        await _insert_exclusion(owner_session, tenant, target_id=target_id)
+        await owner_session.rollback()
+
+    async def test_a_grant_level_exclusion_is_accepted(
+        self, owner_session: AsyncSession, tenant: dict[str, object]
+    ) -> None:
+        grant_id = await _insert_grant(owner_session, tenant)
+        await _insert_exclusion(owner_session, tenant, grant_id=grant_id)
+        await owner_session.rollback()
+
+    async def test_an_exclusion_owned_by_nothing_is_refused(
+        self, owner_session: AsyncSession, tenant: dict[str, object]
+    ) -> None:
+        # An ownerless exclusion is unreachable by either delete path and invisible to
+        # both list endpoints, so it would narrow scope with nothing able to widen it back.
+        with pytest.raises(IntegrityError, match="ck_exclusions_one_owner"):
+            await _insert_exclusion(owner_session, tenant)
+        await owner_session.rollback()
+
+    async def test_an_exclusion_owned_by_both_is_refused(
+        self, owner_session: AsyncSession, tenant: dict[str, object]
+    ) -> None:
+        target_id = uuid4()
+        await _insert_target(owner_session, tenant, id=target_id)
+        grant_id = await _insert_grant(owner_session, tenant)
+        with pytest.raises(IntegrityError, match="ck_exclusions_one_owner"):
+            await _insert_exclusion(owner_session, tenant, target_id=target_id, grant_id=grant_id)
+        await owner_session.rollback()
+
+    async def test_deleting_the_target_takes_its_exclusions(
+        self, owner_session: AsyncSession, tenant: dict[str, object]
+    ) -> None:
+        target_id = uuid4()
+        await _insert_target(owner_session, tenant, id=target_id)
+        await _insert_exclusion(owner_session, tenant, target_id=target_id)
+        await owner_session.execute(text("DELETE FROM targets WHERE id = :id"), {"id": target_id})
+        remaining = await owner_session.execute(
+            text("SELECT count(*) FROM target_exclusions WHERE target_id = :id"), {"id": target_id}
+        )
+        assert remaining.scalar_one() == 0
+        await owner_session.rollback()
+
+    async def test_deleting_the_grant_takes_its_exclusions(
+        self, owner_session: AsyncSession, tenant: dict[str, object]
+    ) -> None:
+        # CASCADE here and RESTRICT on the target attachment, deliberately: an exclusion
+        # is a narrowing of a grant that no longer exists, while an attachment is the
+        # record of authority a target still stands on.
+        grant_id = await _insert_grant(owner_session, tenant)
+        await _insert_exclusion(owner_session, tenant, grant_id=grant_id)
+        await owner_session.execute(
+            text("DELETE FROM authorization_grants WHERE id = :id"), {"id": grant_id}
+        )
+        remaining = await owner_session.execute(
+            text("SELECT count(*) FROM target_exclusions WHERE grant_id = :id"), {"id": grant_id}
+        )
+        assert remaining.scalar_one() == 0
+        await owner_session.rollback()
+
+
+class TestExclusionValues:
+    """The third table sharing one column shape, with the address folded into `network`."""
+
+    @pytest.mark.parametrize(
+        ("kind", "columns"),
+        [
+            ("domain", {"normalized_value": "excluded-fixture.com"}),
+            # An exclusion of a single address is genuinely a range of one. The
+            # address/range distinction `targets` draws exists because users think of
+            # them differently, which does not apply to a row only ever tested for
+            # containment.
+            ("address", {"normalized_value": None, "network": "1.0.0.1/32"}),
+            ("range", {"normalized_value": None, "network": "1.1.1.0/24"}),
+        ],
+    )
+    async def test_each_kind_populates_its_own_column(
+        self,
+        owner_session: AsyncSession,
+        tenant: dict[str, object],
+        kind: str,
+        columns: dict,
+    ) -> None:
+        target_id = uuid4()
+        await _insert_target(owner_session, tenant, id=target_id)
+        await _insert_exclusion(owner_session, tenant, target_id=target_id, kind=kind, **columns)
+        await owner_session.rollback()
+
+    @pytest.mark.parametrize(
+        ("kind", "columns"),
+        [
+            ("domain", {"normalized_value": None}),
+            ("address", {"normalized_value": None, "network": None}),
+            ("domain", {"network": "1.1.1.0/24"}),
+            ("range", {"normalized_value": "excluded-fixture.com", "network": "1.1.1.0/24"}),
+        ],
+    )
+    async def test_an_exclusion_without_exactly_one_value_is_refused(
+        self,
+        owner_session: AsyncSession,
+        tenant: dict[str, object],
+        kind: str,
+        columns: dict,
+    ) -> None:
+        # A valueless exclusion is worse here than in `grant_scope_entries`: scope that
+        # matches nothing merely fails to widen, while an exclusion that matches nothing
+        # is a promise the user believes they made.
+        target_id = uuid4()
+        await _insert_target(owner_session, tenant, id=target_id)
+        with pytest.raises(IntegrityError, match="ck_exclusions_kind_value_consistent"):
+            await _insert_exclusion(
+                owner_session, tenant, target_id=target_id, kind=kind, **columns
+            )
+        await owner_session.rollback()
+
+    async def test_the_same_exclusion_twice_on_one_target_collides(
+        self, owner_session: AsyncSession, tenant: dict[str, object]
+    ) -> None:
+        target_id = uuid4()
+        await _insert_target(owner_session, tenant, id=target_id)
+        value = f"dup-{uuid4().hex[:10]}.com"
+        await _insert_exclusion(owner_session, tenant, target_id=target_id, normalized_value=value)
+        with pytest.raises(IntegrityError, match="ux_exclusions_target_value"):
+            await _insert_exclusion(
+                owner_session, tenant, target_id=target_id, normalized_value=value
+            )
+        await owner_session.rollback()
+
+    async def test_the_same_exclusion_twice_on_one_grant_collides(
+        self, owner_session: AsyncSession, tenant: dict[str, object]
+    ) -> None:
+        # data-model.md specifies uniqueness over `target_id` only, which leaves the grant
+        # side unconstrained: `target_id` is NULL there, NULLs are distinct, and a
+        # program's published out-of-scope list entered twice would sit in the table
+        # twice. FR-015 shows an exclusion count in the list, so the duplicate is visible
+        # to the user as a wrong number rather than merely redundant.
+        grant_id = await _insert_grant(owner_session, tenant)
+        value = f"dup-{uuid4().hex[:10]}.com"
+        await _insert_exclusion(owner_session, tenant, grant_id=grant_id, normalized_value=value)
+        with pytest.raises(IntegrityError, match="ux_exclusions_grant_value"):
+            await _insert_exclusion(
+                owner_session, tenant, grant_id=grant_id, normalized_value=value
+            )
+        await owner_session.rollback()
+
+    async def test_two_targets_may_exclude_the_same_host(
+        self, owner_session: AsyncSession, tenant: dict[str, object]
+    ) -> None:
+        first, second = uuid4(), uuid4()
+        await _insert_target(owner_session, tenant, id=first)
+        await _insert_target(owner_session, tenant, id=second)
+        value = f"shared-{uuid4().hex[:10]}.com"
+        await _insert_exclusion(owner_session, tenant, target_id=first, normalized_value=value)
+        await _insert_exclusion(owner_session, tenant, target_id=second, normalized_value=value)
+        await owner_session.rollback()
+
+
+class TestVerificationChallenges:
+    async def test_a_challenge_records_its_method_token_and_window(
+        self, owner_session: AsyncSession, tenant: dict[str, object]
+    ) -> None:
+        target_id, challenge_id = uuid4(), uuid4()
+        await _insert_target(owner_session, tenant, id=target_id)
+        await _insert_challenge(owner_session, tenant, target_id, id=challenge_id)
+        stored = await owner_session.execute(
+            text("SELECT method, consumed_at FROM verification_challenges WHERE id = :id"),
+            {"id": challenge_id},
+        )
+        assert stored.one() == ("dns_txt", None)
+        await owner_session.rollback()
+
+    async def test_one_live_challenge_per_target(
+        self, owner_session: AsyncSession, tenant: dict[str, object]
+    ) -> None:
+        # A partial unique index rather than a service check, for the reason `projects`
+        # gives about its name index: two concurrent issue requests both pass a check and
+        # only one can pass an index.
+        target_id = uuid4()
+        await _insert_target(owner_session, tenant, id=target_id)
+        await _insert_challenge(owner_session, tenant, target_id)
+        with pytest.raises(IntegrityError, match="ux_challenges_one_live"):
+            await _insert_challenge(owner_session, tenant, target_id)
+        await owner_session.rollback()
+
+    async def test_a_consumed_challenge_frees_the_slot(
+        self, owner_session: AsyncSession, tenant: dict[str, object]
+    ) -> None:
+        target_id = uuid4()
+        await _insert_target(owner_session, tenant, id=target_id)
+        await _insert_challenge(owner_session, tenant, target_id, consumed_at=datetime.now(UTC))
+        await _insert_challenge(owner_session, tenant, target_id)
+        await owner_session.rollback()
+
+    async def test_an_expired_challenge_still_occupies_the_slot(
+        self, owner_session: AsyncSession, tenant: dict[str, object]
+    ) -> None:
+        # **The trap this index carries, asserted rather than discovered.** The index
+        # data-model.md first wanted — `WHERE consumed_at IS NULL AND expires_at > now()`
+        # — is not creatable, because `now()` is not immutable. What is creatable ignores
+        # expiry, so an expired-but-unconsumed challenge holds the slot forever and
+        # reissuing after a timeout fails with a duplicate-key error that reads like a
+        # bug. T068's issuance path must retire the stale row first; this test is where
+        # that requirement is written down.
+        now = datetime.now(UTC)
+        target_id = uuid4()
+        await _insert_target(owner_session, tenant, id=target_id)
+        await _insert_challenge(
+            owner_session,
+            tenant,
+            target_id,
+            issued_at=now - timedelta(days=30),
+            expires_at=now - timedelta(days=23),
+        )
+        with pytest.raises(IntegrityError, match="ux_challenges_one_live"):
+            await _insert_challenge(owner_session, tenant, target_id)
+        await owner_session.rollback()
+
+    async def test_two_targets_hold_their_own_challenges(
+        self, owner_session: AsyncSession, tenant: dict[str, object]
+    ) -> None:
+        first, second = uuid4(), uuid4()
+        await _insert_target(owner_session, tenant, id=first)
+        await _insert_target(owner_session, tenant, id=second)
+        await _insert_challenge(owner_session, tenant, first)
+        await _insert_challenge(owner_session, tenant, second)
+        await owner_session.rollback()
+
+    async def test_deleting_the_target_takes_its_challenges(
+        self, owner_session: AsyncSession, tenant: dict[str, object]
+    ) -> None:
+        target_id = uuid4()
+        await _insert_target(owner_session, tenant, id=target_id)
+        await _insert_challenge(owner_session, tenant, target_id)
+        await owner_session.execute(text("DELETE FROM targets WHERE id = :id"), {"id": target_id})
+        remaining = await owner_session.execute(
+            text("SELECT count(*) FROM verification_challenges WHERE target_id = :id"),
+            {"id": target_id},
+        )
+        assert remaining.scalar_one() == 0
+        await owner_session.rollback()
+
+
+class TestVerificationAttempts:
+    @pytest.mark.parametrize("outcome", VERIFICATION_OUTCOMES)
+    async def test_every_outcome_is_recordable(
+        self, owner_session: AsyncSession, tenant: dict[str, object], outcome: str
+    ) -> None:
+        # `refused_rate_limit` included: FR-023 requires the refusal to perform no
+        # outbound lookup *and* the spec requires every attempt recorded. A refusal that
+        # leaves no trace makes the rate limit unauditable.
+        target_id = uuid4()
+        await _insert_target(owner_session, tenant, id=target_id)
+        await _insert_attempt(owner_session, tenant, target_id, outcome=outcome)
+        await owner_session.rollback()
+
+    async def test_an_attempt_has_nowhere_to_put_the_token(
+        self, configured_environment: None, owner_session: AsyncSession
+    ) -> None:
+        # Principle VI's "never log a challenge token" is enforced in three places: the
+        # audit sanitizer (T025), the logging config, and here — by there being no column.
+        # This is the only one of the three that cannot be forgotten at a call site.
+        columns = await _column_names(owner_session, "verification_attempts")
+        assert columns, "verification_attempts does not exist"
+        assert "token" not in columns
+        assert not [c for c in columns if "token" in c or "secret" in c]
+
+    async def test_an_attempt_survives_the_challenge_it_refers_to(
+        self, owner_session: AsyncSession, tenant: dict[str, object]
+    ) -> None:
+        # SET NULL rather than CASCADE: the attempt history is the evidence a rate limit
+        # or a failed proof actually happened, and cleaning up spent challenges must not
+        # quietly delete it.
+        target_id, attempt_id = uuid4(), uuid4()
+        await _insert_target(owner_session, tenant, id=target_id)
+        challenge_id = await _insert_challenge(owner_session, tenant, target_id)
+        await _insert_attempt(
+            owner_session, tenant, target_id, id=attempt_id, challenge_id=challenge_id
+        )
+        await owner_session.execute(
+            text("DELETE FROM verification_challenges WHERE id = :id"), {"id": challenge_id}
+        )
+        stored = await owner_session.execute(
+            text("SELECT challenge_id FROM verification_attempts WHERE id = :id"),
+            {"id": attempt_id},
+        )
+        assert stored.scalar_one() is None
+        await owner_session.rollback()
+
+    async def test_deleting_the_target_takes_its_attempts(
+        self, owner_session: AsyncSession, tenant: dict[str, object]
+    ) -> None:
+        target_id = uuid4()
+        await _insert_target(owner_session, tenant, id=target_id)
+        await _insert_attempt(owner_session, tenant, target_id)
+        await owner_session.execute(text("DELETE FROM targets WHERE id = :id"), {"id": target_id})
+        remaining = await owner_session.execute(
+            text("SELECT count(*) FROM verification_attempts WHERE target_id = :id"),
+            {"id": target_id},
+        )
+        assert remaining.scalar_one() == 0
+        await owner_session.rollback()
+
+
+class TestDerivedTargets:
+    """Defined by Spec 003, populated by Spec 005. It ships empty on purpose."""
+
+    async def test_a_derived_host_records_its_parent_and_its_source(
+        self, owner_session: AsyncSession, tenant: dict[str, object]
+    ) -> None:
+        target_id = uuid4()
+        await _insert_target(owner_session, tenant, id=target_id)
+        await _insert_derived(owner_session, tenant, target_id)
+        await owner_session.rollback()
+
+    async def test_a_derived_host_has_nowhere_to_put_an_attestation(
+        self, configured_environment: None, owner_session: AsyncSession
+    ) -> None:
+        # FR-010: a derived target inherits its parent's authorization and holds none of
+        # its own. A nullable attestation column would eventually be filled in by
+        # something, and the inheritance would quietly stop being the rule — so the
+        # design is the absence, and absence is only assertable against the column list.
+        columns = await _column_names(owner_session, "derived_targets")
+        assert columns, "derived_targets does not exist"
+        assert not [c for c in columns if "attest" in c or "grant" in c or "status" in c]
+
+    async def test_the_same_host_under_one_parent_collides(
+        self, owner_session: AsyncSession, tenant: dict[str, object]
+    ) -> None:
+        target_id = uuid4()
+        await _insert_target(owner_session, tenant, id=target_id)
+        value = f"dup-{uuid4().hex[:10]}.example.com"
+        await _insert_derived(owner_session, tenant, target_id, normalized_value=value)
+        with pytest.raises(IntegrityError, match="ux_derived_parent_value"):
+            await _insert_derived(owner_session, tenant, target_id, normalized_value=value)
+        await owner_session.rollback()
+
+    async def test_two_parents_may_derive_the_same_host(
+        self, owner_session: AsyncSession, tenant: dict[str, object]
+    ) -> None:
+        # Two verified apexes can both discover the same host, and each row carries its
+        # own inheritance. The resolver decides which parent's basis answers; the schema
+        # must not decide it by refusing the second row.
+        first, second = uuid4(), uuid4()
+        await _insert_target(owner_session, tenant, id=first)
+        await _insert_target(owner_session, tenant, id=second)
+        value = f"shared-{uuid4().hex[:10]}.example.com"
+        await _insert_derived(owner_session, tenant, first, normalized_value=value)
+        await _insert_derived(owner_session, tenant, second, normalized_value=value)
+        await owner_session.rollback()
+
+    async def test_deleting_the_parent_takes_its_derived_hosts(
+        self, owner_session: AsyncSession, tenant: dict[str, object]
+    ) -> None:
+        # FR-011 — inherited authorization cannot outlive its parent. CASCADE is the
+        # schema's half of that; the resolver's half is T073a.
+        target_id = uuid4()
+        await _insert_target(owner_session, tenant, id=target_id)
+        await _insert_derived(owner_session, tenant, target_id)
+        await owner_session.execute(text("DELETE FROM targets WHERE id = :id"), {"id": target_id})
+        remaining = await owner_session.execute(
+            text("SELECT count(*) FROM derived_targets WHERE parent_target_id = :id"),
+            {"id": target_id},
+        )
+        assert remaining.scalar_one() == 0
         await owner_session.rollback()

@@ -55,14 +55,14 @@ developer machine. The distinction was not available before 2026-07-31; see
 
 | Check | Result | Verified by |
 |---|---|---|
-| Backend tests | **803 passed, 0 failed** — the enumeration timing check abstains under heavy load by design, and did not need to here (603 before Spec 003) | local ⚠️ |
+| Backend tests | **838 passed, 0 failed** — the enumeration timing check abstains under heavy load by design, and did not need to here (603 before Spec 003) | local ⚠️ |
 | Frontend tests | **565 passed** in 23 files — Spec 001's suite plus Spec 002's contrast gate, the component primitives (including 20 on `Choice`/`ChoiceGroup`), the two frames, `preferences.test.ts`, the a11y matrix now covering **ten** surfaces, `account-menu.test.tsx` and the styleguide | local ⚠️ |
 | Frontend coverage on `src/` | **95.79%** lines (floor 80%) — above the 94.47% T003 baseline. Down 0.06 from 95.85% on 2026-08-06: the review fixes added lines to `useOncePerKey` and `ValueCard` faster than they added covered branches, which is a real number and not a regression to chase. **T048 ran 2026-08-05 and passed**, including the R9 no-assertion-weakened review. Measured from an **unpiped** `npm run test:coverage`; see the Phase 4 entry for why that matters | local ⚠️ |
 | `ruff check` / `ruff format --check` | clean — 140 files | local ⚠️ |
 | `mypy --strict` | clean (59 source files) | local ⚠️ |
 | `eslint` / `tsc` | clean (0 errors, 8 pre-existing warnings) | local ⚠️ |
 | Coverage gates | backend **94.87%** · frontend **95.79%** (floor 80%, both exit 0) | local ⚠️ |
-| Migrations | `0001` → `0008`, applied from empty **and** round-tripped through `downgrade base` with data present. **`0008` is incomplete by design** — T016 to T018 extend the same revision, and its tables carry no RLS until T018 | local ⚠️ |
+| Migrations | `0001` → `0008`, applied from empty **and** round-tripped through `downgrade base` with data present. **`0008` is incomplete by design** — T017 and T018 extend the same revision, and **all eight of its tables carry no RLS until T018** ⛔ | local ⚠️ |
 | Cross-tenant / security suite | zero failures; matrix covers **6 of 6** id-addressed tenant routes | local ⚠️ |
 | `npm audit` (production deps) | **no blocking advisories** — gate green, one dated exception | local ⚠️ |
 | Quickstart scenarios 1–9 | **all pass** against a database created empty by `docker compose down -v` | local |
@@ -4056,6 +4056,83 @@ survives for six tables while eight exist. Both copies move together or neither 
 no `src/` lines), `ruff check` and `ruff format` clean on 140 files, `mypy --strict` clean on 59,
 and `0008` round-trips through `downgrade base` with data present. Frontend gates were not run:
 nothing under `frontend/` changed. Phase 2 is 11 of 25.
+
+---
+
+## T016: the index that cannot say what it means, and a test that passed on an empty answer
+
+`target_exclusions`, `verification_challenges`, `verification_attempts` and `derived_targets` — the
+last four of Spec 003's eight tables. 35 tests written first and watched fail against tables that
+did not exist.
+
+### The one-live-challenge index enforces less than its name
+
+`data-model.md` specifies `ux_challenges_one_live` as `UNIQUE (target_id) WHERE consumed_at IS NULL
+AND expires_at > now()`, and records — correctly — that this is **not creatable**, because `now()`
+is not immutable and an index predicate must be. What is creatable drops the expiry half.
+
+The consequence is not neutral, and it is the kind that surfaces in production rather than in
+review: an **expired but unconsumed** challenge holds its target's slot indefinitely. A user whose
+challenge timed out asks for a new one and the issuance fails with a duplicate-key error, which
+reads like a bug in the button they just pressed. `test_an_expired_challenge_still_occupies_the_
+slot` asserts exactly that behaviour, so the requirement it places on T068 — retire the stale row
+before issuing — is written down as a passing test rather than as a hope that someone rereads the
+data model.
+
+Naming the index after the rule it *cannot* fully enforce is a hazard on its own. It stays, because
+renaming it to match the weaker predicate would lose the link to the rule; the comment at the index
+and the test carry the difference instead.
+
+### Absence is the enforcement, and the first way of asserting it was empty
+
+Two of these tables are defined by what they do not have. `verification_attempts` has no column a
+token could be written to — the audit sanitizer and the log config enforce the same rule at call
+sites, and only the missing column cannot be forgotten. `derived_targets` has no attestation
+column, because a nullable one would eventually be filled in and inheritance would quietly stop
+being the rule (FR-010).
+
+Both assertions were first written against `information_schema.columns` on the application
+connection, and both failed with *"table does not exist"* — because `information_schema` is
+**filtered by privilege**. It shows a role only the columns it holds a grant on, and `recon_app`
+holds none on these tables until T018. The failure was luck: the tests carried an `assert columns`
+guard, so an empty column list failed loudly. Without that guard, `"token" not in columns` is
+trivially true of the empty set, and both tests would have passed while asserting nothing — and
+would have gone on passing after T018 granted privileges, for a different reason.
+
+They now read `pg_attribute` on the owner connection. The general shape is worth keeping: **a
+negative assertion is only as good as the proof that its source was non-empty.**
+
+### Two more gaps in the tables, same class as T015's
+
+`ux_exclusions_target_value` is specified over `target_id` alone, which leaves grant-level
+exclusions unconstrained — a grant-level row carries NULL there, NULLs are distinct, and a
+program's published out-of-scope list could be entered twice. FR-015 shows an exclusion count in
+the list, so the duplicate reaches the user as a wrong number. `ux_exclusions_grant_value` is the
+symmetric index.
+
+`target_exclusions.created_by_user_id` was specified with no foreign key, while every other
+`*_by_user_id` column in this schema references `users` with `RESTRICT`. Added. Both corrections
+are in `data-model.md`.
+
+### What CASCADE says about what a row is for
+
+Exclusions cascade from both owners; a target's grant attachment is `RESTRICT`. That is not
+inconsistency: an exclusion is a *narrowing* of something, meaningless once that something is gone,
+while an attachment is the record of the authority a target still stands on and must not vanish
+silently. Verification attempts survive their challenge (`SET NULL`) for the same reason — the
+attempt is the evidence a rate limit fired or a proof failed, and cleaning up spent challenges must
+not delete the history of what was tried against them.
+
+### T018 is now the only thing between these tables and tenant isolation
+
+All eight tables exist. **None of them has row-level security**, and `TENANT_TABLES` still names
+six. That is the next task and it is a security gate, not bookkeeping: `assert_row_level_security()`
+fails *open* for any table it was not told about, so a tenant table missing from that tuple is
+indistinguishable at startup from one that is protected.
+
+**838 backend tests pass, 0 failed, 0 skipped**, coverage **94.87%** (unchanged — no `src/` lines
+added), `ruff` and `ruff format` clean on 140 files, `mypy --strict` clean on 59, and `0008`
+round-trips through `downgrade base` with data present. Frontend untouched. Phase 2 is 12 of 25.
 
 ---
 
