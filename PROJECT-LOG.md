@@ -9,7 +9,7 @@ records *what happened and what we learned* — especially decisions that were r
 assumptions that turned out wrong, and bugs that only surfaced under real infrastructure.
 Those are the things a task list cannot carry and the next person most needs.
 
-**Last updated**: 2026-08-09 · **Spec**: 003 Target Management — **specified, ruled, planned, tasked, analyzed, and now building: 14 of 139 tasks — Phase 1 complete (5/5) and Phase 2's validation core complete (9/9)**, on branch `003-target-management`. It carries Principle II and separates the authorization *attestation* (a claim, gates creation) from ownership *verification* (a proof, gates traffic). The plan gate failed Gate II on ruling D2 and Complexity Tracking was deliberately left **empty** rather than laundering a non-negotiable violation into a justification — and the failure then turned out to indict **Principle II itself**, which required *ownership* where `PRODUCT.md` had always said *authorized to test*. **Principle II is now v1.1.0**, distinguishing ownership verification from a scoped, evidenced, expiring authorization grant; the amendment is stricter than what it replaced. Research also measured four things that contradict the obvious implementation — `is_private` misses CGNAT, `is_global` accepts multicast, network flags miss partial reserved overlap, and the IPv6 cap excluded every real netblock. `/speckit-tasks` then produced **139 task lines** (T001–T132 plus seven lettered inserts) and `/speckit-analyze` cleared them — zero critical, zero constitution violations, eighteen findings all reconciled. **Phase 1 landed 2026-08-09**: the three new dependencies, the pinned Public Suffix List, the target policy settings, the routable-by-default test factories, and the pre-change baseline — **backend 603 tests / 94.39%, frontend 565 tests / 95.79%**, both local. It also found that the IDN example used in four artifacts, `münchen.example`, is a name FR-003 requires refusing — **ruled the same day as D6**: the example moved to `münchen-fixture.com`, the reserved-use rule stands, and the old value is now a refusal fixture. **D5** fixed the attestation wording verbatim in the spec, pinned by a deliberately brittle test. **Phase 2's validation core then landed (T006–T013)** — `denylist.py` and `validation.py`, 100% covered, tests first, and the tests caught two real defects before either module shipped. Next is Phase 2's schema half, T014. See the last four timeline entries. · **Spec 002** UI Design Foundation — **closed at 52 / 52**, all five open design decisions ruled and SC-001 carried out by the product owner. Post-close work since: the masthead's settings moved behind an `AccountMenu` disclosure, and **all three items gated on Spec 003 are done** — the checkbox/radio primitive (retiring three hand-rolled copies), the value card's standalone half, and the StrictMode double-fire extracted to `useOncePerKey`. The first two were the defects Spec 002 identified in its own delivery. A review of that work then found two defects in it and one hole in the gates; all three are closed, and the review's own severity call was wrong in a way worth reading. See the last five timeline entries.
+**Last updated**: 2026-08-09 · **Spec**: 003 Target Management — **specified, ruled, planned, tasked, analyzed, and now building: 14 of 139 tasks — Phase 1 complete and Phase 2's validation core complete**, on branch `003-target-management`. It carries Principle II and separates the authorization *attestation* (a claim, gates creation) from ownership *verification* (a proof, gates traffic). The plan gate failed Gate II on ruling D2 and Complexity Tracking was deliberately left **empty** rather than laundering a non-negotiable violation into a justification — and the failure then turned out to indict **Principle II itself**, which required *ownership* where `PRODUCT.md` had always said *authorized to test*. **Principle II is now v1.1.0**, distinguishing ownership verification from a scoped, evidenced, expiring authorization grant; the amendment is stricter than what it replaced. Research also measured four things that contradict the obvious implementation — `is_private` misses CGNAT, `is_global` accepts multicast, network flags miss partial reserved overlap, and the IPv6 cap excluded every real netblock. `/speckit-tasks` then produced **139 task lines** (T001–T132 plus seven lettered inserts) and `/speckit-analyze` cleared them — zero critical, zero constitution violations, eighteen findings all reconciled. **Phase 1 landed 2026-08-09**: the three new dependencies, the pinned Public Suffix List, the target policy settings, the routable-by-default test factories, and the pre-change baseline — **backend 603 tests / 94.39%, frontend 565 tests / 95.79%**, both local. It also found that the IDN example used in four artifacts, `münchen.example`, is a name FR-003 requires refusing — **ruled the same day as D6**: the example moved to `münchen-fixture.com`, the reserved-use rule stands, and the old value is now a refusal fixture. **D5** fixed the attestation wording verbatim in the spec, pinned by a deliberately brittle test. **Phase 2's validation core then landed (T006–T013)** — `denylist.py` and `validation.py`, 100% covered, tests first, and the tests caught two real defects before either module shipped. Next is Phase 2's schema half, T014. See the last four timeline entries. · **Spec 002** UI Design Foundation — **closed at 52 / 52**, all five open design decisions ruled and SC-001 carried out by the product owner. Post-close work since: the masthead's settings moved behind an `AccountMenu` disclosure, and **all three items gated on Spec 003 are done** — the checkbox/radio primitive (retiring three hand-rolled copies), the value card's standalone half, and the StrictMode double-fire extracted to `useOncePerKey`. The first two were the defects Spec 002 identified in its own delivery. A review of that work then found two defects in it and one hole in the gates; all three are closed, and the review's own severity call was wrong in a way worth reading. See the last five timeline entries.
 
 ---
 
@@ -55,7 +55,7 @@ developer machine. The distinction was not available before 2026-07-31; see
 
 | Check | Result | Verified by |
 |---|---|---|
-| Backend tests | **748 passed, 0 failed** (603 before Spec 003; 614 after its Phase 1) | local ⚠️ |
+| Backend tests | **749 passed, 0 failed** (603 before Spec 003) | local ⚠️ |
 | Frontend tests | **565 passed** in 23 files — Spec 001's suite plus Spec 002's contrast gate, the component primitives (including 20 on `Choice`/`ChoiceGroup`), the two frames, `preferences.test.ts`, the a11y matrix now covering **ten** surfaces, `account-menu.test.tsx` and the styleguide | local ⚠️ |
 | Frontend coverage on `src/` | **95.79%** lines (floor 80%) — above the 94.47% T003 baseline. Down 0.06 from 95.85% on 2026-08-06: the review fixes added lines to `useOncePerKey` and `ValueCard` faster than they added covered branches, which is a real number and not a regression to chase. **T048 ran 2026-08-05 and passed**, including the R9 no-assertion-weakened review. Measured from an **unpiped** `npm run test:coverage`; see the Phase 4 entry for why that matters | local ⚠️ |
 | `ruff check` / `ruff format --check` | clean — 138 files | local ⚠️ |
@@ -3898,6 +3898,46 @@ and one from splitting the attestation assertion into its brittle half and its d
 
 **Phase 2's validation core is 9/9 (T006–T013). The schema half — T014–T027 — and the resolver
 skeleton — T028–T030 — have not been started**, so Phase 2 is 9 of 25 and no user story can open yet.
+
+---
+
+## The timing test was measuring the wrong two things
+
+Assert the mechanism, not a proxy for it.
+
+### The enumeration timing test compared a known address with a known address
+
+`test_unknown_address_is_not_measurably_faster` failed once during the commit-1 verification, under
+load, at a moment when nothing it covers had changed. The obvious repair — widen the tolerance until
+it stops — weakens the guard until it catches nothing, so the property was moved to where it is
+actually decided: **the unknown-address path performs a real Argon2 verification, against a hash
+whose cost parameters equal a real user's.** That is deterministic, immune to load, and closes a
+hole a call-count alone would leave, since keeping the call and making the hash cheap would pass one.
+
+Writing that assertion immediately found something the clock never could. **The "unknown" address
+was registered.** The file used one shared constant, `nobody-here@example.com`, and its own first
+test *registers* that address — so every later test in the file, including the timing test whose
+entire subject is the unknown-address path, was comparing a known address against another known
+address. It had passed throughout, because the two paths it accidentally compared really are
+identical. A wall-clock comparison of two identical paths cannot tell you that you are comparing two
+identical paths. Each test now mints its own never-registered address.
+
+**Then the mutation check said something worse about the old test.** Deleting the `verify_dummy`
+call outright: the new mechanism test failed, and **the timing test passed**. At the suite's Argon2
+parameters (`t=1`, `m=8 MiB`) the hash is small next to the database and audit work in the same
+request, so removing it does not move the ratio. The test that existed to catch that regression
+could not catch it. It is kept as end-to-end corroboration at production cost — interleaved sampling
+so neither address is measured in a busier window, reduced by minimum because contention only ever
+makes a sample slower — and it now **abstains** rather than failing when the machine is too noisy to
+measure. In practice it runs when the file runs alone and abstains during a full-suite run on this
+machine, which is the honest trade: it is no longer the guard, so a skip costs nothing.
+
+**The mechanism test has no skip path of its own** and must never grow one — it is the enforcement.
+The one way it can be skipped is the module-level Docker guard that skips every database-backed test
+in the suite, which is a statement about the machine rather than about this assertion.
+
+**749 backend tests pass, 0 failed** (was 748), coverage **94.87%**, `ruff` and `ruff format` clean
+on 138 files, `mypy --strict` clean on 59.
 
 ---
 
