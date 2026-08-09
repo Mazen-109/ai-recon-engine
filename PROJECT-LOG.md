@@ -9,7 +9,7 @@ records *what happened and what we learned* — especially decisions that were r
 assumptions that turned out wrong, and bugs that only surfaced under real infrastructure.
 Those are the things a task list cannot carry and the next person most needs.
 
-**Last updated**: 2026-08-09 · **Spec**: 003 Target Management — **specified, ruled, planned, tasked, analyzed, and now building: 5 of 139 tasks — Phase 1 complete (5/5)**, on branch `003-target-management`. It carries Principle II and separates the authorization *attestation* (a claim, gates creation) from ownership *verification* (a proof, gates traffic). The plan gate failed Gate II on ruling D2 and Complexity Tracking was deliberately left **empty** rather than laundering a non-negotiable violation into a justification — and the failure then turned out to indict **Principle II itself**, which required *ownership* where `PRODUCT.md` had always said *authorized to test*. **Principle II is now v1.1.0**, distinguishing ownership verification from a scoped, evidenced, expiring authorization grant; the amendment is stricter than what it replaced. Research also measured four things that contradict the obvious implementation — `is_private` misses CGNAT, `is_global` accepts multicast, network flags miss partial reserved overlap, and the IPv6 cap excluded every real netblock. `/speckit-tasks` then produced **139 task lines** (T001–T132 plus seven lettered inserts) and `/speckit-analyze` cleared them — zero critical, zero constitution violations, eighteen findings all reconciled. **Phase 1 landed 2026-08-09**: the three new dependencies, the pinned Public Suffix List, the target policy settings, the routable-by-default test factories, and the pre-change baseline — **backend 603 tests / 94.39%, frontend 565 tests / 95.79%**, both local. It also found that the IDN example used in four artifacts, `münchen.example`, is a name FR-003 requires refusing — **ruled the same day as D6**: the example moved to `münchen-fixture.com`, the reserved-use rule stands, and the old value is now a refusal fixture. **D5** fixed the attestation wording verbatim in the spec, pinned by a deliberately brittle test. Next is Phase 2, validation before schema. See the last four timeline entries. · **Spec 002** UI Design Foundation — **closed at 52 / 52**, all five open design decisions ruled and SC-001 carried out by the product owner. Post-close work since: the masthead's settings moved behind an `AccountMenu` disclosure, and **all three items gated on Spec 003 are done** — the checkbox/radio primitive (retiring three hand-rolled copies), the value card's standalone half, and the StrictMode double-fire extracted to `useOncePerKey`. The first two were the defects Spec 002 identified in its own delivery. A review of that work then found two defects in it and one hole in the gates; all three are closed, and the review's own severity call was wrong in a way worth reading. See the last five timeline entries.
+**Last updated**: 2026-08-09 · **Spec**: 003 Target Management — **specified, ruled, planned, tasked, analyzed, and now building: 14 of 139 tasks — Phase 1 complete (5/5) and Phase 2's validation core complete (9/9)**, on branch `003-target-management`. It carries Principle II and separates the authorization *attestation* (a claim, gates creation) from ownership *verification* (a proof, gates traffic). The plan gate failed Gate II on ruling D2 and Complexity Tracking was deliberately left **empty** rather than laundering a non-negotiable violation into a justification — and the failure then turned out to indict **Principle II itself**, which required *ownership* where `PRODUCT.md` had always said *authorized to test*. **Principle II is now v1.1.0**, distinguishing ownership verification from a scoped, evidenced, expiring authorization grant; the amendment is stricter than what it replaced. Research also measured four things that contradict the obvious implementation — `is_private` misses CGNAT, `is_global` accepts multicast, network flags miss partial reserved overlap, and the IPv6 cap excluded every real netblock. `/speckit-tasks` then produced **139 task lines** (T001–T132 plus seven lettered inserts) and `/speckit-analyze` cleared them — zero critical, zero constitution violations, eighteen findings all reconciled. **Phase 1 landed 2026-08-09**: the three new dependencies, the pinned Public Suffix List, the target policy settings, the routable-by-default test factories, and the pre-change baseline — **backend 603 tests / 94.39%, frontend 565 tests / 95.79%**, both local. It also found that the IDN example used in four artifacts, `münchen.example`, is a name FR-003 requires refusing — **ruled the same day as D6**: the example moved to `münchen-fixture.com`, the reserved-use rule stands, and the old value is now a refusal fixture. **D5** fixed the attestation wording verbatim in the spec, pinned by a deliberately brittle test. **Phase 2's validation core then landed (T006–T013)** — `denylist.py` and `validation.py`, 100% covered, tests first, and the tests caught two real defects before either module shipped. Next is Phase 2's schema half, T014. See the last four timeline entries. · **Spec 002** UI Design Foundation — **closed at 52 / 52**, all five open design decisions ruled and SC-001 carried out by the product owner. Post-close work since: the masthead's settings moved behind an `AccountMenu` disclosure, and **all three items gated on Spec 003 are done** — the checkbox/radio primitive (retiring three hand-rolled copies), the value card's standalone half, and the StrictMode double-fire extracted to `useOncePerKey`. The first two were the defects Spec 002 identified in its own delivery. A review of that work then found two defects in it and one hole in the gates; all three are closed, and the review's own severity call was wrong in a way worth reading. See the last five timeline entries.
 
 ---
 
@@ -55,13 +55,13 @@ developer machine. The distinction was not available before 2026-07-31; see
 
 | Check | Result | Verified by |
 |---|---|---|
-| Backend tests | **615 passed, 0 failed** (was 603 before Spec 003's Phase 1) | local ⚠️ |
+| Backend tests | **748 passed, 0 failed** (603 before Spec 003; 614 after its Phase 1) | local ⚠️ |
 | Frontend tests | **565 passed** in 23 files — Spec 001's suite plus Spec 002's contrast gate, the component primitives (including 20 on `Choice`/`ChoiceGroup`), the two frames, `preferences.test.ts`, the a11y matrix now covering **ten** surfaces, `account-menu.test.tsx` and the styleguide | local ⚠️ |
 | Frontend coverage on `src/` | **95.79%** lines (floor 80%) — above the 94.47% T003 baseline. Down 0.06 from 95.85% on 2026-08-06: the review fixes added lines to `useOncePerKey` and `ValueCard` faster than they added covered branches, which is a real number and not a regression to chase. **T048 ran 2026-08-05 and passed**, including the R9 no-assertion-weakened review. Measured from an **unpiped** `npm run test:coverage`; see the Phase 4 entry for why that matters | local ⚠️ |
-| `ruff check` / `ruff format --check` | clean — 134 files | local ⚠️ |
-| `mypy --strict` | clean (57 source files) | local ⚠️ |
+| `ruff check` / `ruff format --check` | clean — 138 files | local ⚠️ |
+| `mypy --strict` | clean (59 source files) | local ⚠️ |
 | `eslint` / `tsc` | clean (0 errors, 8 pre-existing warnings) | local ⚠️ |
-| Coverage gates | backend **94.42%** · frontend **95.79%** (floor 80%, both exit 0) | local ⚠️ |
+| Coverage gates | backend **94.87%** · frontend **95.79%** (floor 80%, both exit 0) | local ⚠️ |
 | Migrations | `0001` → `0007`, applied from empty **and** round-tripped through `downgrade base` | local ⚠️ |
 | Cross-tenant / security suite | zero failures; matrix covers **6 of 6** id-addressed tenant routes | local ⚠️ |
 | `npm audit` (production deps) | **no blocking advisories** — gate green, one dated exception | local ⚠️ |
@@ -3793,6 +3793,111 @@ clean (134 files) · `mypy --strict` clean (57 source files) · `pip-audit --str
 lockfile reports no known vulnerabilities. Verified on this commit's tree with Phase 2's modules
 moved aside, so the claim that these two commits are independently reviewable is measured rather
 than asserted.
+
+---
+
+## The validation core the tests wrote twice
+
+Phase 2, T006–T013: `denylist.py`, `validation.py`, and the two test modules that came before them.
+Tests first was not a formality here — they were run, watched fail on `ModuleNotFoundError`, and
+then caught two defects in the implementation that followed.
+
+### The tests found two defects in the implementation, which is the whole reason for the order
+
+Written first, run first, red for the right reason (`ModuleNotFoundError`), then implemented. Two
+cases went red against the finished implementation, and neither was a test bug:
+
+**A CIDR prefix is not a path.** `sanitize_value` refused `1.1.1.0/24` as
+`value_carries_scheme_or_path` — the slash after the host looked exactly like `/admin`. The fix is
+that the **caller's chosen kind decides what a slash means**, not the text: a range keeps its
+prefix, and `example.com/24` submitted as a domain is still a path and still says so. Inferring it
+from the shape of the value would have made a typed path plausible enough to store.
+
+**`1.1.1.1` was accepted as a domain.** Digits are perfectly legal DNS labels, so an all-numeric
+dotted quad satisfies every IDNA rule, is not a single label, is not a public suffix, and is not
+reserved — it passed cleanly. Without an explicit check, the same value lands in
+`normalized_value` or in `address` depending only on which kind the user picked, and FR-006's
+duplicate detection can never see the two as related. **This one also changed a test**: it had
+asserted `domain_single_label`, which was a guess made while writing the test and is a description
+of neither problem. It now asserts `domain_malformed`, whose message can say *"add it as an address
+target instead"*. The property under test never changed — the kind you choose is the kind that gets
+validated — only the name of the reason.
+
+### Containment and overlap are different answers, and both are needed
+
+The denylist exposes three questions, not one. `203.0.113.0/24` **is** TEST-NET-3 and is refused as
+`address_documentation`; `203.0.112.0/23` merely reaches into it and is refused as
+`range_overlaps_reserved`. Quickstart Scenario 4 expects exactly that pair of rules, and collapsing
+them to a single overlap answer would have made the first refusal true but unhelpful.
+
+**The denylist runs before the size cap**, which is a decision that looks like ordering and is
+really about which of two controls is speaking. `192.168.0.0/16` holds 65,536 addresses and is
+private; reported by size first, the message tells a user to submit a smaller private block. The cap
+is a capacity control and the denylist is a safety one, and the safety one has to answer first.
+
+`.localhost` was added to the reserved-use suffixes beyond FR-003's literal list. FR-003 names
+`localhost`, and a bare `localhost` is caught one rule earlier as a single label — which is what
+quickstart Scenario 2 expects — so the suffix form is the same intent, and RFC 6761 agrees.
+
+### T013: four mutations, each caught by a test named in the assertion
+
+The mutation check is executable rather than a procedure in a comment. Each of the obvious wrong
+implementations — `is_private` alone, `is_global` alone, network flags instead of `overlaps()`, and
+the stdlib IDNA2003 codec instead of UTS-46 — is patched over the name the test module imported, and
+the specific test that must catch it is invoked and asserted to go red.
+
+Two details make it a real check rather than a ceremony. It patches the **test module's** binding,
+not `validation`'s: the suite imported those names directly, so rebinding the source module would
+leave every test calling the real implementation and every mutation would look survivable. And a
+control case runs all four named tests **unmutated**, because a renamed or gutted test raises
+`AttributeError`, which is also red — without the control, "the mutation was caught" and "the case
+no longer exists" are the same result.
+
+### Two conventions followed rather than bent
+
+`TargetRefused` became `TargetRefusedError`: every exception in this codebase ends in `Error` and
+there are no `N818` suppressions anywhere, so the lint was right and the name was wrong. It
+deliberately does **not** derive from `api/errors.py`'s `AppError` — that module imports FastAPI and
+Starlette, and the whole point of these two modules is that Spec 004's dispatcher can import them
+with no web framework in scope. The mapping from `rule` to a problem response belongs at the API
+boundary in Phase 3.
+
+Two lint findings were suppressed at the line with a reason rather than by widening the `tests/**`
+ignore list — `S104` for `"0.0.0.0"` as a refusal fixture and `RUF001` for a U+2010 hyphen where the
+ambiguity *is* the case under test. Widening the ignore would have silenced a `# noqa: S104` already
+carrying its own explanation in `test_error_leakage.py`, which is how a suppression stops being a
+decision and becomes a default.
+
+### A coverage number that was wrong, and how it was caught
+
+The first full run after the validation core reported **93.27%**, down more than a point, with
+`denylist.py` at an implausible 24% — the shape of a module imported but never called, which
+contradicted `validation.py` sitting at 95% while calling into it on every path.
+
+The cause was mine: the docstring of `denylist.py` was edited **while the suite was running**, so
+coverage mapped line numbers recorded against the old file onto the new one and reported nonsense.
+Re-run against a stable tree, the same suite gave **94.40%** and `denylist.py` **92%**. Worth
+recording because the artifact was entirely plausible — a real regression looks exactly like that,
+and the instinct to explain it away as "probably the edit" is right here and would be wrong most
+other times. The check was to re-measure, not to reason.
+
+The two genuinely uncovered lines it then exposed were the **backstops** — the flag check under the
+table, which no test had ever fired because every non-global value in the suite was already in the
+table. A backstop nobody has watched fire is the same thing T017a says about a bound nobody has
+watched reject. They are now covered by 6to4, benchmarking and ORCHID space (`2002::1`,
+`2001:2::1`, `2001:10::1`, `2002::/16`) — reserved, non-global, and deliberately absent from the
+table, which is exactly the case the floor exists for.
+
+### Gates
+
+**748 backend tests pass, 0 failed, coverage 94.87%** — up from the 94.42% that closed Phase 1, and
+**100% statement and branch coverage on both new modules**, measured on the unit tier alone.
+`ruff check` clean (138 files) · `ruff format --check` clean · `mypy --strict` clean (59 source
+files). 134 of those tests are new: **128** in the validation suite, **5** in the mutation check,
+and one from splitting the attestation assertion into its brittle half and its durable half.
+
+**Phase 2's validation core is 9/9 (T006–T013). The schema half — T014–T027 — and the resolver
+skeleton — T028–T030 — have not been started**, so Phase 2 is 9 of 25 and no user story can open yet.
 
 ---
 
