@@ -1,0 +1,146 @@
+"""T026 — target data access, tenant-scoped by construction.
+
+Every query starts from `TenantRepository._scoped()`, so there is no path to a target row
+that does not carry the organization predicate. RLS is still the backstop; this layer is
+what makes the requirement visible in the signature (Principle III).
+
+**The list query is not here — it is T053's**, with the label filter in T053a. This module
+carries what the schema needs before any user story runs: reading a target, deciding
+whether one already exists, and removing one.
+
+A `count_by_status` was written here first, mirroring the one `ProjectRepository` has, and
+then removed. That one has a caller — the dashboard summary — and this one would not have
+had one until T053 built the view it feeds. Mirroring a sibling module is a good way to
+find the *shape* of a class and a bad way to decide its contents: an unexercised method
+reads as a supported operation to the next caller, and nothing measures whether it is
+right until something depends on it.
+
+**Containment lookups are not here either, and that is a rule rather than an omission.**
+Anything asking "which targets contain this candidate" goes through `ResolutionRepository`
+in `repositories/resolution.py`, which reaches migration `0009`'s `SECURITY DEFINER`
+functions. A containment query written against `targets` directly is the version that
+scans the tenant's whole inventory for the application role — see ruling D7.
+"""
+
+from __future__ import annotations
+
+from typing import Any, cast
+from uuid import UUID
+
+from sqlalchemy import ColumnElement, delete, func
+from sqlalchemy.engine import CursorResult
+
+from src.models.target import Target, TargetKind, TargetStatus
+from src.repositories.base import TenantRepository
+
+
+def index_value() -> ColumnElement[str]:
+    """The value expression `ux_targets_project_value` is built on.
+
+    Spelled to match migration `0008` character for character —
+    `COALESCE(normalized_value, host(address), text(network))` — for the reason
+    `normalize_name` gives in `repositories/project.py`, and with sharper consequences
+    here. If this drifts from the index, the application decides a target is new, the
+    insert hits the index, and the user is told a value they were just offered is a
+    duplicate — reported as a 500 on an operation that had already been accepted.
+
+    One column holds a value per kind (`ck_targets_kind_value_consistent`), so exactly one
+    branch of the COALESCE is non-null on any row and the expression is total.
+    """
+    return func.coalesce(
+        Target.normalized_value,
+        func.host(Target.address),
+        func.text(Target.network),
+    )
+
+
+def canonical_value(
+    kind: TargetKind, *, normalized: str | None, address: str | None, network: str | None
+) -> str:
+    """The Python side of the same expression, for comparing against a stored row.
+
+    The three forms have to agree with what PostgreSQL produces, and they do for a reason
+    worth stating rather than trusting: `host(inet)` renders an address without its
+    prefix, which is `str(ip_address)`; `text(cidr)` renders `network/prefix`, which is
+    `str(ip_network)`. Both are already the forms the validation core produces, so the
+    correspondence holds — and `test_target_repository.py` asserts it against the database
+    rather than leaving it as this paragraph.
+    """
+    value = {
+        TargetKind.DOMAIN: normalized,
+        TargetKind.ADDRESS: address,
+        TargetKind.RANGE: network,
+    }[kind]
+    if value is None:
+        msg = f"a {kind.value} target carries no value for the uniqueness comparison"
+        raise ValueError(msg)
+    return value
+
+
+class TargetRepository(TenantRepository[Target]):
+    model = Target
+
+    async def get_live(self, target_id: UUID) -> Target | None:
+        """A target that has not been retired.
+
+        The counterpart of `ProjectRepository.get_active`. Retirement is reversible, so
+        this returns `None` rather than raising: a retired target still exists, is still
+        readable by the detail endpoint, and is restorable — it is only absent from the
+        operations that act on live targets.
+        """
+        row = await self.get(target_id)
+        return row if row is not None and not row.is_retired else None
+
+    async def find_duplicate(
+        self,
+        *,
+        project_id: UUID,
+        kind: TargetKind,
+        value: str,
+        exclude_id: UUID | None = None,
+    ) -> Target | None:
+        """Locate the collision the unique index would see (FR-006).
+
+        Checked in the application as well as the database so the common case returns a
+        clean 409 rather than an integrity error — the same division `projects` makes,
+        with the database remaining the arbiter under concurrency.
+
+        **Scoped to the project, and retired rows are excluded**, because both are
+        properties of the index rather than of this method: FR-006 is per-project and the
+        spec permits the same value in two projects, and FR-033 frees the value on
+        retirement. Adding an organization-wide check here would refuse writes the
+        database accepts, which is the same defect as missing one, pointing the other way.
+        """
+        stmt = (
+            self._scoped()
+            .where(Target.project_id == project_id)
+            .where(Target.kind == kind)
+            .where(index_value() == value)
+            .where(Target.status != TargetStatus.RETIRED)
+        )
+        if exclude_id is not None:
+            stmt = stmt.where(Target.id != exclude_id)
+        return (await self._session.execute(stmt)).scalar_one_or_none()
+
+    async def delete_if_present(self, target_id: UUID) -> bool:
+        """Delete by id, reporting whether this call was the one that removed it.
+
+        Still tenant-scoped: the predicate carries `organization_id` and RLS backs it.
+        The boolean lets the caller tell "I deleted it" from "it was already gone", which
+        two concurrent tabs need and an ORM delete cannot express.
+
+        Deleting a target with an attached grant is permitted — `ON DELETE RESTRICT` runs
+        the other way, protecting the *grant* from disappearing under a target that stands
+        on it. The attestation and any exclusions, challenges, attempts and derived hosts
+        cascade; the audit entry is what survives (FR-022).
+        """
+        result = cast(
+            "CursorResult[Any]",
+            await self._session.execute(
+                delete(Target).where(
+                    Target.id == target_id,
+                    Target.organization_id == self.organization_id,
+                )
+            ),
+        )
+        return bool(result.rowcount)

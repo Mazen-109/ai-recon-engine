@@ -9,7 +9,7 @@ records *what happened and what we learned* — especially decisions that were r
 assumptions that turned out wrong, and bugs that only surfaced under real infrastructure.
 Those are the things a task list cannot carry and the next person most needs.
 
-**Last updated**: 2026-08-10 · **Spec**: 003 Target Management — **specified, ruled, planned, tasked, analyzed, and now building: 30 of 141 tasks — Phase 1 complete, Phase 2's validation core complete, and the schema, models and audit vocabulary landed through T025**, on branch `003-target-management`. It carries Principle II and separates the authorization *attestation* (a claim, gates creation) from ownership *verification* (a proof, gates traffic). The plan gate failed Gate II on ruling D2 and Complexity Tracking was deliberately left **empty** rather than laundering a non-negotiable violation into a justification — and the failure then turned out to indict **Principle II itself**, which required *ownership* where `PRODUCT.md` had always said *authorized to test*. **Principle II is now v1.1.0**, distinguishing ownership verification from a scoped, evidenced, expiring authorization grant; the amendment is stricter than what it replaced. Research also measured four things that contradict the obvious implementation — `is_private` misses CGNAT, `is_global` accepts multicast, network flags miss partial reserved overlap, and the IPv6 cap excluded every real netblock. `/speckit-tasks` then produced **139 task lines** (T001–T132 plus seven lettered inserts) and `/speckit-analyze` cleared them — zero critical, zero constitution violations, eighteen findings all reconciled. **Phase 1 landed 2026-08-09**: the three new dependencies, the pinned Public Suffix List, the target policy settings, the routable-by-default test factories, and the pre-change baseline — **backend 603 tests / 94.39%, frontend 565 tests / 95.79%**, both local. It also found that the IDN example used in four artifacts, `münchen.example`, is a name FR-003 requires refusing — **ruled the same day as D6**: the example moved to `münchen-fixture.com`, the reserved-use rule stands, and the old value is now a refusal fixture. **D5** fixed the attestation wording verbatim in the spec, pinned by a deliberately brittle test. **Phase 2's validation core then landed (T006–T013)** — `denylist.py` and `validation.py`, 100% covered, tests first, and the tests caught two real defects before either module shipped. **Phase 2's schema then landed across T014–T019 and T027** — migration `0008`'s six enums, eight tables, containment indexes and forced RLS, plus `0009`'s resolver boundary. Four of those tasks found something the schema could not have told anyone by being read: a state machine and a lifecycle constraint that contradicted each other (`retired_from_status` was ruled in), an evidence check that trimmed less than it read as, a start-up RLS assertion that **failed open** because it only checked the tables it was told about, and containment indexes the owner could use and the application role could not — which became **D7**. **T019** then found that the rollback had been passing without asking anything: its fixture seeded four of fourteen tables, and no assertion covered the cluster-wide role D7 introduced. **T020–T024** mapped the eight tables and found a third instance of the same shape — the model registry `migrations/env.py` depends on had imported one model module since Spec 001, so `Base.metadata` described one table in six; it is now complete and gated by a parity test rather than by a comment. The task count moved from 139 to 140: **T024a** records that repair. **T025** then found the same shape twice more — `audit_action` is a PostgreSQL enum, so fourteen new members is a schema change no unit test could catch (migration `0010`, and a new enum-label gate), and `PROJECT_ACTIONS` was a subtraction that would have silently adopted all fourteen. **T025a** records the migration; the count is now 141. Next is T026, the org-scoped target repository. See the last eight timeline entries. · **Spec 002** UI Design Foundation — **closed at 52 / 52**, all five open design decisions ruled and SC-001 carried out by the product owner. Post-close work since: the masthead's settings moved behind an `AccountMenu` disclosure, and **all three items gated on Spec 003 are done** — the checkbox/radio primitive (retiring three hand-rolled copies), the value card's standalone half, and the StrictMode double-fire extracted to `useOncePerKey`. The first two were the defects Spec 002 identified in its own delivery. A review of that work then found two defects in it and one hole in the gates; all three are closed, and the review's own severity call was wrong in a way worth reading. See the last five timeline entries.
+**Last updated**: 2026-08-10 · **Spec**: 003 Target Management — **specified, ruled, planned, tasked, analyzed, and now building: 31 of 141 tasks — Phase 1 complete, Phase 2's validation core complete, and the schema, models, audit vocabulary and target repository landed through T026**, on branch `003-target-management`. It carries Principle II and separates the authorization *attestation* (a claim, gates creation) from ownership *verification* (a proof, gates traffic). The plan gate failed Gate II on ruling D2 and Complexity Tracking was deliberately left **empty** rather than laundering a non-negotiable violation into a justification — and the failure then turned out to indict **Principle II itself**, which required *ownership* where `PRODUCT.md` had always said *authorized to test*. **Principle II is now v1.1.0**, distinguishing ownership verification from a scoped, evidenced, expiring authorization grant; the amendment is stricter than what it replaced. Research also measured four things that contradict the obvious implementation — `is_private` misses CGNAT, `is_global` accepts multicast, network flags miss partial reserved overlap, and the IPv6 cap excluded every real netblock. `/speckit-tasks` then produced **139 task lines** (T001–T132 plus seven lettered inserts) and `/speckit-analyze` cleared them — zero critical, zero constitution violations, eighteen findings all reconciled. **Phase 1 landed 2026-08-09**: the three new dependencies, the pinned Public Suffix List, the target policy settings, the routable-by-default test factories, and the pre-change baseline — **backend 603 tests / 94.39%, frontend 565 tests / 95.79%**, both local. It also found that the IDN example used in four artifacts, `münchen.example`, is a name FR-003 requires refusing — **ruled the same day as D6**: the example moved to `münchen-fixture.com`, the reserved-use rule stands, and the old value is now a refusal fixture. **D5** fixed the attestation wording verbatim in the spec, pinned by a deliberately brittle test. **Phase 2's validation core then landed (T006–T013)** — `denylist.py` and `validation.py`, 100% covered, tests first, and the tests caught two real defects before either module shipped. **Phase 2's schema then landed across T014–T019 and T027** — migration `0008`'s six enums, eight tables, containment indexes and forced RLS, plus `0009`'s resolver boundary. Four of those tasks found something the schema could not have told anyone by being read: a state machine and a lifecycle constraint that contradicted each other (`retired_from_status` was ruled in), an evidence check that trimmed less than it read as, a start-up RLS assertion that **failed open** because it only checked the tables it was told about, and containment indexes the owner could use and the application role could not — which became **D7**. **T019** then found that the rollback had been passing without asking anything: its fixture seeded four of fourteen tables, and no assertion covered the cluster-wide role D7 introduced. **T020–T024** mapped the eight tables and found a third instance of the same shape — the model registry `migrations/env.py` depends on had imported one model module since Spec 001, so `Base.metadata` described one table in six; it is now complete and gated by a parity test rather than by a comment. The task count moved from 139 to 140: **T024a** records that repair. **T025** then found the same shape twice more — `audit_action` is a PostgreSQL enum, so fourteen new members is a schema change no unit test could catch (migration `0010`, and a new enum-label gate), and `PROJECT_ACTIONS` was a subtraction that would have silently adopted all fourteen. **T025a** records the migration; the count is now 141. **T026** then landed the org-scoped repository, whose one hard question — does `find_duplicate` see what the partial unique index sees — is answered by comparing against the database's verdict rather than a second Python opinion. Next is T028–T030, the fail-closed resolver skeleton that closes Phase 2. See the last nine timeline entries. · **Spec 002** UI Design Foundation — **closed at 52 / 52**, all five open design decisions ruled and SC-001 carried out by the product owner. Post-close work since: the masthead's settings moved behind an `AccountMenu` disclosure, and **all three items gated on Spec 003 are done** — the checkbox/radio primitive (retiring three hand-rolled copies), the value card's standalone half, and the StrictMode double-fire extracted to `useOncePerKey`. The first two were the defects Spec 002 identified in its own delivery. A review of that work then found two defects in it and one hole in the gates; all three are closed, and the review's own severity call was wrong in a way worth reading. See the last five timeline entries.
 
 ---
 
@@ -55,7 +55,7 @@ developer machine. The distinction was not available before 2026-07-31; see
 
 | Check | Result | Verified by |
 |---|---|---|
-| Backend tests | **1045 passed, 0 failed, 0 skipped** — 1038 before T025's seven, 1032 before T020's six (603 before Spec 003). **The 1037 carried here since D7 was wrong by five**; see the T020–T024 entry | local ⚠️ |
+| Backend tests | **1059 passed, 0 failed** — 1045 before T026's fourteen, 1038 before T025's seven, 1032 before T020's six (603 before Spec 003). **The 1037 carried here since D7 was wrong by five**; see the T020–T024 entry | local ⚠️ |
 | Frontend tests | **565 passed** in 23 files — Spec 001's suite plus Spec 002's contrast gate, the component primitives (including 20 on `Choice`/`ChoiceGroup`), the two frames, `preferences.test.ts`, the a11y matrix now covering **ten** surfaces, `account-menu.test.tsx` and the styleguide | local ⚠️ |
 | Frontend coverage on `src/` | **95.79%** lines (floor 80%) — above the 94.47% T003 baseline. Down 0.06 from 95.85% on 2026-08-06: the review fixes added lines to `useOncePerKey` and `ValueCard` faster than they added covered branches, which is a real number and not a regression to chase. **T048 ran 2026-08-05 and passed**, including the R9 no-assertion-weakened review. Measured from an **unpiped** `npm run test:coverage`; see the Phase 4 entry for why that matters | local ⚠️ |
 | `ruff check` / `ruff format --check` | clean — 145 files | local ⚠️ |
@@ -4722,6 +4722,80 @@ a row that an append-only table offers no way to clean up.
 
 **1045 backend tests pass, 0 failed, 0 skipped** — 1038 plus exactly the seven added.
 `ruff check`, `ruff format --check` clean on 153 files, strict `mypy src` clean on 65.
+
+---
+
+## T026: the repository has one hard question, and it is not a Python question
+
+`TargetRepository` mirrors `ProjectRepository`, which makes most of it transcription. One
+method is not. `find_duplicate` has to see exactly what `ux_targets_project_value` sees,
+and that index is over `COALESCE(normalized_value, host(address), text(network))`
+restricted to non-retired rows — three value columns, one per kind, and a partial
+predicate.
+
+`ProjectRepository.normalize_name` already carries the warning: its comparison must stay
+identical to `lower(btrim(name))` in its migration, or the application accepts a value the
+database then refuses. Targets inherit that hazard with a much larger expression, and with
+a worse failure: the user is told the create succeeded, the insert reaches the index, and
+they get a 500 naming a duplicate they were just offered.
+
+**So the test file never asks a second Python opinion.** Every assertion compares the
+repository's answer against *the database's own verdict* — the second insert either trips
+the unique index or it does not, and `find_duplicate` either returns a row or it does not,
+and the two have to agree. A test that reimplemented the COALESCE in Python would agree
+with the repository forever and with PostgreSQL only by luck, which is the failure mode of
+every check that compares code to code.
+
+Mutation-checked, and the shape of the result is the useful part: swapping `host` for
+`text` — which renders `203.0.113.7/32` where the index renders `203.0.113.7`, so every
+address duplicate is missed — and separately dropping the retired filter produced
+**exactly two failures, each the test written for it**. No collateral. Two independent
+mutations hitting two independent tests is what says the tests are pinning distinct
+behaviours rather than overlapping on one.
+
+**A method was written and then removed, which is worth more than the method.**
+`count_by_status` came across from `ProjectRepository` in the first draft. Its sibling has
+a caller — the dashboard summary — and this one would have had none until T053 builds the
+list view it feeds. Mirroring a module is a good way to find the *shape* of a class and a
+bad way to decide its contents: an unexercised method reads to the next caller as a
+supported operation, and nothing measures whether it is right until something depends on
+it. This file already carries `ValueCard has no production caller` as an open item for the
+same reason, so adding a second instance knowingly would have been the wrong direction.
+The reasoning is left in the module docstring so it is not re-added reflexively.
+
+**Two gaps came from measuring instead of assuming, and one of them mattered.** The full
+run reports coverage with `skip-covered`, and the new file did not appear in a grep — read
+as "it is at 100%". It was at 84%: the grep pattern used a forward slash and the output
+uses backslashes. Measured properly, the misses were `canonical_value`'s refusal branch
+and — the one that counts — **`exclude_id`, which had no test at all**. That parameter is
+what stops an edit reporting a target as a duplicate of *itself*: without it the first
+save of an unchanged value 409s on a label change (T109 depends on this). Both closed, and
+the new test asserts the other half too — that `exclude_id` still finds a *different* row
+holding the value, so it cannot become a way to switch the check off.
+
+One repeat worth noting because it is now twice: the insert fixture reused a single bind
+parameter as both `text` and `target_status`, and **asyncpg deduces one type per
+placeholder**. The D7 fixtures hit the identical error with a value used as `text` and
+`cidr`. Derived in Python instead, and written down at the helper this time.
+
+**And the `exclude_id` test was wrong twice over, in a way worth keeping.** Its first
+draft proved the parameter cannot switch the check off by creating a second live row
+holding the same value — a state `ux_targets_project_value` exists to forbid, so the test
+failed on the very constraint it was written to respect. The construction that works is
+the one the edit path actually takes: the row being edited holds one value, another row
+holds a different one, and moving the first onto the second's value is still refused.
+
+The way that surfaced is the part to remember. It was reported as passing on the strength
+of a coverage table — the file reached 100% and the run's `grep` pattern did not include
+the summary line, so **a test that executed every branch and then failed looked exactly
+like a test that passed.** Coverage says code ran; it never says an assertion held. The
+figure was believed because it was precise. It took a full-suite exit code to say
+otherwise, and the correction is procedural rather than clever: read the pass count, not
+the artefact next to it.
+
+**1059 backend tests pass, 0 failed**, coverage **95.39%** on `src/` with
+`repositories/target.py` at 100%. `ruff check`, `ruff format --check` clean on 155 files,
+strict `mypy src` clean on 66.
 
 ---
 
