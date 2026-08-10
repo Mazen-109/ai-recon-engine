@@ -80,18 +80,31 @@ Web app layout per plan.md: `backend/src/`, `backend/tests/`, `frontend/src/`, `
 - [X] T017 Add the GiST and btree indexes from data-model.md across `targets`, `grant_scope_entries`, and `target_exclusions` — the three tables deliberately share one column shape so the resolver's containment and ancestry logic is written once — plus `gin_targets_labels` GIN over `targets.labels`, which is what makes the FR-037 filter an index lookup rather than a scan. Requires the `btree_gist` extension: every GiST index here leads with `organization_id`, and core PostgreSQL has no GiST operator class for `uuid`. **⚠️ The containment half does not currently work for the application role — see D7 below**
 - [X] T017a Prove the label bounds are the **database's**, not the form's: insert a 33-character label and a 17th label directly through the session and expect both writes to fail. The per-element bound is carried by the `varchar(32)[]` column type rather than a CHECK, and a bound nobody has watched reject anything is indistinguishable from a comment (FR-036, spec edge case "bounded and enforced in the database, not only in the form"). Asserted twice: on the owner connection in `test_targets_schema.py` (T014) and through the **application role with a tenant context bound** in `test_targets_indexes.py`, which is the connection a request actually travels on
 
-> **⚠️ D7 — open decision, blocks the resolver's containment steps.** T017's measurements
-> found that `>>=` and `@>` are **not leakproof**, and PostgreSQL will not evaluate a
-> non-leakproof expression ahead of a row-security qual. The containment indexes are
-> therefore used by the owner and **not** by `recon_app`: every containment lookup is a
-> scan of the organization's rows, and FR-037's "index lookup rather than a scan" is not
-> true for the role that serves requests. `texteq` **is** leakproof, so the domain and
-> ancestry lookups (T073, T085) are unaffected. Three ways out, in
-> `tests/integration/test_targets_indexes.py::TestContainmentIsFilteredUnderRowLevelSecurity`:
-> mark the operators `LEAKPROOF` (one statement, superuser, cluster-wide — a security
-> ruling); route containment through a `SECURITY DEFINER` function (restores the index,
-> reintroduces one trusted path); or accept the scan and measure. **Decide before T101,
-> T120 and T053a**, which are the tasks that assume the index works.
+> **✅ D7 — ruled 2026-08-10: a narrow `SECURITY DEFINER` resolver path.** T017's
+> measurements found that `>>=` and `@>` are **not leakproof**, and PostgreSQL will not
+> evaluate a non-leakproof expression ahead of a row-security qual, so the containment
+> indexes were used by the owner and not by `recon_app`: every containment lookup scanned
+> the organization's rows, and FR-037's "index lookup rather than a scan" was not true for
+> the role that serves requests. `texteq` **is** leakproof, so the domain and ancestry
+> lookups (T073, T085) were never affected and are untouched.
+>
+> **Ruled against** marking built-in functions `LEAKPROOF` — cluster-wide, superuser-only,
+> and a security ruling disguised as a migration line — and against accepting unbounded
+> scans. Migration `0009_resolver_functions` adds four fixed `LANGUAGE sql`
+> `SECURITY DEFINER` functions owned by a new `recon_resolver` role: `NOLOGIN`, no
+> `BYPASSRLS`, `SELECT` on four tables and nothing else, `search_path = ''`, `EXECUTE`
+> revoked from `PUBLIC` and granted only to `recon_app`. Each takes an `organization_id`
+> and returns nothing unless it matches the tenant context bound on the connection.
+>
+> The index is recovered by the *policy* being constant, not by the role being privileged:
+> a permissive `USING (true)` policy folds away and leaves no security qual to be ordered
+> behind. Measured on 4,000 rows — RLS path discards 4,013 rows, resolver path discards 0.
+>
+> **T101, T120 and T053a call `ResolutionRepository`** in
+> `backend/src/repositories/resolution.py`; containment SQL is not to be written anywhere
+> else. `FORCE ROW LEVEL SECURITY` is untouched on all fourteen tenant tables and
+> `recon_app` gained no privilege but four `EXECUTE` grants — both asserted in
+> `tests/security/test_resolver_boundary.py`.
 - [X] T018 Apply `enable_tenant_rls` and `grant_app_crud` to all eight new tables in `0008_targets.py`, **and extend `TENANT_TABLES` in `backend/src/core/db.py` so the startup assertion covers all eight**. The migration half alone is not the task: `assert_row_level_security()` only checks the tables it is told about, so RLS applied in a migration and absent from that tuple is protection nothing verifies — and it fails open, because a table missing from the list is a table that reports no problems. `backend/tests/integration/test_migration_downgrade.py` kept a second hardcoded copy of the same tuple and now **imports** it; `FORBIDDEN_TABLES` in `tests/security/test_auth_role_scope.py` was the third such list and covers all eight. The lists are no longer trusted at all: the cross-tenant suite derives the expected set from `pg_attribute`, so any table carrying an `organization_id` and missing from `TENANT_TABLES` fails a test
 - [ ] T019 Write the `downgrade()` path and verify the migration applies from empty **and** round-trips through `downgrade base`
 - [ ] T020 [P] Create `backend/src/models/target.py` — `Target`, `TargetKind`, `TargetStatus`, with `authorization_grant_id` as `ON DELETE RESTRICT`

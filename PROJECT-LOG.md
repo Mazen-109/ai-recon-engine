@@ -55,14 +55,14 @@ developer machine. The distinction was not available before 2026-07-31; see
 
 | Check | Result | Verified by |
 |---|---|---|
-| Backend tests | **921 passed, 0 failed** — the enumeration timing check abstains under heavy load by design, and did not need to here (603 before Spec 003) | local ⚠️ |
+| Backend tests | **1037 passed, 0 failed** — the enumeration timing check abstains under heavy load by design, and did not need to here (603 before Spec 003) | local ⚠️ |
 | Frontend tests | **565 passed** in 23 files — Spec 001's suite plus Spec 002's contrast gate, the component primitives (including 20 on `Choice`/`ChoiceGroup`), the two frames, `preferences.test.ts`, the a11y matrix now covering **ten** surfaces, `account-menu.test.tsx` and the styleguide | local ⚠️ |
 | Frontend coverage on `src/` | **95.79%** lines (floor 80%) — above the 94.47% T003 baseline. Down 0.06 from 95.85% on 2026-08-06: the review fixes added lines to `useOncePerKey` and `ValueCard` faster than they added covered branches, which is a real number and not a regression to chase. **T048 ran 2026-08-05 and passed**, including the R9 no-assertion-weakened review. Measured from an **unpiped** `npm run test:coverage`; see the Phase 4 entry for why that matters | local ⚠️ |
-| `ruff check` / `ruff format --check` | clean — 141 files | local ⚠️ |
-| `mypy --strict` | clean (59 source files) | local ⚠️ |
+| `ruff check` / `ruff format --check` | clean — 145 files | local ⚠️ |
+| `mypy --strict` | clean (60 source files) | local ⚠️ |
 | `eslint` / `tsc` | clean (0 errors, 8 pre-existing warnings) | local ⚠️ |
-| Coverage gates | backend **95.00%** · frontend **95.79%** (floor 80%, both exit 0) | local ⚠️ |
-| Migrations | `0001` → `0008`, applied from empty **and** round-tripped through `downgrade base` with data present, with all **fourteen** tenant tables coming back RLS-forced. `0008` is still incomplete by design — T017 adds its containment indexes | local ⚠️ |
+| Coverage gates | backend **95.33%** · frontend **95.79%** (floor 80%, both exit 0) | local ⚠️ |
+| Migrations | `0001` → `0009`, applied from empty **and** round-tripped through `downgrade base` with data present, with all **fourteen** tenant tables coming back RLS-forced and `0009`'s resolver role, policies, grants and functions all removed | local ⚠️ |
 | Cross-tenant / security suite | zero failures; matrix covers **6 of 6** id-addressed tenant routes, and RLS is **enabled and forced on all 14 tenant tables** — verified by removing `FORCE` from each in turn and watching the startup assertion refuse | local ⚠️ |
 | `npm audit` (production deps) | **no blocking advisories** — gate green, one dated exception | local ⚠️ |
 | Quickstart scenarios 1–9 | **all pass** against a database created empty by `docker compose down -v` | local |
@@ -4295,6 +4295,95 @@ the last four tasks — and is left unticked until someone confirms that is what
 
 ---
 
+## D7 ruled: the index comes back because the *policy* is constant, not because the role is privileged
+
+T017 left a decision rather than a fix. This is the fix: migration `0009_resolver_functions`, four
+`SECURITY DEFINER` functions, and a new role that cannot log in.
+
+### The mechanism was measured before anything was written
+
+The obvious reading of D7 is "SECURITY DEFINER bypasses RLS". It does not. RLS is evaluated against
+the *current user*, which inside a definer function is the function's owner — and if that owner is
+the table owner, `FORCE ROW LEVEL SECURITY` (which T018 asserts on all fourteen tables) applies to
+it anyway. A definer function owned by the wrong role changes nothing at all.
+
+Three plans, on the same 10,000-row fixture, settled it:
+
+```text
+A  role with a permissive `USING (true)` policy
+     Index Scan using gix_targets_network   cost 8.29
+       Index Cond: (organization_id = … AND network >>= …)
+B  the *same role* with a tenant-shaped policy
+     Bitmap Heap Scan                       cost 569.32
+       Filter: (network >>= …)
+D  recon_app today
+     Seq Scan on targets, Rows Removed by Filter: 10000
+```
+
+A and B differ only in the policy's qual, so the index recovery comes from the qual being the
+constant `true` — the planner folds it away, and with no security qual left there is nothing for a
+non-leakproof operator to be ordered behind. **It is not a privilege effect.** That distinction is
+what made it possible to solve this without `BYPASSRLS`, without touching `FORCE`, and without
+marking a built-in function `LEAKPROOF` cluster-wide.
+
+### What the decision actually costs, stated rather than buried
+
+`recon_resolver` can read every row of four tables in every organization. That is real, and it is
+the price. Four things confine it, and each is a test rather than a sentence:
+
+- **`NOLOGIN`.** Nothing connects as it. It exists to own functions.
+- **`SELECT` only, on four tables.** Not attestations, challenges, attempts or derived hosts — a
+  challenge row holds a live proof-of-ownership token.
+- **Four fixed `LANGUAGE sql` functions.** A SQL-language body *cannot* execute dynamic SQL; the
+  feature does not exist in the language. `plpgsql` would have made this a code-review promise.
+- **The caller cannot choose the tenant.** Each function takes an `organization_id` and returns
+  nothing unless it equals the context bound on the connection. Without that line, `EXECUTE` would
+  be a complete cross-tenant read — the function runs with rights over every organization and the
+  caller supplies the organization.
+
+`recon_app` gains exactly four `EXECUTE` grants and nothing else. Asserted, along with `FORCE` still
+being set on all fourteen tables and the permissive policies naming `recon_resolver` and no one
+else — a `USING (true)` policy that named `recon_app` would be ORed with the tenant policy and end
+tenancy entirely, while every flag test stayed green.
+
+### One privilege is taken and given back
+
+`ALTER FUNCTION … OWNER TO` requires the incoming owner to hold `CREATE` on the function's schema.
+So `0009` grants `CREATE ON SCHEMA public` to `recon_resolver`, creates and re-owns the four
+functions, and revokes it — and a test asserts it did not survive, because a forgotten revoke leaves
+the one role whose objects run with rights over every organization able to add objects to `public`.
+
+### Two fixture bugs the tests caught, both mine
+
+The address-containment test failed returning two rows. Correctly: the bulk `/24`s seeded for the
+scan comparison span roughly `46.1–46.16`, and the address fixture sat at `46.2.0.7` — inside one of
+them. The function was right and the fixture was asking a question with two true answers. Moved to
+`46.40.0.7`.
+
+The security fixture bound one parameter to both a `text` and a `cidr` column; asyncpg deduces a
+type per placeholder and refused the ambiguity outright. Worth keeping in mind: it is a driver-level
+error with no server-side equivalent, so it appears only in code that binds rather than interpolates.
+
+### Numbers
+
+**1037 backend tests pass, 0 failed, 0 skipped** (921 before; 116 new), coverage **95.33%**, up from
+95.00% — `repositories/resolution.py` is at 100%. `ruff check` and `ruff format` clean on 145 files,
+`mypy --strict` clean on 60, the security suite green at 205, and `0009` round-trips through
+`downgrade base` with data present: the functions, policies, grants and role are all removed, which
+`DROP ROLE` proves by refusing if anything still depends on it.
+
+Measured on the 4,000-row fixture, through the real application role:
+
+| path | rows discarded | execution |
+|---|---|---|
+| RLS, direct | 4,013 | 3.116 ms |
+| D7 resolver | 0 | 1.136 ms |
+
+The time is the less interesting half. The rows are the point: the direct path reads the tenant's
+whole inventory and throws it away, so its cost is the organization's size; the resolver path seeks.
+
+---
+
 ## Open items
 
 Carried deliberately. One of them — the npm advisories — now holds CI red, so it blocks the
@@ -4303,7 +4392,7 @@ Phase 8 release gate rather than merely waiting in line.
 | Item | Note |
 |---|---|
 | **`npm audit` is red: 11 advisories, 9 of them dev-only** ⛔ | The only two that reach production (`react-router` open redirect and constructor injection) are rated moderate and do **not** trip `--audit-level=high`; the nine that do trip it never ship. All eleven need major bumps — vitest 2→4, eslint 9→10, react-router 6→7. Needs a Phase 8 task, and the gate's threshold needs rethinking alongside it: a gate that fires on test tooling while ignoring an auth-relevant open redirect is miscalibrated, not strict. |
-| **D7: containment cannot be indexed under RLS** ⚠️ | `>>=` and `@>` are not leakproof, so PostgreSQL will not let them become index conditions while a row-security policy is in force. The GiST and GIN indexes T017 added are used by the owner and **not** by `recon_app`: the resolver's exclusion step, range containment, and the FR-037 label filter would each scan every row in the organization. `texteq` is leakproof, so the ancestry and by-name lookups are fine. Three ways out — mark the operators `LEAKPROOF` (superuser, cluster-wide, a security ruling); a `SECURITY DEFINER` containment function (one trusted path back); or accept the scan and measure. **Decide before T101, T120 and T053a.** Pinned by `TestContainmentIsFilteredUnderRowLevelSecurity`, which fails loudly if the limitation ever lifts. |
+| **D7 is ruled, and leaves one standing obligation** | Containment now goes through migration `0009`'s `SECURITY DEFINER` functions, which is a **trusted boundary**: `recon_resolver` reads four tables across every organization, and the only thing making that safe for a caller is the tenant-context check inside each function. Two rules follow and neither is enforceable by a test that does not yet exist. **New containment SQL goes in `repositories/resolution.py` or nowhere** — a copy written against `targets` is silently the scanning version again. **A new resolver function copies the guard verbatim**; one omitted line turns `EXECUTE` into a cross-tenant read. T101, T120 and T053a are the first callers. |
 | **`password_changed_at` is written but never read** | `password_reset.py` opens by claiming it "invalidates refresh tokens by comparison". Nothing compares it — revocation is explicit, so nothing is broken. Either wire it as the belt-and-braces check the docstring describes, or delete the column and the claim. Belongs with US5's session work; **decide, don't leave a third state.** |
 | **Two stale labels** | The styleguide's `<h1>` reads "Specimen", naming the direction reversed on 2026-08-04; the Account nav lands on a page titled "Settings". Both are one-word changes and both were outside the 2026-08-06 ruling, which answered the other four decisions. **D5 in `DESIGN-REVIEW.md`** — the wording is the product owner's. |
 | **`ConfirmDelete` is a dialog primitive under another name** | The 2026-08-06 modal work put a correct focus trap, focus restore, scroll lock and Escape handler inside one component. Extract it when the second dialog arrives — **from the working one**, not by writing a second copy of the trap. |

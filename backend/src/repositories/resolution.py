@@ -1,0 +1,174 @@
+"""D7 — the one place containment SQL is written.
+
+Every containment and label question the resolver asks goes through migration `0009`'s
+`SECURITY DEFINER` functions, and every call to those functions goes through here. That
+is deliberate: a `SECURITY DEFINER` boundary is only as narrow as the number of places
+that can reach it, and a second copy of `network >>= …` written directly against
+`targets` would silently be the slow, RLS-filtered version again (T017's finding) while
+looking identical to a reader.
+
+**This is not the eligibility resolver.** It returns matches, not decisions. Whether a
+match makes a candidate scannable — the denylist, exclusion precedence, grant scope,
+project archival, the fail-closed default — is `services/targets/eligibility.py` (T029)
+and its `Decision` shape. What lives here is the data access those rules need, with the
+tenant boundary made explicit in every signature the way `TenantRepository` does for
+ordinary CRUD.
+
+The denylist guard below is the one exception, and it is a precondition rather than a
+policy: reserved space can never be eligible under any basis, so the privileged path
+must not be asked about it at all.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from ipaddress import IPv4Address, IPv6Address
+from uuid import UUID
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.repositories.base import OrganizationContext
+from src.services.targets.denylist import DenylistEntry, entry_for_address
+
+IPAddress = IPv4Address | IPv6Address
+
+
+class DenylistedCandidateError(Exception):
+    """Raised rather than answered: the caller asked about reserved space.
+
+    `contracts/eligibility.md` puts the denylist at step 1, before any tenant data is
+    read, so that the answer for `127.0.0.1` cannot depend on what a tenant stored. This
+    guard enforces the *ordering* at the boundary; the refusal reason a user sees is
+    still produced by the eligibility resolver, from `entry.rule`.
+    """
+
+    def __init__(self, entry: DenylistEntry) -> None:
+        super().__init__(f"candidate is in reserved space: {entry.rule}")
+        self.entry = entry
+
+
+@dataclass(frozen=True, slots=True)
+class TargetMatch:
+    """A stored target whose address or range contains the candidate."""
+
+    target_id: UUID
+    project_id: UUID
+    kind: str
+    status: str
+    authorization_grant_id: UUID | None
+
+
+@dataclass(frozen=True, slots=True)
+class GrantScopeMatch:
+    """A scope entry of a **live** grant containing the candidate.
+
+    Expired and revoked grants are filtered inside the function, so a match here is
+    always a basis that is currently in force (FR-041).
+    """
+
+    grant_id: UUID
+    scope_entry_id: UUID
+
+
+@dataclass(frozen=True, slots=True)
+class ExclusionMatch:
+    """A target-level or grant-level exclusion containing the candidate.
+
+    Exactly one of `target_id` / `grant_id` is set, by `ck_exclusions_one_owner`. Neither
+    level outranks the other — FR-013 is absolute and organization-wide — so both arrive
+    in one result set.
+    """
+
+    exclusion_id: UUID
+    target_id: UUID | None
+    grant_id: UUID | None
+
+
+_TARGET_MATCHES = text(
+    "SELECT target_id, project_id, kind, status, authorization_grant_id"
+    "  FROM public.resolve_target_matches(CAST(:org AS uuid), CAST(:candidate AS inet))"
+)
+_GRANT_SCOPE_MATCHES = text(
+    "SELECT grant_id, scope_entry_id"
+    "  FROM public.resolve_grant_scope_matches(CAST(:org AS uuid), CAST(:candidate AS inet))"
+)
+_EXCLUSION_MATCHES = text(
+    "SELECT exclusion_id, target_id, grant_id"
+    "  FROM public.resolve_exclusion_matches(CAST(:org AS uuid), CAST(:candidate AS inet))"
+)
+_LABELLED_TARGETS = text(
+    "SELECT target_id FROM public.resolve_labelled_target_ids("
+    " CAST(:org AS uuid), CAST(:project AS uuid), CAST(:labels AS character varying[]))"
+)
+
+
+class ResolutionRepository:
+    """Containment lookups for one organization, through the D7 boundary.
+
+    Takes an `OrganizationContext` for the same reason `TenantRepository` does — the
+    scoping requirement is visible in the constructor rather than remembered at each call
+    site — and passes its id to every function. The session must already carry the tenant
+    context: the functions compare the argument against it and return nothing if they
+    disagree, so an unbound session resolves to empty rather than to everything.
+    """
+
+    def __init__(self, session: AsyncSession, context: OrganizationContext) -> None:
+        self._session = session
+        self._context = context
+
+    @property
+    def organization_id(self) -> UUID:
+        return self._context.organization_id
+
+    async def targets_containing(self, candidate: IPAddress) -> list[TargetMatch]:
+        """Targets whose `address` or `network` contains `candidate`."""
+        self._refuse_denylisted(candidate)
+        rows = await self._session.execute(
+            _TARGET_MATCHES, {"org": self.organization_id, "candidate": str(candidate)}
+        )
+        return [
+            TargetMatch(
+                target_id=row[0],
+                project_id=row[1],
+                kind=str(row[2]),
+                status=str(row[3]),
+                authorization_grant_id=row[4],
+            )
+            for row in rows
+        ]
+
+    async def grant_scope_containing(self, candidate: IPAddress) -> list[GrantScopeMatch]:
+        """Scope entries of live grants that contain `candidate` (FR-042)."""
+        self._refuse_denylisted(candidate)
+        rows = await self._session.execute(
+            _GRANT_SCOPE_MATCHES, {"org": self.organization_id, "candidate": str(candidate)}
+        )
+        return [GrantScopeMatch(grant_id=row[0], scope_entry_id=row[1]) for row in rows]
+
+    async def exclusions_containing(self, candidate: IPAddress) -> list[ExclusionMatch]:
+        """Exclusions at either level that contain `candidate` (FR-013, FR-043)."""
+        self._refuse_denylisted(candidate)
+        rows = await self._session.execute(
+            _EXCLUSION_MATCHES, {"org": self.organization_id, "candidate": str(candidate)}
+        )
+        return [
+            ExclusionMatch(exclusion_id=row[0], target_id=row[1], grant_id=row[2]) for row in rows
+        ]
+
+    async def targets_with_labels(self, project_id: UUID, labels: list[str]) -> list[UUID]:
+        """Targets in `project_id` carrying **every** label given (FR-037).
+
+        Containment, not intersection: two labels means the target has both. No denylist
+        guard — a label is not an address, and nothing here reaches the network.
+        """
+        rows = await self._session.execute(
+            _LABELLED_TARGETS,
+            {"org": self.organization_id, "project": project_id, "labels": labels},
+        )
+        return [row[0] for row in rows]
+
+    def _refuse_denylisted(self, candidate: IPAddress) -> None:
+        entry = entry_for_address(candidate)
+        if entry is not None:
+            raise DenylistedCandidateError(entry)
