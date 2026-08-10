@@ -9,7 +9,7 @@ records *what happened and what we learned* — especially decisions that were r
 assumptions that turned out wrong, and bugs that only surfaced under real infrastructure.
 Those are the things a task list cannot carry and the next person most needs.
 
-**Last updated**: 2026-08-10 · **Spec**: 003 Target Management — **specified, ruled, planned, tasked, analyzed, and now building: 15 of 139 tasks — Phase 1 complete, Phase 2's validation core complete, and T014 landed**, on branch `003-target-management`. It carries Principle II and separates the authorization *attestation* (a claim, gates creation) from ownership *verification* (a proof, gates traffic). The plan gate failed Gate II on ruling D2 and Complexity Tracking was deliberately left **empty** rather than laundering a non-negotiable violation into a justification — and the failure then turned out to indict **Principle II itself**, which required *ownership* where `PRODUCT.md` had always said *authorized to test*. **Principle II is now v1.1.0**, distinguishing ownership verification from a scoped, evidenced, expiring authorization grant; the amendment is stricter than what it replaced. Research also measured four things that contradict the obvious implementation — `is_private` misses CGNAT, `is_global` accepts multicast, network flags miss partial reserved overlap, and the IPv6 cap excluded every real netblock. `/speckit-tasks` then produced **139 task lines** (T001–T132 plus seven lettered inserts) and `/speckit-analyze` cleared them — zero critical, zero constitution violations, eighteen findings all reconciled. **Phase 1 landed 2026-08-09**: the three new dependencies, the pinned Public Suffix List, the target policy settings, the routable-by-default test factories, and the pre-change baseline — **backend 603 tests / 94.39%, frontend 565 tests / 95.79%**, both local. It also found that the IDN example used in four artifacts, `münchen.example`, is a name FR-003 requires refusing — **ruled the same day as D6**: the example moved to `münchen-fixture.com`, the reserved-use rule stands, and the old value is now a refusal fixture. **D5** fixed the attestation wording verbatim in the spec, pinned by a deliberately brittle test. **Phase 2's validation core then landed (T006–T013)** — `denylist.py` and `validation.py`, 100% covered, tests first, and the tests caught two real defects before either module shipped. **T014 then landed** - migration 0008's enums, `targets` and `target_attestations` - after the state machine and the lifecycle constraints were found to contradict each other and `retired_from_status` was ruled in. Next is T015. See the last four timeline entries. · **Spec 002** UI Design Foundation — **closed at 52 / 52**, all five open design decisions ruled and SC-001 carried out by the product owner. Post-close work since: the masthead's settings moved behind an `AccountMenu` disclosure, and **all three items gated on Spec 003 are done** — the checkbox/radio primitive (retiring three hand-rolled copies), the value card's standalone half, and the StrictMode double-fire extracted to `useOncePerKey`. The first two were the defects Spec 002 identified in its own delivery. A review of that work then found two defects in it and one hole in the gates; all three are closed, and the review's own severity call was wrong in a way worth reading. See the last five timeline entries.
+**Last updated**: 2026-08-10 · **Spec**: 003 Target Management — **specified, ruled, planned, tasked, analyzed, and now building: 22 of 139 tasks — Phase 1 complete, Phase 2's validation core complete, and the schema landed through T019**, on branch `003-target-management`. It carries Principle II and separates the authorization *attestation* (a claim, gates creation) from ownership *verification* (a proof, gates traffic). The plan gate failed Gate II on ruling D2 and Complexity Tracking was deliberately left **empty** rather than laundering a non-negotiable violation into a justification — and the failure then turned out to indict **Principle II itself**, which required *ownership* where `PRODUCT.md` had always said *authorized to test*. **Principle II is now v1.1.0**, distinguishing ownership verification from a scoped, evidenced, expiring authorization grant; the amendment is stricter than what it replaced. Research also measured four things that contradict the obvious implementation — `is_private` misses CGNAT, `is_global` accepts multicast, network flags miss partial reserved overlap, and the IPv6 cap excluded every real netblock. `/speckit-tasks` then produced **139 task lines** (T001–T132 plus seven lettered inserts) and `/speckit-analyze` cleared them — zero critical, zero constitution violations, eighteen findings all reconciled. **Phase 1 landed 2026-08-09**: the three new dependencies, the pinned Public Suffix List, the target policy settings, the routable-by-default test factories, and the pre-change baseline — **backend 603 tests / 94.39%, frontend 565 tests / 95.79%**, both local. It also found that the IDN example used in four artifacts, `münchen.example`, is a name FR-003 requires refusing — **ruled the same day as D6**: the example moved to `münchen-fixture.com`, the reserved-use rule stands, and the old value is now a refusal fixture. **D5** fixed the attestation wording verbatim in the spec, pinned by a deliberately brittle test. **Phase 2's validation core then landed (T006–T013)** — `denylist.py` and `validation.py`, 100% covered, tests first, and the tests caught two real defects before either module shipped. **Phase 2's schema then landed across T014–T019 and T027** — migration `0008`'s six enums, eight tables, containment indexes and forced RLS, plus `0009`'s resolver boundary. Four of those tasks found something the schema could not have told anyone by being read: a state machine and a lifecycle constraint that contradicted each other (`retired_from_status` was ruled in), an evidence check that trimmed less than it read as, a start-up RLS assertion that **failed open** because it only checked the tables it was told about, and containment indexes the owner could use and the application role could not — which became **D7**. **T019** then found that the rollback had been passing without asking anything: its fixture seeded four of fourteen tables, and no assertion covered the cluster-wide role D7 introduced. Next is T020, the ORM models. See the last six timeline entries. · **Spec 002** UI Design Foundation — **closed at 52 / 52**, all five open design decisions ruled and SC-001 carried out by the product owner. Post-close work since: the masthead's settings moved behind an `AccountMenu` disclosure, and **all three items gated on Spec 003 are done** — the checkbox/radio primitive (retiring three hand-rolled copies), the value card's standalone half, and the StrictMode double-fire extracted to `useOncePerKey`. The first two were the defects Spec 002 identified in its own delivery. A review of that work then found two defects in it and one hole in the gates; all three are closed, and the review's own severity call was wrong in a way worth reading. See the last five timeline entries.
 
 ---
 
@@ -4478,6 +4478,84 @@ is in `vite.config.ts`, not in the launcher.
 
 ---
 
+## T019: the rollback was green because nobody had asked it anything
+
+T019 reads "write the `downgrade()` path and verify it". The writing was already done —
+`0008` and `0009` have had downgrade bodies since the revisions that introduced them, and
+`test_migration_downgrade.py` has been running `downgrade base` then `upgrade head` and
+passing throughout. The D7 entry above says so in as many words: *"T019 is satisfied in
+substance — the `downgrade()` path exists and the round trip has been run against a seeded
+database on every one of the last four tasks — and is left unticked until someone confirms
+that is what it asked for."*
+
+**Someone confirmed, and it was not.** The round trip had indeed been run against a seeded
+database on every one of those four tasks. The seed contained no row of anything any of
+those four tasks built. **It was the verification half that had quietly stopped being worth
+anything**, in three separate ways — and the reason the claim above reads as true is that
+each half of it *is* true, which is how a compound claim survives being checked in pieces.
+The commit messages for T015, T016 and T017 each carry the same sentence in the same good
+faith.
+
+**The fixture had drifted out from under its own argument.** That module's docstring
+explains at length why the database is seeded before the rollback: *"An empty schema drops
+cleanly almost by definition. The failure this test exists to catch is the one that only
+appears with rows present."* Its `seed()` wrote into `organizations`, `users`, `projects`
+and `audit_entries` — the four tables Spec 001 shipped. `0008` then added eight more, and
+the seed was not extended, so every run since T014 proved of the new schema precisely what
+the docstring says proves nothing. The seed now writes a row into all eight, shaped for the
+drop order rather than for realism: the grant is written first and the target carries it as
+`authorized`, because `fk_targets_authorization_grant` is `ON DELETE RESTRICT` and a target
+may not hold that status without one.
+
+Worth stating the limit honestly, because this file is read for calibration: `0008`'s
+downgrade is `DROP TABLE` throughout, and a dependent foreign key refuses a drop with or
+without rows. **Seeding those eight buys less today than the docstring's paragraph implies.**
+What it buys is that the fixture means what it says again, and that the next edit to a
+downgrade body — the first one that deletes rather than drops — meets data on the first run
+instead of in production.
+
+**The second gap was a security object nothing was watching.** `existing_roles()` asked
+PostgreSQL for two role names, spelled as literals in the query: `recon_app` and
+`recon_auth`. D7 then added a third. `recon_resolver` owns four `SECURITY DEFINER`
+functions and holds `SELECT` on four tables **in every organization** — and a role is not a
+schema object. It is cluster-wide; it survives `DROP DATABASE`. A downgrade that leaves it
+behind leaves that standing cross-organization read on a machine an operator believes they
+rolled back, and the next `upgrade head` takes the `IF NOT EXISTS` branch and never mentions
+it.
+
+Proved rather than argued, by removing the `DROP ROLE` from `0009`'s downgrade and running
+it: **the rollback still exited 0**, `0001` still dropped both of its roles, every existing
+assertion still passed, and the role was still there. That is the whole point — nothing
+downstream fails when this goes wrong, which is why it needed an assertion of its own rather
+than a reader. The round trip now asserts all three roles are gone at base, and that the
+four functions come back **owned by `recon_resolver`**. Ownership is the assertion that
+matters: a `SECURITY DEFINER` function restored under the migration superuser answers every
+query identically and does it with none of the four things D7 costed the decision against.
+
+**The third was subtler and would have shown up as a wrong answer much later.** `0008`
+creates six enum types and its downgrade drops them with `IF EXISTS`; the re-upgrade creates
+them with SQLAlchemy's `checkfirst=True`. A type that survives a downgrade is therefore
+*adopted* by the next upgrade rather than rebuilt — carrying whatever labels the old one had
+into a schema that expects the new ones. A rollback that appears to have worked and did not.
+Asserted at base, which is the only moment a survivor is visible.
+
+**One comment was wrong about what it was doing.** The downgrade's
+`DROP EXTENSION IF EXISTS btree_gist` carried the note *"`IF EXISTS` because a downgrade
+must not fail on a database where an operator installed it first for something else"*.
+`IF EXISTS` does the opposite: it guards the *absent* case, and an extension someone else
+installed is exactly the one that exists, so it gets dropped — or, if their objects depend
+on it, the un-CASCADEd drop is refused and the rollback will not run at all. `0001` carries
+the same shape for `citext`, which makes this a repo-wide pattern rather than a T019 defect;
+the comment is corrected to describe the real behaviour and the pattern is now an open item
+rather than a silent rewrite of two migrations under a task about a third.
+
+Verified end state — `tests/integration/test_migration_downgrade.py`, 2 passed, against a
+dedicated container: `upgrade head` from empty, seed fourteen tables, `downgrade base`,
+`upgrade head` again. Every tenant table returns with RLS **enabled and forced**, all three
+roles return, and the four resolver functions return owned by `recon_resolver`.
+
+---
+
 ## Open items
 
 Carried deliberately. One of them — the npm advisories — now holds CI red, so it blocks the
@@ -4488,6 +4566,7 @@ Phase 8 release gate rather than merely waiting in line.
 | **The vite proxy target is hard-coded, so the UI cannot follow the API off :8000** | `frontend/vite.config.ts` names `127.0.0.1:8000` in three places. When something else owns 8000 — on 2026-08-10 an unrelated project's container did — the API can move with `-BackendPort` but the UI cannot follow it, so the stack runs API-only. **Fix**: read the port from an env var defaulting to 8000, and have `scripts/dev.ps1` pass it through. Small, but it is the difference between "the whole app runs on any machine" and "the whole app runs on a machine where 8000 happens to be free". |
 | **`npm audit` is red: 11 advisories, 9 of them dev-only** ⛔ | The only two that reach production (`react-router` open redirect and constructor injection) are rated moderate and do **not** trip `--audit-level=high`; the nine that do trip it never ship. All eleven need major bumps — vitest 2→4, eslint 9→10, react-router 6→7. Needs a Phase 8 task, and the gate's threshold needs rethinking alongside it: a gate that fires on test tooling while ignoring an auth-relevant open redirect is miscalibrated, not strict. |
 | **D7 is ruled, and leaves one standing obligation** | Containment now goes through migration `0009`'s `SECURITY DEFINER` functions, which is a **trusted boundary**: `recon_resolver` reads four tables across every organization, and the only thing making that safe for a caller is the tenant-context check inside each function. Two rules follow and neither is enforceable by a test that does not yet exist. **New containment SQL goes in `repositories/resolution.py` or nowhere** — a copy written against `targets` is silently the scanning version again. **A new resolver function copies the guard verbatim**; one omitted line turns `EXECUTE` into a cross-tenant read. T101, T120 and T053a are the first callers. |
+| **Two migrations drop a contrib extension they may not have created** | `0001` and `0008` both pair `CREATE EXTENSION IF NOT EXISTS` with `DROP EXTENSION IF EXISTS` — `citext` and `btree_gist`. The create is silent about which of the two branches it took, so the drop cannot tell an extension this project installed from one that was already there, and removes it either way; where another schema's objects depend on it the un-CASCADEd drop is refused instead, which fails the rollback outright. Harmless on a database this project owns alone, which is every database it has today. **Fix**: either leave contrib extensions in place on downgrade and say so, or have the upgrade record whether it created one. Deliberately not fixed under T019 — it is `0001`'s pattern as much as `0008`'s, and a two-migration change does not belong inside a task about verifying a third. The misleading comment on `0008`'s line is corrected. |
 | **`password_changed_at` is written but never read** | `password_reset.py` opens by claiming it "invalidates refresh tokens by comparison". Nothing compares it — revocation is explicit, so nothing is broken. Either wire it as the belt-and-braces check the docstring describes, or delete the column and the claim. Belongs with US5's session work; **decide, don't leave a third state.** |
 | **Two stale labels** | The styleguide's `<h1>` reads "Specimen", naming the direction reversed on 2026-08-04; the Account nav lands on a page titled "Settings". Both are one-word changes and both were outside the 2026-08-06 ruling, which answered the other four decisions. **D5 in `DESIGN-REVIEW.md`** — the wording is the product owner's. |
 | **`ConfirmDelete` is a dialog primitive under another name** | The 2026-08-06 modal work put a correct focus trap, focus restore, scroll lock and Escape handler inside one component. Extract it when the second dialog arrives — **from the working one**, not by writing a second copy of the trap. |

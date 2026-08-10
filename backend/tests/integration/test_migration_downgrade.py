@@ -19,6 +19,26 @@ trigger on `audit_entries` blocking a downgrade that tries to clear rows rather 
 drop the table. A rollback that works only on an empty database is a rollback that
 works only before you needed it.
 
+**T019 — and the seed had stopped meeting its own argument.** `0008` added eight
+tables and `0009` added a role and four functions, while `seed()` still populated the
+four tables Spec 001 shipped. The round trip went green throughout, proving of the new
+schema exactly what the paragraph above says proves nothing: that it drops when empty.
+The seed now writes a row into all eight, and the shapes are chosen for the drop order
+rather than for realism — an `authorized` target holding `fk_targets_authorization_grant`
+(`ON DELETE RESTRICT`), so `authorization_grants` cannot be dropped before the column
+that points at it; an exclusion of each owner kind; an attempt referencing the challenge
+it was made against, whose `SET NULL` says the evidence outlives the secret.
+
+**And the resolver objects are cluster-wide, so nothing else would notice them.**
+`0009` creates `recon_resolver` — `NOLOGIN`, no `BYPASSRLS`, `SELECT` on four tables —
+and four `SECURITY DEFINER` functions it owns. A role is not a schema object: it
+survives `DROP DATABASE`, so a downgrade that leaves it behind leaves a standing
+cross-organization read grant on a machine an operator believes they rolled back, and
+the *next* upgrade skips the creation branch and never says so. The round trip asserts
+all three roles are gone at base and the four functions come back owned by
+`recon_resolver` — owned by the migration superuser instead would be the same four
+`SECURITY DEFINER` bodies with none of what confines them.
+
 **The assertion that matters most is not "the tables came back".** It is that they
 came back *with RLS forced*. A round trip that restores every table and quietly loses
 `FORCE ROW LEVEL SECURITY` leaves an application that starts, serves, and has no
@@ -51,6 +71,33 @@ pytestmark = pytest.mark.integration
 
 APP_ROLE_PW = "recon_app_pw"
 AUTH_ROLE_PW = "recon_auth_pw"
+
+#: Every role the migrations create. `recon_resolver` is `NOLOGIN` and has no password,
+#: which is why it appears here and not in the two constants above.
+MIGRATION_ROLES = ("recon_app", "recon_auth", "recon_resolver")
+
+RESOLVER_ROLE = "recon_resolver"
+
+#: `0009`'s four. Named rather than counted, so a downgrade that drops three of them
+#: fails with the name of the one it kept.
+RESOLVER_FUNCTIONS = (
+    "resolve_target_matches",
+    "resolve_grant_scope_matches",
+    "resolve_exclusion_matches",
+    "resolve_labelled_target_ids",
+)
+
+#: The six types `0008` creates. Restated here rather than imported: a migration module
+#: is not on the import path as a package, and a test that reads its constants would
+#: pass for the same reason the migration does.
+SPEC_003_ENUMS = (
+    "target_kind",
+    "target_status",
+    "grant_kind",
+    "evidence_kind",
+    "verification_method",
+    "verification_outcome",
+)
 
 
 @pytest.fixture(scope="module")
@@ -116,8 +163,19 @@ async def seed(env: dict[str, str]) -> None:
     `organizations.owner_user_id` and `users.organization_id` reference each other,
     so both inserts share a transaction with constraints deferred — the same shape
     registration uses in production.
+
+    The `0008` half writes rows that are *legal* rather than lifelike: a target may not
+    be `authorized` without a grant attached, so the grant is written first and the
+    target carries it. That ordering is not a detail of the fixture — it is the same
+    ordering the downgrade has to reverse.
+
+    Every insert runs as the migration owner, which in this container is a superuser and
+    therefore bypasses `FORCE ROW LEVEL SECURITY`. Seeding a forced-RLS table any other
+    way would need a tenant context bound per statement, and this test is about the
+    schema, not about the policies.
     """
     org_id, user_id, project_id = uuid4(), uuid4(), uuid4()
+    grant_id, target_id, challenge_id = uuid4(), uuid4(), uuid4()
     engine = owner_engine(env)
     async with engine.begin() as conn:
         await conn.execute(text("SET CONSTRAINTS ALL DEFERRED"))
@@ -150,6 +208,108 @@ async def seed(env: dict[str, str]) -> None:
                 "'success', :corr)"
             ),
             {"id": uuid4(), "org": org_id, "user": user_id, "corr": uuid4()},
+        )
+
+        # ── 0008 — the eight tenant tables Spec 003 adds ──────────────────────
+        await conn.execute(
+            text(
+                "INSERT INTO authorization_grants (id, organization_id, kind, name, "
+                "evidence_kind, evidence_ref, effective_from, expires_at, "
+                "recorded_by_user_id) VALUES (:id, :org, 'bounty_program', "
+                "'Round Trip Program', 'url', "
+                "'https://example.com/.well-known/security.txt', "
+                "now() - interval '1 day', now() + interval '90 days', :user)"
+            ),
+            {"id": grant_id, "org": org_id, "user": user_id},
+        )
+        await conn.execute(
+            text(
+                "INSERT INTO grant_scope_entries (id, organization_id, grant_id, kind, "
+                "normalized_value) VALUES (:id, :org, :grant, 'domain', "
+                "'round-trip.example.com')"
+            ),
+            {"id": uuid4(), "org": org_id, "grant": grant_id},
+        )
+        # `authorized`, so `fk_targets_authorization_grant` (ON DELETE RESTRICT) is
+        # loaded and `authorization_grants` cannot be dropped before the column.
+        await conn.execute(
+            text(
+                "INSERT INTO targets (id, organization_id, project_id, kind, raw_value, "
+                "normalized_value, status, authorization_grant_id, created_by_user_id) "
+                "VALUES (:id, :org, :project, 'domain', 'Round-Trip.example.com', "
+                "'round-trip.example.com', 'authorized', :grant, :user)"
+            ),
+            {
+                "id": target_id,
+                "org": org_id,
+                "project": project_id,
+                "grant": grant_id,
+                "user": user_id,
+            },
+        )
+        await conn.execute(
+            text(
+                "INSERT INTO target_attestations (id, organization_id, target_id, "
+                "attested_by_user_id, statement_text, statement_version) "
+                "VALUES (:id, :org, :target, :user, 'Round trip attestation.', 'v1')"
+            ),
+            {"id": uuid4(), "org": org_id, "target": target_id, "user": user_id},
+        )
+        # One of each owner kind: `ck_exclusions_one_owner` allows exactly one, and the
+        # two sides reach `targets` and `authorization_grants` by different CASCADEs.
+        # Both columns are bound on every pass and one is NULL, rather than the column
+        # name being interpolated — a table-shaped fixture is not a reason to build SQL
+        # by string, and the constraint reads the same either way.
+        for owner_target, owner_grant, value in (
+            (target_id, None, "excluded-by-target.example.com"),
+            (None, grant_id, "excluded-by-grant.example.com"),
+        ):
+            await conn.execute(
+                text(
+                    "INSERT INTO target_exclusions (id, organization_id, target_id, "
+                    "grant_id, kind, normalized_value, created_by_user_id) "
+                    "VALUES (:id, :org, :target, :grant, 'domain', :value, :user)"
+                ),
+                {
+                    "id": uuid4(),
+                    "org": org_id,
+                    "target": owner_target,
+                    "grant": owner_grant,
+                    "value": value,
+                    "user": user_id,
+                },
+            )
+        await conn.execute(
+            text(
+                "INSERT INTO verification_challenges (id, organization_id, target_id, "
+                "method, token, expected_record, issued_at, expires_at) "
+                "VALUES (:id, :org, :target, 'dns_txt', :token, :record, now(), "
+                "now() + interval '7 days')"
+            ),
+            {
+                "id": challenge_id,
+                "org": org_id,
+                "target": target_id,
+                "token": uuid4().hex,
+                "record": f"recon-verify={uuid4().hex}",
+            },
+        )
+        await conn.execute(
+            text(
+                "INSERT INTO verification_attempts (id, organization_id, target_id, "
+                "challenge_id, method, outcome) VALUES (:id, :org, :target, :challenge, "
+                "'dns_txt', 'record_absent')"
+            ),
+            {"id": uuid4(), "org": org_id, "target": target_id, "challenge": challenge_id},
+        )
+        await conn.execute(
+            text(
+                "INSERT INTO derived_targets (id, organization_id, parent_target_id, "
+                "normalized_value, discovered_by, first_seen_at, last_seen_at) "
+                "VALUES (:id, :org, :parent, 'derived.round-trip.example.com', "
+                "'subfinder', now(), now())"
+            ),
+            {"id": uuid4(), "org": org_id, "parent": target_id},
         )
     await engine.dispose()
 
@@ -187,12 +347,60 @@ async def existing_roles(env: dict[str, str]) -> set[str]:
     async with engine.connect() as conn:
         rows = (
             await conn.execute(
-                text("SELECT rolname FROM pg_roles WHERE rolname IN ('recon_app', 'recon_auth')")
+                text("SELECT rolname FROM pg_roles WHERE rolname = ANY(:names)"),
+                {"names": list(MIGRATION_ROLES)},
             )
         ).scalars()
         found = {str(r) for r in rows}
     await engine.dispose()
     return found
+
+
+async def existing_enum_types(env: dict[str, str]) -> set[str]:
+    """Which of `0008`'s six types are present.
+
+    Worth asserting at base specifically, because a survivor is invisible afterwards:
+    the re-upgrade creates these with `checkfirst=True`, so a type left behind is
+    adopted rather than rebuilt, and the schema then carries whatever labels the old
+    one had. That is a rollback which appears to have worked and did not.
+    """
+    engine = owner_engine(env)
+    async with engine.connect() as conn:
+        rows = (
+            await conn.execute(
+                text("SELECT typname FROM pg_type WHERE typname = ANY(:names)"),
+                {"names": list(SPEC_003_ENUMS)},
+            )
+        ).scalars()
+        found = {str(r) for r in rows}
+    await engine.dispose()
+    return found
+
+
+async def resolver_function_owners(env: dict[str, str]) -> dict[str, str]:
+    """`0009`'s functions, mapped to the role that owns them.
+
+    The owner is the whole of a `SECURITY DEFINER` function's privilege, so "it exists"
+    is not the useful question. A function that came back owned by the migration
+    superuser would run every body in `0009` with unrestricted rights instead of the
+    `SELECT`-on-four-tables the decision was costed against — and it would answer the
+    same queries correctly while doing it.
+    """
+    engine = owner_engine(env)
+    async with engine.connect() as conn:
+        rows = (
+            await conn.execute(
+                text(
+                    "SELECT p.proname, pg_get_userbyid(p.proowner) FROM pg_proc p "
+                    "JOIN pg_namespace n ON n.oid = p.pronamespace "
+                    "WHERE n.nspname = 'public' AND p.proname = ANY(:names)"
+                ),
+                {"names": list(RESOLVER_FUNCTIONS)},
+            )
+        ).all()
+        owners = {str(r[0]): str(r[1]) for r in rows}
+    await engine.dispose()
+    return owners
 
 
 class TestMigrationRoundTrip:
@@ -206,7 +414,7 @@ class TestMigrationRoundTrip:
         assert up.returncode == 0, f"initial upgrade failed:\n{up.stdout}\n{up.stderr}"
 
         assert set(TENANT_TABLES) <= await existing_tables(env)
-        assert await existing_roles(env) == {"recon_app", "recon_auth"}
+        assert await existing_roles(env) == set(MIGRATION_ROLES)
 
         await seed(env)
 
@@ -224,8 +432,19 @@ class TestMigrationRoundTrip:
             "that is neither the old one nor empty."
         )
         assert await existing_roles(env) == set(), (
-            "0001's downgrade should drop both roles; leaving them behind means a "
-            "rollback cannot be followed by a clean re-provision"
+            "0001's and 0009's downgrades should drop every role they create; leaving "
+            "one behind means a rollback cannot be followed by a clean re-provision — "
+            "and roles are cluster-wide, so a leftover recon_resolver keeps its "
+            "cross-organization SELECT on a database the operator believes is gone"
+        )
+        assert await resolver_function_owners(env) == {}, (
+            "a SECURITY DEFINER function survived the downgrade of the role that owns it"
+        )
+        surviving = await existing_enum_types(env)
+        assert not surviving, (
+            f"enum types survived a downgrade to base: {sorted(surviving)}. The "
+            "re-upgrade creates them with checkfirst=True, so a survivor is adopted "
+            "rather than rebuilt and carries its old labels into the new schema"
         )
 
         # ── Forward again ─────────────────────────────────────────────────────
@@ -235,7 +454,15 @@ class TestMigrationRoundTrip:
         )
 
         assert set(TENANT_TABLES) <= await existing_tables(env)
-        assert await existing_roles(env) == {"recon_app", "recon_auth"}
+        assert await existing_roles(env) == set(MIGRATION_ROLES)
+
+        owners = await resolver_function_owners(env)
+        assert owners == dict.fromkeys(RESOLVER_FUNCTIONS, RESOLVER_ROLE), (
+            f"the resolver boundary did not survive the round trip: {owners}. All four "
+            f"functions must come back owned by {RESOLVER_ROLE} — owned by the migration "
+            "superuser they would read every organization's rows with no confinement at "
+            "all, and answer identically while doing it"
+        )
 
         # ── The assertion that matters ────────────────────────────────────────
         state = await rls_state(env)
