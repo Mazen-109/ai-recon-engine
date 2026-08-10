@@ -9,7 +9,7 @@ records *what happened and what we learned* — especially decisions that were r
 assumptions that turned out wrong, and bugs that only surfaced under real infrastructure.
 Those are the things a task list cannot carry and the next person most needs.
 
-**Last updated**: 2026-08-09 · **Spec**: 003 Target Management — **specified, ruled, planned, tasked, analyzed, and now building: 15 of 139 tasks — Phase 1 complete, Phase 2's validation core complete, and T014 landed**, on branch `003-target-management`. It carries Principle II and separates the authorization *attestation* (a claim, gates creation) from ownership *verification* (a proof, gates traffic). The plan gate failed Gate II on ruling D2 and Complexity Tracking was deliberately left **empty** rather than laundering a non-negotiable violation into a justification — and the failure then turned out to indict **Principle II itself**, which required *ownership* where `PRODUCT.md` had always said *authorized to test*. **Principle II is now v1.1.0**, distinguishing ownership verification from a scoped, evidenced, expiring authorization grant; the amendment is stricter than what it replaced. Research also measured four things that contradict the obvious implementation — `is_private` misses CGNAT, `is_global` accepts multicast, network flags miss partial reserved overlap, and the IPv6 cap excluded every real netblock. `/speckit-tasks` then produced **139 task lines** (T001–T132 plus seven lettered inserts) and `/speckit-analyze` cleared them — zero critical, zero constitution violations, eighteen findings all reconciled. **Phase 1 landed 2026-08-09**: the three new dependencies, the pinned Public Suffix List, the target policy settings, the routable-by-default test factories, and the pre-change baseline — **backend 603 tests / 94.39%, frontend 565 tests / 95.79%**, both local. It also found that the IDN example used in four artifacts, `münchen.example`, is a name FR-003 requires refusing — **ruled the same day as D6**: the example moved to `münchen-fixture.com`, the reserved-use rule stands, and the old value is now a refusal fixture. **D5** fixed the attestation wording verbatim in the spec, pinned by a deliberately brittle test. **Phase 2's validation core then landed (T006–T013)** — `denylist.py` and `validation.py`, 100% covered, tests first, and the tests caught two real defects before either module shipped. **T014 then landed** - migration 0008's enums, `targets` and `target_attestations` - after the state machine and the lifecycle constraints were found to contradict each other and `retired_from_status` was ruled in. Next is T015. See the last four timeline entries. · **Spec 002** UI Design Foundation — **closed at 52 / 52**, all five open design decisions ruled and SC-001 carried out by the product owner. Post-close work since: the masthead's settings moved behind an `AccountMenu` disclosure, and **all three items gated on Spec 003 are done** — the checkbox/radio primitive (retiring three hand-rolled copies), the value card's standalone half, and the StrictMode double-fire extracted to `useOncePerKey`. The first two were the defects Spec 002 identified in its own delivery. A review of that work then found two defects in it and one hole in the gates; all three are closed, and the review's own severity call was wrong in a way worth reading. See the last five timeline entries.
+**Last updated**: 2026-08-10 · **Spec**: 003 Target Management — **specified, ruled, planned, tasked, analyzed, and now building: 15 of 139 tasks — Phase 1 complete, Phase 2's validation core complete, and T014 landed**, on branch `003-target-management`. It carries Principle II and separates the authorization *attestation* (a claim, gates creation) from ownership *verification* (a proof, gates traffic). The plan gate failed Gate II on ruling D2 and Complexity Tracking was deliberately left **empty** rather than laundering a non-negotiable violation into a justification — and the failure then turned out to indict **Principle II itself**, which required *ownership* where `PRODUCT.md` had always said *authorized to test*. **Principle II is now v1.1.0**, distinguishing ownership verification from a scoped, evidenced, expiring authorization grant; the amendment is stricter than what it replaced. Research also measured four things that contradict the obvious implementation — `is_private` misses CGNAT, `is_global` accepts multicast, network flags miss partial reserved overlap, and the IPv6 cap excluded every real netblock. `/speckit-tasks` then produced **139 task lines** (T001–T132 plus seven lettered inserts) and `/speckit-analyze` cleared them — zero critical, zero constitution violations, eighteen findings all reconciled. **Phase 1 landed 2026-08-09**: the three new dependencies, the pinned Public Suffix List, the target policy settings, the routable-by-default test factories, and the pre-change baseline — **backend 603 tests / 94.39%, frontend 565 tests / 95.79%**, both local. It also found that the IDN example used in four artifacts, `münchen.example`, is a name FR-003 requires refusing — **ruled the same day as D6**: the example moved to `münchen-fixture.com`, the reserved-use rule stands, and the old value is now a refusal fixture. **D5** fixed the attestation wording verbatim in the spec, pinned by a deliberately brittle test. **Phase 2's validation core then landed (T006–T013)** — `denylist.py` and `validation.py`, 100% covered, tests first, and the tests caught two real defects before either module shipped. **T014 then landed** - migration 0008's enums, `targets` and `target_attestations` - after the state machine and the lifecycle constraints were found to contradict each other and `retired_from_status` was ruled in. Next is T015. See the last four timeline entries. · **Spec 002** UI Design Foundation — **closed at 52 / 52**, all five open design decisions ruled and SC-001 carried out by the product owner. Post-close work since: the masthead's settings moved behind an `AccountMenu` disclosure, and **all three items gated on Spec 003 are done** — the checkbox/radio primitive (retiring three hand-rolled copies), the value card's standalone half, and the StrictMode double-fire extracted to `useOncePerKey`. The first two were the defects Spec 002 identified in its own delivery. A review of that work then found two defects in it and one hole in the gates; all three are closed, and the review's own severity call was wrong in a way worth reading. See the last five timeline entries.
 
 ---
 
@@ -4384,6 +4384,100 @@ whole inventory and throws it away, so its cost is the organization's size; the 
 
 ---
 
+## The launcher that announced instead of checking, and the port that proved why
+
+`scripts/dev.ps1` existed to start the stack: compose up, wait for postgres and redis,
+migrate, launch uvicorn and vite in their own windows, print three URLs. It was rewritten to
+**verify** each of those instead of announcing them. Five defects came out of that, and only
+the first was visible by reading. The other four each needed a different branch to be taken —
+which is the entry's real subject.
+
+**It could not survive the case it was written for.** The readiness loop probed with
+`docker compose exec ... 2>$null` inside a 30-attempt retry. Under Windows PowerShell 5.1 with
+`$ErrorActionPreference = "Stop"`, stderr from a native command is wrapped in an ErrorRecord and
+becomes a *terminating* error — so the first probe, the expected "service is not running" one,
+threw and killed the run rather than retrying. The loop's whole purpose was to tolerate that
+reading. Confirmed by executing it, not by inspection:
+
+```
+THREW: RemoteException: service "postgres" is not running
+```
+
+**It exited 0 whether or not anything came up.** `Start-Process` returns as soon as the child
+is spawned; the script printed "Development environment is starting" and stopped. That is the
+green-`pytest`-mistaken-for-a-green-pipeline mistake in launcher form, and it is worse here,
+because the developer reads success and then debugs the *application* instead of the launcher.
+Every stage now has a verdict and a stage that cannot prove itself fails the run.
+
+**Then the environment supplied the reason it matters.** Port 8000 was already held — by
+`alhuda-app`, an unrelated project's container, publishing `0.0.0.0:8000` and `[::]:8000`.
+A published container port binds the IPv6 wildcard in dual-stack mode, so it answers
+`127.0.0.1` too: `GET http://127.0.0.1:8000/health` returned a stranger's **404**. The old
+script would have started uvicorn, printed `http://localhost:8000`, and exited 0.
+
+This is not a new hazard. It is written down, in a comment, in `frontend/vite.config.ts:23` —
+*"any other process holding IPv6 :8000 — a WSL port relay is the usual one — silently answers
+the proxy instead of uvicorn, and the auth calls fail against a stranger's 404 rather than our
+API."* The comment was right and had been right for weeks. Nothing acted on it, because a
+comment is not a check. **A warning nobody owns stays a warning** — the same lesson SC-001 and
+the missing pipeline each taught, arriving a third time in a new place.
+
+So the check is now in the launcher, and it is deliberately not "is the port free". A free port
+is not the requirement; *our service answering* is. Both HTTP probes assert the response
+**body** — `/health` must return this service's payload — because "something replied" is exactly
+the reading that made the 404 look like a working backend.
+
+**Running it found the third defect, which reading it could not.** With `Set-StrictMode`,
+`Get-PortHolders` returning an empty array is unrolled by PowerShell into `$null`, and
+`$null.Count` is an error rather than a zero. The first run never reached that line: port 8000
+was occupied, so it took the holder branch. The bug lived only on the free-port path — the
+normal one. A script exercised once, on one branch, is not an exercised script.
+
+**The fourth defect was in the verification itself, and it accused a working server.** With
+8000 freed, the API verified and vite was started — and the UI check timed out after 120
+seconds on *"not listening yet"*. Vite was serving the whole time. It had bound **`::1:5173`
+and no IPv4 address at all**, because its default host is `localhost` and Windows resolves that
+to IPv6 first; the probe was hard-coded to `127.0.0.1`, which cannot reach an IPv6-only
+listener. A browser opening `http://localhost:5173` would have worked perfectly.
+
+That is the same IPv4/IPv6 loopback split as the port-8000 hazard, arriving from the opposite
+direction — and it is the more instructive failure of the two, because **a check that is wrong
+about a working system is worse than no check**: it sends you to debug the wrong thing, with a
+confident red result in hand. The frontend probes now try both loopback families and take the
+first that answers. The API is still probed on `127.0.0.1` specifically, and that asymmetry is
+deliberate: the API check must confirm the literal address the vite proxy targets, while the UI
+check asks the different question of whether a browser can reach the page at all.
+
+**The fifth surfaced only when restarting.** `Get-PortHolders` reported listeners whose owning
+process had already exited — a socket still draining reads as a holder — so the script would
+refuse to start over a port that was in fact free. That happens on every restart, because
+restarting means killing the previous server first. Listeners with a dead owner are now skipped.
+
+One incidental repair: the file is UTF-8 **with BOM**. PS 5.1 parses a BOM-less file as ANSI,
+which mangled every em-dash and box-drawing character in the comments into syntax errors.
+
+Verified end state — a clean `./scripts/dev.ps1` from nothing, exit 0, then re-probed
+independently of the script's own opinion:
+
+| stage | verdict |
+|---|---|
+| postgres, redis | `healthy`, via the healthchecks `docker-compose.yml` already declares |
+| schema | `0009_resolver_functions (head)` |
+| `/health`, `/ready` | 200 — `database`, `cache`, `schema_version` all ok |
+| UI | app shell served on :5173 |
+| UI → API | `/ready` **through the vite proxy** returns the same dependency report |
+
+That last row is a check nothing else in the repo has. Everything above it can be green while
+the browser still fails, because the browser reaches the API through that proxy and no other
+gate uses it.
+
+**What it cost to get there**: port 8000 had to be freed, which meant stopping an unrelated
+project's container. The proxy target is still hard-coded — see the open item below — so the
+full stack still requires 8000 to be free on the machine. That is the remaining defect, and it
+is in `vite.config.ts`, not in the launcher.
+
+---
+
 ## Open items
 
 Carried deliberately. One of them — the npm advisories — now holds CI red, so it blocks the
@@ -4391,6 +4485,7 @@ Phase 8 release gate rather than merely waiting in line.
 
 | Item | Note |
 |---|---|
+| **The vite proxy target is hard-coded, so the UI cannot follow the API off :8000** | `frontend/vite.config.ts` names `127.0.0.1:8000` in three places. When something else owns 8000 — on 2026-08-10 an unrelated project's container did — the API can move with `-BackendPort` but the UI cannot follow it, so the stack runs API-only. **Fix**: read the port from an env var defaulting to 8000, and have `scripts/dev.ps1` pass it through. Small, but it is the difference between "the whole app runs on any machine" and "the whole app runs on a machine where 8000 happens to be free". |
 | **`npm audit` is red: 11 advisories, 9 of them dev-only** ⛔ | The only two that reach production (`react-router` open redirect and constructor injection) are rated moderate and do **not** trip `--audit-level=high`; the nine that do trip it never ship. All eleven need major bumps — vitest 2→4, eslint 9→10, react-router 6→7. Needs a Phase 8 task, and the gate's threshold needs rethinking alongside it: a gate that fires on test tooling while ignoring an auth-relevant open redirect is miscalibrated, not strict. |
 | **D7 is ruled, and leaves one standing obligation** | Containment now goes through migration `0009`'s `SECURITY DEFINER` functions, which is a **trusted boundary**: `recon_resolver` reads four tables across every organization, and the only thing making that safe for a caller is the tenant-context check inside each function. Two rules follow and neither is enforceable by a test that does not yet exist. **New containment SQL goes in `repositories/resolution.py` or nowhere** — a copy written against `targets` is silently the scanning version again. **A new resolver function copies the guard verbatim**; one omitted line turns `EXECUTE` into a cross-tenant read. T101, T120 and T053a are the first callers. |
 | **`password_changed_at` is written but never read** | `password_reset.py` opens by claiming it "invalidates refresh tokens by comparison". Nothing compares it — revocation is explicit, so nothing is broken. Either wire it as the belt-and-braces check the docstring describes, or delete the column and the claim. Belongs with US5's session work; **decide, don't leave a third state.** |
@@ -4453,6 +4548,19 @@ the usual way a cosmetic drift stops being cosmetic.
 ---
 
 ## Running it
+
+```powershell
+./scripts/dev.ps1
+```
+
+Starts infrastructure, migrates, launches the API and the UI, and **verifies each stage** —
+container health, schema revision, `/health` returning this service's payload, `/ready` at 200,
+and `/health` through the vite proxy. It fails, loudly and non-zero, on anything it cannot prove;
+see the 2026-08-10 entry for the three defects that shaped it. `-NoFrontend`, `-SkipMigrations`
+and `-BackendPort <n>` are available, and a `-BackendPort` other than 8000 leaves the UI
+unproxied until the open item above is closed.
+
+The steps by hand, when the script's opinion is not wanted:
 
 ```bash
 docker compose up -d
