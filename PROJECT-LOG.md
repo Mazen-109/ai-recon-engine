@@ -9,7 +9,7 @@ records *what happened and what we learned* — especially decisions that were r
 assumptions that turned out wrong, and bugs that only surfaced under real infrastructure.
 Those are the things a task list cannot carry and the next person most needs.
 
-**Last updated**: 2026-08-10 · **Spec**: 003 Target Management — **specified, ruled, planned, tasked, analyzed, and now building: 22 of 139 tasks — Phase 1 complete, Phase 2's validation core complete, and the schema landed through T019**, on branch `003-target-management`. It carries Principle II and separates the authorization *attestation* (a claim, gates creation) from ownership *verification* (a proof, gates traffic). The plan gate failed Gate II on ruling D2 and Complexity Tracking was deliberately left **empty** rather than laundering a non-negotiable violation into a justification — and the failure then turned out to indict **Principle II itself**, which required *ownership* where `PRODUCT.md` had always said *authorized to test*. **Principle II is now v1.1.0**, distinguishing ownership verification from a scoped, evidenced, expiring authorization grant; the amendment is stricter than what it replaced. Research also measured four things that contradict the obvious implementation — `is_private` misses CGNAT, `is_global` accepts multicast, network flags miss partial reserved overlap, and the IPv6 cap excluded every real netblock. `/speckit-tasks` then produced **139 task lines** (T001–T132 plus seven lettered inserts) and `/speckit-analyze` cleared them — zero critical, zero constitution violations, eighteen findings all reconciled. **Phase 1 landed 2026-08-09**: the three new dependencies, the pinned Public Suffix List, the target policy settings, the routable-by-default test factories, and the pre-change baseline — **backend 603 tests / 94.39%, frontend 565 tests / 95.79%**, both local. It also found that the IDN example used in four artifacts, `münchen.example`, is a name FR-003 requires refusing — **ruled the same day as D6**: the example moved to `münchen-fixture.com`, the reserved-use rule stands, and the old value is now a refusal fixture. **D5** fixed the attestation wording verbatim in the spec, pinned by a deliberately brittle test. **Phase 2's validation core then landed (T006–T013)** — `denylist.py` and `validation.py`, 100% covered, tests first, and the tests caught two real defects before either module shipped. **Phase 2's schema then landed across T014–T019 and T027** — migration `0008`'s six enums, eight tables, containment indexes and forced RLS, plus `0009`'s resolver boundary. Four of those tasks found something the schema could not have told anyone by being read: a state machine and a lifecycle constraint that contradicted each other (`retired_from_status` was ruled in), an evidence check that trimmed less than it read as, a start-up RLS assertion that **failed open** because it only checked the tables it was told about, and containment indexes the owner could use and the application role could not — which became **D7**. **T019** then found that the rollback had been passing without asking anything: its fixture seeded four of fourteen tables, and no assertion covered the cluster-wide role D7 introduced. Next is T020, the ORM models. See the last six timeline entries. · **Spec 002** UI Design Foundation — **closed at 52 / 52**, all five open design decisions ruled and SC-001 carried out by the product owner. Post-close work since: the masthead's settings moved behind an `AccountMenu` disclosure, and **all three items gated on Spec 003 are done** — the checkbox/radio primitive (retiring three hand-rolled copies), the value card's standalone half, and the StrictMode double-fire extracted to `useOncePerKey`. The first two were the defects Spec 002 identified in its own delivery. A review of that work then found two defects in it and one hole in the gates; all three are closed, and the review's own severity call was wrong in a way worth reading. See the last five timeline entries.
+**Last updated**: 2026-08-10 · **Spec**: 003 Target Management — **specified, ruled, planned, tasked, analyzed, and now building: 28 of 140 tasks — Phase 1 complete, Phase 2's validation core complete, and the schema landed through T024**, on branch `003-target-management`. It carries Principle II and separates the authorization *attestation* (a claim, gates creation) from ownership *verification* (a proof, gates traffic). The plan gate failed Gate II on ruling D2 and Complexity Tracking was deliberately left **empty** rather than laundering a non-negotiable violation into a justification — and the failure then turned out to indict **Principle II itself**, which required *ownership* where `PRODUCT.md` had always said *authorized to test*. **Principle II is now v1.1.0**, distinguishing ownership verification from a scoped, evidenced, expiring authorization grant; the amendment is stricter than what it replaced. Research also measured four things that contradict the obvious implementation — `is_private` misses CGNAT, `is_global` accepts multicast, network flags miss partial reserved overlap, and the IPv6 cap excluded every real netblock. `/speckit-tasks` then produced **139 task lines** (T001–T132 plus seven lettered inserts) and `/speckit-analyze` cleared them — zero critical, zero constitution violations, eighteen findings all reconciled. **Phase 1 landed 2026-08-09**: the three new dependencies, the pinned Public Suffix List, the target policy settings, the routable-by-default test factories, and the pre-change baseline — **backend 603 tests / 94.39%, frontend 565 tests / 95.79%**, both local. It also found that the IDN example used in four artifacts, `münchen.example`, is a name FR-003 requires refusing — **ruled the same day as D6**: the example moved to `münchen-fixture.com`, the reserved-use rule stands, and the old value is now a refusal fixture. **D5** fixed the attestation wording verbatim in the spec, pinned by a deliberately brittle test. **Phase 2's validation core then landed (T006–T013)** — `denylist.py` and `validation.py`, 100% covered, tests first, and the tests caught two real defects before either module shipped. **Phase 2's schema then landed across T014–T019 and T027** — migration `0008`'s six enums, eight tables, containment indexes and forced RLS, plus `0009`'s resolver boundary. Four of those tasks found something the schema could not have told anyone by being read: a state machine and a lifecycle constraint that contradicted each other (`retired_from_status` was ruled in), an evidence check that trimmed less than it read as, a start-up RLS assertion that **failed open** because it only checked the tables it was told about, and containment indexes the owner could use and the application role could not — which became **D7**. **T019** then found that the rollback had been passing without asking anything: its fixture seeded four of fourteen tables, and no assertion covered the cluster-wide role D7 introduced. **T020–T024** mapped the eight tables and found a third instance of the same shape — the model registry `migrations/env.py` depends on had imported one model module since Spec 001, so `Base.metadata` described one table in six; it is now complete and gated by a parity test rather than by a comment. The task count moved from 139 to 140: **T024a** records that repair. Next is T025, the audit actions and the sanitizer allowlist. See the last seven timeline entries. · **Spec 002** UI Design Foundation — **closed at 52 / 52**, all five open design decisions ruled and SC-001 carried out by the product owner. Post-close work since: the masthead's settings moved behind an `AccountMenu` disclosure, and **all three items gated on Spec 003 are done** — the checkbox/radio primitive (retiring three hand-rolled copies), the value card's standalone half, and the StrictMode double-fire extracted to `useOncePerKey`. The first two were the defects Spec 002 identified in its own delivery. A review of that work then found two defects in it and one hole in the gates; all three are closed, and the review's own severity call was wrong in a way worth reading. See the last five timeline entries.
 
 ---
 
@@ -55,7 +55,7 @@ developer machine. The distinction was not available before 2026-07-31; see
 
 | Check | Result | Verified by |
 |---|---|---|
-| Backend tests | **1037 passed, 0 failed** — the enumeration timing check abstains under heavy load by design, and did not need to here (603 before Spec 003) | local ⚠️ |
+| Backend tests | **1038 passed, 0 failed, 0 skipped** — 1032 before T020's six (603 before Spec 003). **The 1037 carried here since D7 was wrong by five**; see the T020–T024 entry | local ⚠️ |
 | Frontend tests | **565 passed** in 23 files — Spec 001's suite plus Spec 002's contrast gate, the component primitives (including 20 on `Choice`/`ChoiceGroup`), the two frames, `preferences.test.ts`, the a11y matrix now covering **ten** surfaces, `account-menu.test.tsx` and the styleguide | local ⚠️ |
 | Frontend coverage on `src/` | **95.79%** lines (floor 80%) — above the 94.47% T003 baseline. Down 0.06 from 95.85% on 2026-08-06: the review fixes added lines to `useOncePerKey` and `ValueCard` faster than they added covered branches, which is a real number and not a regression to chase. **T048 ran 2026-08-05 and passed**, including the R9 no-assertion-weakened review. Measured from an **unpiped** `npm run test:coverage`; see the Phase 4 entry for why that matters | local ⚠️ |
 | `ruff check` / `ruff format --check` | clean — 145 files | local ⚠️ |
@@ -4553,6 +4553,96 @@ Verified end state — `tests/integration/test_migration_downgrade.py`, 2 passed
 dedicated container: `upgrade head` from empty, seed fourteen tables, `downgrade base`,
 `upgrade head` again. Every tenant table returns with RLS **enabled and forced**, all three
 roles return, and the four resolver functions return owned by `recon_resolver`.
+
+---
+
+## T020–T024: the models, and a registry that had described one table in six
+
+Five model modules for the eight tables `0008` created. The work itself was mechanical —
+the schema was already settled, and mapping it is transcription. Two things were not.
+
+**One table had no owner.** T020 through T024 name a module for seven of the eight tables;
+`target_attestations` appears in none of them. It is not a large omission and it would have
+surfaced the first time anything tried to read an attestation, but the shape of it is worth
+recording: the task list was written from the *design* document, where the attestation is
+described inside the `targets` section, and a table that lives in a subsection of another
+table's chapter is exactly the one a per-table task list misses. `TargetAttestation` is in
+`models/target.py`, which is where it belongs on the merits too — created in the same
+request, cascaded by the same delete.
+
+**The model registry had not done its job since Spec 001.** `migrations/env.py` imports
+`src.models` under the comment *"Import every model module so `Base.metadata` is
+complete"*, and `src/models/__init__.py` imported `audit_entry` and nothing else. Metadata
+therefore described one of the six tables Spec 001 ships. Nothing broke, and nothing was
+ever going to: every migration in this project is written by hand and nothing calls
+`create_all()`, so the only consumer of complete metadata was an autogenerate path nobody
+uses. **A guarantee with no consumer is one nobody notices losing** — which is the same
+shape as T019's unseeded fixture and T018's three copies of `TENANT_TABLES`, three
+instances now in as many tasks.
+
+It stopped being harmless here specifically. These five modules declare eight tables'
+worth of CHECK constraints and indexes, mirroring how `project.py` declares its own — and a
+constraint written into a model is read, by anyone opening that model, as a rule the
+database enforces. Declaring eight tables of them into a registry nothing compares would
+have been eight more unverified copies, in a file whose last three entries are about
+exactly that failure.
+
+So the registry now imports every model module, and
+`tests/integration/test_model_metadata.py` compares the two descriptions: column names in
+**both** directions, nullability per column, and the existence of every CHECK and every
+index a model names. Both directions matter and they fail differently — a column in the
+migration and not the model is invisible to the application, a column in the model and not
+the migration is a query that fails at runtime, and it is the first that gets shipped.
+
+**`alembic check` was tried first, and rejected for a reason worth writing down.** It
+compares precisely these two things in one line. It cannot pass here, and not for anything
+fixable: four unique indexes are over `COALESCE(normalized_value, host(address),
+text(network))`, and alembic compares a textual index expression as unconditionally
+different, so those four would report a difference on every run forever. Five
+`server_default` values on Spec 001 columns render differently from PostgreSQL's own
+normalisation of them, which is formatting rather than schema. **A gate that cannot go
+green is a gate that gets ignored**, and one whose output must be read past is worse than
+one that does less and means it. The hand-written test asserts what can be compared exactly
+and states in its docstring what it does not cover.
+
+`alembic check` was still worth running once, as a probe rather than a gate: it reported
+**no column, type or constraint difference on any of the eight new tables**. Everything it
+flagged was one of the two categories above. That is the strongest single piece of evidence
+that the transcription is right, and it is recorded here because the run is not repeatable
+as a test.
+
+Two smaller decisions, both places where the obvious choice is wrong:
+
+* **`version` is a plain integer, not `version_id_col`.** SQLAlchemy's mechanism would
+  increment it on flush and raise `StaleDataError` on a mismatch, which reads like exactly
+  what R10 asked for. R10's precondition arrives as an `If-Match` header and fails as a 409
+  carrying `version_conflict` (T106, T109). Wiring both would give one requirement two
+  mechanisms at different layers, and the ORM one fires on writes that carried no
+  precondition at all.
+* **`TargetKind`'s SQLAlchemy type object is shared, not repeated.** Three tables name the
+  same PostgreSQL type deliberately, so that the resolver's containment logic is written
+  once; three equivalent type objects would be three chances to disagree about its labels.
+
+Verified: the parity gate was checked by breaking it — a column added to `Target` and a
+nullability flipped, each caught by its own assertion — and reverted. **1038 backend tests
+pass, 0 failed, 0 skipped**; `ruff check`, `ruff format --check` and strict `mypy src`
+clean on 139 and 65 files.
+
+**And counting them found the dashboard five tests out.** 1038 is 1032 plus this entry's
+six, and 1032 is what the tree *already* collected — while the status table above and the
+D7 commit message both said 1037. The first suspicion was the alarming one, that five tests
+had gone missing under T019 or this work, so it was checked rather than assumed: a
+throwaway worktree at D7 collects **1032**, exactly what the tree collects today minus the
+new file. Nothing was lost; the 1037 was never right. It is a small error and it was
+propagated by being quoted rather than re-measured, which is the failure mode this file
+warns about in its own closing section — *a stale dashboard is worse than none, because it
+gets trusted*. Corrected above.
+
+Worth keeping the method rather than only the number: the first worktree run reported 971
+and two collection errors, because a fresh checkout has no `.env` and two modules failed to
+import. **971 was not a smaller count, it was an interrupted one** — and taken at face
+value it would have "confirmed" a 61-test loss that never happened. A count from a run that
+did not finish is not a smaller measurement of the same thing.
 
 ---
 

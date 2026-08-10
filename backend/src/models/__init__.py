@@ -1,7 +1,16 @@
 """Model registry.
 
 Every model module must be imported here so ``Base.metadata`` is complete for Alembic
-autogenerate and for anything that reflects the schema.
+and for anything that reflects the schema. ``migrations/env.py`` imports this package for
+exactly that reason.
+
+**It had stopped being true, and T020 is where that mattered.** Only ``audit_entry`` was
+imported, so ``Base.metadata`` described one of the six tables Spec 001 ships. Nothing
+broke, because every migration here is written by hand and nothing calls ``create_all()``
+— which is precisely why nobody noticed. Spec 003 then declares eight tables' worth of
+constraints and indexes in its models, and a second description of a schema is only worth
+having if something compares it to the first. ``tests/integration/test_model_metadata.py``
+runs that comparison, and it can only see what this file imports.
 """
 
 from __future__ import annotations
@@ -13,6 +22,26 @@ from src.models.audit_entry import (
     AuditEntry,
     AuditOutcome,
 )
+from src.models.authorization_grant import (
+    AuthorizationGrant,
+    EvidenceKind,
+    GrantKind,
+    GrantScopeEntry,
+)
+from src.models.derived_target import DerivedTarget
+from src.models.one_time_token import OneTimeToken, TokenPurpose
+from src.models.organization import Organization
+from src.models.project import Project, ProjectStatus
+from src.models.session import Session
+from src.models.target import Target, TargetAttestation, TargetKind, TargetStatus
+from src.models.target_exclusion import TargetExclusion
+from src.models.target_verification import (
+    VerificationAttempt,
+    VerificationChallenge,
+    VerificationMethod,
+    VerificationOutcome,
+)
+from src.models.user import User
 
 __all__ = [
     "IDENTITY_ACTIONS",
@@ -20,4 +49,25 @@ __all__ = [
     "AuditAction",
     "AuditEntry",
     "AuditOutcome",
+    "AuthorizationGrant",
+    "DerivedTarget",
+    "EvidenceKind",
+    "GrantKind",
+    "GrantScopeEntry",
+    "OneTimeToken",
+    "Organization",
+    "Project",
+    "ProjectStatus",
+    "Session",
+    "Target",
+    "TargetAttestation",
+    "TargetExclusion",
+    "TargetKind",
+    "TargetStatus",
+    "TokenPurpose",
+    "User",
+    "VerificationAttempt",
+    "VerificationChallenge",
+    "VerificationMethod",
+    "VerificationOutcome",
 ]
