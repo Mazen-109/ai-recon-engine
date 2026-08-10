@@ -1,7 +1,7 @@
 """T133 — `alembic downgrade base` then `upgrade head`, against a *seeded* database.
 
-research.md R9 requires a working `downgrade()` per migration. Every one of the six
-defines one, which proves only that the function exists. This runs them.
+research.md R9 requires a working `downgrade()` per migration. All ten define one, which
+proves only that the function exists. This runs them.
 
 **Why this test owns a dedicated container.** `0001_roles.downgrade()` executes
 `DROP ROLE recon_app` and `DROP ROLE recon_auth`. Roles are cluster-wide objects, not
@@ -38,6 +38,14 @@ the *next* upgrade skips the creation branch and never says so. The round trip a
 all three roles are gone at base and the four functions come back owned by
 `recon_resolver` — owned by the migration superuser instead would be the same four
 `SECURITY DEFINER` bodies with none of what confines them.
+
+**T025 — and one rollback is meant to fail.** `0010` adds fourteen labels to
+`audit_action`, and PostgreSQL cannot remove an enum label; reversing it rebuilds the
+sixteen-label type, which no row holding one of the fourteen can move onto. The last class
+in this file asserts that the rollback **refuses** rather than discarding those rows, and
+asserts first that it succeeds while there are none — so a migration that is simply broken
+cannot pass as a principled refusal. It owns a third container, because proving the point
+means poisoning the database past the reach of an append-only table's own cleanup.
 
 **The assertion that matters most is not "the tables came back".** It is that they
 came back *with RLS forced*. A round trip that restores every table and quietly loses
@@ -110,14 +118,13 @@ def roundtrip_container() -> Iterator[object]:
         yield container
 
 
-@pytest.fixture(scope="module")
-def roundtrip_env(roundtrip_container: object) -> dict[str, str]:
-    """Environment for the alembic subprocess, pointed at the dedicated cluster."""
-    host = roundtrip_container.get_container_host_ip()  # type: ignore[attr-defined]
-    port = roundtrip_container.get_exposed_port(5432)  # type: ignore[attr-defined]
-    db = roundtrip_container.dbname  # type: ignore[attr-defined]
-    user = roundtrip_container.username  # type: ignore[attr-defined]
-    password = roundtrip_container.password  # type: ignore[attr-defined]
+def _env_for(container: object) -> dict[str, str]:
+    """Environment for the alembic subprocess, pointed at a dedicated cluster."""
+    host = container.get_container_host_ip()  # type: ignore[attr-defined]
+    port = container.get_exposed_port(5432)  # type: ignore[attr-defined]
+    db = container.dbname  # type: ignore[attr-defined]
+    user = container.username  # type: ignore[attr-defined]
+    password = container.password  # type: ignore[attr-defined]
 
     env = os.environ.copy()
     env.update(
@@ -132,6 +139,33 @@ def roundtrip_env(roundtrip_container: object) -> dict[str, str]:
         }
     )
     return env
+
+
+@pytest.fixture(scope="module")
+def roundtrip_env(roundtrip_container: object) -> dict[str, str]:
+    return _env_for(roundtrip_container)
+
+
+@pytest.fixture(scope="module")
+def refusal_container() -> Iterator[object]:
+    """A second cluster, because the test below deliberately poisons the one it uses.
+
+    It writes an audit row that `0010`'s downgrade cannot represent, which is the whole
+    point — and `audit_entries` is append-only, so that row cannot be cleaned up
+    afterwards without dismantling the immutability the test is about. Sharing the round
+    trip's cluster would leave it unable to reach base ever again, and the failure would
+    surface in the *other* test.
+    """
+    _require_docker()
+    from testcontainers.postgres import PostgresContainer
+
+    with PostgresContainer("postgres:16-alpine") as container:
+        yield container
+
+
+@pytest.fixture(scope="module")
+def refusal_env(refusal_container: object) -> dict[str, str]:
+    return _env_for(refusal_container)
 
 
 def alembic(env: dict[str, str], *args: str) -> subprocess.CompletedProcess[str]:
@@ -473,6 +507,95 @@ class TestMigrationRoundTrip:
             "comes back without FORCE RLS serves every tenant's rows to every tenant."
         )
 
+
+class TestTheAuditEnumRollbackRefusesRatherThanDiscards:
+    """T025 — `0010` adds fourteen labels to `audit_action`, and enum labels are one-way.
+
+    PostgreSQL cannot remove one, so reversing that revision means rebuilding the
+    sixteen-label type and moving the column onto it. Any row already holding one of the
+    fourteen has no representation in the type being restored, and the choice at that
+    moment is the whole reason this test exists: **discard the rows, or refuse the
+    rollback.**
+
+    `audit_entries` is append-only — no `UPDATE`, no `DELETE`, a trigger and a revoked
+    privilege enforcing it, because an audit trail that can lose entries is not one. A
+    downgrade that quietly dropped the rows it could not represent would perform exactly
+    the operation the table is built to make impossible, from inside the tooling. So the
+    cast is left to fail, and this asserts that it does — a docstring saying "it refuses"
+    is worth nothing next to a test that watches it refuse.
+    """
+
+    async def test_a_rollback_past_0010_fails_once_a_target_action_is_recorded(
+        self, refusal_env: dict[str, str]
+    ) -> None:
+        env = refusal_env
+
+        up = alembic(env, "upgrade", "head")
+        assert up.returncode == 0, f"upgrade failed:\n{up.stdout}\n{up.stderr}"
+
+        # A rollback is fine while nothing has used the new labels — asserted first, so a
+        # migration that is simply broken cannot pass as a principled refusal.
+        clean = alembic(env, "downgrade", "0009_resolver_functions")
+        assert clean.returncode == 0, (
+            "rolling back 0010 on a database with no Spec 003 audit rows should succeed; "
+            f"it is only meant to refuse when there is something to lose:\n{clean.stderr}"
+        )
+        assert alembic(env, "upgrade", "head").returncode == 0
+
+        org_id, user_id = uuid4(), uuid4()
+        engine = owner_engine(env)
+        async with engine.begin() as conn:
+            await conn.execute(text("SET CONSTRAINTS ALL DEFERRED"))
+            await conn.execute(
+                text(
+                    "INSERT INTO organizations (id, name, slug, owner_user_id) "
+                    "VALUES (:id, 'Refusal', 'refusal', :owner)"
+                ),
+                {"id": org_id, "owner": user_id},
+            )
+            await conn.execute(
+                text(
+                    "INSERT INTO users (id, organization_id, email, email_normalized, "
+                    "password_hash, status, timezone) VALUES (:id, :org, 'r@example.com', "
+                    "'r@example.com', 'not-a-real-hash', 'active', 'UTC')"
+                ),
+                {"id": user_id, "org": org_id},
+            )
+            await conn.execute(
+                text(
+                    "INSERT INTO audit_entries (id, organization_id, actor_user_id, action, "
+                    "outcome, correlation_id) VALUES (:id, :org, :user, 'target.created', "
+                    "'success', :corr)"
+                ),
+                {"id": uuid4(), "org": org_id, "user": user_id, "corr": uuid4()},
+            )
+        await engine.dispose()
+
+        refused = alembic(env, "downgrade", "0009_resolver_functions")
+        assert refused.returncode != 0, (
+            "rolling back 0010 succeeded with a `target.created` entry present. Either "
+            "the entry was discarded — which is the one thing an append-only audit table "
+            "must never permit, performed by the migration tooling — or the label was "
+            "left in the type and the rollback did not do what it claims."
+        )
+
+        # Still there, and still readable. A refusal that rolled back part-way would be a
+        # different and worse outcome than either alternative.
+        engine = owner_engine(env)
+        async with engine.connect() as conn:
+            surviving = (
+                await conn.execute(
+                    text("SELECT count(*) FROM audit_entries WHERE action = 'target.created'")
+                )
+            ).scalar_one()
+        await engine.dispose()
+        assert surviving == 1, (
+            "the audit entry did not survive a refused downgrade, so the refusal was not "
+            "clean — the transaction should have rolled back leaving the row untouched"
+        )
+
+
+class TestMigrationBodies:
     def test_every_migration_defines_a_downgrade_that_does_something(self) -> None:
         """A `downgrade()` body of `pass` satisfies alembic and rolls nothing back.
 

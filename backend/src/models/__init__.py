@@ -16,8 +16,11 @@ runs that comparison, and it can only see what this file imports.
 from __future__ import annotations
 
 from src.models.audit_entry import (
+    ACTION_GROUPS,
+    GRANT_ACTIONS,
     IDENTITY_ACTIONS,
     PROJECT_ACTIONS,
+    TARGET_ACTIONS,
     AuditAction,
     AuditEntry,
     AuditOutcome,
@@ -44,8 +47,11 @@ from src.models.target_verification import (
 from src.models.user import User
 
 __all__ = [
+    "ACTION_GROUPS",
+    "GRANT_ACTIONS",
     "IDENTITY_ACTIONS",
     "PROJECT_ACTIONS",
+    "TARGET_ACTIONS",
     "AuditAction",
     "AuditEntry",
     "AuditOutcome",

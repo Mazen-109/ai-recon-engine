@@ -158,6 +158,60 @@ class TestModelsMatchTheMigratedSchema:
         assert not differences, f"nullability disagrees: {differences}"
 
 
+class TestMappedEnumsMatchTheirPostgresTypes:
+    """T025 added this, after adding fourteen members to a mapped enum.
+
+    A Python enum member with no matching PostgreSQL label is invisible to every check
+    that does not touch the database: it imports, it type-checks, it passes unit tests,
+    and it fails on the first `INSERT` that uses it — which for `audit_action` is the
+    first time a user creates a target. **Adding a member to a mapped enum is a schema
+    change dressed as a constant**, and nothing above would have said so.
+
+    Both directions are asserted, and only one of them is urgent. A label in the code and
+    not the database is the runtime failure. A label in the database and not the code is
+    a value the application can read and cannot name — harmless until something switches
+    on it exhaustively.
+    """
+
+    async def test_every_mapped_enum_label_exists_in_postgres(
+        self, owner_session: AsyncSession
+    ) -> None:
+        rows = (
+            await owner_session.execute(
+                text(
+                    "SELECT t.typname, e.enumlabel FROM pg_type t "
+                    "JOIN pg_enum e ON e.enumtypid = t.oid"
+                )
+            )
+        ).all()
+        database: dict[str, set[str]] = {}
+        for type_name, label in rows:
+            database.setdefault(str(type_name), set()).add(str(label))
+
+        differences: dict[str, dict[str, list[str]]] = {}
+        for table in Base.metadata.tables.values():
+            for column in table.columns:
+                enum_type = getattr(column.type, "enums", None)
+                name = getattr(column.type, "name", None)
+                if enum_type is None or name is None:
+                    continue
+                mapped = set(enum_type)
+                present = database.get(str(name), set())
+                only_in_code = sorted(mapped - present)
+                only_in_database = sorted(present - mapped)
+                if only_in_code or only_in_database:
+                    differences[str(name)] = {
+                        "only_in_code": only_in_code,
+                        "only_in_database": only_in_database,
+                    }
+
+        assert not differences, (
+            f"enum labels disagree between the models and PostgreSQL: {differences}. A "
+            "label only in the code fails on the first INSERT that uses it and nowhere "
+            "earlier — adding an enum member needs a migration, not just a constant."
+        )
+
+
 class TestDeclaredConstraintsExist:
     """Every CHECK and every index the models name is really in the database.
 

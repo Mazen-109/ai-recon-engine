@@ -1,9 +1,21 @@
 """T029 — the append-only audit trail.
 
-``AuditAction`` is the machine-readable form of the 16-row CR-Audit table in
-``spec.md``. It is an enum rather than free strings so that T066 and T132 can assert
+``AuditAction`` is the machine-readable form of the CR-Audit table in Spec 001's
+``spec.md``, extended by T025 with the fourteen actions Spec 003's ``data-model.md``
+enumerates. It is an enum rather than free strings so that T066 and T132 can assert
 against the *enumerated list* instead of a count — counts drift silently, enums do
 not compile when they disagree.
+
+**The groupings below are explicit, and one of them used to be a complement.**
+``PROJECT_ACTIONS`` was ``frozenset(AuditAction) - IDENTITY_ACTIONS``, which was correct
+while the enum held exactly two groups and became wrong the moment T025 added a third:
+all fourteen target and grant actions would have joined it silently, and
+``test_audit_projects.py`` asserts that every member of that set is emitted by driving
+the project endpoints. A subtraction cannot tell "not identity" from "project"; it only
+looked like it could because there was nothing else to be. Every group is now written
+out, and ``test_audit_grouping`` asserts the four partition the enum exactly — so an
+action added to none of them fails a test instead of being adopted by whichever set was
+defined by exclusion.
 """
 
 from __future__ import annotations
@@ -24,7 +36,11 @@ from src.core.ids import new_id
 
 
 class AuditAction(enum.StrEnum):
-    """The 16 auditable actions. Order matches the CR-Audit table in spec.md."""
+    """The 30 auditable actions.
+
+    Items 1-16 are Spec 001's CR-Audit table, in its order. The remaining fourteen are
+    Spec 003's, in the order `data-model.md` §Audit actions lists them.
+    """
 
     # Identity — CR-Audit items 1-11
     USER_REGISTERED = "user.registered"
@@ -46,6 +62,24 @@ class AuditAction(enum.StrEnum):
     PROJECT_RESTORED = "project.restored"
     PROJECT_DELETED = "project.deleted"
 
+    # Targets — Spec 003, data-model.md §Audit actions
+    TARGET_CREATED = "target.created"
+    TARGET_UPDATED = "target.updated"
+    TARGET_RETIRED = "target.retired"
+    TARGET_RESTORED = "target.restored"
+    TARGET_DELETED = "target.deleted"
+    TARGET_EXCLUSION_ADDED = "target.exclusion_added"
+    TARGET_EXCLUSION_REMOVED = "target.exclusion_removed"
+    TARGET_VERIFICATION_ISSUED = "target.verification_issued"
+    TARGET_VERIFICATION_ATTEMPTED = "target.verification_attempted"
+
+    # Authorization grants — Spec 003, the second basis (ruling D4)
+    GRANT_RECORDED = "grant.recorded"
+    GRANT_AMENDED = "grant.amended"
+    GRANT_REVOKED = "grant.revoked"
+    GRANT_TARGET_ATTACHED = "grant.target_attached"
+    GRANT_TARGET_DETACHED = "grant.target_detached"
+
 
 #: The subset surfaced by `GET /me/security-activity` and asserted by T066.
 IDENTITY_ACTIONS: frozenset[AuditAction] = frozenset(
@@ -64,7 +98,47 @@ IDENTITY_ACTIONS: frozenset[AuditAction] = frozenset(
     }
 )
 
-PROJECT_ACTIONS: frozenset[AuditAction] = frozenset(AuditAction) - IDENTITY_ACTIONS
+#: CR-Audit items 12-16. **Written out rather than derived** — see the module docstring
+#: for what the subtraction this replaces would have done to T025's fourteen.
+PROJECT_ACTIONS: frozenset[AuditAction] = frozenset(
+    {
+        AuditAction.PROJECT_CREATED,
+        AuditAction.PROJECT_RENAMED,
+        AuditAction.PROJECT_ARCHIVED,
+        AuditAction.PROJECT_RESTORED,
+        AuditAction.PROJECT_DELETED,
+    }
+)
+
+TARGET_ACTIONS: frozenset[AuditAction] = frozenset(
+    {
+        AuditAction.TARGET_CREATED,
+        AuditAction.TARGET_UPDATED,
+        AuditAction.TARGET_RETIRED,
+        AuditAction.TARGET_RESTORED,
+        AuditAction.TARGET_DELETED,
+        AuditAction.TARGET_EXCLUSION_ADDED,
+        AuditAction.TARGET_EXCLUSION_REMOVED,
+        AuditAction.TARGET_VERIFICATION_ISSUED,
+        AuditAction.TARGET_VERIFICATION_ATTEMPTED,
+    }
+)
+
+GRANT_ACTIONS: frozenset[AuditAction] = frozenset(
+    {
+        AuditAction.GRANT_RECORDED,
+        AuditAction.GRANT_AMENDED,
+        AuditAction.GRANT_REVOKED,
+        AuditAction.GRANT_TARGET_ATTACHED,
+        AuditAction.GRANT_TARGET_DETACHED,
+    }
+)
+
+#: The four groups, for the partition assertion. Named here so a fifth group added later
+#: has one place to register rather than three tests to remember.
+ACTION_GROUPS: frozenset[frozenset[AuditAction]] = frozenset(
+    {IDENTITY_ACTIONS, PROJECT_ACTIONS, TARGET_ACTIONS, GRANT_ACTIONS}
+)
 
 
 class AuditOutcome(enum.StrEnum):

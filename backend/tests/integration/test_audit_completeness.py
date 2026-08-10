@@ -37,6 +37,13 @@ SPEC_DIR = BACKEND_ROOT.parent / "specs" / "001-project-foundation"
 SPEC_MD = SPEC_DIR / "spec.md"
 DATA_MODEL_MD = SPEC_DIR / "data-model.md"
 
+#: T025 — the enum now implements two documents, and this file previously asserted it
+#: implemented exactly one. `test_every_enum_member_appears_in_the_spec_table` compared
+#: every member against Spec 001's sixteen-row table, so adding Spec 003's fourteen made
+#: it fail — correctly, and for the reason this file exists: an action nobody wrote down
+#: is an action nobody agreed to. The fix is a second authority, not a looser assertion.
+SPEC_003_DATA_MODEL_MD = BACKEND_ROOT.parent / "specs" / "003-target-management" / "data-model.md"
+
 #: The CR-Audit table in `spec.md` names actions in prose; the enum names them as
 #: machine values. Neither is derivable from the other, so the correspondence is
 #: declared here and asserted in both directions. Keys are exactly the table's
@@ -93,6 +100,21 @@ def parse_data_model_actions() -> set[str]:
     return set(re.findall(r"`([a-z_]+\.[a-z_]+)`", section))
 
 
+def parse_spec_003_actions() -> set[str]:
+    """Return the fourteen action strings from Spec 003's `## Audit actions` block.
+
+    A different shape from Spec 001's, which is why this is a second parser rather than a
+    second path argument: Spec 001 backticks its actions inside a paragraph, Spec 003
+    lists them bare inside a fenced block with trailing `#` notes. Both are parsed from
+    the document itself rather than restated here, because a list copied into a test is a
+    list that agrees with the test forever and with the document until someone edits it.
+    """
+    text_content = SPEC_003_DATA_MODEL_MD.read_text(encoding="utf-8")
+    start = text_content.index("## Audit actions")
+    section = text_content[start : text_content.index("\n---", start)]
+    return set(re.findall(r"^([a-z_]+\.[a-z_]+)", section, flags=re.MULTILINE))
+
+
 class TestTheEnumMatchesTheSpecification:
     """The documents are the authority; the enum is the implementation of them."""
 
@@ -118,24 +140,44 @@ class TestTheEnumMatchesTheSpecification:
             "record it and no other test would notice."
         )
 
-    def test_every_enum_member_appears_in_the_spec_table(self) -> None:
-        mapped = set(SPEC_LABEL_TO_ACTION.values())
-        orphaned = set(AuditAction) - mapped
+    def test_every_enum_member_is_authorised_by_some_document(self) -> None:
+        """No member exists that neither specification asked for.
+
+        Two authorities now, and a member has to appear in one of them — Spec 001's
+        CR-Audit table or Spec 003's `## Audit actions` list. The union is the assertion,
+        not either one, because the enum spans both specs and checking it against one
+        would either fail on the other's members or have to stop checking.
+        """
+        authorised = {a.value for a in SPEC_LABEL_TO_ACTION.values()} | parse_spec_003_actions()
+        orphaned = {a.value for a in AuditAction} - authorised
 
         assert not orphaned, (
-            f"AuditAction members that CR-Audit does not list: "
-            f"{sorted(a.value for a in orphaned)}. Either the spec needs the row or the "
-            "enum has an action the specification never agreed to."
+            f"AuditAction members no specification lists: {sorted(orphaned)}. Either a "
+            "document needs the entry or the enum has an action nobody agreed to."
         )
 
     def test_data_model_lists_the_same_actions_as_the_enum(self) -> None:
-        documented = parse_data_model_actions()
+        documented = parse_data_model_actions() | parse_spec_003_actions()
         implemented = {a.value for a in AuditAction}
 
         assert documented == implemented, (
-            f"data-model.md and AuditAction disagree. "
-            f"Only in the document: {sorted(documented - implemented)}. "
+            f"the data models and AuditAction disagree. "
+            f"Only in the documents: {sorted(documented - implemented)}. "
             f"Only in the code: {sorted(implemented - documented)}."
+        )
+
+    def test_spec_003_still_enumerates_its_fourteen(self) -> None:
+        """The parser above is load-bearing for two assertions, so it is checked itself.
+
+        If the `## Audit actions` block moves or changes shape this returns an empty set,
+        and an empty second authority makes both assertions above weaker without either
+        of them failing — the exact shape of a check that quietly stops checking.
+        """
+        actions = parse_spec_003_actions()
+        assert len(actions) == 14, (
+            f"parsed {len(actions)} actions out of {SPEC_003_DATA_MODEL_MD}, expected 14: "
+            f"{sorted(actions)}. Fix this parser rather than the number — two assertions "
+            "above rest on it and both go quiet if it returns nothing."
         )
 
     def test_the_mapping_is_one_to_one(self) -> None:

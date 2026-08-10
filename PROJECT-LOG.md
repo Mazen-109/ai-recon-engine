@@ -9,7 +9,7 @@ records *what happened and what we learned* — especially decisions that were r
 assumptions that turned out wrong, and bugs that only surfaced under real infrastructure.
 Those are the things a task list cannot carry and the next person most needs.
 
-**Last updated**: 2026-08-10 · **Spec**: 003 Target Management — **specified, ruled, planned, tasked, analyzed, and now building: 28 of 140 tasks — Phase 1 complete, Phase 2's validation core complete, and the schema landed through T024**, on branch `003-target-management`. It carries Principle II and separates the authorization *attestation* (a claim, gates creation) from ownership *verification* (a proof, gates traffic). The plan gate failed Gate II on ruling D2 and Complexity Tracking was deliberately left **empty** rather than laundering a non-negotiable violation into a justification — and the failure then turned out to indict **Principle II itself**, which required *ownership* where `PRODUCT.md` had always said *authorized to test*. **Principle II is now v1.1.0**, distinguishing ownership verification from a scoped, evidenced, expiring authorization grant; the amendment is stricter than what it replaced. Research also measured four things that contradict the obvious implementation — `is_private` misses CGNAT, `is_global` accepts multicast, network flags miss partial reserved overlap, and the IPv6 cap excluded every real netblock. `/speckit-tasks` then produced **139 task lines** (T001–T132 plus seven lettered inserts) and `/speckit-analyze` cleared them — zero critical, zero constitution violations, eighteen findings all reconciled. **Phase 1 landed 2026-08-09**: the three new dependencies, the pinned Public Suffix List, the target policy settings, the routable-by-default test factories, and the pre-change baseline — **backend 603 tests / 94.39%, frontend 565 tests / 95.79%**, both local. It also found that the IDN example used in four artifacts, `münchen.example`, is a name FR-003 requires refusing — **ruled the same day as D6**: the example moved to `münchen-fixture.com`, the reserved-use rule stands, and the old value is now a refusal fixture. **D5** fixed the attestation wording verbatim in the spec, pinned by a deliberately brittle test. **Phase 2's validation core then landed (T006–T013)** — `denylist.py` and `validation.py`, 100% covered, tests first, and the tests caught two real defects before either module shipped. **Phase 2's schema then landed across T014–T019 and T027** — migration `0008`'s six enums, eight tables, containment indexes and forced RLS, plus `0009`'s resolver boundary. Four of those tasks found something the schema could not have told anyone by being read: a state machine and a lifecycle constraint that contradicted each other (`retired_from_status` was ruled in), an evidence check that trimmed less than it read as, a start-up RLS assertion that **failed open** because it only checked the tables it was told about, and containment indexes the owner could use and the application role could not — which became **D7**. **T019** then found that the rollback had been passing without asking anything: its fixture seeded four of fourteen tables, and no assertion covered the cluster-wide role D7 introduced. **T020–T024** mapped the eight tables and found a third instance of the same shape — the model registry `migrations/env.py` depends on had imported one model module since Spec 001, so `Base.metadata` described one table in six; it is now complete and gated by a parity test rather than by a comment. The task count moved from 139 to 140: **T024a** records that repair. Next is T025, the audit actions and the sanitizer allowlist. See the last seven timeline entries. · **Spec 002** UI Design Foundation — **closed at 52 / 52**, all five open design decisions ruled and SC-001 carried out by the product owner. Post-close work since: the masthead's settings moved behind an `AccountMenu` disclosure, and **all three items gated on Spec 003 are done** — the checkbox/radio primitive (retiring three hand-rolled copies), the value card's standalone half, and the StrictMode double-fire extracted to `useOncePerKey`. The first two were the defects Spec 002 identified in its own delivery. A review of that work then found two defects in it and one hole in the gates; all three are closed, and the review's own severity call was wrong in a way worth reading. See the last five timeline entries.
+**Last updated**: 2026-08-10 · **Spec**: 003 Target Management — **specified, ruled, planned, tasked, analyzed, and now building: 30 of 141 tasks — Phase 1 complete, Phase 2's validation core complete, and the schema, models and audit vocabulary landed through T025**, on branch `003-target-management`. It carries Principle II and separates the authorization *attestation* (a claim, gates creation) from ownership *verification* (a proof, gates traffic). The plan gate failed Gate II on ruling D2 and Complexity Tracking was deliberately left **empty** rather than laundering a non-negotiable violation into a justification — and the failure then turned out to indict **Principle II itself**, which required *ownership* where `PRODUCT.md` had always said *authorized to test*. **Principle II is now v1.1.0**, distinguishing ownership verification from a scoped, evidenced, expiring authorization grant; the amendment is stricter than what it replaced. Research also measured four things that contradict the obvious implementation — `is_private` misses CGNAT, `is_global` accepts multicast, network flags miss partial reserved overlap, and the IPv6 cap excluded every real netblock. `/speckit-tasks` then produced **139 task lines** (T001–T132 plus seven lettered inserts) and `/speckit-analyze` cleared them — zero critical, zero constitution violations, eighteen findings all reconciled. **Phase 1 landed 2026-08-09**: the three new dependencies, the pinned Public Suffix List, the target policy settings, the routable-by-default test factories, and the pre-change baseline — **backend 603 tests / 94.39%, frontend 565 tests / 95.79%**, both local. It also found that the IDN example used in four artifacts, `münchen.example`, is a name FR-003 requires refusing — **ruled the same day as D6**: the example moved to `münchen-fixture.com`, the reserved-use rule stands, and the old value is now a refusal fixture. **D5** fixed the attestation wording verbatim in the spec, pinned by a deliberately brittle test. **Phase 2's validation core then landed (T006–T013)** — `denylist.py` and `validation.py`, 100% covered, tests first, and the tests caught two real defects before either module shipped. **Phase 2's schema then landed across T014–T019 and T027** — migration `0008`'s six enums, eight tables, containment indexes and forced RLS, plus `0009`'s resolver boundary. Four of those tasks found something the schema could not have told anyone by being read: a state machine and a lifecycle constraint that contradicted each other (`retired_from_status` was ruled in), an evidence check that trimmed less than it read as, a start-up RLS assertion that **failed open** because it only checked the tables it was told about, and containment indexes the owner could use and the application role could not — which became **D7**. **T019** then found that the rollback had been passing without asking anything: its fixture seeded four of fourteen tables, and no assertion covered the cluster-wide role D7 introduced. **T020–T024** mapped the eight tables and found a third instance of the same shape — the model registry `migrations/env.py` depends on had imported one model module since Spec 001, so `Base.metadata` described one table in six; it is now complete and gated by a parity test rather than by a comment. The task count moved from 139 to 140: **T024a** records that repair. **T025** then found the same shape twice more — `audit_action` is a PostgreSQL enum, so fourteen new members is a schema change no unit test could catch (migration `0010`, and a new enum-label gate), and `PROJECT_ACTIONS` was a subtraction that would have silently adopted all fourteen. **T025a** records the migration; the count is now 141. Next is T026, the org-scoped target repository. See the last eight timeline entries. · **Spec 002** UI Design Foundation — **closed at 52 / 52**, all five open design decisions ruled and SC-001 carried out by the product owner. Post-close work since: the masthead's settings moved behind an `AccountMenu` disclosure, and **all three items gated on Spec 003 are done** — the checkbox/radio primitive (retiring three hand-rolled copies), the value card's standalone half, and the StrictMode double-fire extracted to `useOncePerKey`. The first two were the defects Spec 002 identified in its own delivery. A review of that work then found two defects in it and one hole in the gates; all three are closed, and the review's own severity call was wrong in a way worth reading. See the last five timeline entries.
 
 ---
 
@@ -55,7 +55,7 @@ developer machine. The distinction was not available before 2026-07-31; see
 
 | Check | Result | Verified by |
 |---|---|---|
-| Backend tests | **1038 passed, 0 failed, 0 skipped** — 1032 before T020's six (603 before Spec 003). **The 1037 carried here since D7 was wrong by five**; see the T020–T024 entry | local ⚠️ |
+| Backend tests | **1045 passed, 0 failed, 0 skipped** — 1038 before T025's seven, 1032 before T020's six (603 before Spec 003). **The 1037 carried here since D7 was wrong by five**; see the T020–T024 entry | local ⚠️ |
 | Frontend tests | **565 passed** in 23 files — Spec 001's suite plus Spec 002's contrast gate, the component primitives (including 20 on `Choice`/`ChoiceGroup`), the two frames, `preferences.test.ts`, the a11y matrix now covering **ten** surfaces, `account-menu.test.tsx` and the styleguide | local ⚠️ |
 | Frontend coverage on `src/` | **95.79%** lines (floor 80%) — above the 94.47% T003 baseline. Down 0.06 from 95.85% on 2026-08-06: the review fixes added lines to `useOncePerKey` and `ValueCard` faster than they added covered branches, which is a real number and not a regression to chase. **T048 ran 2026-08-05 and passed**, including the R9 no-assertion-weakened review. Measured from an **unpiped** `npm run test:coverage`; see the Phase 4 entry for why that matters | local ⚠️ |
 | `ruff check` / `ruff format --check` | clean — 145 files | local ⚠️ |
@@ -4643,6 +4643,85 @@ and two collection errors, because a fresh checkout has no `.env` and two module
 import. **971 was not a smaller count, it was an interrupted one** — and taken at face
 value it would have "confirmed" a 61-test loss that never happened. A count from a run that
 did not finish is not a smaller measurement of the same thing.
+
+---
+
+## T025: two lines of task text, and the three things that made them work
+
+T025 asks for two edits: fourteen members on `AuditAction`, and fourteen entries in the
+`sanitize_metadata` allowlist. Both are Python, both are ten minutes. Neither of them is
+what took the time, and the pattern is now familiar enough to name: **the task text
+describes the change, and the codebase decides what the change requires.**
+
+**`audit_action` is a PostgreSQL enum, so fourteen members is a schema change.** `0002`
+created the type with sixteen labels and `audit_entries.action` is that type. A Python
+member with no matching label does not fail at import, at startup, under `mypy`, or in any
+unit test — it fails on the first `INSERT` that uses it. For `target.created` that is the
+first time a user adds a target, which is the first user-facing action Spec 003 has. So
+migration `0010` exists, and it was not in the task list at all.
+
+The interesting part is what makes that class of mistake invisible, because "remember to
+write a migration" is not a control. Nothing in the repository compared a mapped enum to
+its type — `test_model_metadata.py` was two days old and compared columns, nullability,
+constraints and indexes, and would have watched this ship. It now compares enum labels in
+both directions, and only one direction is urgent: **a label in the code and not the
+database is the runtime failure**; a label in the database and not the code is merely a
+value nothing can name. Verified by adding a member with no migration and watching the
+gate fail.
+
+**`PROJECT_ACTIONS` was a subtraction, and subtractions adopt.** It read
+`frozenset(AuditAction) - IDENTITY_ACTIONS`, which is exactly right for an enum with two
+groups and silently wrong the moment there is a third: all fourteen target and grant
+actions would have become "project actions", and `test_audit_projects.py` asserts every
+member of that set is written by driving the project endpoints — so it would have demanded
+nine target actions from a flow that creates no targets.
+
+That much would have been loud. **The direction worth guarding is the other one**: a group
+defined by exclusion silently claims whatever is added elsewhere, so a future action
+belonging to no group would be absorbed without any test noticing. All four groups are now
+written out, and `test_audit_grouping.py` asserts they partition the enum exactly —
+covering it, without overlap. A subtraction cannot distinguish "not identity" from
+"project"; it only looked like it could because there was nothing else to be.
+
+**The completeness test was right, and failing it correctly was the point.**
+`test_audit_completeness.py` exists because every other audit test compares the code
+against itself — it reads the *documents* and asserts the enum agrees. Adding fourteen
+members broke it, exactly as designed: they appear in no Spec 001 document. The temptation
+is to relax the assertion; the fix is a second authority. It now parses Spec 003's
+`## Audit actions` block as well, and the union is what a member must appear in. A third
+assertion guards the new parser itself, because a parser that silently returns an empty set
+makes two assertions above weaker without failing either — which is the same failure this
+file has recorded four times now under different names.
+
+**On the sanitizer, three keys are absent and the absences are the rule.** `token` is
+caught loudly by the credential-shaped fragment check, because a call site naming it is a
+mistake worth a stack trace. `expected_record` and `observed_evidence` are dropped quietly
+by the allowlist, and they are the ones worth writing down: the first renders as
+`recon-verify=<token>` — **an instruction that carries the credential** — and the second is
+whatever was found at the far end, which on every successful attempt *is* the token. Both
+read like innocuous diagnostic fields. Neither is.
+
+Also absent: `evidence_ref` from `grant.recorded`. FR-040 requires the artifact retained
+and the grant row retains it; copying a storage key into an append-only table creates a
+second, uneditable copy of a reference that may later need withdrawing. And
+`grant.target_attached` carries `grant_id` rather than the column's own name
+`authorization_grant_id`, which the fragment check would reject on the substring
+"authorization" — worth knowing before someone reaches for the obvious spelling.
+
+**One rollback is now meant to fail, and that is asserted rather than described.**
+PostgreSQL cannot remove an enum label, so reversing `0010` rebuilds the sixteen-label type
+and moves the column onto it — and no row holding one of the fourteen can make that move.
+The choice at that moment is discard the rows or refuse the rollback. `audit_entries` is
+append-only: no `UPDATE`, no `DELETE`, a trigger and a revoked privilege behind it. **A
+downgrade that quietly dropped what it could not represent would perform the one operation
+the table exists to prevent, from inside the tooling.** So the cast is left to fail, and a
+test with its own container watches it fail — after first proving the rollback *succeeds*
+while nothing has used the new labels, so a merely broken migration cannot pass itself off
+as a principled refusal. That container is its own because proving the point means writing
+a row that an append-only table offers no way to clean up.
+
+**1045 backend tests pass, 0 failed, 0 skipped** — 1038 plus exactly the seven added.
+`ruff check`, `ruff format --check` clean on 153 files, strict `mypy src` clean on 65.
 
 ---
 
