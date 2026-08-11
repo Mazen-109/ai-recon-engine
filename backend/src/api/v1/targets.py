@@ -12,20 +12,29 @@ never forbidden — a 403 confirms the identifier is real (FR-012).
 
 from __future__ import annotations
 
+from datetime import datetime
+from typing import Annotated, Literal
 from uuid import UUID
 
 import structlog
-from fastapi import APIRouter, Response, status
+from fastapi import APIRouter, Query, Response, status
 
 from src.api.dependencies import ClientIP, CurrentPrincipal, TenantSession, UserAgent
+from src.api.pagination import Page, SortCursor, normalize_limit
 from src.core.config import get_settings
-from src.models.target import Target
+from src.models.target import Target, TargetAttestation
 from src.repositories.base import OrganizationContext
-from src.repositories.target import canonical_value
+from src.repositories.target import canonical_value, sort_key
 from src.schemas.target import (
+    AttestationActor,
+    AttestationResponse,
     AttestationStatementResponse,
     TargetCreateRequest,
+    TargetDetailResponse,
+    TargetKindLiteral,
     TargetResponse,
+    TargetStatusLiteral,
+    VerificationState,
 )
 from src.services.targets.lifecycle import TargetService, scan_eligible
 
@@ -72,6 +81,42 @@ def _render(target: Target) -> TargetResponse:
     )
 
 
+def _render_detail(target: Target, attestation: TargetAttestation) -> TargetDetailResponse:
+    """The list row, plus what FR-018 requires a reader to see without leaving the page.
+
+    `statement_text` is the copy stored at creation, never the setting's current value:
+    the record exists to be able to disagree with today's wording, and re-reading the
+    setting would make every historical attestation agree with it.
+
+    `verification` is null rather than an object of nulls — "not verified" and "verified at
+    no time" are different facts, and the second is a claim about an attempt that never
+    happened. US3 populates it; until then, only a target carrying `verified_at` gets an
+    object at all, which no path in this phase can produce.
+    """
+    return TargetDetailResponse(
+        **_render(target).model_dump(),
+        raw_value=target.raw_value,
+        note=target.note,
+        attestation=AttestationResponse(
+            attested_by=AttestationActor(id=attestation.attested_by_user_id),
+            attested_at=attestation.attested_at,
+            statement_text=attestation.statement_text,
+            statement_version=attestation.statement_version,
+        ),
+        verification=(
+            VerificationState(
+                verified_at=target.verified_at,
+                expires_at=target.verification_expires_at,
+            )
+            if target.verified_at is not None
+            else None
+        ),
+        # US5 builds the endpoint that creates one. An empty list rather than an omitted
+        # key: a client cannot tell "none" from "this version does not report them".
+        exclusions=[],
+    )
+
+
 @router.get(
     "/attestation-statement",
     response_model=AttestationStatementResponse,
@@ -91,6 +136,88 @@ async def attestation_statement(principal: CurrentPrincipal) -> AttestationState
         text=settings.attestation_statement_text,
         version=settings.attestation_statement_version,
     )
+
+
+@router.get(
+    "/projects/{project_id}/targets",
+    response_model=Page[TargetResponse],
+    summary="List a project's targets",
+)
+async def list_targets(
+    project_id: UUID,
+    session: TenantSession,
+    principal: CurrentPrincipal,
+    ip: ClientIP,
+    ua: UserAgent,
+    status_filter: Annotated[list[TargetStatusLiteral] | None, Query(alias="status")] = None,
+    kind: Annotated[TargetKindLiteral | None, Query()] = None,
+    label: Annotated[str | None, Query(max_length=32)] = None,
+    sort: Annotated[Literal["value", "created_at"], Query()] = "created_at",
+    order: Annotated[Literal["asc", "desc"], Query()] = "desc",
+    cursor: Annotated[str | None, Query()] = None,
+    limit: Annotated[int | None, Query()] = None,
+) -> Page[TargetResponse]:
+    """Everything but retired, newest first, unless asked otherwise (FR-016, FR-031).
+
+    One row beyond the page is fetched to decide whether a next cursor exists — cheaper
+    and more accurate than a second `COUNT`, which can disagree with the page it describes
+    under concurrent writes.
+
+    **`total_count` stays null**, and that is the same reasoning one step further: a count
+    taken in a second query describes a different instant from the page beside it, and the
+    contract makes the field nullable so a client can render its absence rather than be
+    handed a number that is wrong in a way it cannot detect.
+    """
+    page_size = normalize_limit(limit)
+    decoded = SortCursor.decode(cursor, sort=sort, order=order) if cursor else None
+    # The key is text in the cursor and typed here, because the comparison it feeds is
+    # against a timestamp column for one sort and a text expression for the other.
+    cursor_key: str | datetime | None = None
+    if decoded is not None:
+        cursor_key = decoded.as_datetime() if sort == "created_at" else decoded.key
+
+    rows = await _service(session, principal, ip, ua).list_page(
+        project_id=project_id,
+        statuses=list(status_filter) if status_filter else None,
+        kind=kind,
+        label=label,
+        sort=sort,
+        order=order,
+        limit=page_size + 1,
+        cursor_key=cursor_key,
+        cursor_id=decoded.row_id if decoded is not None else None,
+    )
+
+    has_more = len(rows) > page_size
+    visible = rows[:page_size]
+    next_cursor = (
+        SortCursor(
+            sort=sort, order=order, key=sort_key(visible[-1], sort), row_id=visible[-1].id
+        ).encode()
+        if has_more and visible
+        else None
+    )
+    return Page(items=[_render(target) for target in visible], next_cursor=next_cursor)
+
+
+@router.get(
+    "/projects/{project_id}/targets/{target_id}",
+    response_model=TargetDetailResponse,
+    summary="Get a target",
+)
+async def get_target(
+    project_id: UUID,
+    target_id: UUID,
+    session: TenantSession,
+    principal: CurrentPrincipal,
+    ip: ClientIP,
+    ua: UserAgent,
+) -> TargetDetailResponse:
+    """One target, with the claim that admitted it and the state of its proof (FR-018)."""
+    target, attestation = await _service(session, principal, ip, ua).get_detail(
+        project_id=project_id, target_id=target_id
+    )
+    return _render_detail(target, attestation)
 
 
 @router.post(

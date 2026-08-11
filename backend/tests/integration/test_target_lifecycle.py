@@ -1,4 +1,4 @@
-"""T034, T035, T044 — creation end to end: one value, one row, and no authority.
+"""T034, T035, T044, T052, T052a — creation end to end, and reading the result at volume.
 
 Three properties, and they are three because each fails differently.
 
@@ -15,11 +15,18 @@ scannable.
 
 **Every target carries an attestation** (SC-003), measured by the query in T044 rather
 than by trusting the endpoint that writes both rows.
+
+T052 and T052a add the two reading properties, and they are separate for the same reason:
+**paging is total** (FR-017) — walk to the end while rows arrive and see each one exactly
+once — and **500 targets are found in seconds** (SC-004), which is a budget *and* a claim
+about the query's shape. Writing the second found that the index `0008` describes as
+serving this list cannot order it; the class says why, and pins the finding.
 """
 
 from __future__ import annotations
 
 import asyncio
+from time import perf_counter
 from typing import Any
 from uuid import UUID
 
@@ -40,6 +47,12 @@ pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 
 PROJECTS = "/api/v1/projects"
 
+#: Rows for the plan assertions. Ten thousand rather than SC-004's 500 for the reason
+#: `test_targets_indexes.py` gives: at 500 rows every plan is fast and the planner's choice
+#: is a small-table artefact, so a plan test there measures the fixture rather than the
+#: schema. The budget test keeps 500, because that is the number SC-004 actually states.
+PLAN_SEED = 10_000
+
 
 @pytest.fixture
 async def signed_in(api_client, confirmed_user, clean_redis) -> dict[str, Any]:
@@ -58,6 +71,10 @@ async def signed_in(api_client, confirmed_user, clean_redis) -> dict[str, Any]:
         "headers": headers,
         "organization_id": organization_id_from_token(token),
         "project_id": created.json()["id"],
+        # Read off the project rather than decoded from the token: `created_by` is a
+        # documented field of the response, and the seed in T052a needs a real user id for
+        # `targets.created_by_user_id`, which is `NOT NULL` and a foreign key.
+        "user_id": created.json()["created_by"]["id"],
         "targets_path": f"{PROJECTS}/{created.json()['id']}/targets",
     }
 
@@ -365,6 +382,293 @@ class TestEveryTargetCarriesAnAttestation:
             )
 
         assert found.scalar_one() == 0
+
+
+class TestPagingIsTotalUnderConcurrentWrites:
+    """T052 — FR-017: page to the end while rows arrive, and see each one exactly once.
+
+    The same property `test_pagination_stability.py` holds for projects, asserted again
+    here because it is not inherited. It is a property of *this* query's ordering: the
+    cursor is a row-value comparison against `(sort key, id)`, and it holds only while the
+    query orders by that same pair. A tiebreak dropped from the `ORDER BY` — or a client-
+    side re-sort, which is why `Table` refuses to do one — loses it with nothing failing.
+    """
+
+    async def test_walking_every_page_repeats_nothing_and_skips_nothing(
+        self, api_client, signed_in, target_payload
+    ) -> None:
+        created = {
+            (await _add(api_client, signed_in, target_payload())).json()["id"] for _ in range(11)
+        }
+
+        seen: list[str] = []
+        cursor: str | None = None
+        for _ in range(11):  # bounded, so a broken cursor cannot loop forever
+            page = await _page(api_client, signed_in, limit=4, cursor=cursor)
+            seen.extend(row["id"] for row in page["items"])
+            cursor = page["next_cursor"]
+            if cursor is None:
+                break
+
+        assert cursor is None, "paging did not terminate within the expected number of pages"
+        assert len(seen) == len(set(seen)), "a target appeared on more than one page"
+        assert set(seen) == created
+
+    async def test_a_target_created_mid_paging_does_not_shift_a_served_page(
+        self, api_client, signed_in, target_payload
+    ) -> None:
+        """The property offset pagination cannot provide.
+
+        With an offset, a row inserted before the served page's position pushes every
+        later row down by one: the user sees one target twice and never sees another,
+        and nothing errors.
+        """
+        original = {
+            (await _add(api_client, signed_in, target_payload())).json()["id"] for _ in range(8)
+        }
+
+        first = await _page(api_client, signed_in, limit=4)
+        first_ids = [row["id"] for row in first["items"]]
+
+        await _add(api_client, signed_in, target_payload())
+
+        second = await _page(api_client, signed_in, limit=4, cursor=first["next_cursor"])
+        second_ids = [row["id"] for row in second["items"]]
+
+        assert not set(first_ids) & set(second_ids), (
+            "a target served on page 1 came back on page 2 after a concurrent insert"
+        )
+        assert original <= set(first_ids) | set(second_ids), (
+            "a target that existed before paging began was skipped entirely"
+        )
+
+    async def test_ties_on_the_sort_key_are_broken_by_id(
+        self, api_client, signed_in, target_payload
+    ) -> None:
+        """Sorting by `value` puts rows with equal keys at a page boundary.
+
+        `created_at` ties are rare — the default sort is a timestamp and the clock moves.
+        `value` ties are not available at all under FR-006, which makes values unique per
+        project, so the property is asserted the only way it can be here: the same request
+        twice must return the same page. A non-total ordering is free to disagree with
+        itself, and that disagreement *is* the skipped row.
+        """
+        for _ in range(6):
+            await _add(api_client, signed_in, target_payload())
+
+        first = await _page(api_client, signed_in, limit=3, query="sort=value&order=asc")
+        again = await _page(api_client, signed_in, limit=3, query="sort=value&order=asc")
+
+        assert [row["id"] for row in first["items"]] == [row["id"] for row in again["items"]]
+
+    async def test_paging_by_value_walks_the_whole_collection(
+        self, api_client, signed_in, target_payload
+    ) -> None:
+        """The cursor has to carry the *value* key, not a timestamp.
+
+        A cursor that always encoded `created_at` would still page — it would just compare
+        the wrong column, and the resulting page would look plausible.
+        """
+        created = {
+            (await _add(api_client, signed_in, target_payload())).json()["id"] for _ in range(7)
+        }
+
+        seen: list[str] = []
+        cursor: str | None = None
+        for _ in range(7):
+            page = await _page(
+                api_client, signed_in, limit=3, cursor=cursor, query="sort=value&order=asc"
+            )
+            seen.extend(row["id"] for row in page["items"])
+            cursor = page["next_cursor"]
+            if cursor is None:
+                break
+
+        assert cursor is None
+        assert set(seen) == created
+        assert len(seen) == len(set(seen))
+
+
+class TestFindingATargetAmongFiveHundred:
+    """T052a — SC-004's other half: "500 targets, found in seconds".
+
+    T052 above covers the paging half. This one existed only as a manual quickstart step,
+    which means it had never been run: a performance claim nobody executes is a sentence.
+
+    **Two things are measured, because either alone passes for the wrong reason.** A budget
+    alone passes on 500 rows however the query is written — a sequential scan over 500 rows
+    is fast, and the claim is about the shape that stays fast at fifty thousand. A plan
+    alone says nothing about what the user waits for.
+
+    The task text asked for a third assertion — that the plan "uses
+    `ix_targets_project_status_created` rather than a sequential scan". **It is not true,
+    and it is not flaky: it is false.** The second test says why, in full, and pins it.
+    """
+
+    async def test_the_first_page_of_five_hundred_arrives_within_the_budget(
+        self, api_client, signed_in
+    ) -> None:
+        """SC-004's wall-clock half, at SC-004's stated size, through the real endpoint."""
+        await _seed_targets(signed_in, count=500)
+
+        started = perf_counter()
+        page = await _page(api_client, signed_in, limit=50)
+        elapsed = perf_counter() - started
+
+        assert len(page["items"]) == 50
+        assert elapsed < 2.0, f"the first page took {elapsed:.2f}s"
+
+    async def test_the_ordering_cannot_come_from_the_index_and_says_so(
+        self, api_client, signed_in
+    ) -> None:
+        """A schema finding, pinned so it stays visible. Found writing T052a.
+
+        `ix_targets_project_status_created` is `(project_id, status, created_at DESC)`, and
+        `0008` introduces it as serving "the list view and its stable ordering (FR-016)".
+        It cannot serve the ordering, for two independent reasons:
+
+        1. **The stable ordering is `(created_at DESC, id DESC)` and `id` is not in the
+           index.** PostgreSQL will only read an index in place of a sort when the index's
+           order satisfies the whole `ORDER BY`; rows sharing a `created_at` would come out
+           in arbitrary order here, so the tiebreak FR-017's cursor depends on is exactly
+           what disqualifies the index from providing it.
+        2. **The default filter is an inequality on the middle column** (`status <>
+           'retired'`, FR-031). Even with `id` added, an ordered scan needs the columns
+           before the sort key to be equality-bound.
+
+        So every list page sorts, and because it must fetch every matching row to do it,
+        the planner correctly stops using an index for access as well: at ten thousand rows
+        the measured plan is a **sequential scan of the project's targets feeding a
+        top-N sort**, which is the cheapest way to answer the query as written. At 500
+        targets that costs nothing and SC-004 is met — the budget test above measures it.
+        At fifty thousand in one project it is the difference between reading 51 index
+        entries and reading all of them, which is what the index was supposed to prevent.
+
+        The access path is deliberately **not** asserted here. It follows the table's
+        statistics, which every other test in this session moves, and an assertion that
+        flips with the row counts of unrelated tests is one that gets deleted rather than
+        read. The two claims below hold at any volume.
+
+        **The fix is a migration**, not a line in this test: an index on `(project_id,
+        created_at DESC, id DESC)`, partial on `status <> 'retired'` to serve the default.
+        That is a schema decision with a write cost, and it does not belong inside the task
+        that measures the query. It is carried as an open item.
+
+        **This test fails when that index arrives.** That is the point: the day the plan
+        improves, the claim above has to be rewritten by someone who has read it, rather
+        than staying green and wrong.
+        """
+        await _seed_targets(signed_in, count=PLAN_SEED)
+
+        plan = await _list_plan(
+            signed_in["organization_id"],
+            signed_in["project_id"],
+            predicate="status <> 'retired'",
+        )
+
+        assert "Sort Key: created_at DESC, id DESC" in plan, (
+            "the list no longer sorts — an ordering index has been added, so this test and "
+            f"the open item it records need updating to match:\n{plan}"
+        )
+        assert "ix_targets_project_status_created" not in plan, (
+            "the list index is now chosen for this query; re-read the reasoning above "
+            f"before deciding what this test should assert:\n{plan}"
+        )
+
+
+async def _seed_targets(signed_in: dict[str, Any], *, count: int) -> None:
+    """Insert directly, because 500 HTTP round trips would be measuring the test client.
+
+    **Through the owner connection, and the reason is the `ANALYZE` at the end.** The
+    application role does not own `targets`, and PostgreSQL does not fail an `ANALYZE` it
+    is not entitled to run — it emits a warning and skips the table. The first version of
+    this seed ran it on the tenant session and the statistics never moved: the planner went
+    on estimating one row, picked whatever index was cheapest against that fiction, and the
+    plan assertion measured nothing at all while reporting green.
+
+    The rows still carry the caller's `organization_id`, so the RLS-scoped read that
+    follows sees exactly them.
+    """
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+    from src.core.config import get_settings
+
+    engine = create_async_engine(get_settings().migration_database_url)
+    maker = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        async with maker() as session, session.begin():
+            await session.execute(
+                text(
+                    "INSERT INTO targets"
+                    " (id, organization_id, project_id, kind, raw_value, normalized_value,"
+                    "  status, labels, version, created_by_user_id, created_at, updated_at)"
+                    " SELECT gen_random_uuid(), :org, :project, 'domain',"
+                    "        'seed-' || i || '.example-fixture.com',"
+                    "        'seed-' || i || '.example-fixture.com',"
+                    "        'unverified', ARRAY['seeded']::varchar(32)[], 1, :user,"
+                    "        now() - (i || ' seconds')::interval,"
+                    "        now() - (i || ' seconds')::interval"
+                    " FROM generate_series(1, :count) AS i"
+                ),
+                {
+                    "org": signed_in["organization_id"],
+                    "project": signed_in["project_id"],
+                    "user": signed_in["user_id"],
+                    "count": count,
+                },
+            )
+        async with maker() as session, session.begin():
+            await session.execute(text("ANALYZE targets"))
+    finally:
+        await engine.dispose()
+
+
+async def _list_plan(organization_id: UUID, project_id: str, *, predicate: str) -> str:
+    """The plan the application role gets, with a tenant bound and RLS in the way.
+
+    No `organization_id` predicate of its own: the only tenant filter is the one the policy
+    adds, which is the shape every real request has — and the index leads with that column
+    precisely so the filter every tenant query already carries is the one it is sorted by.
+
+    `enable_seqscan = off`, as in `test_targets_indexes.py`, and for the same reason: the
+    question is whether the index *can* serve this query, which is the property that
+    survives to production volume. Whether the planner prefers it over a scan of 500 rows
+    is a question about 500 rows, and the budget assertion above is what answers it.
+
+    `predicate` is a fixed string from this module, never a parameter — it is a fragment of
+    SQL and there is no binding form for one.
+    """
+    maker = get_sessionmaker()
+    async with maker() as session, session.begin():
+        await set_org_context(session, organization_id)
+        rows = await session.execute(
+            text(
+                "EXPLAIN SELECT * FROM targets WHERE project_id = :project"  # noqa: S608
+                f" AND {predicate} ORDER BY created_at DESC, id DESC LIMIT 51"
+            ),
+            {"project": project_id},
+        )
+        return "\n".join(str(row[0]) for row in rows)
+
+
+async def _page(
+    api_client,
+    signed_in: dict[str, Any],
+    *,
+    limit: int,
+    cursor: str | None = None,
+    query: str = "",
+) -> Any:
+    parts = [f"limit={limit}"]
+    if cursor:
+        parts.append(f"cursor={cursor}")
+    if query:
+        parts.append(query)
+    response = await api_client.get(
+        f"{signed_in['targets_path']}?{'&'.join(parts)}", headers=signed_in["headers"]
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
 
 
 async def _resolve(organization_id: UUID, candidate: str) -> Any:

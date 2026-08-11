@@ -1,4 +1,4 @@
-"""T031, T033 — the create-target contract, and every rule it can reach by name.
+"""T031, T033, T051, T055 — the target endpoints' contract, and every rule create can reach.
 
 **FR-007 is the reason this file is a table rather than a handful of assertions.** A
 refusal that says "invalid" tells a user to guess; the contract's `ValidationProblem.rule`
@@ -12,17 +12,27 @@ The attestation cases come first because FR-002 is a precondition rather than a 
 `test_no_row_is_written_when_the_attestation_is_missing` proves the refusal left nothing
 behind, using the duplicate rule as the witness — if a row had been written, the retry
 would be a 409 instead of a 201.
+
+**The list and detail classes (T051, T055) test a surface with one unusual property**: two
+of the three things its `status` filter selects on cannot be produced by any endpoint in
+this phase. `verified` arrives with US3, `authorized` with US4 and `retired` with US6, so
+those rows are written directly by the `set_status` fixture. The alternative was to defer
+FR-031's default exclusion to a story three phases away, which would leave the parameter's
+whole meaning unasserted while the endpoint shipped.
 """
 
 from __future__ import annotations
 
+import base64
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import pytest
 import yaml
+from sqlalchemy import text
 
-from tests.conftest import VALID_PASSWORD
+from tests.conftest import VALID_PASSWORD, organization_id_from_token
 
 #: No explicit `asyncio` mark: `asyncio_mode = "auto"` already collects the async tests,
 #: and the three synchronous ones at the bottom would warn about carrying a mark they
@@ -115,6 +125,72 @@ async def project(api_client, auth) -> dict[str, Any]:
 
 def _targets_path(project: dict[str, Any]) -> str:
     return f"{PROJECTS}/{project['id']}/targets"
+
+
+async def _create(api_client, auth: dict[str, str], project: dict[str, Any], payload: Any) -> str:
+    created = await api_client.post(_targets_path(project), headers=auth, json=payload)
+    assert created.status_code == 201, created.text
+    return str(created.json()["id"])
+
+
+async def _list(
+    api_client, auth: dict[str, str], project: dict[str, Any], query: str
+) -> list[dict[str, Any]]:
+    separator = "?" if query else ""
+    response = await api_client.get(f"{_targets_path(project)}{separator}{query}", headers=auth)
+    assert response.status_code == 200, response.text
+    return list(response.json()["items"])
+
+
+@pytest.fixture(params=["unverified", "verified", "verification_failed", "authorized", "retired"])
+def status_value(request) -> str:
+    """The five values the contract's `status` enum holds, one per test.
+
+    Parametrized rather than looped so a value that stops being accepted is named by the
+    failing test id instead of hiding inside one assertion over five.
+    """
+    return str(request.param)
+
+
+@pytest.fixture
+def set_status(auth: dict[str, str]):
+    """Move a target into a status no endpoint can reach yet.
+
+    Writes the **whole consistent column set** each status requires, because `targets`
+    carries CHECK constraints that make a partial write impossible rather than merely
+    wrong: `retired` demands `retired_at` and a `retired_from_status` that is not itself
+    `retired`, and `verified` demands `verified_at`. A helper that set only `status` would
+    fail with an integrity error, which is the schema doing its job — see
+    `ck_targets_retired_at_consistent` and `ck_targets_verified_at_consistent`.
+
+    `authorized` is deliberately absent: `ck_targets_authorized_has_grant` requires a grant
+    row that US4 has not built, and faking one would be inventing the very thing the
+    constraint exists to require.
+    """
+    from src.core.db import get_sessionmaker, set_org_context
+
+    organization_id = organization_id_from_token(auth["Authorization"].removeprefix("Bearer "))
+
+    # Whole statements rather than fragments spliced into one: an f-string here would be a
+    # flagged injection vector even with a hard-coded table of values, and arguing with the
+    # linter over a test fixture is a worse use of the exemption than not needing one.
+    statements = {
+        "verified": "UPDATE targets SET status = 'verified', verified_at = now() WHERE id = :id",
+        "verification_failed": "UPDATE targets SET status = 'verification_failed' WHERE id = :id",
+        "retired": (
+            "UPDATE targets SET status = 'retired', retired_at = now(),"
+            " retired_from_status = 'unverified' WHERE id = :id"
+        ),
+    }
+
+    async def _apply(target_id: str, status_value: str) -> None:
+        maker = get_sessionmaker()
+        async with maker() as session, session.begin():
+            await set_org_context(session, organization_id)
+            result = await session.execute(text(statements[status_value]), {"id": target_id})
+            assert result.rowcount == 1, f"{target_id} was not visible to the tenant session"
+
+    return _apply
 
 
 class TestTheAttestationIsAPrecondition:
@@ -365,6 +441,310 @@ class TestEveryRefusalNamesItsRule:
 
         assert response.status_code == 400, response.text
         assert response.json()["rule"] == "label_too_long"
+
+
+class TestTheStatusFilter:
+    """T051 — FR-016's filter, and FR-031's default, which are one parameter.
+
+    An earlier revision of the contract had `status` enumerate `[active, retired, all]`,
+    which cannot express "filter to unverified domains" — the literal opening line of User
+    Story 2. It now takes the five target statuses, repeatably, and *absent* means every
+    status except `retired`. One parameter, one meaning.
+
+    **Three of the five statuses are written directly to the database here**, and that is
+    deliberate rather than a shortcut. Only `unverified` is reachable through an endpoint
+    in this phase: `verified` needs US3's ownership proof, `authorized` needs US4's grant,
+    and `retired` needs US6's retirement. A filter whose values cannot be exercised until
+    three stories later is a contract nobody has checked, and FR-031's default exclusion is
+    a property of *this* endpoint rather than of the story that creates the rows.
+    """
+
+    async def test_every_documented_status_is_accepted(
+        self, api_client, auth, project, target_payload, status_value
+    ) -> None:
+        await api_client.post(_targets_path(project), headers=auth, json=target_payload())
+
+        response = await api_client.get(
+            f"{_targets_path(project)}?status={status_value}", headers=auth
+        )
+
+        assert response.status_code == 200, response.text
+        assert set(response.json()) >= {"items", "next_cursor"}
+
+    async def test_an_undocumented_status_is_refused_rather_than_ignored(
+        self, api_client, auth, project
+    ) -> None:
+        """Ignoring it would return every target while the user believes they filtered."""
+        response = await api_client.get(f"{_targets_path(project)}?status=active", headers=auth)
+
+        assert response.status_code == 400, response.text
+        assert response.json()["error_code"] == "validation_error"
+
+    async def test_repeated_values_return_the_union(
+        self, api_client, auth, project, target_payload, set_status
+    ) -> None:
+        unverified = await _create(api_client, auth, project, target_payload())
+        verified = await _create(api_client, auth, project, target_payload())
+        await set_status(verified, "verified")
+
+        both = await _list(api_client, auth, project, "status=unverified&status=verified")
+        only_verified = await _list(api_client, auth, project, "status=verified")
+
+        assert {row["id"] for row in both} == {unverified, verified}
+        assert {row["id"] for row in only_verified} == {verified}
+
+    async def test_absent_means_everything_except_retired(
+        self, api_client, auth, project, target_payload, set_status
+    ) -> None:
+        """FR-031, expressed as a default rather than as a second parameter."""
+        live = await _create(api_client, auth, project, target_payload())
+        retired = await _create(api_client, auth, project, target_payload())
+        await set_status(retired, "retired")
+
+        default = await _list(api_client, auth, project, "")
+
+        assert live in {row["id"] for row in default}
+        assert retired not in {row["id"] for row in default}
+
+    async def test_a_retired_target_is_returned_when_asked_for_by_name(
+        self, api_client, auth, project, target_payload, set_status
+    ) -> None:
+        """The other half of the default: retired rows are hidden, never unreachable."""
+        retired = await _create(api_client, auth, project, target_payload())
+        await set_status(retired, "retired")
+
+        asked = await _list(api_client, auth, project, "status=retired")
+
+        assert {row["id"] for row in asked} == {retired}
+
+
+class TestTheKindAndLabelFilters:
+    async def test_kind_narrows_to_one_form(
+        self, api_client, auth, project, target_payload
+    ) -> None:
+        domain = await _create(api_client, auth, project, target_payload())
+        address = await _create(
+            api_client, auth, project, target_payload(kind="address", value="1.0.0.1")
+        )
+
+        addresses = await _list(api_client, auth, project, "kind=address")
+
+        assert {row["id"] for row in addresses} == {address}
+        assert domain not in {row["id"] for row in addresses}
+
+    async def test_label_matches_a_target_carrying_it(
+        self, api_client, auth, project, target_payload
+    ) -> None:
+        tagged = await _create(api_client, auth, project, target_payload(labels=["prod", "eu"]))
+        await _create(api_client, auth, project, target_payload(labels=["staging"]))
+
+        matched = await _list(api_client, auth, project, "label=prod")
+
+        assert {row["id"] for row in matched} == {tagged}
+
+    async def test_the_label_filter_is_exact_rather_than_a_prefix(
+        self, api_client, auth, project, target_payload
+    ) -> None:
+        """`prod` must not match `production`.
+
+        FR-037 is containment against a `text[]` column, which is exact by construction —
+        the assertion exists because the obvious "improvement" to this filter is an
+        `ILIKE`, and that would both break this and lose the GIN index in one edit.
+        """
+        await _create(api_client, auth, project, target_payload(labels=["production"]))
+
+        matched = await _list(api_client, auth, project, "label=prod")
+
+        assert matched == []
+
+
+class TestSortAndOrder:
+    async def test_the_default_is_newest_first(
+        self, api_client, auth, project, target_payload
+    ) -> None:
+        first = await _create(api_client, auth, project, target_payload())
+        second = await _create(api_client, auth, project, target_payload())
+
+        default = await _list(api_client, auth, project, "")
+
+        assert [row["id"] for row in default][:2] == [second, first]
+
+    async def test_sorting_by_value_orders_on_the_canonical_form(
+        self, api_client, auth, project, target_payload
+    ) -> None:
+        """Not on `raw_value`: the list shows the normalized value, and sorting a column
+        by a string the user cannot see is a list that looks unsorted."""
+        for value in ("Zeta-Fixture.com", "alpha-fixture.com", "Mid-Fixture.COM"):
+            await _create(api_client, auth, project, target_payload(value=value))
+
+        ascending = await _list(api_client, auth, project, "sort=value&order=asc")
+
+        assert [row["value"] for row in ascending] == [
+            "alpha-fixture.com",
+            "mid-fixture.com",
+            "zeta-fixture.com",
+        ]
+
+    async def test_order_reverses_the_same_sort(
+        self, api_client, auth, project, target_payload
+    ) -> None:
+        for value in ("zeta-fixture.com", "alpha-fixture.com"):
+            await _create(api_client, auth, project, target_payload(value=value))
+
+        ascending = await _list(api_client, auth, project, "sort=value&order=asc")
+        descending = await _list(api_client, auth, project, "sort=value&order=desc")
+
+        assert [row["id"] for row in descending] == list(reversed([row["id"] for row in ascending]))
+
+    @pytest.mark.parametrize("query", ["sort=raw_value", "order=sideways"])
+    async def test_an_undocumented_sort_or_order_is_refused(
+        self, api_client, auth, project, query
+    ) -> None:
+        response = await api_client.get(f"{_targets_path(project)}?{query}", headers=auth)
+
+        assert response.status_code == 400, response.text
+
+
+class TestCursorAndLimitBounds:
+    @pytest.mark.parametrize("limit", [0, -1, 101])
+    async def test_a_limit_outside_the_documented_bounds_is_refused(
+        self, api_client, auth, project, limit
+    ) -> None:
+        response = await api_client.get(f"{_targets_path(project)}?limit={limit}", headers=auth)
+
+        assert response.status_code == 400, response.text
+
+    async def test_the_maximum_limit_is_accepted(self, api_client, auth, project) -> None:
+        """The boundary in the other direction. Without it, a mistaken `< MAX` in
+        `normalize_limit` would pass every test above."""
+        response = await api_client.get(f"{_targets_path(project)}?limit=100", headers=auth)
+
+        assert response.status_code == 200, response.text
+
+    async def test_a_malformed_cursor_is_refused_rather_than_ignored(
+        self, api_client, auth, project
+    ) -> None:
+        """Ignoring it silently restarts at page 1, which reads to the user as the list
+        forgetting where they were."""
+        response = await api_client.get(
+            f"{_targets_path(project)}?cursor=not-a-cursor", headers=auth
+        )
+
+        assert response.status_code == 400, response.text
+
+    async def test_a_cursor_whose_key_is_not_a_timestamp_is_refused(
+        self, api_client, auth, project
+    ) -> None:
+        """A hand-edited cursor reaches the query as arbitrary text.
+
+        The `created_at` ordering compares against a timestamp column, so the key has to
+        become one somewhere. Left to fail inside the query it would be a 500 on a request
+        the caller can fix; parsed at the boundary it is the same 400 as any other bad
+        cursor.
+        """
+        forged = (
+            base64.urlsafe_b64encode(f"created_at|desc|{uuid4()}|not-a-timestamp".encode())
+            .decode()
+            .rstrip("=")
+        )
+
+        response = await api_client.get(f"{_targets_path(project)}?cursor={forged}", headers=auth)
+
+        assert response.status_code == 400, response.text
+
+    async def test_a_cursor_from_a_different_ordering_is_refused(
+        self, api_client, auth, project, target_payload
+    ) -> None:
+        """The failure this closes is silent, which is why it is a refusal.
+
+        A cursor encodes a position *in an ordering*. Handed back with a different `sort`
+        or `order`, its key is compared against a column it was never cut against — the
+        request succeeds, returns a plausible page, and repeats or skips rows with nothing
+        to indicate it. The cursor carries the ordering it was issued for so the mismatch
+        can be named.
+        """
+        for _ in range(3):
+            await _create(api_client, auth, project, target_payload())
+
+        first = await api_client.get(f"{_targets_path(project)}?limit=1", headers=auth)
+        cursor = first.json()["next_cursor"]
+        assert cursor is not None
+
+        response = await api_client.get(
+            f"{_targets_path(project)}?limit=1&sort=value&cursor={cursor}", headers=auth
+        )
+
+        assert response.status_code == 400, response.text
+        assert response.json()["error_code"] == "validation_error"
+
+
+class TestTheDetailView:
+    """T055 — the fields FR-018 requires a reader to be able to see at once."""
+
+    async def test_it_returns_the_attestation_verification_exclusions_and_labels(
+        self, api_client, auth, project, target_payload
+    ) -> None:
+        created = await api_client.post(
+            _targets_path(project),
+            headers=auth,
+            json=target_payload(value="Detail-Fixture.COM", labels=["prod"], note="A note."),
+        )
+        assert created.status_code == 201, created.text
+        target_id = created.json()["id"]
+
+        response = await api_client.get(f"{_targets_path(project)}/{target_id}", headers=auth)
+
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert set(body) >= {"raw_value", "note", "attestation", "verification", "exclusions"}
+        # The typed value is kept beside the normalized one so a confusable name can be
+        # shown as submitted (FR-018) — the list carries only the canonical form.
+        assert body["raw_value"] == "Detail-Fixture.COM"
+        assert body["value"] == "detail-fixture.com"
+        assert body["note"] == "A note."
+        assert body["labels"] == ["prod"]
+        assert body["attestation"]["statement_version"] != ""
+        assert body["attestation"]["attested_by"]["id"] != ""
+        assert body["exclusions"] == []
+
+    async def test_the_verification_state_is_null_rather_than_an_empty_object(
+        self, api_client, auth, project, target_payload
+    ) -> None:
+        """Nothing has been verified, and "not verified" is not the same fact as "verified
+        at no time" — an object of nulls reads as an attempt that happened."""
+        created = await api_client.post(_targets_path(project), headers=auth, json=target_payload())
+        target_id = created.json()["id"]
+
+        body = (await api_client.get(f"{_targets_path(project)}/{target_id}", headers=auth)).json()
+
+        assert body["verification"] is None
+
+    async def test_an_unknown_target_is_not_found(self, api_client, auth, project) -> None:
+        response = await api_client.get(f"{_targets_path(project)}/{uuid4()}", headers=auth)
+
+        assert response.status_code == 404, response.text
+
+    async def test_a_target_under_another_project_is_not_found(
+        self, api_client, auth, project, target_payload
+    ) -> None:
+        """The path names a project, so a target reached through the wrong one is a miss.
+
+        Both projects belong to the caller here — this is not the cross-tenant case, which
+        `tests/security/test_cross_tenant.py` owns. It is the one where a correct target id
+        under an incorrect project id would otherwise resolve, making the project segment
+        decorative.
+        """
+        created = await api_client.post(_targets_path(project), headers=auth, json=target_payload())
+        target_id = created.json()["id"]
+
+        other = await api_client.post(PROJECTS, headers=auth, json={"name": "Another project"})
+        assert other.status_code == 201, other.text
+
+        response = await api_client.get(
+            f"{PROJECTS}/{other.json()['id']}/targets/{target_id}", headers=auth
+        )
+
+        assert response.status_code == 404, response.text
 
 
 class TestTheRuleEnumIsAccountedFor:

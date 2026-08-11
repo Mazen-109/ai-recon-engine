@@ -178,7 +178,13 @@ class Target(Base):
         ),
         CheckConstraint("cardinality(labels) <= 16", name="ck_targets_label_count"),
         CheckConstraint("'' <> ALL(labels)", name="ck_targets_label_non_empty"),
-        # Serves the list view and its stable ordering (FR-016).
+        # Reaches the list view's rows. It does **not** order them, which is what this
+        # comment claimed until T052a measured it: the stable ordering is `(created_at
+        # DESC, id DESC)` and `id` is not in the index, so PostgreSQL cannot read it in
+        # place of a sort — and the default filter is an inequality on `status`, which
+        # would disqualify it a second time. The list therefore sorts on every page.
+        # Fixing that is an index on `(project_id, created_at DESC, id DESC)` and a
+        # migration; see `tests/integration/test_target_lifecycle.py` and the open item.
         Index(
             "ix_targets_project_status_created",
             "project_id",

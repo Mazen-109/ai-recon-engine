@@ -22,9 +22,12 @@ current statement has not been affirmed.
 
 from __future__ import annotations
 
+from datetime import datetime
+from typing import Any
 from uuid import UUID
 
 import structlog
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -167,6 +170,73 @@ class TargetService:
             },
         )
         return target
+
+    async def list_page(
+        self,
+        *,
+        project_id: UUID,
+        statuses: list[str] | None,
+        kind: str | None,
+        label: str | None,
+        sort: str,
+        order: str,
+        limit: int,
+        cursor_key: str | datetime | None,
+        cursor_id: UUID | None,
+    ) -> list[Target]:
+        """T054 — one page of a project's targets.
+
+        The project is resolved first, for the reason `create` gives: a project belonging
+        to another organization must be *not found*, and a list that answered with an empty
+        page instead would confirm the id is real while looking harmless.
+        """
+        if await self._projects.get(project_id) is None:
+            raise NotFoundError("That project does not exist.")
+
+        return await self._repo.list_page(
+            project_id=project_id,
+            statuses=[TargetStatus(value) for value in statuses] if statuses else None,
+            kind=TargetKind(kind) if kind is not None else None,
+            label=label,
+            sort=sort,
+            order=order,
+            limit=limit,
+            cursor_key=cursor_key,
+            cursor_id=cursor_id,
+        )
+
+    async def get_detail(self, *, project_id: UUID, target_id: UUID) -> tuple[Target, Any]:
+        """T056 — one target and its attestation (FR-018).
+
+        **Retired targets are readable here.** `get_live` exists for the operations that
+        act on live rows; retirement is reversible and hiding the row would leave a user
+        unable to look at the thing they are deciding whether to restore.
+
+        The project segment is checked rather than decorative: a real target id under the
+        wrong project id is a miss, not a redirect.
+        """
+        if await self._projects.get(project_id) is None:
+            raise NotFoundError("That project does not exist.")
+
+        target = await self._repo.get(target_id)
+        if target is None or target.project_id != project_id:
+            raise NotFoundError("That target does not exist.")
+
+        attestation = (
+            await self._db.execute(
+                select(TargetAttestation).where(TargetAttestation.target_id == target_id)
+            )
+        ).scalar_one_or_none()
+        if attestation is None:
+            # SC-003's invariant, broken. Not a 404 — the target exists, and answering
+            # "not found" would hide a data defect behind a routine response. There is no
+            # honest detail view to render without the claim, so this fails loudly and
+            # says which row to look at.
+            log.error("target_attestation_missing", target_id=str(target_id))
+            msg = f"target {target_id} has no attestation"
+            raise RuntimeError(msg)
+
+        return target, attestation
 
     # ── internals ─────────────────────────────────────────────────────────────
 

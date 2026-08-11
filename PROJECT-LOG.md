@@ -55,7 +55,7 @@ developer machine. The distinction was not available before 2026-07-31; see
 
 | Check | Result | Verified by |
 |---|---|---|
-| Backend tests | **1180 passed, 0 failed** — 1115 before Phase 3's sixty-five, 1059 before T028–T030's fifty-six, 1045 before T026's fourteen, 1038 before T025's seven, 1032 before T020's six (603 before Spec 003). **The 1037 carried here since D7 was wrong by five**; see the T020–T024 entry | local ⚠️ |
+| Backend tests | **1216 passed, 0 failed** — 1180 before T051–T056's thirty-six, 1115 before Phase 3's sixty-five, 1059 before T028–T030's fifty-six, 1045 before T026's fourteen, 1038 before T025's seven, 1032 before T020's six (603 before Spec 003). **The 1037 carried here since D7 was wrong by five**; see the T020–T024 entry | local ⚠️ |
 | Frontend tests | **629 passed** in 27 files — 597 before T046–T050's thirty-two, 585 before `targets-service.test.ts`, 565 before Spec 003 — Spec 001's suite plus Spec 002's contrast gate, the component primitives (including 20 on `Choice`/`ChoiceGroup`), the two deferred patterns in `table-sort.test.tsx` and `pager.test.tsx`, the two frames, `preferences.test.ts`, the a11y matrix now covering **eleven** surfaces, `account-menu.test.tsx` and the styleguide | local ⚠️ |
 | Frontend coverage on `src/` | **95.92%** lines (floor 80%) — above the 94.47% T003 baseline, and up 0.12 from 95.80% with `Pager` and the sort control landing at 98% and 99%. **T048 ran 2026-08-05 and passed**, including the R9 no-assertion-weakened review. Measured from an **unpiped** `npm run test:coverage`; see the Phase 4 entry for why that matters | local ⚠️ |
 | `ruff check` / `ruff format --check` | clean — 163 files | local ⚠️ |
@@ -63,7 +63,7 @@ developer machine. The distinction was not available before 2026-07-31; see
 | `eslint` / `tsc` | clean (0 errors, 8 pre-existing warnings) | local ⚠️ |
 | Coverage gates | backend **95.79%** · frontend **95.92%** (floor 80%, both exit 0) | local ⚠️ |
 | Migrations | `0001` → `0009`, applied from empty **and** round-tripped through `downgrade base` with data present, with all **fourteen** tenant tables coming back RLS-forced and `0009`'s resolver role, policies, grants and functions all removed | local ⚠️ |
-| Cross-tenant / security suite | zero failures; matrix covers **6 of 6** id-addressed tenant routes, and RLS is **enabled and forced on all 14 tenant tables** — verified by removing `FORCE` from each in turn and watching the startup assertion refuse | local ⚠️ |
+| Cross-tenant / security suite | zero failures; matrix covers **9 of 9** id-addressed tenant routes — it discovers them from the OpenAPI schema, so T054 and T056 entered it without a test edit and passed on the first run, and RLS is **enabled and forced on all 14 tenant tables** — verified by removing `FORCE` from each in turn and watching the startup assertion refuse | local ⚠️ |
 | `npm audit` (production deps) | **no blocking advisories** — gate green, one dated exception | local ⚠️ |
 | Quickstart scenarios 1–9 | **all pass** against a database created empty by `docker compose down -v` | local |
 | Definition of Done | **9 of 9** checked by execution | local |
@@ -5098,6 +5098,95 @@ production screens rather than the styleguide is unchanged by this phase.
 
 ---
 
+## T051–T056: the list reads, and an index that cannot do the thing it is named for
+
+The backend half of User Story 2. A project's targets are listable — filtered by status,
+kind and label, sorted by value or creation time, paged by cursor — and one target is
+readable with the claim that admitted it. Two of the three things it found were found by
+writing the test the task asked for and watching it disagree with the task.
+
+**The cursor could not be reused, and the reason is worth keeping.** `Cursor` encodes a
+timestamp because `GET /projects` has one ordering. This list has four (`value` or
+`created_at`, ascending or descending), so `SortCursor` carries the key as text — and
+carries **the ordering it was issued for**. Handed back with a different `sort`, a cursor's
+key would be compared against a column it never described: the request succeeds, returns a
+plausible page, and repeats or skips rows with nothing to indicate it. That is the exact
+failure FR-017 exists to prevent, arriving through the mechanism that prevents it. It is
+now a 400 naming the mismatch.
+
+`total_count` stays null for the neighbouring reason. A count taken in a second query
+describes a different instant from the page beside it; the contract makes the field
+nullable, and the front end's `Pager` already renders an absent total as absent rather than
+as `0`, which is the whole point of having built the pattern first.
+
+**Three of the five statuses cannot be produced by any endpoint this phase ships**, so the
+contract test writes them directly. `verified` is US3's, `authorized` US4's, `retired`
+US6's. The alternative was to defer FR-031 — "excludes retired targets unless explicitly
+requested" — to a story three phases away and ship the parameter with its meaning
+unasserted. The fixture writes the *whole consistent column set* each status requires,
+because `ck_targets_retired_at_consistent` and its siblings make a partial write an
+integrity error rather than a wrong row; it refuses to fake `authorized`, which needs a
+grant, because that is precisely what `ck_targets_authorized_has_grant` exists to require.
+
+### The index that cannot order the list
+
+T052a asked for two assertions: the 500-target budget, and that the plan "uses
+`ix_targets_project_status_created` rather than a sequential scan". The budget holds with
+room. **The second is false**, and it took three attempts to find out, each of which is
+its own lesson.
+
+The first attempt passed nothing: the plan showed `rows=1` on a table holding 500. The
+seed had run `ANALYZE` on the tenant session, and **the application role does not own
+`targets` — PostgreSQL skips an `ANALYZE` it is not entitled to run rather than failing
+it.** The statistics never moved, the planner went on guessing, and a plan assertion
+against a guess is a coin toss. `test_targets_indexes.py` seeds through the owner
+connection for exactly this reason and does not say so; it does now.
+
+The second attempt, with real statistics, showed the planner reaching the rows by index
+and then sorting them anyway. The third — ten thousand rows, no `enable_seqscan` forcing —
+showed a sequential scan feeding a top-N sort, and that is correct: the query must fetch
+every matching row to sort it, so an index that only reaches them is worse than a scan.
+
+The mechanism is two independent disqualifications:
+
+1. **The stable ordering is `(created_at DESC, id DESC)` and `id` is not in the index.**
+   PostgreSQL reads an index in place of a sort only when the index's order satisfies the
+   whole `ORDER BY`. The tiebreak FR-017's cursor depends on is exactly what stops the
+   index providing the order.
+2. **The default filter is an inequality on the middle column.** `status <> 'retired'`
+   (FR-031). Even with `id` appended, an ordered scan needs everything before the sort key
+   equality-bound.
+
+So the index is misdescribed rather than merely imperfect, and it has been since `0008`.
+At 500 targets nothing is wrong — the budget test measures it. At fifty thousand in one
+project it is the difference between reading 51 index entries and reading all of them,
+which is the case SC-004 is a claim about. **The fix is a migration and it is carried as an
+open item**, not slipped into the task that measures the query: an index change is a task
+that also verifies its own rollback, which is what T019 is in this log for. The finding is
+pinned by a test that fails the day the ordering index arrives, and the model's comment —
+which claimed the index "serves the list view and its stable ordering" — now says what it
+actually does.
+
+**What was deliberately not asserted**: the access path. It follows table statistics that
+every other test in the session moves, and the first version of that assertion passed
+alone and failed in the full suite. An assertion that flips with the row counts of
+unrelated tests is one that gets deleted rather than read.
+
+**Two smaller things.** A `sortable` column with no `onSortChange`, a cursor whose key is
+not a timestamp, a real target id under the wrong project id — each is a request a client
+can make, and each now has a named refusal rather than a 500 or a silent success. And the
+cross-tenant matrix grew from seven id-addressed routes to nine **without a test edit**:
+it discovers them from the OpenAPI schema, and both new GETs passed on the first run. That
+is the payoff from the T038 fix that stopped it reading one contract as though it were the
+contract.
+
+**1216 backend tests pass** (1180 before), coverage **95.78%** on `src/`, with
+`api/v1/targets.py` and `repositories/target.py` at 100%. `ruff check`, `ruff format
+--check` clean on 163 files; strict `mypy src` clean on 70. The frontend is untouched by
+this entry — T057 onward is where the list becomes a screen.
+
+---
+
 ## Open items
 
 Carried deliberately. One of them — the npm advisories — now holds CI red, so it blocks the
@@ -5105,6 +5194,7 @@ Phase 8 release gate rather than merely waiting in line.
 
 | Item | Note |
 |---|---|
+| **The target list index cannot order the target list** ⛔ | `ix_targets_project_status_created` is `(project_id, status, created_at DESC)` and `0008` introduces it as serving "the list view and its stable ordering (FR-016)". It cannot: the stable ordering is `(created_at DESC, id DESC)` and **`id` is not in the index**, so PostgreSQL will not read it in place of a sort — and the default filter is an inequality on the middle column (`status <> 'retired'`, FR-031), which disqualifies it a second time. Measured at T052a: every list page sorts, and at ten thousand rows the plan is a sequential scan of the project's targets feeding a top-N sort. SC-004's 500-target budget is met with room; the shape is what does not scale. **Fix**: a migration adding `(project_id, created_at DESC, id DESC)`, partial on `status <> 'retired'`, plus the model declaration, the index test's expectations, and a downgrade. Not folded into T052a — that task measures the query, and a schema change belongs in a task that also verifies its rollback, which is the lesson T019 records. `test_the_ordering_cannot_come_from_the_index_and_says_so` fails the day the index lands, so this cannot be closed silently. |
 | **The vite proxy target is hard-coded, so the UI cannot follow the API off :8000** | `frontend/vite.config.ts` names `127.0.0.1:8000` in three places. When something else owns 8000 — on 2026-08-10 an unrelated project's container did — the API can move with `-BackendPort` but the UI cannot follow it, so the stack runs API-only. **Fix**: read the port from an env var defaulting to 8000, and have `scripts/dev.ps1` pass it through. Small, but it is the difference between "the whole app runs on any machine" and "the whole app runs on a machine where 8000 happens to be free". |
 | **`npm audit` is red: 11 advisories, 9 of them dev-only** ⛔ | The only two that reach production (`react-router` open redirect and constructor injection) are rated moderate and do **not** trip `--audit-level=high`; the nine that do trip it never ship. All eleven need major bumps — vitest 2→4, eslint 9→10, react-router 6→7. Needs a Phase 8 task, and the gate's threshold needs rethinking alongside it: a gate that fires on test tooling while ignoring an auth-relevant open redirect is miscalibrated, not strict. |
 | **D7 is ruled, and leaves one standing obligation** | Containment now goes through migration `0009`'s `SECURITY DEFINER` functions, which is a **trusted boundary**: `recon_resolver` reads four tables across every organization, and the only thing making that safe for a caller is the tenant-context check inside each function. Two rules follow and neither is enforceable by a test that does not yet exist. **New containment SQL goes in `repositories/resolution.py` or nowhere** — a copy written against `targets` is silently the scanning version again. **A new resolver function copies the guard verbatim**; one omitted line turns `EXECUTE` into a cross-tenant read. T101, T120 and T053a are the first callers. |

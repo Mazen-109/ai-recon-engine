@@ -4,9 +4,9 @@ Every query starts from `TenantRepository._scoped()`, so there is no path to a t
 that does not carry the organization predicate. RLS is still the backstop; this layer is
 what makes the requirement visible in the signature (Principle III).
 
-**The list query is not here — it is T053's**, with the label filter in T053a. This module
-carries what the schema needs before any user story runs: reading a target, deciding
-whether one already exists, and removing one.
+The list query landed at T053, with the label filter at T053a. Everything else here is what
+the schema needed before any user story ran: reading a target, deciding whether one already
+exists, and removing one.
 
 A `count_by_status` was written here first, mirroring the one `ProjectRepository` has, and
 then removed. That one has a caller — the dashboard summary — and this one would not have
@@ -24,10 +24,12 @@ scans the tenant's whole inventory for the application role — see ruling D7.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from datetime import datetime
 from typing import Any, cast
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, delete, func
+from sqlalchemy import ColumnElement, delete, func, literal, tuple_
 from sqlalchemy.engine import CursorResult
 
 from src.models.target import Target, TargetKind, TargetStatus
@@ -80,6 +82,25 @@ def canonical_value(kind: TargetKind, *, normalized: Any, address: Any, network:
         msg = f"a {kind.value} target carries no value for the uniqueness comparison"
         raise ValueError(msg)
     return str(value)
+
+
+def sort_key(target: Target, sort: str) -> str:
+    """The cursor key for a row `list_page` returned.
+
+    Beside the query rather than at the boundary, and deliberately spelled through
+    `canonical_value` — the same expression the `value` ordering sorts by. The two halves
+    of a cursor comparison living in different modules is how a sort key and the position
+    that describes it drift apart, and the drift is invisible: paging still works, it just
+    compares the wrong column and skips a row at each boundary.
+    """
+    if sort == "value":
+        return canonical_value(
+            target.kind,
+            normalized=target.normalized_value,
+            address=target.address,
+            network=target.network,
+        )
+    return target.created_at.isoformat()
 
 
 class TargetRepository(TenantRepository[Target]):
@@ -156,6 +177,74 @@ class TargetRepository(TenantRepository[Target]):
             .where(column == value)
             .order_by(Target.created_at, Target.id)
         )
+        return list((await self._session.execute(stmt)).scalars().all())
+
+    async def list_page(
+        self,
+        *,
+        project_id: UUID,
+        statuses: Sequence[TargetStatus] | None = None,
+        kind: TargetKind | None = None,
+        label: str | None = None,
+        sort: str = "created_at",
+        order: str = "desc",
+        limit: int = 25,
+        cursor_key: str | datetime | None = None,
+        cursor_id: UUID | None = None,
+    ) -> list[Target]:
+        """T053 — one page of a project's targets, ordered totally (FR-016, FR-017).
+
+        **The ordering is always a pair**, `(sort key, id)`, and the cursor is a row-value
+        comparison against that same pair. Ordering on the key alone is not total: two
+        targets created in the same transaction share `created_at` to the microsecond, and
+        a page boundary falling between them repeats or skips a row. The tiebreak is what
+        makes the comparison and the ordering describe the same sequence — drop it and
+        FR-017's guarantee is gone with nothing failing.
+
+        **Absent `statuses` means every status except `retired`** (FR-031). Expressed here
+        rather than as a second `include_retired` parameter, because two parameters
+        competing for one meaning is how a caller ends up asking for retired rows *and*
+        excluding them.
+
+        The `label` filter is array containment against `targets.labels`, which is what
+        `gin_targets_labels` answers; no btree can. It is never matched across
+        organizations — the query is already org- and project-scoped and RLS backstops it,
+        which is the whole of what "labels are organization-scoped" (FR-037) means now that
+        they are a column rather than a table.
+        """
+        stmt = self._scoped().where(Target.project_id == project_id)
+
+        if statuses:
+            stmt = stmt.where(Target.status.in_(statuses))
+        else:
+            stmt = stmt.where(Target.status != TargetStatus.RETIRED)
+        if kind is not None:
+            stmt = stmt.where(Target.kind == kind)
+        if label is not None:
+            # `contains` emits `labels @> ARRAY[:label]` — exact membership, index-backed.
+            # An `ILIKE` over `array_to_string` would match `prod` inside `production` and
+            # lose the index in the same edit.
+            stmt = stmt.where(Target.labels.contains([label]))
+
+        sort_column = index_value() if sort == "value" else Target.created_at
+        descending = order != "asc"
+
+        if cursor_key is not None and cursor_id is not None:
+            # A row-value comparison rather than two ANDed predicates: `tuple_()` emits
+            # `(key, id) < (:key, :id)`, which is exactly the ordering below. The
+            # equivalent `key < :key OR (key = :key AND id < :id)` hides that
+            # correspondence, and is the form people get subtly wrong when a third sort
+            # key arrives.
+            position = tuple_(sort_column, Target.id)
+            bound = tuple_(literal(cursor_key), literal(cursor_id))
+            stmt = stmt.where(position < bound if descending else position > bound)
+
+        ordering = (
+            (sort_column.desc(), Target.id.desc())
+            if descending
+            else (sort_column.asc(), Target.id.asc())
+        )
+        stmt = stmt.order_by(*ordering).limit(limit)
         return list((await self._session.execute(stmt)).scalars().all())
 
     async def delete_if_present(self, target_id: UUID) -> bool:

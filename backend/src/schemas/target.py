@@ -79,7 +79,7 @@ class TargetResponse(BaseModel):
     project_id: UUID
     kind: TargetKindLiteral
     #: The normalized canonical form — the A-label for a domain, the bare address, the
-    #: CIDR for a range. `raw_value` is a detail-only field (T060).
+    #: CIDR for a range. `raw_value` is a detail-only field (T056).
     value: str
     status: TargetStatusLiteral
     authorization_basis: AuthorizationBasis | None
@@ -89,3 +89,51 @@ class TargetResponse(BaseModel):
     version: int
     created_at: datetime
     updated_at: datetime
+
+
+class AttestationActor(BaseModel):
+    """Who affirmed it. An id alone — the name is the account service's to render."""
+
+    id: UUID
+
+
+class AttestationResponse(BaseModel):
+    """The claim as it was made (FR-002, FR-018).
+
+    ``statement_text`` is the copy stored verbatim at creation, **not** the wording
+    currently in force. A detail view that re-read the setting would show every historical
+    attestation as agreeing with today's text, which is the one thing this record exists
+    to be able to contradict.
+    """
+
+    attested_by: AttestationActor
+    attested_at: datetime
+    statement_text: str
+    statement_version: str
+
+
+class VerificationState(BaseModel):
+    """Ownership proof, when there is one. Null on the target until US3 supplies it.
+
+    Null rather than an object of nulls: "not verified" and "verified at no time" are
+    different facts, and an empty object reads as an attempt that happened.
+    """
+
+    verified_at: datetime | None = None
+    expires_at: datetime | None = None
+    recent_attempts: list[dict[str, object]] = Field(default_factory=list)
+
+
+class TargetDetailResponse(TargetResponse):
+    """One target, with everything FR-018 requires a reader to see without leaving.
+
+    ``exclusions`` is an empty list rather than an omitted field: the endpoint that creates
+    one is US5's, and a missing key would make a client unable to tell "none" from "this
+    version does not report them".
+    """
+
+    raw_value: str
+    note: str | None
+    attestation: AttestationResponse
+    verification: VerificationState | None
+    exclusions: list[dict[str, object]] = Field(default_factory=list)

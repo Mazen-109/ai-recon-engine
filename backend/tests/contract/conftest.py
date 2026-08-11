@@ -41,8 +41,6 @@ HTTP_METHODS = frozenset({"get", "post", "put", "patch", "delete"})
 #: the other direction: an operation that ships and is not removed from this list fails.
 NOT_YET_IMPLEMENTED: frozenset[str] = frozenset(
     {
-        "GET /projects/{project_id}/targets",
-        "GET /projects/{project_id}/targets/{target_id}",
         "PATCH /projects/{project_id}/targets/{target_id}",
         "DELETE /projects/{project_id}/targets/{target_id}",
         "PUT /projects/{project_id}/targets/{target_id}/retirement",
