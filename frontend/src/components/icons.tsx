@@ -150,6 +150,52 @@ export function IconMenu(): JSX.Element {
   );
 }
 
+/**
+ * The three sort marks — T046, for `Table`'s column control.
+ *
+ * They are one family and are drawn together because the requirement is that they be
+ * distinguishable **from each other** without colour: `contracts/component-states.md`
+ * (Spec 003) carries the direction on the mark's shape and the position of its head, and
+ * `contracts/component-states.md` (Spec 002) FR-005 forbids colour as the sole carrier of a
+ * state. Muted versus full contrast is the *secondary* cue here, not the distinction.
+ *
+ * The unsorted mark is deliberately not a faded arrow. A faded up-arrow says "sorted
+ * ascending, quietly"; two opposed chevrons with no stem say "this sorts, and it is not
+ * sorting now", which is the only sentence the not-sorted state has to speak. It is present
+ * rather than hover-revealed for the reason the contract gives — a control that appears on
+ * hover is undiscoverable by keyboard and by touch.
+ */
+
+/** Sorted ascending — the head at the top of the stem. */
+export function IconSortAscending(): JSX.Element {
+  return (
+    <Glyph>
+      <path d="M8 13.4V3.2" />
+      <path d="m4.3 6.9 3.7-3.7 3.7 3.7" />
+    </Glyph>
+  );
+}
+
+/** Sorted descending — the same stem, the head at the other end. */
+export function IconSortDescending(): JSX.Element {
+  return (
+    <Glyph>
+      <path d="M8 2.6v10.2" />
+      <path d="m4.3 9.1 3.7 3.7 3.7-3.7" />
+    </Glyph>
+  );
+}
+
+/** Sortable, not sorted — no stem, so it cannot be mistaken for either direction. */
+export function IconSortNone(): JSX.Element {
+  return (
+    <Glyph>
+      <path d="m4.3 6.6 3.7-3.7 3.7 3.7" />
+      <path d="m4.3 9.4 3.7 3.7 3.7-3.7" />
+    </Glyph>
+  );
+}
+
 /** Close — dismisses the account menu's sheet presentation. */
 export function IconClose(): JSX.Element {
   return (

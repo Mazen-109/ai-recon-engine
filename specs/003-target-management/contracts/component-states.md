@@ -55,6 +55,30 @@ The direction is carried by the **indicator's shape and its position**, never by
 Spec 002 FR-005. Contrast for both the muted and full-contrast indicator is measured by the existing
 `contrast.test.ts` gate in both appearances.
 
+The unsorted mark is **not a faded arrow**. A faded up-arrow says "sorted ascending, quietly"; two
+opposed chevrons with no stem say "this sorts, and it is not sorting now", which is the only
+sentence that state has to speak.
+
+Muted versus full contrast is drawn from the `<th>`'s `aria-sort` in the stylesheet, not from a
+second class. The state assistive technology reads and the state the eye reads are then one
+attribute and cannot disagree.
+
+### Narrow breakpoint — added at T046
+
+Below 640px `Table` hides its header band from sight and keeps it for assistive technology, because
+each card restates its own column labels beside every value. That is correct for labels and wrong
+the moment the band holds the only control that reorders the collection: the buttons stay focusable
+inside a clipped 1px box, so a keyboard user tabs into something nobody can see and a touch user —
+at the width FR-012 says the list must stay usable at — cannot reach it at all.
+
+So **a header band containing sort controls un-hides and becomes a sort bar** above the stack of
+cards. Only the sortable columns appear in it; the rest are already spelled beside their value by
+the card, and the same word twice is how a 375px screen runs out of room. A table with no sortable
+column keeps the hidden band exactly as before.
+
+Measured at 375px: the bar is the full container width, its controls are 78×33 and 112×33, and the
+cards below still fill the container — the 2026-08-05 collapse regression stays fixed.
+
 ---
 
 ## Pattern 2 — Large collection (`Pager`)
@@ -99,6 +123,26 @@ transient failure costs a user their scroll position and their place in a 500-ro
 
 Newly appended rows are announced with a polite live region — appending silently means a
 screen-reader user presses a button and is told nothing happened. Focus stays on the button.
+
+The count **is** that region: it is `role="status"` and explicitly `aria-atomic`, because the
+sentence is assembled from separate elements and a non-atomic region announces only the fragment
+that changed — the user would hear "40", the number with the fact removed.
+
+### Where focus goes on the last press — added at T048
+
+The two rules above collide once: the control is *removed* when the collection is exhausted, and
+focus stays on the button. On the final press the focused element is unmounted, and a browser does
+not move focus when that happens — it drops to `<body>`, so the next Tab restarts from the top of
+the document, hundreds of rows above where the user was.
+
+**Focus moves to the count**, which is the sentence explaining where the button went. It moves only
+if the press came from this control and nothing else has claimed focus since (`document.activeElement`
+is still `<body>`); a user who pressed Load more and went to type elsewhere has made the newer claim.
+
+The first implementation tracked that claim with the button's `blur` event and **passed every test
+while being dead in a browser** — a browser fires `blur` when a focused element is removed and jsdom
+does not, so the claim was released microseconds before it was used. It was caught by driving the
+real page. Any future change here is verified the same way; the suite alone cannot see this one.
 
 ### Narrow breakpoint
 

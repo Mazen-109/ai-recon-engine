@@ -37,14 +37,41 @@
  * Nothing here reads the density preference. Row height, padding and label size are custom
  * properties re-pointed by one root attribute, so switching density recomposes a table of
  * 2,000 rows in a single style recalculation with no React involvement (R10).
+ *
+ * ## Sorting — T046, and why this component does not sort
+ *
+ * `sort` and `onSortChange` are a **request**, not an implementation. The rows this renders
+ * are whatever the caller passed, in the order the caller passed them, and that stays true
+ * with a sort applied. The reason is FR-017: the backend orders by the sort key with `id` as
+ * the tiebreak, and its cursor encodes that pair. A component that re-sorted client-side
+ * would break ties by whatever `Array.prototype.sort` does with the rows it happens to hold,
+ * which is a *different* order from the one the next page's cursor was cut against — so a
+ * row at a tie boundary would appear twice or not at all. One sorter, in the place that owns
+ * the cursor.
  */
 
 import type { JSX, ReactNode } from 'react';
 
+import { IconSortAscending, IconSortDescending, IconSortNone } from './icons';
 import { Skeleton } from './Skeleton';
 import { cx } from '../lib/ui';
 import type { DemoState } from '../lib/ui';
 import styles from './Table.module.css';
+
+/** The two values `aria-sort` takes when a column is sorted, spelled its way. */
+export type SortDirection = 'ascending' | 'descending';
+
+/**
+ * Which column is sorted, and how.
+ *
+ * One object, not a map keyed by column: "only one column is sorted at a time" is then a
+ * thing the type cannot express a violation of, rather than a rule someone has to remember
+ * to enforce when adding the second sortable column.
+ */
+export interface SortState {
+  key: string;
+  direction: SortDirection;
+}
 
 export interface Column<Row> {
   /** Stable key for React, and the `data-*` hook a test can target. */
@@ -60,6 +87,16 @@ export interface Column<Row> {
   monumental?: boolean;
   /** A domain, address, hash or timestamp: breaks on the character rather than the word. */
   technical?: boolean;
+  /**
+   * Renders the sort control in this column's header.
+   *
+   * Ignored without `onSortChange` — a sortable column with nothing listening would render a
+   * button that does nothing, and the same contract that says a spent pager is *removed*
+   * rather than disabled says why: a dead affordance is one the user keeps returning to.
+   */
+  sortable?: boolean;
+  /** Styleguide only — pins the sort control's pseudo-class state. See `lib/ui.ts`. */
+  demoState?: DemoState;
 }
 
 export interface TableProps<Row> {
@@ -104,7 +141,26 @@ export interface TableProps<Row> {
   rowData?: (row: Row) => Record<string, string | undefined>;
   /** Styleguide only — pins a row's pseudo-class state. See `lib/ui.ts`. */
   rowDemoState?: (row: Row) => DemoState | undefined;
+  /** The column currently sorted, and its direction. Absent means no column is sorted. */
+  sort?: SortState;
+  /**
+   * Asked for a new sort. The caller re-queries and passes the result back as `rows` and
+   * `sort`; nothing here changes until it does.
+   */
+  onSortChange?: (next: SortState) => void;
   className?: string;
+}
+
+/**
+ * The cycle: ascending → descending → ascending, and a fresh column starts ascending.
+ *
+ * Never back to unsorted. A three-way cycle makes a user pass through a state they did not
+ * ask for to reach the one they wanted, and "no sort" on a paginated collection is not even
+ * a neutral state — it is whatever order the query happens to return.
+ */
+function nextSort(key: string, current: SortState | undefined): SortState {
+  if (current?.key !== key) return { key, direction: 'ascending' };
+  return { key, direction: current.direction === 'ascending' ? 'descending' : 'ascending' };
 }
 
 /**
@@ -141,96 +197,189 @@ export function Table<Row>({
   empty,
   rowData,
   rowDemoState,
+  sort,
+  onSortChange,
   className,
 }: TableProps<Row>): JSX.Element {
   const activatable = onRowActivate !== undefined;
+  const sortable = onSortChange !== undefined;
+  const anySortable = sortable && columns.some((column) => column.sortable === true);
+  const sortedColumn = columns.find(
+    (column) => column.sortable === true && column.key === sort?.key,
+  );
+  // Empty until a column sorts — and empty is a value here, not an absence. See the region
+  // itself, at the foot of the component.
+  const announcement =
+    sort === undefined || sortedColumn === undefined
+      ? ''
+      : `Sorted by ${sortedColumn.header}, ${sort.direction}.`;
 
   if (!loading && rows.length === 0 && empty !== undefined) {
     return <>{empty}</>;
   }
 
   return (
-    <table role="table" className={cx(styles.table, className)} aria-busy={loading || undefined}>
-      <caption className={showCaption ? styles.caption : 'sr-only'}>{caption}</caption>
+    <>
+      <table role="table" className={cx(styles.table, className)} aria-busy={loading || undefined}>
+        {/* The caption is the table's accessible name, so nothing else may live in it — the
+         * sort announcement below is a sibling of the table for exactly that reason. Put it
+         * here and every screen reader would call the table "Specimen assets Sorted by Asset,
+         * ascending", renaming the collection each time it was reordered. */}
+        <caption className={showCaption ? styles.caption : 'sr-only'}>{caption}</caption>
 
-      <thead role="rowgroup" className={styles.head}>
-        <tr role="row">
-          {columns.map((column) => (
-            <th
-              key={column.key}
-              role="columnheader"
-              scope="col"
-              className={cx(styles.header, column.monumental === true ? styles.monumental : undefined)}
-            >
-              {column.header}
-            </th>
-          ))}
-        </tr>
-      </thead>
+        <thead
+          role="rowgroup"
+          className={cx(styles.head, anySortable ? styles.headSortable : undefined)}
+        >
+          <tr role="row" className={styles.headRow}>
+            {columns.map((column) => {
+              const columnSortable = sortable && column.sortable === true;
+              const active = columnSortable && sort?.key === column.key;
 
-      <tbody role="rowgroup" className={styles.body}>
-        {loading
-          ? Array.from({ length: Math.max(1, loadingRows) }, (_unused, index) => (
-              <tr role="row" key={`loading-${String(index)}`} className={styles.row}>
-                {columns.map((column, columnIndex) => (
-                  <td role="cell" key={column.key} className={styles.cell} data-header={column.header}>
-                    {/* Announced once for the whole table, not once per placeholder bar. */}
-                    <Skeleton
-                      lines={1}
-                      {...(index === 0 && columnIndex === 0 ? { label: 'Loading rows' } : {})}
-                    />
-                  </td>
-                ))}
-              </tr>
-            ))
-          : rows.map((row) => {
-              const selected = isSelected?.(row) ?? false;
-              const busy = isBusy?.(row) ?? false;
-
+              // `aria-sort` is valid on a header cell and on nothing else, which is why it
+              // sits on the cell rather than on the button that changes it. `none` on the
+              // sortable-but-unsorted columns rather than nothing at all: it is what tells a
+              // screen-reader user the column sorts, before they have operated it.
               return (
-                <tr
-                  role="row"
-                  key={rowKey(row)}
-                  {...toDataAttributes(rowData?.(row))}
-                  className={cx(styles.row, activatable ? styles.activatable : undefined)}
-                  aria-selected={isSelected !== undefined ? selected : undefined}
-                  aria-busy={busy || undefined}
-                  data-selected={selected || undefined}
-                  data-demo-state={rowDemoState?.(row)}
-                  tabIndex={activatable ? 0 : undefined}
-                  onClick={activatable ? () => { onRowActivate(row); } : undefined}
-                  onKeyDown={
-                    activatable
-                      ? (event) => {
-                          // Enter and Space both activate, matching a button. Space is
-                          // prevented from scrolling the page out from under the row.
-                          if (event.key === 'Enter' || event.key === ' ') {
-                            event.preventDefault();
-                            onRowActivate(row);
-                          }
-                        }
-                      : undefined
-                  }
+                <th
+                  key={column.key}
+                  role="columnheader"
+                  scope="col"
+                  // `active` narrows `sort` to a `SortState` on its own: it is an alias for a
+                  // condition that includes `sort?.key === column.key`, so no assertion is
+                  // needed here or below — and adding one back is an eslint error, which is
+                  // the reminder that the narrowing is real rather than incidental.
+                  aria-sort={!columnSortable ? undefined : active ? sort.direction : 'none'}
+                  className={cx(
+                    styles.header,
+                    column.monumental === true ? styles.monumental : undefined,
+                    columnSortable ? styles.sortableHeader : undefined,
+                  )}
                 >
-                  {columns.map((column) => (
+                  {columnSortable ? (
+                    <button
+                      type="button"
+                      className={styles.sort}
+                      /* Sorting mid-load would re-cut the cursor against rows that are not
+                       * on screen yet. The whole-table busy state is the one moment the
+                       * control has nothing coherent to ask for. */
+                      disabled={loading}
+                      data-demo-state={column.demoState}
+                      onClick={() => {
+                        onSortChange(nextSort(column.key, sort));
+                      }}
+                    >
+                      {/* The button's label is the header text and nothing else. A "Sort by
+                       * Asset" name reads well in isolation and is wrong here: the `<th>`'s
+                       * text content is what every cell in the column is announced against,
+                       * so the phrasing would follow the value into all 500 rows. */}
+                      {column.header}
+                      {/* Muted versus full contrast is drawn from the `<th>`'s `aria-sort`,
+                       * not from a second class this file would have to keep in step with
+                       * it. The state the assistive technology reads and the state the eye
+                       * reads are then the same attribute, and cannot disagree. */}
+                      <span className={styles.indicator}>
+                        {!active ? (
+                          <IconSortNone />
+                        ) : sort.direction === 'ascending' ? (
+                          <IconSortAscending />
+                        ) : (
+                          <IconSortDescending />
+                        )}
+                      </span>
+                    </button>
+                  ) : (
+                    column.header
+                  )}
+                </th>
+              );
+            })}
+          </tr>
+        </thead>
+
+        <tbody role="rowgroup" className={styles.body}>
+          {loading
+            ? Array.from({ length: Math.max(1, loadingRows) }, (_unused, index) => (
+                <tr role="row" key={`loading-${String(index)}`} className={styles.row}>
+                  {columns.map((column, columnIndex) => (
                     <td
                       role="cell"
                       key={column.key}
-                      className={cx(
-                        styles.cell,
-                        column.monumental === true ? styles.monumental : undefined,
-                        column.technical === true ? styles.technical : undefined,
-                      )}
+                      className={styles.cell}
                       data-header={column.header}
-                      data-column={column.key}
                     >
-                      {column.render(row)}
+                      {/* Announced once for the whole table, not once per placeholder bar. */}
+                      <Skeleton
+                        lines={1}
+                        {...(index === 0 && columnIndex === 0 ? { label: 'Loading rows' } : {})}
+                      />
                     </td>
                   ))}
                 </tr>
-              );
-            })}
-      </tbody>
-    </table>
+              ))
+            : rows.map((row) => {
+                const selected = isSelected?.(row) ?? false;
+                const busy = isBusy?.(row) ?? false;
+
+                return (
+                  <tr
+                    role="row"
+                    key={rowKey(row)}
+                    {...toDataAttributes(rowData?.(row))}
+                    className={cx(styles.row, activatable ? styles.activatable : undefined)}
+                    aria-selected={isSelected !== undefined ? selected : undefined}
+                    aria-busy={busy || undefined}
+                    data-selected={selected || undefined}
+                    data-demo-state={rowDemoState?.(row)}
+                    tabIndex={activatable ? 0 : undefined}
+                    onClick={activatable ? () => { onRowActivate(row); } : undefined}
+                    onKeyDown={
+                      activatable
+                        ? (event) => {
+                            // Enter and Space both activate, matching a button. Space is
+                            // prevented from scrolling the page out from under the row.
+                            if (event.key === 'Enter' || event.key === ' ') {
+                              event.preventDefault();
+                              onRowActivate(row);
+                            }
+                          }
+                        : undefined
+                    }
+                  >
+                    {columns.map((column) => (
+                      <td
+                        role="cell"
+                        key={column.key}
+                        className={cx(
+                          styles.cell,
+                          column.monumental === true ? styles.monumental : undefined,
+                          column.technical === true ? styles.technical : undefined,
+                        )}
+                        data-header={column.header}
+                        data-column={column.key}
+                      >
+                        {column.render(row)}
+                      </td>
+                    ))}
+                  </tr>
+                );
+              })}
+        </tbody>
+      </table>
+
+      {/* The change of order, spoken. `aria-sort` is read when a screen-reader user *visits*
+       * the column header, which is not where they are standing when they press the button —
+       * without this the indicator is the whole signal, and a visual-only cue for state is
+       * what Spec 002's contract forbids.
+       *
+       * Rendered whenever the table sorts rather than only once sorted, so the region is
+       * registered before its text changes. A live region inserted at the same moment its
+       * content appears is announced by roughly no screen reader. */}
+      {anySortable ? (
+        <p className="sr-only" role="status">
+          {announcement}
+        </p>
+      ) : null}
+    </>
   );
 }

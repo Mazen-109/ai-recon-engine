@@ -50,6 +50,11 @@ describe('the styleguide', () => {
       'Filter',
       'Readout strip',
       'Table, and the specimen card',
+      // T050 — the two patterns Spec 002's handoff deferred. They are on this page *before*
+      // any screen consumes them, which is the ordering the Spec 003 contract requires and
+      // the reason `Choice` had to be extracted after three hand-rolled copies.
+      'Sortable column',
+      'Pager — the large collection',
       'Skeleton',
     ]) {
       expect(screen.getByRole('heading', { name: heading, level: 2 })).toBeInTheDocument();

@@ -56,12 +56,12 @@ developer machine. The distinction was not available before 2026-07-31; see
 | Check | Result | Verified by |
 |---|---|---|
 | Backend tests | **1180 passed, 0 failed** — 1115 before Phase 3's sixty-five, 1059 before T028–T030's fifty-six, 1045 before T026's fourteen, 1038 before T025's seven, 1032 before T020's six (603 before Spec 003). **The 1037 carried here since D7 was wrong by five**; see the T020–T024 entry | local ⚠️ |
-| Frontend tests | **597 passed** in 25 files — 585 before `targets-service.test.ts`, 565 before Spec 003 — Spec 001's suite plus Spec 002's contrast gate, the component primitives (including 20 on `Choice`/`ChoiceGroup`), the two frames, `preferences.test.ts`, the a11y matrix now covering **ten** surfaces, `account-menu.test.tsx` and the styleguide | local ⚠️ |
-| Frontend coverage on `src/` | **95.79%** lines (floor 80%) — above the 94.47% T003 baseline. Down 0.06 from 95.85% on 2026-08-06: the review fixes added lines to `useOncePerKey` and `ValueCard` faster than they added covered branches, which is a real number and not a regression to chase. **T048 ran 2026-08-05 and passed**, including the R9 no-assertion-weakened review. Measured from an **unpiped** `npm run test:coverage`; see the Phase 4 entry for why that matters | local ⚠️ |
+| Frontend tests | **629 passed** in 27 files — 597 before T046–T050's thirty-two, 585 before `targets-service.test.ts`, 565 before Spec 003 — Spec 001's suite plus Spec 002's contrast gate, the component primitives (including 20 on `Choice`/`ChoiceGroup`), the two deferred patterns in `table-sort.test.tsx` and `pager.test.tsx`, the two frames, `preferences.test.ts`, the a11y matrix now covering **eleven** surfaces, `account-menu.test.tsx` and the styleguide | local ⚠️ |
+| Frontend coverage on `src/` | **95.92%** lines (floor 80%) — above the 94.47% T003 baseline, and up 0.12 from 95.80% with `Pager` and the sort control landing at 98% and 99%. **T048 ran 2026-08-05 and passed**, including the R9 no-assertion-weakened review. Measured from an **unpiped** `npm run test:coverage`; see the Phase 4 entry for why that matters | local ⚠️ |
 | `ruff check` / `ruff format --check` | clean — 163 files | local ⚠️ |
 | `mypy --strict` | clean (67 source files) | local ⚠️ |
 | `eslint` / `tsc` | clean (0 errors, 8 pre-existing warnings) | local ⚠️ |
-| Coverage gates | backend **95.79%** · frontend **95.80%** (floor 80%, both exit 0) | local ⚠️ |
+| Coverage gates | backend **95.79%** · frontend **95.92%** (floor 80%, both exit 0) | local ⚠️ |
 | Migrations | `0001` → `0009`, applied from empty **and** round-tripped through `downgrade base` with data present, with all **fourteen** tenant tables coming back RLS-forced and `0009`'s resolver role, policies, grants and functions all removed | local ⚠️ |
 | Cross-tenant / security suite | zero failures; matrix covers **6 of 6** id-addressed tenant routes, and RLS is **enabled and forced on all 14 tenant tables** — verified by removing `FORCE` from each in turn and watching the startup assertion refuse | local ⚠️ |
 | `npm audit` (production deps) | **no blocking advisories** — gate green, one dated exception | local ⚠️ |
@@ -5004,6 +5004,97 @@ the re-raise of an integrity error this code has no answer for, exactly as in
 70; `eslint` and `tsc` clean. The a11y matrix now covers **eleven** surfaces — the add-target
 screen is scanned *in place*, opened through its own button on the projects page, so a form
 that stops rendering fails rather than passing over an empty scan.
+
+---
+
+## T046–T050: the two deferred patterns, and a focus rule that passed every test and did not work
+
+Spec 002's handoff deferred three component patterns with the note that a target list would
+need them. The third was left long enough to be hand-rolled three times and `Choice` had to
+be extracted afterwards to end the drift — so this phase builds the other two **before** any
+screen consumes them, reviews them on `/_styleguide`, and only then goes near a list. That
+ordering is the contract's, and it earned itself back three times over below.
+
+**The sort button's label is the column name and nothing else.** "Sort by Asset" is better
+copy read aloud on its own, and it is wrong here: a `<th>`'s text content is the header a
+screen reader announces with *every cell in that column*, so the instruction would follow the
+value into all 500 rows of a real list. The affordance's purpose is carried by `aria-sort` on
+the cell instead, which is the only element that attribute is valid on — and `none` rather
+than nothing on the sortable-but-unsorted columns, because an omitted attribute leaves a
+screen-reader user no way to tell a sortable column from a fixed one until they have operated
+it.
+
+**The announcement is a sibling of the table, not part of its `<caption>`.** A `<caption>` is
+the one element legal inside a `<table>` and it takes flow content, which makes it the obvious
+home for a live region — and it is the table's *accessible name*. Putting the region there
+would have renamed the collection to "Specimen assets Sorted by Asset, ascending" every time
+it was reordered.
+
+**The collapse to cards hid the only control that reorders the list.** Below 640px `Table`
+clips its header band out of sight and keeps it for assistive technology, which is right when
+the band holds labels each card restates beside its own value. It is wrong the moment the band
+holds a button: the control stays focusable inside a 1px box, so a keyboard user tabs into
+something nobody can see and a touch user cannot reach it at all — at the width FR-012 exists
+to make usable. A sortable band now un-hides and becomes a sort bar above the stack; a table
+with no sortable column keeps the hidden band exactly as before. Measured at 375px: the bar
+fills the container, its controls are 78×33 and 112×33, and the cards below still fill the
+column, so the 2026-08-05 collapse regression stays fixed.
+
+**Sorting is a request. The component never reorders.** `sort` and `onSortChange` change what
+is *asked for*; the rows rendered are the rows passed, in the order passed. The reason is
+FR-017: the query orders by the sort key with `id` as the tiebreak and cuts the cursor against
+that pair, so a client-side re-sort would break ties by whatever `Array.prototype.sort` did to
+the rows it happened to hold — a different order from the one the next page was cut against,
+and a row at a tie boundary would arrive twice or not at all. The guarantee would be gone with
+every test still green. "One sorted column at a time" is enforced the same way, by shape
+rather than by rule: `sort` is a single `SortState`, so a second sorted column is unstateable.
+
+### The bug this phase exists to record
+
+The pager's contract has two rules that collide exactly once. The control is **removed** when
+the collection is exhausted rather than left disabled — a permanently disabled control is a
+dead affordance the user keeps returning to — and focus stays on the button. On the final
+press the focused element is unmounted, and a browser does not move focus when that happens:
+it drops to `<body>`, so the next Tab restarts from the top of the document, hundreds of rows
+above where the user was. The resolution keeps both rules by moving focus to the count, which
+is the sentence explaining where the button went.
+
+**The first implementation of that tracked its claim with the button's `blur` event, passed
+all fifteen tests, and was dead in a browser.** A browser fires `blur` when a focused element
+is removed; jsdom does not. So the claim was released microseconds before the effect that
+would have used it, and focus landed on `<body>` anyway — in the product, while the suite
+reported the feature working in the one environment where it was. Driving `/_styleguide`
+found it in a single click-through, which is why the styleguide carries a *working* instance
+of each pattern beside the pinned matrices: a matrix reviews states, and only an operable
+control reviews the transitions between them.
+
+The mechanism now asks `document.activeElement === document.body` — the same question,
+phrased in a state both environments answer identically rather than in an event they
+disagree about. Re-driven in Chrome: focus lands on the paragraph reading "12 of 12 targets
+shown". **This is the third time this project has recorded a green test measuring nothing**,
+and the first where the *test* was right and the implementation under it was environment-
+specific. The rule this leaves: when a behaviour depends on what the platform does at the
+moment a node is removed, the suite cannot be the witness.
+
+**Two smaller decisions worth keeping.** The count is `role="status"` with `aria-atomic`
+spelled out, not a bare `aria-live="polite"`: the sentence is three elements, and a
+non-atomic region announces only the fragment that changed — the user hears "40", the number
+with the fact removed. And the muted-versus-full-contrast sort mark is drawn from the `<th>`'s
+`aria-sort` in the stylesheet rather than from a class the component sets alongside it, so the
+state assistive technology reads and the state the eye reads are one attribute and cannot
+disagree.
+
+**Both mutations were checked rather than watched go green.** A sort cycle that never returns
+to ascending fails the cycle test and nothing else; a pager whose button is disabled instead
+of removed fails the removal test and both focus tests. Four failures, all named, no
+collateral.
+
+**629 frontend tests pass** in 27 files (597 before), coverage **95.92%** on `src/` — up from
+95.80%, with `Pager.tsx` at 98% and `Table.tsx` at 99%. `eslint` and `tsc` clean;
+`check-direction` clean on 23 stylesheets; the axe sweep over `/_styleguide` is clean in all
+four appearance/density combinations with both new patterns on the page. The target sizes
+above were measured **by driving the page**, not by a gate — the open item about gates walking
+production screens rather than the styleguide is unchanged by this phase.
 
 ---
 

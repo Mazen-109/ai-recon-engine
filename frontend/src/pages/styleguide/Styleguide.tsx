@@ -47,16 +47,18 @@ import { FirstRunEmptyState, UnavailableCapability } from '../../components/Empt
 import { Field } from '../../components/Field';
 import { Filter } from '../../components/Filter';
 import { Notice } from '../../components/Notice';
+import { Pager } from '../../components/Pager';
 import { Readout } from '../../components/Readout';
 import { Skeleton } from '../../components/Skeleton';
 import { StatusPill } from '../../components/StatusPill';
 import type { StatusTone } from '../../components/StatusPill';
 import { Table } from '../../components/Table';
-import type { Column } from '../../components/Table';
+import type { Column, SortState } from '../../components/Table';
 import { TabPanel, Tabs } from '../../components/Tabs';
 import { ValueCard } from '../../components/ValueCard';
 import { Wordmark } from '../../components/Wordmark';
 import { cx } from '../../lib/ui';
+import type { DemoState } from '../../lib/ui';
 import styles from './Styleguide.module.css';
 
 /* ------------------------------------------------------------------ *
@@ -447,6 +449,46 @@ const SPECIMEN_COLUMNS: Column<SpecimenRow>[] = [
 ];
 
 /* ------------------------------------------------------------------ *
+ * T050 — the two patterns Spec 002 deferred, reviewed here before any screen consumes them.
+ *
+ * The sort specimens are **one sortable column each**, not the five-column register above.
+ * `sort` is a single `SortState` by design, so one table can pin exactly one of the three
+ * sort states — a matrix built from one wide table could show ascending or descending or
+ * neither, and the review would be of whichever one was written last.
+ * ------------------------------------------------------------------ */
+
+interface SortSpecimenRow {
+  id: string;
+  asset: string;
+}
+
+const SORT_SPECIMEN_ROWS: SortSpecimenRow[] = [
+  { id: 's1', asset: 'app.example.com' },
+  { id: 's2', asset: 'api.example.com' },
+];
+
+/**
+ * One sortable column and one fixed one, so every specimen also shows the contract's fourth
+ * row — an unsortable column renders plain text and carries no `aria-sort`.
+ */
+function sortSpecimenColumns(demoState?: DemoState): Column<SortSpecimenRow>[] {
+  return [
+    {
+      key: 'asset',
+      header: 'Asset',
+      render: (row) => row.asset,
+      technical: true,
+      sortable: true,
+      ...(demoState === undefined ? {} : { demoState }),
+    },
+    { key: 'kind', header: 'Kind', render: () => 'Domain' },
+  ];
+}
+
+const SORT_ASCENDING: SortState = { key: 'asset', direction: 'ascending' };
+const SORT_DESCENDING: SortState = { key: 'asset', direction: 'descending' };
+
+/* ------------------------------------------------------------------ *
  * Blueprint content (T041–T044).
  *
  * Every entry below names a *position*, never a value. See the `Slots` comment: a plausible
@@ -722,6 +764,12 @@ export function Styleguide(): JSX.Element {
   const [facets, setFacets] = useState<string[]>(['verified']);
   const [tab, setTab] = useState('states');
   const [selectedRow, setSelectedRow] = useState('r1');
+
+  // The two deferred patterns get working specimens as well as pinned ones (T050). A pinned
+  // matrix reviews the states; only an operable control reviews the *transitions* between
+  // them — the sort cycle, and the moment the pager's button is removed under the pointer.
+  const [sort, setSort] = useState<SortState | undefined>(undefined);
+  const [pagerShown, setPagerShown] = useState(4);
 
   // The blueprints keep their own control state. Sharing it would make typing in the pattern
   // section silently move a control four screens down the page, which on a review page reads
@@ -1305,6 +1353,180 @@ export function Styleguide(): JSX.Element {
           rowKey={(row) => row.id}
           loading
         />
+      </Section>
+
+      {/* ---------------------------------------------------------------- */}
+
+      <Section
+        id="table-sort"
+        title="Sortable column"
+        lede="The first of the two patterns Spec 002's handoff deferred, reviewed here before any
+        screen consumes it — the third deferral in that table was left long enough to be
+        hand-rolled three times. The control is a button inside the header cell, never a handler
+        on the cell: a cell is not focusable, gets no keyboard activation, and announces nothing.
+        The indicator is present in all three states rather than revealed on hover, because a
+        control that appears under a pointer is undiscoverable by keyboard and by touch."
+      >
+        <p className={styles.note}>
+          Working — the cycle is ascending → descending → ascending, and sorting a second column
+          clears the first. Sort is never removed by cycling: “no sort” is the initial state only.
+          Nothing reorders, which is the point — the component asks, the query answers (FR-017).
+        </p>
+        <Table
+          caption="Specimen assets, sortable"
+          showCaption
+          columns={SPECIMEN_COLUMNS.map((column) =>
+            column.key === 'target' || column.key === 'when'
+              ? { ...column, sortable: true }
+              : column,
+          )}
+          rows={SPECIMEN_ROWS}
+          rowKey={(row) => row.id}
+          {...(sort === undefined ? {} : { sort })}
+          onSortChange={setSort}
+        />
+
+        <div className={styles.matrix}>
+          <Specimen state="not sorted">
+            <Table
+              caption="Sort — not sorted"
+              columns={sortSpecimenColumns()}
+              rows={SORT_SPECIMEN_ROWS}
+              rowKey={(row) => row.id}
+              onSortChange={noop}
+            />
+          </Specimen>
+          <Specimen state="ascending">
+            <Table
+              caption="Sort — ascending"
+              columns={sortSpecimenColumns()}
+              rows={SORT_SPECIMEN_ROWS}
+              rowKey={(row) => row.id}
+              sort={SORT_ASCENDING}
+              onSortChange={noop}
+            />
+          </Specimen>
+          <Specimen state="descending">
+            <Table
+              caption="Sort — descending"
+              columns={sortSpecimenColumns()}
+              rows={SORT_SPECIMEN_ROWS}
+              rowKey={(row) => row.id}
+              sort={SORT_DESCENDING}
+              onSortChange={noop}
+            />
+          </Specimen>
+          <Specimen state="hover">
+            <Table
+              caption="Sort — hover"
+              columns={sortSpecimenColumns('hover')}
+              rows={SORT_SPECIMEN_ROWS}
+              rowKey={(row) => row.id}
+              onSortChange={noop}
+            />
+          </Specimen>
+          <Specimen state="focus-visible">
+            <Table
+              caption="Sort — focus"
+              columns={sortSpecimenColumns('focus')}
+              rows={SORT_SPECIMEN_ROWS}
+              rowKey={(row) => row.id}
+              onSortChange={noop}
+            />
+          </Specimen>
+          <Specimen state="pressed">
+            <Table
+              caption="Sort — pressed"
+              columns={sortSpecimenColumns('pressed')}
+              rows={SORT_SPECIMEN_ROWS}
+              rowKey={(row) => row.id}
+              sort={SORT_ASCENDING}
+              onSortChange={noop}
+            />
+          </Specimen>
+          <Specimen state="disabled — table loading">
+            <Table
+              caption="Sort — disabled"
+              columns={sortSpecimenColumns()}
+              rows={SORT_SPECIMEN_ROWS}
+              rowKey={(row) => row.id}
+              loading
+              loadingRows={2}
+              onSortChange={noop}
+            />
+          </Specimen>
+          <Specimen state="not sortable">
+            {/* No `onSortChange`: a sortable column with nothing listening renders plain
+             * text rather than a button whose press does nothing. */}
+            <Table
+              caption="Sort — unsortable column"
+              columns={sortSpecimenColumns()}
+              rows={SORT_SPECIMEN_ROWS}
+              rowKey={(row) => row.id}
+            />
+          </Specimen>
+        </div>
+
+        <p className={styles.note}>
+          Below 640px the header band un-hides and becomes a sort bar above the stack of cards.
+          Found at T046 and not in the contract: the band is normally hidden from sight and kept
+          for assistive technology, which is right for labels the card restates beside every
+          value and wrong the moment the band holds the only control that reorders the
+          collection — the buttons would stay focusable inside a clipped 1px box, invisible to
+          the sighted user and unreachable by touch.
+        </p>
+      </Section>
+
+      {/* ---------------------------------------------------------------- */}
+
+      <Section
+        id="pager"
+        title="Pager — the large collection"
+        lede="The second deferred pattern. No page numbers and no offset, and that is not a
+        simplification: the backend paginates by opaque cursor, so numbered pages cannot be built
+        without giving up the no-repeat, no-skip guarantee FR-017 exists to make. The count is a
+        polite live region and a real count — both numbers come from the caller. An unknown total
+        renders absent, never as 0."
+      >
+        <p className={styles.note}>
+          Working — press through to the end. The control is <em>removed</em> when the collection
+          is exhausted rather than left disabled, and focus follows it to the count, which is the
+          sentence explaining where it went.
+        </p>
+        <Pager
+          shown={pagerShown}
+          noun="targets"
+          total={12}
+          hasMore={pagerShown < 12}
+          onLoadMore={() => {
+            setPagerShown((previous) => Math.min(12, previous + 4));
+          }}
+        />
+
+        <div className={styles.matrix}>
+          <Specimen state="more available">
+            <Pager shown={40} noun="targets" total={512} hasMore onLoadMore={noop} />
+          </Specimen>
+          <Specimen state="loading next page">
+            <Pager shown={40} noun="targets" total={512} hasMore loading onLoadMore={noop} />
+          </Specimen>
+          <Specimen state="exhausted">
+            <Pager shown={512} noun="targets" total={512} hasMore={false} onLoadMore={noop} />
+          </Specimen>
+          <Specimen state="error loading next">
+            <Pager
+              shown={40}
+              noun="targets"
+              total={512}
+              hasMore
+              error="Could not load the next page. The rows already loaded are unaffected."
+              onLoadMore={noop}
+            />
+          </Specimen>
+          <Specimen state="no total returned">
+            <Pager shown={40} noun="targets" hasMore onLoadMore={noop} />
+          </Specimen>
+        </div>
       </Section>
 
       {/* ---------------------------------------------------------------- */}

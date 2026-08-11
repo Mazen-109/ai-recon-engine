@@ -119,6 +119,85 @@
   letter-spacing: var(--tracking-label);
 }
 
+/* ------------------------------------------------------------------
+ * T046 — the sort control.
+ *
+ * A real `<button>` inside the `<th>`, per `specs/003-target-management/contracts/
+ * component-states.md`. A click handler on the cell would be none of focusable, keyboard
+ * activatable or announced; the button is all three without a line of code.
+ *
+ * Two things it inherits rather than restates: `font` and `color`, which `global.css` sets
+ * to `inherit` on every form control precisely so a control inside a typographic register
+ * stays in it. Restating them here is how the label band and the button that carries it
+ * drift apart on the day one of them changes.
+ * ------------------------------------------------------------------ */
+
+.sort {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+
+  /* The cell's own padding, moved onto the button and pulled back out of the cell. The hit
+   * area is then the whole header cell rather than the width of the word inside it — which
+   * is the axis the 2026-08-06 review found eight controls failing on, and the floor below
+   * is the other one. */
+  margin: calc(-1 * var(--density-pad-y)) calc(-1 * var(--density-pad-x));
+  padding: var(--density-pad-y) var(--density-pad-x);
+  min-block-size: 1.5rem;
+
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: color var(--motion-fast) ease-out;
+}
+
+/* The mark's contrast is drawn from `aria-sort` on the `<th>` — the same attribute the
+ * screen reader announces — so the visible state and the announced one are one fact. A
+ * `.sorted` class set alongside it would be a second copy, and copies drift.
+ *
+ * Written before the hover rule: both resolve to `--text-primary` at (0,3,0), and the tie
+ * is settled by source order. Keeping them in this order means the hover rule stays the
+ * one that wins, which is what a reader expects of it. */
+.sortableHeader[aria-sort='ascending'] .sort,
+.sortableHeader[aria-sort='descending'] .sort {
+  color: var(--text-primary);
+}
+
+.sort:hover:not(:disabled),
+.sort[data-demo-state='hover'] {
+  color: var(--text-primary);
+}
+
+.sort:focus-visible,
+.sort[data-demo-state='focus'] {
+  outline: var(--rule-medium) solid var(--border-focus);
+  /* Inside a cell, for the same reason the row's ring is: a positive offset here overlaps
+   * the header band's heavy rule and reads as a misaligned box. */
+  outline-offset: -2px;
+}
+
+.sort:active:not(:disabled),
+.sort[data-demo-state='pressed'] {
+  color: var(--text-primary);
+  background-color: var(--surface-raised);
+}
+
+/* Disabled while the whole table loads. It keeps its text rather than fading out of sight:
+ * `component-states.md` requires a disabled control to stay discoverable, and a header that
+ * vanishes during a load takes the column's name with it. */
+.sort:disabled {
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+/* The mark sits after the word, sized in `em`, so it tracks the label through the density
+ * axis with nothing to keep in sync. */
+.indicator {
+  display: inline-flex;
+  flex: none;
+}
+
 /* Hover is never the sole signal for anything — nothing here is communicated by it that
  * is not also in the row's own text. */
 .row:hover,
@@ -234,6 +313,50 @@
     clip-path: inset(50%);
     white-space: nowrap;
     border: 0;
+  }
+
+  /* The header band's narrow form, when it holds sort controls — found at T046 and not in
+   * the contract, because the contract settled the two patterns separately and this is where
+   * they meet.
+   *
+   * The rule above hides the band from sight and keeps it for assistive technology, which is
+   * right for labels that the card restates on every value. It is wrong the moment the band
+   * contains the only control that reorders the collection: the buttons stay focusable inside
+   * a clipped 1px box, so a keyboard user tabs into something nobody can see and a touch user
+   * — on the width where FR-012 says the list has to stay usable — cannot reach it at all.
+   *
+   * So a sortable band un-hides and becomes a sort bar above the stack of cards. Only the
+   * sortable columns survive into it; the rest are already spelled beside their value by
+   * `.cell::before`, and the same word twice is how a 375px screen runs out of room.
+   *
+   * Ties with `.head` above at (0,1,0) and wins on source order, which is why it is written
+   * here rather than beside `.head`'s base rule. */
+  .headSortable {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+    white-space: normal;
+    /* The cards carry their own heavy datum rule on top; a second one directly above the
+     * first card is two rules where the design has one. */
+    border-block-end: 0;
+    margin-block-end: var(--density-gap);
+  }
+
+  .headSortable .headRow {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .headSortable .header {
+    display: none;
+  }
+
+  .headSortable .sortableHeader {
+    display: block;
   }
 
   .row {

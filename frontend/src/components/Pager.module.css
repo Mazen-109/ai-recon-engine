@@ -1,0 +1,81 @@
+/**
+ * T048 — Pager.
+ *
+ * The foot of a collection, in the same two registers the `Filter` band uses at its head:
+ * the number set as a specimen figure, its qualifier small and tracked. That symmetry is not
+ * decoration — the two controls answer the same question at the two ends of a long list
+ * ("how much of this am I looking at?"), and a reader who has learnt one has learnt both.
+ *
+ * The band is quiet. It sits under a collection whose rules and rows are the structure, so
+ * it gets a hairline above it and no panel, no fill and no rounding of its own.
+ */
+
+.pager {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--density-gap);
+  padding-block: var(--density-gap);
+  border-block-start: var(--rule-hairline) solid var(--border-subtle);
+}
+
+/* The error sits above the count and the retry, full width: it is the reason the number
+ * below it did not grow, and it is read before the control that acts on it. */
+.notice {
+  align-self: stretch;
+}
+
+.count {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  color: var(--text-secondary);
+}
+
+/* The count is a focus target when the button is removed out from under a keyboard user —
+ * see the note in `Pager.tsx`. It is reached only programmatically, so the ring is the one
+ * thing here that must not be quiet: it is drawn on a paragraph, which carries none of a
+ * control's usual shape cues. */
+.count:focus-visible {
+  outline: var(--rule-medium) solid var(--border-focus);
+  outline-offset: var(--space-2);
+}
+
+/* The specimen figure, matching `Filter`'s. */
+.countValue {
+  color: var(--text-primary);
+  font-size: var(--size-xl);
+  font-weight: var(--weight-display);
+  letter-spacing: var(--tracking-display);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--leading-tight);
+}
+
+.countTotal {
+  color: var(--text-secondary);
+  font-size: var(--size-xl);
+  font-weight: var(--weight-display);
+  letter-spacing: var(--tracking-display);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--leading-tight);
+}
+
+.countNoun {
+  font-size: var(--density-label-size);
+  font-weight: var(--weight-label);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+
+/* ------------------------------------------------------------------
+ * Below 640px the collection is a stack of `ValueCard`s and this sits under it, full width
+ * (FR-020). The `Button` primitive already carries `--density-row-height` as its floor, so
+ * the target-size minimum the 2026-08-06 review found eight controls under is met by
+ * inheritance rather than by a second declaration that could drift from it.
+ * ------------------------------------------------------------------ */
+
+@media (max-width: 639.98px) {
+  .more {
+    inline-size: 100%;
+  }
+}
