@@ -30,6 +30,7 @@ from src.services.targets import denylist
 from src.services.targets.validation import (
     TargetPolicy,
     TargetRefusedError,
+    ancestor_domains,
     classify_address,
     normalize_domain,
     sanitize_value,
@@ -443,6 +444,67 @@ class TestValidateTarget:
         assert _rule_for(validate_target, "domain", "example.com/24") == (
             "value_carries_scheme_or_path"
         )
+
+
+# ── T030 — the ancestor set (D1) ──────────────────────────────────────────────
+
+
+class TestAncestorDomains:
+    def test_the_set_is_the_candidate_and_every_parent_above_it(self) -> None:
+        assert ancestor_domains("a.b.example.com") == (
+            "a.b.example.com",
+            "b.example.com",
+            "example.com",
+        )
+
+    def test_the_public_suffix_is_never_in_the_set(self) -> None:
+        # The safety property, stated as its own test rather than left implicit in the
+        # tuple above: if `com` were in the set, a target `example.com` would be matched
+        # by any candidate that merely shares the TLD, and one verified domain would
+        # authorize every host on the internet under it.
+        assert "com" not in ancestor_domains("a.b.example.com")
+        assert "uk" not in ancestor_domains("a.example.co.uk")
+        assert "co.uk" not in ancestor_domains("a.example.co.uk")
+
+    def test_a_multi_label_public_suffix_stops_the_walk_whole(self) -> None:
+        assert ancestor_domains("a.example.co.uk") == ("a.example.co.uk", "example.co.uk")
+
+    def test_the_boundary_is_the_suffix_list_and_not_the_last_two_labels(self) -> None:
+        # `github.io` is a public suffix, so two unrelated tenants of the same host must
+        # not inherit from each other. A "strip to the last two labels" implementation
+        # passes every test above and fails this one, which is the reason it is here.
+        assert ancestor_domains("user.github.io") == ("user.github.io",)
+
+    def test_a_registrable_domain_is_its_own_only_ancestor(self) -> None:
+        assert ancestor_domains("example.com") == ("example.com",)
+
+    @pytest.mark.parametrize("value", ["com", "co.uk", "github.io", "localhost", ""])
+    def test_a_name_nobody_controls_has_no_ancestry(self, value: str) -> None:
+        # Empty means no inheritance is possible, which is the fail-closed answer: a
+        # public suffix has no owner, so nothing can be authorized by inheriting from it.
+        assert ancestor_domains(value) == ()
+
+    def test_a_trailing_dot_does_not_produce_a_set_that_matches_nothing(self) -> None:
+        # The precondition is a normalized name, but a fully-qualified form is the one
+        # shape a caller can plausibly arrive with, and it would otherwise yield
+        # `("a.example.com.", "example.com.")` — every element unmatchable against a
+        # stored value, which reads as "no target covers this" rather than as an input bug.
+        assert ancestor_domains("a.example.com.") == ancestor_domains("a.example.com")
+
+    def test_the_caller_normalizes_and_that_is_what_makes_an_idn_match(self) -> None:
+        # Documented as a test because it is the one way to use this function wrongly:
+        # the set is compared against stored A-labels, so a u-label yields a set that
+        # matches nothing rather than an error.
+        assert ancestor_domains(normalize_domain("sub.MÜNCHEN-fixture.com")) == (
+            "sub.xn--mnchen-fixture-gsb.com",
+            "xn--mnchen-fixture-gsb.com",
+        )
+
+    def test_the_set_is_bounded_by_the_name_it_came_from(self) -> None:
+        # Research R4's claim that the `IN` lookup stays tiny: one entry per label, and
+        # a hostname cannot have more than 127 of those.
+        deep = ".".join(f"l{index}" for index in range(20)) + ".example.com"
+        assert len(ancestor_domains(deep)) == 21
 
 
 # ── The denylist table itself ─────────────────────────────────────────────────

@@ -9,7 +9,7 @@ records *what happened and what we learned* — especially decisions that were r
 assumptions that turned out wrong, and bugs that only surfaced under real infrastructure.
 Those are the things a task list cannot carry and the next person most needs.
 
-**Last updated**: 2026-08-10 · **Spec**: 003 Target Management — **specified, ruled, planned, tasked, analyzed, and now building: 31 of 141 tasks — Phase 1 complete, Phase 2's validation core complete, and the schema, models, audit vocabulary and target repository landed through T026**, on branch `003-target-management`. It carries Principle II and separates the authorization *attestation* (a claim, gates creation) from ownership *verification* (a proof, gates traffic). The plan gate failed Gate II on ruling D2 and Complexity Tracking was deliberately left **empty** rather than laundering a non-negotiable violation into a justification — and the failure then turned out to indict **Principle II itself**, which required *ownership* where `PRODUCT.md` had always said *authorized to test*. **Principle II is now v1.1.0**, distinguishing ownership verification from a scoped, evidenced, expiring authorization grant; the amendment is stricter than what it replaced. Research also measured four things that contradict the obvious implementation — `is_private` misses CGNAT, `is_global` accepts multicast, network flags miss partial reserved overlap, and the IPv6 cap excluded every real netblock. `/speckit-tasks` then produced **139 task lines** (T001–T132 plus seven lettered inserts) and `/speckit-analyze` cleared them — zero critical, zero constitution violations, eighteen findings all reconciled. **Phase 1 landed 2026-08-09**: the three new dependencies, the pinned Public Suffix List, the target policy settings, the routable-by-default test factories, and the pre-change baseline — **backend 603 tests / 94.39%, frontend 565 tests / 95.79%**, both local. It also found that the IDN example used in four artifacts, `münchen.example`, is a name FR-003 requires refusing — **ruled the same day as D6**: the example moved to `münchen-fixture.com`, the reserved-use rule stands, and the old value is now a refusal fixture. **D5** fixed the attestation wording verbatim in the spec, pinned by a deliberately brittle test. **Phase 2's validation core then landed (T006–T013)** — `denylist.py` and `validation.py`, 100% covered, tests first, and the tests caught two real defects before either module shipped. **Phase 2's schema then landed across T014–T019 and T027** — migration `0008`'s six enums, eight tables, containment indexes and forced RLS, plus `0009`'s resolver boundary. Four of those tasks found something the schema could not have told anyone by being read: a state machine and a lifecycle constraint that contradicted each other (`retired_from_status` was ruled in), an evidence check that trimmed less than it read as, a start-up RLS assertion that **failed open** because it only checked the tables it was told about, and containment indexes the owner could use and the application role could not — which became **D7**. **T019** then found that the rollback had been passing without asking anything: its fixture seeded four of fourteen tables, and no assertion covered the cluster-wide role D7 introduced. **T020–T024** mapped the eight tables and found a third instance of the same shape — the model registry `migrations/env.py` depends on had imported one model module since Spec 001, so `Base.metadata` described one table in six; it is now complete and gated by a parity test rather than by a comment. The task count moved from 139 to 140: **T024a** records that repair. **T025** then found the same shape twice more — `audit_action` is a PostgreSQL enum, so fourteen new members is a schema change no unit test could catch (migration `0010`, and a new enum-label gate), and `PROJECT_ACTIONS` was a subtraction that would have silently adopted all fourteen. **T025a** records the migration; the count is now 141. **T026** then landed the org-scoped repository, whose one hard question — does `find_duplicate` see what the partial unique index sees — is answered by comparing against the database's verdict rather than a second Python opinion. Next is T028–T030, the fail-closed resolver skeleton that closes Phase 2. See the last nine timeline entries. · **Spec 002** UI Design Foundation — **closed at 52 / 52**, all five open design decisions ruled and SC-001 carried out by the product owner. Post-close work since: the masthead's settings moved behind an `AccountMenu` disclosure, and **all three items gated on Spec 003 are done** — the checkbox/radio primitive (retiring three hand-rolled copies), the value card's standalone half, and the StrictMode double-fire extracted to `useOncePerKey`. The first two were the defects Spec 002 identified in its own delivery. A review of that work then found two defects in it and one hole in the gates; all three are closed, and the review's own severity call was wrong in a way worth reading. See the last five timeline entries.
+**Last updated**: 2026-08-11 · **Spec**: 003 Target Management — **specified, ruled, planned, tasked, analyzed, and now building: 34 of 141 tasks — Phases 1 and 2 complete**, on branch `003-target-management`. It carries Principle II and separates the authorization *attestation* (a claim, gates creation) from ownership *verification* (a proof, gates traffic). The plan gate failed Gate II on ruling D2 and Complexity Tracking was deliberately left **empty** rather than laundering a non-negotiable violation into a justification — and the failure then turned out to indict **Principle II itself**, which required *ownership* where `PRODUCT.md` had always said *authorized to test*. **Principle II is now v1.1.0**, distinguishing ownership verification from a scoped, evidenced, expiring authorization grant; the amendment is stricter than what it replaced. Research also measured four things that contradict the obvious implementation — `is_private` misses CGNAT, `is_global` accepts multicast, network flags miss partial reserved overlap, and the IPv6 cap excluded every real netblock. `/speckit-tasks` then produced **139 task lines** (T001–T132 plus seven lettered inserts) and `/speckit-analyze` cleared them — zero critical, zero constitution violations, eighteen findings all reconciled. **Phase 1 landed 2026-08-09**: the three new dependencies, the pinned Public Suffix List, the target policy settings, the routable-by-default test factories, and the pre-change baseline — **backend 603 tests / 94.39%, frontend 565 tests / 95.79%**, both local. It also found that the IDN example used in four artifacts, `münchen.example`, is a name FR-003 requires refusing — **ruled the same day as D6**: the example moved to `münchen-fixture.com`, the reserved-use rule stands, and the old value is now a refusal fixture. **D5** fixed the attestation wording verbatim in the spec, pinned by a deliberately brittle test. **Phase 2's validation core then landed (T006–T013)** — `denylist.py` and `validation.py`, 100% covered, tests first, and the tests caught two real defects before either module shipped. **Phase 2's schema then landed across T014–T019 and T027** — migration `0008`'s six enums, eight tables, containment indexes and forced RLS, plus `0009`'s resolver boundary. Four of those tasks found something the schema could not have told anyone by being read: a state machine and a lifecycle constraint that contradicted each other (`retired_from_status` was ruled in), an evidence check that trimmed less than it read as, a start-up RLS assertion that **failed open** because it only checked the tables it was told about, and containment indexes the owner could use and the application role could not — which became **D7**. **T019** then found that the rollback had been passing without asking anything: its fixture seeded four of fourteen tables, and no assertion covered the cluster-wide role D7 introduced. **T020–T024** mapped the eight tables and found a third instance of the same shape — the model registry `migrations/env.py` depends on had imported one model module since Spec 001, so `Base.metadata` described one table in six; it is now complete and gated by a parity test rather than by a comment. The task count moved from 139 to 140: **T024a** records that repair. **T025** then found the same shape twice more — `audit_action` is a PostgreSQL enum, so fourteen new members is a schema change no unit test could catch (migration `0010`, and a new enum-label gate), and `PROJECT_ACTIONS` was a subtraction that would have silently adopted all fourteen. **T025a** records the migration; the count is now 141. **T026** then landed the org-scoped repository, whose one hard question — does `find_duplicate` see what the partial unique index sees — is answered by comparing against the database's verdict rather than a second Python opinion. **T028–T030 then closed Phase 2** with the fail-closed resolver skeleton, and implementing the contract's own "any error resolves ineligible" guarantee found that the contract had no vocabulary for it: thirteen reasons, every one a claim about the tenant's data, and none for *the resolver could not complete*. `contracts/eligibility.md` gained `resolution_failed`, and the resolver's refusal constructor gained no parameter for a basis, which makes FR-046's failure mode unreachable rather than merely untested. Next is Phase 3 (US1, T031–T045). See the last ten timeline entries. · **Spec 002** UI Design Foundation — **closed at 52 / 52**, all five open design decisions ruled and SC-001 carried out by the product owner. Post-close work since: the masthead's settings moved behind an `AccountMenu` disclosure, and **all three items gated on Spec 003 are done** — the checkbox/radio primitive (retiring three hand-rolled copies), the value card's standalone half, and the StrictMode double-fire extracted to `useOncePerKey`. The first two were the defects Spec 002 identified in its own delivery. A review of that work then found two defects in it and one hole in the gates; all three are closed, and the review's own severity call was wrong in a way worth reading. See the last five timeline entries.
 
 ---
 
@@ -55,13 +55,13 @@ developer machine. The distinction was not available before 2026-07-31; see
 
 | Check | Result | Verified by |
 |---|---|---|
-| Backend tests | **1059 passed, 0 failed** — 1045 before T026's fourteen, 1038 before T025's seven, 1032 before T020's six (603 before Spec 003). **The 1037 carried here since D7 was wrong by five**; see the T020–T024 entry | local ⚠️ |
+| Backend tests | **1115 passed, 0 failed** — 1059 before T028–T030's fifty-six, 1045 before T026's fourteen, 1038 before T025's seven, 1032 before T020's six (603 before Spec 003). **The 1037 carried here since D7 was wrong by five**; see the T020–T024 entry | local ⚠️ |
 | Frontend tests | **565 passed** in 23 files — Spec 001's suite plus Spec 002's contrast gate, the component primitives (including 20 on `Choice`/`ChoiceGroup`), the two frames, `preferences.test.ts`, the a11y matrix now covering **ten** surfaces, `account-menu.test.tsx` and the styleguide | local ⚠️ |
 | Frontend coverage on `src/` | **95.79%** lines (floor 80%) — above the 94.47% T003 baseline. Down 0.06 from 95.85% on 2026-08-06: the review fixes added lines to `useOncePerKey` and `ValueCard` faster than they added covered branches, which is a real number and not a regression to chase. **T048 ran 2026-08-05 and passed**, including the R9 no-assertion-weakened review. Measured from an **unpiped** `npm run test:coverage`; see the Phase 4 entry for why that matters | local ⚠️ |
-| `ruff check` / `ruff format --check` | clean — 145 files | local ⚠️ |
-| `mypy --strict` | clean (60 source files) | local ⚠️ |
+| `ruff check` / `ruff format --check` | clean — 158 files | local ⚠️ |
+| `mypy --strict` | clean (67 source files) | local ⚠️ |
 | `eslint` / `tsc` | clean (0 errors, 8 pre-existing warnings) | local ⚠️ |
-| Coverage gates | backend **95.33%** · frontend **95.79%** (floor 80%, both exit 0) | local ⚠️ |
+| Coverage gates | backend **95.58%** · frontend **95.79%** (floor 80%, both exit 0) | local ⚠️ |
 | Migrations | `0001` → `0009`, applied from empty **and** round-tripped through `downgrade base` with data present, with all **fourteen** tenant tables coming back RLS-forced and `0009`'s resolver role, policies, grants and functions all removed | local ⚠️ |
 | Cross-tenant / security suite | zero failures; matrix covers **6 of 6** id-addressed tenant routes, and RLS is **enabled and forced on all 14 tenant tables** — verified by removing `FORCE` from each in turn and watching the startup assertion refuse | local ⚠️ |
 | `npm audit` (production deps) | **no blocking advisories** — gate green, one dated exception | local ⚠️ |
@@ -4796,6 +4796,105 @@ the artefact next to it.
 **1059 backend tests pass, 0 failed**, coverage **95.39%** on `src/` with
 `repositories/target.py` at 100%. `ruff check`, `ruff format --check` clean on 155 files,
 strict `mypy src` clean on 66.
+
+---
+
+## T028–T030: writing the fail-closed resolver found a gap in its own contract
+
+Phase 2 closes with the piece the plan calls load-bearing — `eligibility.py`, the answer
+Spec 004's dispatcher and Spec 005's discovery consume. Almost none of it decides anything
+yet. Every rule that could return `eligible: true` is stubbed to "nothing matched", and
+each user story enables exactly one: T073 the verified domains and their D1 inheritance,
+T089 the grants, T101 the exclusions, T113 project archival, T120 range containment. What
+landed is the shape, the order, and the default.
+
+**Stubbing to deny is what makes the stories independent, and it is not a placeholder.**
+The alternative — enable inclusion now, tighten it as each story arrives — ships a window
+in which the resolver answers yes for reasons no story has tested. A rule that has not
+shipped makes its own path unreachable, never wrong.
+
+**Implementing "any error resolves ineligible" found that the contract had no way to say
+it.** `contracts/eligibility.md` guarantees that any error, ambiguity or unreadable state
+resolves to ineligible, and it enumerates thirteen reasons — every one of them a statement
+about the *tenant's* data. There was no reason for "the resolver could not complete". The
+nearest fit, `no_matching_target`, means *this organization's scope covers nothing here*,
+which is a claim about their configuration; recording it because a database was unreadable
+writes a false tenant fact into the trail FR-029 exists to make reviewable, and it is false
+in the direction that gets believed — the operator reads "they authorized nothing" and
+looks at the tenant instead of at the outage. So the contract gained a fourteenth reason,
+`resolution_failed`, at the task that implemented the guarantee rather than at the task
+that wrote it down. **This is the argument for writing a contract before its callers
+working in the other direction**: the document was right about the guarantee and silent
+about the vocabulary the guarantee needs, and only an implementation asks that question.
+
+The same paragraph gained a second sentence while it was open: the resolver **never
+raises**. A caller that has to remember a `try` around an authorization check is a caller
+that will eventually forget one, and that omission fails open in whichever direction the
+caller's own error handling happens to point.
+
+**`Decision.deny` has no parameter for a basis.** FR-046 — an attestation is never a basis
+— is the single most important line in the contract, and the shape of its failure is a
+refusal that travels carrying an authorization anyway. The two constructors are the whole
+defence: `allow` requires the matched target and the basis and refuses a refusal reason,
+`deny` cannot express a basis at all. The rule is then unreachable rather than merely
+tested, which is a different quality of guarantee than a test that says nobody has done it
+yet. The ✅/❌ column of the contract's table is `ELIGIBLE_REASONS` in code, and
+`test_eligibility_contract.py` reads the markdown table and fails if the document and the
+enum disagree **in either direction** — a reason implemented but undocumented is one a
+dispatcher can receive and nobody can look up.
+
+**"Before any tenant data is read" is asserted as an absence of statements.** The contract
+puts the denylist at step 1 so the answer for `127.0.0.1` cannot depend on what a tenant
+stored, and ordering is exactly the property a later refactor breaks without noticing. The
+test attaches a `before_cursor_execute` listener to the engine the session runs on, calls
+`resolve`, and asserts nothing executed. That assertion has an obvious way to pass for the
+wrong reason — a listener wired to the wrong engine sees nothing either — so a companion
+test issues a `SELECT 1` through the same session with the same listener and asserts it
+*was* seen. Two tests, because the first one alone cannot tell silence from deafness.
+
+**One test in that class is deliberately vacuous today.** The fixture stores
+`10.31.0.0/24` as a target — inserted directly, because creation refuses reserved space
+(FR-004), which is precisely the case the denylist's second line exists for: a row that
+predates a rule, or a range reassigned into reserved space afterwards. Nothing resolves
+containment yet, so the assertion passes trivially. From T120 it is the test that fails if
+inclusion is ever ordered above the denylist. A test written for a rule that has not
+shipped is worth having when the failure it catches is one nobody would look for.
+
+**Mutation-checked, and the counts are the useful part.** Removing the denylist step from
+the pipeline failed **fourteen** named tests; replacing the ancestor set's public-suffix
+boundary with "stop at the TLD" failed **seven**, each one written for it. The
+parametrized denylist rows are paired with a routable control — `1.0.0.1`, `1.1.1.0/24`,
+`2606:4700:4700::1111` reaching `no_matching_target` — because without it a denylist that
+refused everything would pass every test in the class.
+
+**The ancestor set's boundary is the pinned Public Suffix List, and the case that proves
+it is `user.github.io`.** `github.io` is a public suffix, so the set is the name alone and
+two unrelated tenants of the same host cannot inherit from each other. A "strip to the last
+two labels" implementation passes `a.b.example.com`, passes `a.example.co.uk` if it is
+careful, and fails only here — which is why that one line is its own test. The stopping
+point comes from `privatesuffix` on the same list that refuses a public suffix at creation:
+one authority, so the two answers cannot drift apart on a refresh.
+
+**A property was written and then deleted, for the second time in three tasks.** The
+resolver had an `organization_id` accessor mirroring `TenantRepository`'s. It had no
+caller, and — worse than T026's `count_by_status` — it meant the class held two copies of
+*which tenant is this*, its own context and the repository's. Two copies can disagree; one
+cannot. The context now lives only inside `ResolutionRepository`, which is the only thing
+in the module that will ever read a tenant table.
+
+**Reading ahead surfaced something T035 will need and its task text does not say.** T035
+(US1) asserts that a freshly created target is not scan-eligible and that the resolver
+answers `no_authorization_basis`. That reason is reachable only if step 3 matched and step
+4 refused — so US1 has to enable exact-match inclusion *and* the FR-046 denial, not merely
+the create endpoint. It is consistent with "each story flips its own rule", but it is one
+rule US1's task list does not name, and discovering it while writing T035 would look like
+the skeleton being wrong rather than the task text being short.
+
+Phase 2 is complete: validation, schema, models, audit vocabulary, repository, and a
+resolver whose default is no. **1115 backend tests pass, 0 failed**, coverage **95.58%** on
+`src/`, with `eligibility.py`, `validation.py` and `denylist.py` all at 100% line *and*
+branch. `ruff check` and `ruff format --check` clean on 158 files, strict `mypy src` clean
+on 67.
 
 ---
 

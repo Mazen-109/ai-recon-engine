@@ -59,6 +59,14 @@ cannot be reviewed.
 | `target_retired` | ❌ | Matched target is retired (FR-031) |
 | `project_archived` | ❌ | Matched target's project is archived (FR-035) |
 | `denylisted` | ❌ | Candidate is in reserved/critical-infrastructure space (R2/R3) |
+| `resolution_failed` | ❌ | The resolver could not complete. The answer is unknown, and unknown is ineligible |
+
+`resolution_failed` was added at T029, when implementing the guarantee below made the gap
+visible: an unreadable state has to resolve to ineligible, and every other reason here is a
+statement about the *tenant's* data. Reporting a database outage as `no_matching_target` would
+put "this organization authorized nothing" into an audit trail that FR-029 exists to make
+reviewable, which is a different — and false — fact. The two are fixed differently, so they are
+named differently.
 
 ## Evaluation order
 
@@ -126,8 +134,11 @@ Consequences the truth table must cover:
 
 ## Guarantees
 
-- **Never optimistic.** Any error, ambiguity, or unreadable state resolves to ineligible. A resolver
-  that fails open on a security product authorizes traffic it could not justify.
+- **Never optimistic.** Any error, ambiguity, or unreadable state resolves to ineligible, as
+  `resolution_failed`. A resolver that fails open on a security product authorizes traffic it could
+  not justify. It also **never raises**: a caller that has to remember a `try` around an
+  authorization check is a caller that will eventually forget one, and that omission fails open in
+  whichever direction its own error handling happens to point.
 - **No caching across callers.** Spec 004's dispatcher runs in a worker; a stale cache would
   authorize traffic against a target retired or excluded seconds earlier. If caching is ever added
   it belongs behind an explicit, short, invalidated-on-write TTL and is a decision, not an

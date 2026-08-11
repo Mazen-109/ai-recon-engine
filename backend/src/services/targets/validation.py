@@ -237,6 +237,51 @@ def normalize_domain(value: str) -> str:
     return normalized
 
 
+# ── T030 — the ancestor set (D1) ──────────────────────────────────────────────
+
+
+def ancestor_domains(normalized: str) -> tuple[str, ...]:
+    """The candidate and every parent above it, stopping **before** the public suffix.
+
+    ``a.b.example.com`` → ``("a.b.example.com", "b.example.com", "example.com")``, never
+    ``"com"``. This is how a hostname that was never entered as a target is matched
+    against a verified apex (ruling D1), and the stopping rule is the whole safety
+    property: without it, a target `example.com` would be matched by any candidate that
+    merely shares a TLD, and one verified domain would authorize the internet.
+
+    **The boundary is the Public Suffix List, not "the last two labels".** `github.io` is
+    a public suffix, so `user.github.io` yields only itself — two unrelated tenants of the
+    same host cannot inherit from each other. The pinned snapshot is what decides, so the
+    boundary moves only when the file is deliberately refreshed.
+
+    Returns empty for a name that *is* a public suffix, or a single label: nobody controls
+    it, so nothing can inherit from it. Empty means no ancestry match is possible, which
+    is the fail-closed answer.
+
+    **Takes an already-normalized name** — the A-label form :func:`normalize_domain`
+    returns. It is not re-normalized here because the set is compared against stored
+    values, and a value that has not been through normalization would not match those
+    either; doing half of it here would hide that rather than fix it.
+    """
+    name = normalized.strip()
+    if name.endswith("."):
+        name = name[:-1]
+    if not name:
+        return ()
+
+    # `privatesuffix` *is* the boundary — the registrable domain, one label below the
+    # public suffix — so the walk below only has to decide how many labels sit above it.
+    # Deriving the stopping point from the same list that refuses a public suffix at
+    # creation is what keeps the two answers from drifting apart.
+    registrable = _public_suffix_list().privatesuffix(name)
+    if registrable is None:
+        return ()
+
+    labels = name.split(".")
+    depth = len(labels) - len(registrable.split("."))
+    return tuple(".".join(labels[index:]) for index in range(depth + 1))
+
+
 # ── T012 — address and range classification ───────────────────────────────────
 
 
