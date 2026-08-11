@@ -36,13 +36,40 @@ class TestContractReconciliation:
     def test_documented_operations_are_implemented(
         self, application_operations: list[str], contract_operations: list[str]
     ) -> None:
-        """The inverse direction — closes as the user stories land."""
+        """The inverse direction — closes as the user stories land.
+
+        Not a skip. An operation that is documented, unbuilt, and *expected* to be unbuilt
+        is named in `NOT_YET_IMPLEMENTED`; anything else is a gap. A skip here would report
+        the same green as a pass while the list it was hiding grew, which is the failure
+        mode this suite has already been bitten by twice.
+        """
         documented = {normalize(op) for op in contract_operations}
         served = {normalize(op) for op in application_operations}
         missing = documented - served - NOT_YET_IMPLEMENTED
 
-        if missing:
-            pytest.skip(
-                f"{len(missing)} contract operations not implemented yet "
-                f"(expected during Phase 2; must be empty before T140): {sorted(missing)[:5]}..."
-            )
+        assert not missing, (
+            f"{len(missing)} documented operations are not served and are not listed as "
+            f"pending: {sorted(missing)}"
+        )
+
+    def test_no_stale_exemptions(
+        self, application_operations: list[str], contract_operations: list[str]
+    ) -> None:
+        """`NOT_YET_IMPLEMENTED` must name only things that are genuinely absent.
+
+        Two ways it rots, both silent without this. An operation that ships and stays on
+        the list turns the test above into a permanent exemption for a route nobody
+        re-reads. An entry whose path was never in any contract — a typo, or a path that
+        was renamed — exempts nothing and reads as though it did.
+        """
+        documented = {normalize(op) for op in contract_operations}
+        served = {normalize(op) for op in application_operations}
+
+        implemented = NOT_YET_IMPLEMENTED & served
+        assert not implemented, (
+            f"these are implemented and still listed as pending: {sorted(implemented)}"
+        )
+        unknown = NOT_YET_IMPLEMENTED - documented
+        assert not unknown, (
+            f"these are listed as pending but appear in no contract: {sorted(unknown)}"
+        )

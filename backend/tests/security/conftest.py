@@ -15,7 +15,7 @@ from uuid import UUID, uuid4
 
 import pytest_asyncio
 
-from tests.conftest import VALID_PASSWORD
+from tests.conftest import VALID_PASSWORD, organization_id_from_token
 
 
 class TenantClient:
@@ -82,20 +82,6 @@ async def tenant_client_factory(
         assert signed_in.status_code == 200, signed_in.text
 
         token = str(signed_in.json()["access_token"])
-        return TenantClient(api_client, token, _organization_from(token)), None
+        return TenantClient(api_client, token, organization_id_from_token(token)), None
 
     yield _make
-
-
-def _organization_from(access_token: str) -> UUID | None:
-    """Read the `org` claim without verifying — this is test-side introspection, not auth."""
-    import base64
-    import json
-
-    try:
-        payload = access_token.split(".")[1]
-        padded = payload + "=" * (-len(payload) % 4)
-        claims = json.loads(base64.urlsafe_b64decode(padded.encode()).decode())
-        return UUID(str(claims["org"]))
-    except (IndexError, ValueError, KeyError):  # pragma: no cover - shape is pinned by tests
-        return None

@@ -65,6 +65,7 @@ import * as accountApi from '../src/services/account';
 import * as auth from '../src/services/auth';
 import * as dashboardApi from '../src/services/dashboard';
 import * as projectsApi from '../src/services/projects';
+import * as targetsApi from '../src/services/targets';
 
 vi.mock('../src/services/auth', async () => {
   const actual = await vi.importActual<typeof auth>('../src/services/auth');
@@ -82,6 +83,11 @@ vi.mock('../src/services/auth', async () => {
 vi.mock('../src/services/projects', async () => {
   const actual = await vi.importActual<typeof projectsApi>('../src/services/projects');
   return { ...actual, listProjects: vi.fn() };
+});
+
+vi.mock('../src/services/targets', async () => {
+  const actual = await vi.importActual<typeof targetsApi>('../src/services/targets');
+  return { ...actual, createTarget: vi.fn(), fetchAttestationStatement: vi.fn() };
 });
 
 vi.mock('../src/services/dashboard', async () => {
@@ -108,6 +114,9 @@ const mockedAuth = auth as unknown as {
   confirmPasswordReset: ReturnType<typeof vi.fn>;
 };
 const mockedProjects = projectsApi as unknown as { listProjects: ReturnType<typeof vi.fn> };
+const mockedTargets = targetsApi as unknown as {
+  fetchAttestationStatement: ReturnType<typeof vi.fn>;
+};
 const mockedDashboard = dashboardApi as unknown as {
   fetchDashboardSummary: ReturnType<typeof vi.fn>;
 };
@@ -161,6 +170,10 @@ beforeEach(() => {
   mockedAuth.requestPasswordReset.mockResolvedValue({ message: 'sent' });
   mockedAuth.confirmPasswordReset.mockResolvedValue({ message: 'reset' });
   mockedProjects.listProjects.mockResolvedValue({ items: [PROJECT], next_cursor: null });
+  mockedTargets.fetchAttestationStatement.mockResolvedValue({
+    text: 'I confirm that I am authorized to test this fixture target.',
+    version: '2026-08-09',
+  });
   mockedDashboard.fetchDashboardSummary.mockResolvedValue({
     projects: { state: 'available', total: 1, active: 1, archived: 0, recent: [PROJECT] },
     recent_activity: [
@@ -300,6 +313,30 @@ const SURFACES: { name: string; mount: () => { container: HTMLElement }; settle:
     name: 'Dashboard',
     mount: () => at('/', <DashboardPage />),
     settle: () => screen.findByRole('heading', { name: /^scans$/i }),
+  },
+  /**
+   * T045 — the add-target screen, scanned **in place** rather than as a detached component.
+   *
+   * The form is a section of the projects page, so mounting it alone would audit a fragment
+   * with no `h1` and no surrounding landmarks — and the structural rules below are exactly
+   * the ones that only mean something about a whole page. Opening it through its own button
+   * also removes the objection that a walk tests the button rather than the surface: if the
+   * form stops rendering, `settle` never resolves and this fails rather than passing over an
+   * empty scan.
+   *
+   * It is the first shipped surface with a checkbox — the pattern Spec 002 found three
+   * hand-rolled copies of and extracted `Choice` to end.
+   */
+  {
+    name: 'Add target',
+    mount: () => at('/projects', <ProjectsPage />),
+    settle: async () => {
+      const user = userEvent.setup();
+      const [open] = await screen.findAllByRole('button', { name: /add target/i });
+      if (open === undefined) throw new Error('no row offered an "Add target" button');
+      await user.click(open);
+      return screen.findByRole('checkbox', { name: /i confirm the statement/i });
+    },
   },
   {
     name: 'Settings',

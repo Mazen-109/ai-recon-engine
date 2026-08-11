@@ -38,6 +38,24 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 
+
+def organization_id_from_token(access_token: str) -> UUID:
+    """Read the `org` claim without verifying it — test-side introspection, not auth.
+
+    Lives here rather than in one tier's conftest because two tiers need it: the security
+    suite builds clients per tenant, and the integration suite needs the same id to bind a
+    tenant context on a session of its own. A second copy would be a second thing to fix
+    when the claim is renamed.
+    """
+    import base64
+    import json
+
+    payload = access_token.split(".")[1]
+    padded = payload + "=" * (-len(payload) % 4)
+    claims = json.loads(base64.urlsafe_b64decode(padded.encode()).decode())
+    return UUID(str(claims["org"]))
+
+
 APP_ROLE_PW = "recon_app_pw"
 AUTH_ROLE_PW = "recon_auth_pw"
 MAINT_ROLE_PW = "recon_maint_pw"

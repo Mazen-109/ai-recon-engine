@@ -184,14 +184,34 @@ class TestTheDenylistRunsFirst:
         assert decision.eligible is False
         assert decision.reason is Reason.DENYLISTED
 
-    @pytest.mark.parametrize("candidate", ["1.0.0.1", ROUTABLE_RANGE, "2606:4700:4700::1111"])
+    @pytest.mark.parametrize("candidate", ["1.0.0.1", "9.9.9.0/24", "2606:4700:4700::1111"])
     async def test_routable_space_reaches_the_inclusion_rules(
         self, resolver: EligibilityResolver, candidate: str
     ) -> None:
         # The control for the parametrization above. Without it, a denylist that refused
         # everything would pass every test in this class.
+        #
+        # None of these three is a value the fixture stored — deliberately, since T036
+        # enabled exact-match inclusion: `1.1.1.0/24` *is* stored and now answers
+        # `no_authorization_basis`, which is a different correct answer and would make
+        # this a test of two things at once.
         decision = await resolver.resolve(candidate)
         assert decision.reason is Reason.NO_MATCHING_TARGET
+
+    async def test_a_stored_routable_target_is_matched_and_refused_for_want_of_a_basis(
+        self, resolver: EligibilityResolver, eligibility_tenant: dict[str, UUID]
+    ) -> None:
+        """The other half of the control, so the pair pins step 1 against step 3.
+
+        `1.1.1.0/24` is stored and routable, so the denylist has nothing to say about it
+        and inclusion does. A resolver that refused it as `denylisted` would be applying
+        the table to tenant data, which is the mirror image of the defect above.
+        """
+        decision = await resolver.resolve(ROUTABLE_RANGE)
+
+        assert decision.reason is Reason.NO_AUTHORIZATION_BASIS
+        assert decision.matched_target_id == eligibility_tenant["routable_target_id"]
+        assert decision.eligible is False
 
     async def test_a_denylisted_candidate_reads_no_tenant_data_at_all(
         self, resolver: EligibilityResolver, app_session: AsyncSession

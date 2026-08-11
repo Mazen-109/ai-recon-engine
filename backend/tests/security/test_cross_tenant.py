@@ -507,3 +507,71 @@ class TestTargetManagementRowsAreTenantScoped:
                 )
 
         assert "row-level security" in str(exc_info.value).lower()
+
+
+# ── T032 — the create path, with a body the endpoint actually accepts ─────────────────
+
+
+@pytest.mark.security
+class TestCreatingATargetUnderAnotherOrganizationsProject:
+    """The generated matrix above covers this route and does not cover this case.
+
+    It sends `{}`, which fails validation before authorization is ever consulted — so the
+    matrix accepts a `400` and would keep accepting it if the tenant check were removed
+    entirely. The request below is **valid in every respect except whose project it names**,
+    which is the only shape that can tell "refused because it is not yours" from "refused
+    because the body was empty".
+    """
+
+    async def test_a_foreign_project_is_not_found_rather_than_forbidden(
+        self, tenant_client_factory, target_payload
+    ) -> None:
+        client_a, _ = await tenant_client_factory()
+        client_b, _ = await tenant_client_factory()
+        created = await client_a.post("/api/v1/projects", json={"name": "A's engagement"})
+        assert created.status_code == 201, created.text
+        project_id = created.json()["id"]
+
+        response = await client_b.post(
+            f"/api/v1/projects/{project_id}/targets", json=target_payload()
+        )
+
+        assert response.status_code != 403, (
+            "a 403 confirms the project exists and hands over another organization's "
+            "identifier (FR-012)"
+        )
+        assert response.status_code == 404, response.text
+
+    async def test_the_owner_of_the_project_is_not_refused(
+        self, tenant_client_factory, target_payload
+    ) -> None:
+        """The control. Without it, a broken route answers 404 for everyone and passes."""
+        client_a, _ = await tenant_client_factory()
+        created = await client_a.post("/api/v1/projects", json={"name": "A's own engagement"})
+        project_id = created.json()["id"]
+
+        response = await client_a.post(
+            f"/api/v1/projects/{project_id}/targets", json=target_payload()
+        )
+
+        assert response.status_code == 201, response.text
+
+    async def test_the_refused_attempt_wrote_nothing(
+        self, tenant_client_factory, target_payload
+    ) -> None:
+        """A 404 that still inserted a row would be a cross-tenant write behind a lie.
+
+        Witnessed through the duplicate rule: if B's attempt had landed, the value would
+        be taken in A's project and A's own create would answer 409.
+        """
+        client_a, _ = await tenant_client_factory()
+        client_b, _ = await tenant_client_factory()
+        created = await client_a.post("/api/v1/projects", json={"name": "A's third"})
+        project_id = created.json()["id"]
+        payload = target_payload()
+
+        refused = await client_b.post(f"/api/v1/projects/{project_id}/targets", json=payload)
+        assert refused.status_code == 404
+
+        accepted = await client_a.post(f"/api/v1/projects/{project_id}/targets", json=payload)
+        assert accepted.status_code == 201, accepted.text

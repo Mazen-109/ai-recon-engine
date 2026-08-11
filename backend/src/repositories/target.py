@@ -54,9 +54,7 @@ def index_value() -> ColumnElement[str]:
     )
 
 
-def canonical_value(
-    kind: TargetKind, *, normalized: str | None, address: str | None, network: str | None
-) -> str:
+def canonical_value(kind: TargetKind, *, normalized: Any, address: Any, network: Any) -> str:
     """The Python side of the same expression, for comparing against a stored row.
 
     The three forms have to agree with what PostgreSQL produces, and they do for a reason
@@ -65,6 +63,13 @@ def canonical_value(
     `str(ip_network)`. Both are already the forms the validation core produces, so the
     correspondence holds — and `test_target_repository.py` asserts it against the database
     rather than leaving it as this paragraph.
+
+    **The arguments are typed `Any` and coerced, which is not laziness.** A `Target` read
+    back from the database carries `IPv4Network`/`IPv4Address` objects in those columns —
+    asyncpg maps `inet` and `cidr` to `ipaddress` types regardless of what the model
+    annotates — while the same fields hold plain strings on a row this process just built.
+    Both spellings reach this function, and `str()` renders them identically, so coercing
+    here is what stops the caller having to know which side of a flush it is on.
     """
     value = {
         TargetKind.DOMAIN: normalized,
@@ -74,7 +79,7 @@ def canonical_value(
     if value is None:
         msg = f"a {kind.value} target carries no value for the uniqueness comparison"
         raise ValueError(msg)
-    return value
+    return str(value)
 
 
 class TargetRepository(TenantRepository[Target]):
@@ -121,6 +126,37 @@ class TargetRepository(TenantRepository[Target]):
         if exclude_id is not None:
             stmt = stmt.where(Target.id != exclude_id)
         return (await self._session.execute(stmt)).scalar_one_or_none()
+
+    async def find_by_value(self, *, kind: TargetKind, value: str) -> list[Target]:
+        """Every target in this organization holding exactly this value (resolver step 3).
+
+        **Organization-wide, not per-project**, which is the difference from
+        `find_duplicate` above: uniqueness is a per-project rule, but the eligibility
+        question is "may this organization scan this host", and two of its projects may
+        legitimately both name it.
+
+        **Retired rows are included on purpose.** The contract matches at step 3 and
+        refuses at step 5, so a retired target is a match with a reason (`target_retired`,
+        T113) rather than an absence. Filtering it here would answer `no_matching_target`,
+        which says the organization never claimed the host at all.
+
+        Compares the *typed column* per kind rather than the COALESCE expression
+        `find_duplicate` uses. Both are exact and they agree — but only this spelling can
+        reach `ix_targets_org_normalized`, and the ancestry lookup T073 adds is the same
+        column with an `IN`.
+        """
+        column = {
+            TargetKind.DOMAIN: Target.normalized_value,
+            TargetKind.ADDRESS: Target.address,
+            TargetKind.RANGE: Target.network,
+        }[kind]
+        stmt = (
+            self._scoped()
+            .where(Target.kind == kind)
+            .where(column == value)
+            .order_by(Target.created_at, Target.id)
+        )
+        return list((await self._session.execute(stmt)).scalars().all())
 
     async def delete_if_present(self, target_id: UUID) -> bool:
         """Delete by id, reporting whether this call was the one that removed it.

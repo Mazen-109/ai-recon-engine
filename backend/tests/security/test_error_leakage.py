@@ -34,15 +34,26 @@ import yaml
 # The `contract` fixture lives in tests/contract/conftest.py and is scoped to that
 # directory, so this module reads the same file directly rather than duplicating the
 # fixture. Importing the path constant keeps one definition of where the contract is.
-from tests.contract.conftest import CONTRACT_PATH, HTTP_METHODS
+from tests.contract.conftest import CONTRACT_PATHS, HTTP_METHODS
 
 pytestmark = [pytest.mark.security, pytest.mark.integration]
 
 
 @lru_cache(maxsize=1)
 def load_contract() -> dict[str, Any]:
-    with CONTRACT_PATH.open(encoding="utf-8") as fh:
-        return yaml.safe_load(fh)  # type: ignore[no-any-return]
+    """The documented surface, across **every** contract this service serves.
+
+    Spec 003 adds twenty-two operations, and a leak sweep that only knew about Spec 001
+    would have kept reporting a clean bill of health over a surface it had stopped
+    covering — the quietest way for this test to stop being true.
+    """
+    paths: dict[str, Any] = {}
+    for contract_path in CONTRACT_PATHS:
+        with contract_path.open(encoding="utf-8") as fh:
+            for route, operations in yaml.safe_load(fh).get("paths", {}).items():
+                assert route not in paths, f"{route} is documented in two contracts"
+                paths[route] = operations
+    return {"paths": paths}
 
 
 #: Substrings that must never appear in a response body. Split by what each betrays.
@@ -123,8 +134,24 @@ async def send(api_client: Any, method: str, url: str, body: Any = None) -> Any:
 class TestNoOperationLeaksInternals:
     async def test_the_sweep_covers_every_documented_operation(self) -> None:
         """Guards the sweep itself. A parser that silently yields nothing would make
-        every test below pass without sending a request."""
-        assert len(operations()) == 24
+        every test below pass without sending a request.
+
+        This asserted `== 24` while there was one contract. Reading two introduced a
+        second way to yield nothing — dropping a whole file — which a count could only
+        catch by being updated on every new operation, and a number that has to be bumped
+        routinely is a number people bump without reading. Asserting that **each contract
+        contributed** catches both failures and needs no maintenance.
+        """
+        swept = {path for _, path in operations()}
+        assert swept, "the sweep found no operations at all"
+
+        for contract_path in CONTRACT_PATHS:
+            with contract_path.open(encoding="utf-8") as fh:
+                documented = set(yaml.safe_load(fh).get("paths", {}))
+            assert documented <= swept, (
+                f"{contract_path.parent.parent.name} contributed nothing to the sweep: "
+                f"{sorted(documented - swept)}"
+            )
 
     async def test_unauthenticated_requests_leak_nothing(self, api_client) -> None:
         """Every operation, called with a garbage bearer token and no body."""

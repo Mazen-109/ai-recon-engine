@@ -539,3 +539,49 @@ describe('deleting from the list', () => {
     expect(mocked.deleteProject).not.toHaveBeenCalled();
   });
 });
+
+/**
+ * T042 — the target list on the project page.
+ *
+ * There is no list endpoint yet (US2 builds it), so the only targets this screen can know
+ * about are the ones it just created. The assertions below are as much about what the
+ * screen must *not* claim: an empty state reading "no targets" would be a statement about
+ * the project that this page has no way to check, and the dashboard's `unavailable` panels
+ * exist because that shape of lie is the easy one to ship.
+ */
+describe('adding targets to a project', () => {
+  it('opens the add-target form for the project whose row was used', async () => {
+    const user = userEvent.setup();
+    mocked.listProjects.mockResolvedValue({ items: [project()], next_cursor: null });
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: /add target/i }));
+
+    expect(
+      await screen.findByRole('heading', { name: /add a target to acme corp engagement/i }),
+    ).toBeInTheDocument();
+  });
+
+  it('does not claim the project has no targets', async () => {
+    const user = userEvent.setup();
+    mocked.listProjects.mockResolvedValue({ items: [project()], next_cursor: null });
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: /add target/i }));
+
+    expect(await screen.findByText(/only what you added in this session/i)).toBeInTheDocument();
+    expect(screen.getByText(/nothing added yet/i)).toBeInTheDocument();
+    expect(screen.queryByText(/no targets/i)).not.toBeInTheDocument();
+  });
+
+  it('closes again, and forgets the session list with it', async () => {
+    const user = userEvent.setup();
+    mocked.listProjects.mockResolvedValue({ items: [project()], next_cursor: null });
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: /add target/i }));
+
+    await user.click(screen.getByRole('button', { name: /^done$/i }));
+
+    expect(screen.queryByRole('heading', { name: /add a target/i })).not.toBeInTheDocument();
+  });
+});

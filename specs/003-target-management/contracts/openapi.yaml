@@ -56,6 +56,36 @@ security:
 
 paths:
 
+  # ─────────────────────── the attestation statement ───────────────────────
+
+  /attestation-statement:
+    get:
+      tags: [targets]
+      summary: The authorization statement a user must affirm
+      description: |
+        **Added at T041, when building the form made the gap visible.** FR-002 stores the statement
+        *verbatim as shown*, and ruling D5 puts the wording in deployment settings — so the copy the
+        user reads and the copy the server writes have to be the same string, which means one
+        source. Without this, the client would carry its own copy of the wording and the record
+        would eventually say a user read something they never saw, with nothing able to detect it:
+        the stored text would be correct and only the claim about what was displayed would be false.
+
+        The `version` returned here is the one `POST /targets` expects in the attestation. A form
+        opened before a wording change therefore submits a stale version and is refused rather than
+        silently recorded against the new text.
+      responses:
+        '200':
+          description: The statement in force.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [text, version]
+                properties:
+                  text: { type: string }
+                  version: { type: string, maxLength: 32 }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
   # ─────────────────────────── targets ───────────────────────────
 
   /projects/{project_id}/targets:

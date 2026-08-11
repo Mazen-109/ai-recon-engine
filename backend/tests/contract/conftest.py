@@ -19,37 +19,75 @@ from typing import Any
 import pytest
 import yaml
 
-CONTRACT_PATH = (
-    Path(__file__).resolve().parents[3]
-    / "specs"
-    / "001-project-foundation"
-    / "contracts"
-    / "openapi.yaml"
+_SPECS = Path(__file__).resolve().parents[3] / "specs"
+
+#: **Every** contract this service serves, not just the first one written. Spec 003 adds
+#: twenty-two operations under the same `/api/v1`, and with only Spec 001 read here the
+#: first target route to ship would have been reported as an undocumented surface — a
+#: true statement about the wrong document, and the kind of failure that gets silenced by
+#: adding an exception rather than by fixing the question.
+CONTRACT_PATHS: tuple[Path, ...] = (
+    _SPECS / "001-project-foundation" / "contracts" / "openapi.yaml",
+    _SPECS / "003-target-management" / "contracts" / "openapi.yaml",
 )
 
 HTTP_METHODS = frozenset({"get", "post", "put", "patch", "delete"})
 
-#: Documented but not yet implemented. Every entry is a Phase 3+ task, and the list
-#: must be empty before Spec 001 is complete (T130/T140).
-NOT_YET_IMPLEMENTED: frozenset[str] = frozenset()
+#: Documented but not yet implemented. Every entry is a later Spec 003 phase, and the list
+#: must be empty before Spec 003 is complete (T130/T140 there, as it was for Spec 001).
+#:
+#: Written out by hand rather than derived, because deriving it from "whatever is missing"
+#: is the same as deleting the test. `test_no_stale_exemptions` is what keeps it honest in
+#: the other direction: an operation that ships and is not removed from this list fails.
+NOT_YET_IMPLEMENTED: frozenset[str] = frozenset(
+    {
+        "GET /projects/{project_id}/targets",
+        "GET /projects/{project_id}/targets/{target_id}",
+        "PATCH /projects/{project_id}/targets/{target_id}",
+        "DELETE /projects/{project_id}/targets/{target_id}",
+        "PUT /projects/{project_id}/targets/{target_id}/retirement",
+        "DELETE /projects/{project_id}/targets/{target_id}/retirement",
+        "GET /projects/{project_id}/targets/{target_id}/exclusions",
+        "POST /projects/{project_id}/targets/{target_id}/exclusions",
+        "DELETE /projects/{project_id}/targets/{target_id}/exclusions/{exclusion_id}",
+        "POST /projects/{project_id}/targets/{target_id}/verification",
+        "PUT /projects/{project_id}/targets/{target_id}/verification",
+        "PUT /projects/{project_id}/targets/{target_id}/authorization",
+        "DELETE /projects/{project_id}/targets/{target_id}/authorization",
+        "GET /authorization-grants",
+        "POST /authorization-grants",
+        "GET /authorization-grants/{grant_id}",
+        "PATCH /authorization-grants/{grant_id}",
+        "DELETE /authorization-grants/{grant_id}",
+        "GET /authorization-grants/{grant_id}/exclusions",
+        "POST /authorization-grants/{grant_id}/exclusions",
+        "DELETE /authorization-grants/{grant_id}/exclusions/{exclusion_id}",
+    }
+)
 
 
 @pytest.fixture(scope="session")
 def contract() -> dict[str, Any]:
-    if not CONTRACT_PATH.exists():  # pragma: no cover
-        pytest.fail(f"contract not found at {CONTRACT_PATH}")
-    with CONTRACT_PATH.open(encoding="utf-8") as fh:
+    """Spec 001's document, for tests that read schemas rather than the route list."""
+    return _load(CONTRACT_PATHS[0])
+
+
+def _load(path: Path) -> dict[str, Any]:
+    if not path.exists():  # pragma: no cover
+        pytest.fail(f"contract not found at {path}")
+    with path.open(encoding="utf-8") as fh:
         return yaml.safe_load(fh)  # type: ignore[no-any-return]
 
 
 @pytest.fixture(scope="session")
-def contract_operations(contract: dict[str, Any]) -> list[str]:
-    """Every documented operation as ``"METHOD /path"``."""
+def contract_operations() -> list[str]:
+    """Every documented operation across every contract, as ``"METHOD /path"``."""
     operations: list[str] = []
-    for path, methods in contract.get("paths", {}).items():
-        for method in methods:
-            if method.lower() in HTTP_METHODS:
-                operations.append(f"{method.upper()} {path}")
+    for path in CONTRACT_PATHS:
+        for route, methods in _load(path).get("paths", {}).items():
+            for method in methods:
+                if method.lower() in HTTP_METHODS:
+                    operations.append(f"{method.upper()} {route}")
     return sorted(operations)
 
 
