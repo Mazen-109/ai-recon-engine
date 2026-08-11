@@ -46,9 +46,10 @@ import { StatusPill } from '../../components/StatusPill';
 import { Table } from '../../components/Table';
 import type { Column } from '../../components/Table';
 import { AddTarget } from '../targets/AddTarget';
+import { TargetDetailPanel } from '../targets/TargetDetail';
+import { TargetList } from '../targets/TargetList';
 import styles from '../workspace.module.css';
 import { describeProblem, problemCode } from '../../services/auth';
-import type { Target } from '../../services/targets';
 import {
   PROJECT_NAME_MAX,
   archiveProject,
@@ -73,45 +74,6 @@ const STATUS_FILTERS: ChoiceOption<ProjectStatusFilter>[] = [
   { value: 'all', label: 'all' },
 ];
 
-/**
- * The session list's columns (T042).
- *
- * **Eligibility is a column, not a detail-view field.** FR-046's whole point is that a
- * target can look complete and authorize nothing, and the spec asks the list to say so
- * without the user opening a row. `unavailable` is the wrong tone for it — that means "the
- * capability does not exist" — so a target with no basis is `warning`: something is missing
- * and the user can fix it.
- */
-const targetColumns: Column<Target>[] = [
-  {
-    key: 'value',
-    header: 'Target',
-    monumental: true,
-    render: (target) => (
-      <>
-        {target.value}
-        <p className={styles.rowNote}>{target.kind}</p>
-      </>
-    ),
-  },
-  {
-    key: 'scan_eligible',
-    header: 'Scan eligibility',
-    render: (target) =>
-      target.scan_eligible ? (
-        <StatusPill tone="verified" label="Scannable" />
-      ) : (
-        <StatusPill tone="warning" label="No authorization basis" />
-      ),
-  },
-  {
-    key: 'labels',
-    header: 'Labels',
-    technical: true,
-    render: (target) => (target.labels.length > 0 ? target.labels.join(', ') : '—'),
-  },
-];
-
 export function ProjectsPage(): JSX.Element {
   const [projects, setProjects] = useState<Project[]>([]);
   const [filter, setFilter] = useState<ProjectStatusFilter>('active');
@@ -132,7 +94,11 @@ export function ProjectsPage(): JSX.Element {
   const [deleteBusy, setDeleteBusy] = useState(false);
 
   const [addingTargetsTo, setAddingTargetsTo] = useState<Project | null>(null);
-  const [addedTargets, setAddedTargets] = useState<Target[]>([]);
+  // Bumped on every create so `TargetList` re-reads its first page. US1 kept the created
+  // rows in state instead, because there was no endpoint to ask; there is now, and holding
+  // a second copy of rows the server can answer for is how the two get to disagree.
+  const [targetsChanged, setTargetsChanged] = useState(0);
+  const [openTargetId, setOpenTargetId] = useState<string | null>(null);
 
   const refresh = useCallback(async (status: ProjectStatusFilter) => {
     setLoading(true);
@@ -270,10 +236,10 @@ export function ProjectsPage(): JSX.Element {
           <Button
             onClick={() => {
               setAddingTargetsTo(project);
-              // Cleared per project: the list below is what *this* project gained in this
-              // session, and carrying rows across would attribute one project's targets to
-              // another.
-              setAddedTargets([]);
+              // Cleared per project: an open detail panel belongs to the project it was
+              // opened from, and carrying it across would show one project's target under
+              // another's heading.
+              setOpenTargetId(null);
             }}
           >
             Add target
@@ -414,46 +380,40 @@ export function ProjectsPage(): JSX.Element {
           <AddTarget
             projectId={addingTargetsTo.id}
             projectName={addingTargetsTo.name}
-            onCreated={(target) => {
-              setAddedTargets((previous) => [target, ...previous]);
+            onCreated={() => {
+              setTargetsChanged((count) => count + 1);
             }}
           />
 
-          <section aria-labelledby="added-targets-heading" className={styles.panel}>
-            <div className={styles.panelHead}>
-              <h2 id="added-targets-heading" className={styles.panelTitle}>
-                Targets added just now
-              </h2>
-              <Button
-                onClick={() => {
-                  setAddingTargetsTo(null);
-                  setAddedTargets([]);
-                }}
-              >
-                Done
-              </Button>
-            </div>
-
-            {/* **This is not the project's target list, and it does not pretend to be.**
-                The list endpoint arrives in US2; until then the only targets this screen
-                can know about are the ones it just created. An empty state reading "no
-                targets" would be a claim about the project that this page has no way to
-                check — the same failure the dashboard's `unavailable` panels exist to
-                avoid, where a zero reads as "nothing found" rather than "not built". */}
-            <p className={styles.prose}>
-              Only what you added in this session. The full list of this project&rsquo;s
-              targets is not available on this screen yet.
-            </p>
-
-            <Table
-              caption="Targets added during this session, with their scan eligibility"
-              columns={targetColumns}
-              rows={addedTargets}
-              rowKey={(target) => target.id}
-              rowData={(target) => ({ status: target.status })}
-              empty={<p className={styles.prose}>Nothing added yet.</p>}
+          {openTargetId !== null ? (
+            <TargetDetailPanel
+              projectId={addingTargetsTo.id}
+              targetId={openTargetId}
+              onClose={() => {
+                setOpenTargetId(null);
+              }}
             />
-          </section>
+          ) : null}
+
+          <TargetList
+            projectId={addingTargetsTo.id}
+            projectName={addingTargetsTo.name}
+            refreshToken={targetsChanged}
+            onOpen={(target) => {
+              setOpenTargetId(target.id);
+            }}
+          />
+
+          <div className={styles.actions}>
+            <Button
+              onClick={() => {
+                setAddingTargetsTo(null);
+                setOpenTargetId(null);
+              }}
+            >
+              Done with targets
+            </Button>
+          </div>
         </>
       )}
 

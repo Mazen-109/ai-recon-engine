@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ConfirmDelete } from '../src/components/ConfirmDelete';
 import { ProjectsPage } from '../src/pages/projects/Projects';
 import * as projectsApi from '../src/services/projects';
+import * as targetsApi from '../src/services/targets';
 
 vi.mock('../src/services/projects', async () => {
   const actual = await vi.importActual<typeof projectsApi>('../src/services/projects');
@@ -28,6 +29,26 @@ vi.mock('../src/services/projects', async () => {
     deleteProject: vi.fn(),
   };
 });
+
+// Mocked from T057, when the projects page grew a real target list. Before that the page
+// held only rows it had just created, so an unmocked targets service failed harmlessly into
+// the "statement could not be loaded" notice; now an unmocked one would put every test in
+// this file through the list's error path.
+vi.mock('../src/services/targets', async () => {
+  const actual = await vi.importActual<typeof targetsApi>('../src/services/targets');
+  return {
+    ...actual,
+    listTargets: vi.fn(),
+    fetchTarget: vi.fn(),
+    fetchAttestationStatement: vi.fn(),
+  };
+});
+
+const targets = targetsApi as unknown as {
+  listTargets: ReturnType<typeof vi.fn>;
+  fetchTarget: ReturnType<typeof vi.fn>;
+  fetchAttestationStatement: ReturnType<typeof vi.fn>;
+};
 
 const mocked = projectsApi as unknown as {
   listProjects: ReturnType<typeof vi.fn>;
@@ -54,6 +75,11 @@ function project(overrides: Partial<projectsApi.Project> = {}): projectsApi.Proj
 beforeEach(() => {
   vi.clearAllMocks();
   mocked.listProjects.mockResolvedValue({ items: [], next_cursor: null });
+  targets.listTargets.mockResolvedValue({ items: [], next_cursor: null });
+  targets.fetchAttestationStatement.mockResolvedValue({
+    text: 'I am authorized to test this target.',
+    version: '2026-08-01',
+  });
 });
 
 afterEach(() => vi.restoreAllMocks());
@@ -562,16 +588,21 @@ describe('adding targets to a project', () => {
     ).toBeInTheDocument();
   });
 
-  it('does not claim the project has no targets', async () => {
+  it('now says the project has no targets, because it can finally ask', async () => {
+    // The inverse of what this test asserted until T057, and the change is the point. With
+    // no list endpoint, "no targets" was a claim about the project that the page had no way
+    // to check, so it said "only what you added in this session" instead. The endpoint
+    // exists now: an empty result *is* an empty project, and FR-019 asks for a state that
+    // explains what a target is rather than an empty table.
     const user = userEvent.setup();
     mocked.listProjects.mockResolvedValue({ items: [project()], next_cursor: null });
     renderPage();
 
     await user.click(await screen.findByRole('button', { name: /add target/i }));
 
-    expect(await screen.findByText(/only what you added in this session/i)).toBeInTheDocument();
-    expect(screen.getByText(/nothing added yet/i)).toBeInTheDocument();
-    expect(screen.queryByText(/no targets/i)).not.toBeInTheDocument();
+    expect(await screen.findByText(/no targets yet/i)).toBeInTheDocument();
+    expect(screen.getByText(/authorization claim/i)).toBeInTheDocument();
+    expect(screen.queryByText(/only what you added in this session/i)).not.toBeInTheDocument();
   });
 
   it('closes again, and forgets the session list with it', async () => {
@@ -580,7 +611,7 @@ describe('adding targets to a project', () => {
     renderPage();
     await user.click(await screen.findByRole('button', { name: /add target/i }));
 
-    await user.click(screen.getByRole('button', { name: /^done$/i }));
+    await user.click(screen.getByRole('button', { name: /done with targets/i }));
 
     expect(screen.queryByRole('heading', { name: /add a target/i })).not.toBeInTheDocument();
   });

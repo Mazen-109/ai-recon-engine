@@ -54,6 +54,95 @@ export const targetSchema = z.object({
 export type Target = z.infer<typeof targetSchema>;
 export type AuthorizationBasis = z.infer<typeof authorizationBasisSchema>;
 
+export const targetStatuses = [
+  'unverified',
+  'verified',
+  'verification_failed',
+  'authorized',
+  'retired',
+] as const;
+export type TargetStatus = (typeof targetStatuses)[number];
+
+/**
+ * T057 — one page of targets.
+ *
+ * `total_count` is optional and usually absent, which is not an omission: the backend
+ * paginates by opaque cursor and a count taken in a second query describes a different
+ * instant from the page beside it. `Pager` renders an absent total as absent rather than
+ * as `0`, and the schema keeps the distinction rather than defaulting it away.
+ */
+export const targetPageSchema = z.object({
+  items: z.array(targetSchema),
+  next_cursor: z.string().nullable(),
+  total_count: z.number().nullable().optional(),
+});
+export type TargetPage = z.infer<typeof targetPageSchema>;
+
+export const attestationSchema = z.object({
+  attested_by: z.object({ id: z.string().uuid() }),
+  attested_at: z.string(),
+  statement_text: z.string(),
+  statement_version: z.string(),
+});
+
+export const targetDetailSchema = targetSchema.extend({
+  raw_value: z.string(),
+  note: z.string().nullable(),
+  attestation: attestationSchema,
+  /** Null means no proof has ever been attempted — not "verified at no time". */
+  verification: z
+    .object({
+      verified_at: z.string().nullable(),
+      expires_at: z.string().nullable(),
+      recent_attempts: z.array(z.unknown()).default([]),
+    })
+    .nullable(),
+  exclusions: z.array(z.unknown()),
+});
+export type TargetDetail = z.infer<typeof targetDetailSchema>;
+
+export type TargetSortKey = 'value' | 'created_at';
+export type TargetSortOrder = 'asc' | 'desc';
+
+export interface ListTargetsOptions {
+  /** Repeatable. Empty or absent means every status except `retired` (FR-031). */
+  statuses?: TargetStatus[];
+  kind?: TargetKind | undefined;
+  /** Matched exactly against the target's labels — see the note on the screen. */
+  label?: string | undefined;
+  sort?: TargetSortKey;
+  order?: TargetSortOrder;
+  cursor?: string | undefined;
+  limit?: number;
+}
+
+export async function listTargets(
+  projectId: string,
+  options: ListTargetsOptions = {},
+): Promise<TargetPage> {
+  const params = new URLSearchParams();
+  // Repeated rather than comma-joined: the server takes `?status=a&status=b` and returns
+  // the union, and a comma-joined value would arrive as one unrecognised status.
+  for (const status of options.statuses ?? []) params.append('status', status);
+  if (options.kind) params.set('kind', options.kind);
+  if (options.label) params.set('label', options.label);
+  if (options.sort) params.set('sort', options.sort);
+  if (options.order) params.set('order', options.order);
+  if (options.cursor) params.set('cursor', options.cursor);
+  if (options.limit !== undefined) params.set('limit', String(options.limit));
+
+  const query = params.toString();
+  return targetPageSchema.parse(
+    await api.get<unknown>(`/projects/${projectId}/targets${query ? `?${query}` : ''}`),
+  );
+}
+
+export async function fetchTarget(projectId: string, targetId: string): Promise<TargetDetail> {
+  return targetDetailSchema.parse(
+    await api.get<unknown>(`/projects/${projectId}/targets/${targetId}`),
+  );
+}
+
 export const attestationStatementSchema = z.object({
   text: z.string(),
   version: z.string(),

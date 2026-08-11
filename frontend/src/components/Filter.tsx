@@ -44,7 +44,18 @@ export interface FilterProps {
   onChange: (value: string) => void;
   /** Rows currently shown, and rows before filtering. Both supplied by the caller. */
   resultCount: number;
-  totalCount: number;
+  /**
+   * Rows before filtering, when the caller knows how many there are.
+   *
+   * Optional since T057, and the reason is the same one the `Pager` contract gives for its
+   * own total: a cursor-paginated collection has no count to state. Every caller this
+   * component was built for holds its whole collection in memory and can say "3 of 40";
+   * the target list holds one page of an unknown number, and `3 of 3` would be a claim
+   * about the project rather than about the page. An absent total renders **absent**,
+   * never as `0` — a zero that means "unknown" is the honest-empty mistake the Spec 002
+   * contract already rules on, in numeric form.
+   */
+  totalCount?: number;
   /** The noun being counted, plural — "projects", "sessions". */
   noun: string;
   placeholder?: string;
@@ -103,8 +114,7 @@ export function Filter({
         <p className={styles.count} id={countId} aria-live="polite">
           <span className={styles.countValue}>{resultCount}</span>
           <span className={styles.countOf}>
-            {' of '}
-            {totalCount} {noun}
+            {totalCount === undefined ? ` ${noun}` : ` of ${String(totalCount)} ${noun}`}
           </span>
         </p>
       </div>

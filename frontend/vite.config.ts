@@ -10,6 +10,23 @@ import { defineConfig } from 'vitest/config';
 // Vite type trees, which fails under `exactOptionalPropertyTypes`.
 const here = dirname(fileURLToPath(import.meta.url));
 
+/**
+ * Where the dev proxy sends `/api`, `/health` and `/ready`.
+ *
+ * Read from the environment because the port is not always free: on 2026-08-11 an
+ * unrelated container held 8000, and until this was a variable the API could move with
+ * `scripts/dev.ps1 -BackendPort` while the UI could not follow it — so the stack ran
+ * API-only on any machine where 8000 happened to be taken. Carried as an open item in
+ * `PROJECT-LOG.md` since 2026-08-10; closed here because it blocked verifying US2's screens
+ * in a real browser.
+ *
+ * `127.0.0.1` rather than `localhost` on purpose. Node resolves `localhost` to `::1`
+ * first, so any other process holding IPv6 on that port — a WSL port relay is the usual
+ * one — silently answers the proxy instead of uvicorn, and the auth calls fail against a
+ * stranger's 404 rather than our API.
+ */
+const apiTarget = `http://127.0.0.1:${process.env['RECON_API_PORT'] ?? '8000'}`;
+
 export default defineConfig(({ mode }) => ({
   plugins: [react()],
   resolve: {
@@ -19,14 +36,10 @@ export default defineConfig(({ mode }) => ({
     port: 5173,
     proxy: {
       // Same-origin in dev so the HttpOnly, SameSite=Strict refresh cookie is sent.
-      //
-      // `127.0.0.1` rather than `localhost` on purpose. Node resolves `localhost`
-      // to `::1` first, so any other process holding IPv6 :8000 — a WSL port relay
-      // is the usual one — silently answers the proxy instead of uvicorn, and the
-      // auth calls fail against a stranger's 404 rather than our API.
-      '/api': { target: 'http://127.0.0.1:8000', changeOrigin: true },
-      '/health': { target: 'http://127.0.0.1:8000', changeOrigin: true },
-      '/ready': { target: 'http://127.0.0.1:8000', changeOrigin: true },
+      // See `apiTarget` above for where it points and why that is a variable.
+      '/api': { target: apiTarget, changeOrigin: true },
+      '/health': { target: apiTarget, changeOrigin: true },
+      '/ready': { target: apiTarget, changeOrigin: true },
     },
   },
   // T137 — production build.

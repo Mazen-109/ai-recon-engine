@@ -24,8 +24,8 @@
 
     Step 6 is not redundant with step 5. It is the only step that exercises the path the
     browser actually uses, and it is the one that catches the hazard documented in
-    frontend/vite.config.ts:23 — that a foreign process on IPv6 :8000 answers the proxy in
-    uvicorn's place, so the UI fails against a stranger's 404 rather than against our API.
+    frontend/vite.config.ts — that a foreign process on IPv6 answers the proxy in uvicorn's
+    place, so the UI fails against a stranger's 404 rather than against our API.
 
     PORT IDENTITY
     A free port is not the requirement; *our* service answering is. A published container
@@ -41,9 +41,10 @@
     Start and verify the API only.
 
 .PARAMETER BackendPort
-    Port for uvicorn. Note that frontend/vite.config.ts hard-codes its proxy target to
-    127.0.0.1:8000, so a non-default port here serves the API but leaves the UI proxying to
-    nothing — the script says so rather than letting it look fine.
+    Port for uvicorn. The frontend follows: this script exports RECON_API_PORT, which
+    frontend/vite.config.ts reads for its proxy target. Until 2026-08-12 that target was
+    hard-coded to 8000, so a non-default port here served the API and left the UI proxying
+    to nothing.
 
 .EXAMPLE
     ./scripts/dev.ps1
@@ -65,9 +66,10 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 $backendRoot = Join-Path $repoRoot "backend"
 $frontendRoot = Join-Path $repoRoot "frontend"
 
-# The proxy target baked into frontend/vite.config.ts. Kept as a constant so the mismatch
-# warning below cannot drift away from the value it is warning about.
-$viteProxyBackendPort = 8000
+# The frontend proxy follows the backend port through this variable, which
+# frontend/vite.config.ts reads. Set before vite starts, and exported rather than passed as
+# an argument because vite has no flag for it.
+$env:RECON_API_PORT = "$BackendPort"
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Helpers
@@ -293,10 +295,6 @@ if (-not $NoFrontend -and -not (Test-Path -LiteralPath (Join-Path $frontendRoot 
     Write-Pass "frontend dependencies installed"
 }
 
-if ($BackendPort -ne $viteProxyBackendPort -and -not $NoFrontend) {
-    Write-Warn "backend on :$BackendPort but frontend/vite.config.ts proxies to :$viteProxyBackendPort — the UI will not reach the API"
-}
-
 # A port already answering is the failure this script exists to make visible. If something
 # holds the backend port, only *our* API may keep it; anything else is named and refused,
 # because the alternative is a launcher that reports success while the UI talks to a stranger.
@@ -438,19 +436,17 @@ if (-not $NoFrontend) {
 
     # The end-to-end check. Everything above can pass while the browser still fails, because
     # the browser reaches the API through this proxy and nothing else has used it yet.
-    if ($BackendPort -eq $viteProxyBackendPort) {
-        Wait-For -Description "the vite proxy never reached the API" -TimeoutSeconds 30 -Condition {
-            $probe = Invoke-LoopbackProbe -Port $FrontendPort -Path "/health"
-            if (-not $probe.Reached) { return "proxy not answering" }
-            if ($probe.StatusCode -ne 200) { return "HTTP $($probe.StatusCode)" }
-            if ($probe.Body -notmatch '"status"\s*:\s*"ok"') { return "the proxy reached something else: $($probe.Body)" }
-            return $true
-        }
-        Write-Pass "UI -> API proxy verified (/health through :$FrontendPort)"
+    # Runs at every port now that the proxy follows the backend. It used to be skipped on a
+    # non-default port, which meant the one configuration most likely to be misrouted was the
+    # one configuration nothing checked.
+    Wait-For -Description "the vite proxy never reached the API" -TimeoutSeconds 30 -Condition {
+        $probe = Invoke-LoopbackProbe -Port $FrontendPort -Path "/health"
+        if (-not $probe.Reached) { return "proxy not answering" }
+        if ($probe.StatusCode -ne 200) { return "HTTP $($probe.StatusCode)" }
+        if ($probe.Body -notmatch '"status"\s*:\s*"ok"') { return "the proxy reached something else: $($probe.Body)" }
+        return $true
     }
-    else {
-        Write-Warn "proxy check skipped — vite proxies :$viteProxyBackendPort, API is on :$BackendPort"
-    }
+    Write-Pass "UI -> API proxy verified (/health through :$FrontendPort -> :$BackendPort)"
 }
 
 # ─────────────────────────────────────────────────────────────────────────────

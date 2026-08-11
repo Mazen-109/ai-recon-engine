@@ -87,7 +87,13 @@ vi.mock('../src/services/projects', async () => {
 
 vi.mock('../src/services/targets', async () => {
   const actual = await vi.importActual<typeof targetsApi>('../src/services/targets');
-  return { ...actual, createTarget: vi.fn(), fetchAttestationStatement: vi.fn() };
+  return {
+    ...actual,
+    createTarget: vi.fn(),
+    fetchAttestationStatement: vi.fn(),
+    listTargets: vi.fn(),
+    fetchTarget: vi.fn(),
+  };
 });
 
 vi.mock('../src/services/dashboard', async () => {
@@ -116,6 +122,8 @@ const mockedAuth = auth as unknown as {
 const mockedProjects = projectsApi as unknown as { listProjects: ReturnType<typeof vi.fn> };
 const mockedTargets = targetsApi as unknown as {
   fetchAttestationStatement: ReturnType<typeof vi.fn>;
+  listTargets: ReturnType<typeof vi.fn>;
+  fetchTarget: ReturnType<typeof vi.fn>;
 };
 const mockedDashboard = dashboardApi as unknown as {
   fetchDashboardSummary: ReturnType<typeof vi.fn>;
@@ -152,6 +160,26 @@ const PROJECT = {
   updated_at: '2026-07-30T10:00:00Z',
 };
 
+/**
+ * A target the list can render, with `next_cursor` set so the pager's control is on screen
+ * rather than removed — an exhausted pager scans nothing, and the button is the part of
+ * that pattern with states to get wrong.
+ */
+const TARGET = {
+  id: '77777777-7777-7777-7777-777777777777',
+  project_id: PROJECT.id,
+  kind: 'domain' as const,
+  value: 'app.example-fixture.com',
+  status: 'unverified' as const,
+  authorization_basis: null,
+  scan_eligible: false,
+  exclusion_count: 0,
+  labels: ['prod'],
+  version: 1,
+  created_at: '2026-08-11T10:00:00Z',
+  updated_at: '2026-08-11T10:00:00Z',
+};
+
 beforeEach(() => {
   vi.clearAllMocks();
   window.sessionStorage.clear();
@@ -173,6 +201,20 @@ beforeEach(() => {
   mockedTargets.fetchAttestationStatement.mockResolvedValue({
     text: 'I confirm that I am authorized to test this fixture target.',
     version: '2026-08-09',
+  });
+  mockedTargets.listTargets.mockResolvedValue({ items: [TARGET], next_cursor: 'next-page' });
+  mockedTargets.fetchTarget.mockResolvedValue({
+    ...TARGET,
+    raw_value: 'App.Example-Fixture.COM',
+    note: null,
+    attestation: {
+      attested_by: { id: USER.id },
+      attested_at: '2026-08-11T10:00:00Z',
+      statement_text: 'I confirm that I am authorized to test this fixture target.',
+      statement_version: '2026-08-09',
+    },
+    verification: null,
+    exclusions: [],
   });
   mockedDashboard.fetchDashboardSummary.mockResolvedValue({
     projects: { state: 'available', total: 1, active: 1, archived: 0, recent: [PROJECT] },
@@ -336,6 +378,38 @@ const SURFACES: { name: string; mount: () => { container: HTMLElement }; settle:
       if (open === undefined) throw new Error('no row offered an "Add target" button');
       await user.click(open);
       return screen.findByRole('checkbox', { name: /i confirm the statement/i });
+    },
+  },
+  /**
+   * T061 — the two US2 reading screens, scanned in place for the reason "Add target" gives.
+   *
+   * They are also the first surfaces to put `Table`'s sort control, `Pager` and `ValueCard`
+   * in front of axe **with real data**. The styleguide covers their states; this covers them
+   * composed into a page with a heading structure, landmarks and a live region around them.
+   */
+  {
+    name: 'Target list',
+    mount: () => at('/projects', <ProjectsPage />),
+    settle: async () => {
+      const user = userEvent.setup();
+      const [open] = await screen.findAllByRole('button', { name: /add target/i });
+      if (open === undefined) throw new Error('no row offered an "Add target" button');
+      await user.click(open);
+      return screen.findByRole('columnheader', { name: 'Target' });
+    },
+  },
+  {
+    name: 'Target detail',
+    mount: () => at('/projects', <ProjectsPage />),
+    settle: async () => {
+      const user = userEvent.setup();
+      const [open] = await screen.findAllByRole('button', { name: /add target/i });
+      if (open === undefined) throw new Error('no row offered an "Add target" button');
+      await user.click(open);
+      // Opened through the row, so a list that stops offering a way in fails here rather
+      // than passing over a panel nobody can reach.
+      await user.click(await screen.findByText('app.example-fixture.com'));
+      return screen.findByRole('heading', { name: 'app.example-fixture.com', level: 2 });
     },
   },
   {

@@ -56,12 +56,12 @@ developer machine. The distinction was not available before 2026-07-31; see
 | Check | Result | Verified by |
 |---|---|---|
 | Backend tests | **1216 passed, 0 failed** — 1180 before T051–T056's thirty-six, 1115 before Phase 3's sixty-five, 1059 before T028–T030's fifty-six, 1045 before T026's fourteen, 1038 before T025's seven, 1032 before T020's six (603 before Spec 003). **The 1037 carried here since D7 was wrong by five**; see the T020–T024 entry | local ⚠️ |
-| Frontend tests | **629 passed** in 27 files — 597 before T046–T050's thirty-two, 585 before `targets-service.test.ts`, 565 before Spec 003 — Spec 001's suite plus Spec 002's contrast gate, the component primitives (including 20 on `Choice`/`ChoiceGroup`), the two deferred patterns in `table-sort.test.tsx` and `pager.test.tsx`, the two frames, `preferences.test.ts`, the a11y matrix now covering **eleven** surfaces, `account-menu.test.tsx` and the styleguide | local ⚠️ |
-| Frontend coverage on `src/` | **95.92%** lines (floor 80%) — above the 94.47% T003 baseline, and up 0.12 from 95.80% with `Pager` and the sort control landing at 98% and 99%. **T048 ran 2026-08-05 and passed**, including the R9 no-assertion-weakened review. Measured from an **unpiped** `npm run test:coverage`; see the Phase 4 entry for why that matters | local ⚠️ |
+| Frontend tests | **667 passed** in 28 files — 629 before T057–T061's thirty-eight, 597 before T046–T050's thirty-two, 565 before Spec 003 — Spec 001's suite plus Spec 002's contrast gate, the component primitives (including 20 on `Choice`/`ChoiceGroup`), the two deferred patterns in `table-sort.test.tsx` and `pager.test.tsx`, the US2 reading screens in `target-list.test.tsx`, the two frames, `preferences.test.ts`, the a11y matrix now covering **thirteen** surfaces, `account-menu.test.tsx` and the styleguide | local ⚠️ |
+| Frontend coverage on `src/` | **95.75%** lines (floor 80%) — above the 94.47% T003 baseline. Down 0.17 from 95.92%: US2's two screens add branches faster than they add covered ones, which is a real number rather than a regression to chase. **T048 ran 2026-08-05 and passed**, including the R9 no-assertion-weakened review. Measured from an **unpiped** `npm run test:coverage`; see the Phase 4 entry for why that matters | local ⚠️ |
 | `ruff check` / `ruff format --check` | clean — 163 files | local ⚠️ |
 | `mypy --strict` | clean (67 source files) | local ⚠️ |
 | `eslint` / `tsc` | clean (0 errors, 8 pre-existing warnings) | local ⚠️ |
-| Coverage gates | backend **95.79%** · frontend **95.92%** (floor 80%, both exit 0) | local ⚠️ |
+| Coverage gates | backend **95.78%** · frontend **95.75%** (floor 80%, both exit 0) | local ⚠️ |
 | Migrations | `0001` → `0009`, applied from empty **and** round-tripped through `downgrade base` with data present, with all **fourteen** tenant tables coming back RLS-forced and `0009`'s resolver role, policies, grants and functions all removed | local ⚠️ |
 | Cross-tenant / security suite | zero failures; matrix covers **9 of 9** id-addressed tenant routes — it discovers them from the OpenAPI schema, so T054 and T056 entered it without a test edit and passed on the first run, and RLS is **enabled and forced on all 14 tenant tables** — verified by removing `FORCE` from each in turn and watching the startup assertion refuse | local ⚠️ |
 | `npm audit` (production deps) | **no blocking advisories** — gate green, one dated exception | local ⚠️ |
@@ -5187,6 +5187,93 @@ this entry — T057 onward is where the list becomes a screen.
 
 ---
 
+## T057–T061: the inventory becomes a screen, and the first breakpoint decided in JavaScript
+
+User Story 2 is complete. A project's targets are a real list — filtered, sorted, paged,
+openable — and the two primitives built at T046–T050 have production callers. So does
+`ValueCard`, which has been carried in this file as *"built ahead of its caller, unexercised
+by any real data path"* since 2026-08-06.
+
+**The controls are shaped by what the endpoint accepts.** `status` is repeatable and
+returns the union, so it is a row of `aria-pressed` toggles; `kind` takes one value, so it
+is a radio group with an "any" option. Two questions, two controls. Rendering both as chips
+would have looked more uniform and left a user discovering by experiment that one is
+multi-select and the other is not.
+
+The label field says *"exact label, e.g. prod"* in its placeholder, because it is exact:
+FR-037 is array containment against a `text[]` column served by a GIN index, and a prefix
+match would break the exactness and lose the index in the same edit. A search box that
+silently requires an exact value is a search box that looks broken.
+
+**`Filter.totalCount` became optional**, which is the same ruling the `Pager` contract
+already made in its own words. Every caller that primitive was written for holds its whole
+collection in memory and can honestly say "3 of 40". A cursor-paginated list cannot: `3 of
+3` would be a claim about the project rather than about the page — the `0`-means-unknown lie
+wearing a different number.
+
+### The first breakpoint this product decides in JavaScript
+
+Every other one is a media query over the same DOM: `Table` collapses to cards,
+`AccountMenu` becomes a sheet, the masthead reflows. FR-020 asks for something those cannot
+do — the small-screen presentation of this list is `ValueCard`, an `<article>` with a `<dl>`
+inside it, not a `<tr>` re-displayed as a block. Two element trees cannot be one DOM.
+
+The alternative was to render both and hide one with `display: none`, which needs no
+JavaScript and was rejected for what it does to *verification*: jsdom applies no CSS, so
+every test and the entire axe sweep would see both presentations at once — duplicated
+headings, two sort controls, two of every row. The environment that exists to catch
+mistakes would be the one place the page is wrong.
+
+The narrow presentation needs its own sort control, because `aria-sort` is valid on a `<th>`
+and a card has none. It is one radio group over the four sort states people actually name
+("newest first", "value A–Z"), driven by the same state as the table's headers, so the two
+cannot disagree about what is sorted.
+
+### What driving the real app found
+
+The stack could not start: an unrelated project's container held :8000, and
+`vite.config.ts` hard-coded its proxy there — the open item carried since 2026-08-10, met in
+the exact form it predicted. **It is fixed**: the proxy reads `RECON_API_PORT`, `dev.ps1`
+exports it from `-BackendPort`, and the script's end-to-end proxy check now runs at *every*
+port instead of being skipped on the non-default one — which meant the configuration most
+likely to be misrouted was the configuration nothing checked. Verified on :8010.
+
+With the app running, registered through Mailpit and seeded with five targets: the list
+sorts (`?sort=value&order=asc` on the wire), the label filter matches `prod` and not
+`production`, ticking *retired* alone empties the list and shows the filtered empty state,
+the detail panel shows the stored statement text and the value as typed, and at 375px on
+load there are five value cards, no table, no horizontal page scroll, and cards filling the
+container at 343px of 343.
+
+**And one thing no test environment can produce.** Resizing the viewport through devtools
+emulation changes what `matchMedia(...).matches` *reports* and fires **neither** a `change`
+on the media query list nor a `resize` on the window — verified by installing both listeners
+and watching neither fire across two viewport changes. The page re-lays-out and the hook is
+told nothing, so the previous presentation stays mounted and looks exactly like a broken
+switch. Reloading at the target width is correct, which is the path a phone user takes
+anyway, and a real window resize fires `change` normally. It is recorded in `useNarrow.ts`
+because the obvious "fix" — adding a `resize` listener — buys nothing, and someone will
+otherwise add it while chasing this. The live switch is covered by a fake media-query list
+that carries its handler and fires it, which is the only place that behaviour is asserted at
+all.
+
+**A US1 assertion inverted, deliberately.** `projects.test.tsx` used to assert the page
+*refuses* to say "no targets" — with no list endpoint, that was a claim about the project it
+had no way to check, so it said "only what you added in this session" instead. The endpoint
+exists now: an empty result is an empty project, and FR-019 asks for a state that explains
+what a target is. The test now asserts the opposite of what it did, and the comment says
+why, because a test quietly rewritten to match new behaviour is indistinguishable from one
+that was wrong.
+
+**667 frontend tests pass** in 28 files (629 before), coverage **95.75%** on `src/` — down
+0.17, which is US2's two screens adding branches faster than covered ones. `eslint` and
+`tsc` clean; `check-direction` clean on 23 stylesheets. The axe sweep covers **thirteen**
+surfaces: the target list and detail are scanned *in place*, opened through the row that
+reaches them, so a list that stops offering a way in fails rather than passing over a panel
+nobody can reach.
+
+---
+
 ## Open items
 
 Carried deliberately. One of them — the npm advisories — now holds CI red, so it blocks the
@@ -5195,7 +5282,6 @@ Phase 8 release gate rather than merely waiting in line.
 | Item | Note |
 |---|---|
 | **The target list index cannot order the target list** ⛔ | `ix_targets_project_status_created` is `(project_id, status, created_at DESC)` and `0008` introduces it as serving "the list view and its stable ordering (FR-016)". It cannot: the stable ordering is `(created_at DESC, id DESC)` and **`id` is not in the index**, so PostgreSQL will not read it in place of a sort — and the default filter is an inequality on the middle column (`status <> 'retired'`, FR-031), which disqualifies it a second time. Measured at T052a: every list page sorts, and at ten thousand rows the plan is a sequential scan of the project's targets feeding a top-N sort. SC-004's 500-target budget is met with room; the shape is what does not scale. **Fix**: a migration adding `(project_id, created_at DESC, id DESC)`, partial on `status <> 'retired'`, plus the model declaration, the index test's expectations, and a downgrade. Not folded into T052a — that task measures the query, and a schema change belongs in a task that also verifies its rollback, which is the lesson T019 records. `test_the_ordering_cannot_come_from_the_index_and_says_so` fails the day the index lands, so this cannot be closed silently. |
-| **The vite proxy target is hard-coded, so the UI cannot follow the API off :8000** | `frontend/vite.config.ts` names `127.0.0.1:8000` in three places. When something else owns 8000 — on 2026-08-10 an unrelated project's container did — the API can move with `-BackendPort` but the UI cannot follow it, so the stack runs API-only. **Fix**: read the port from an env var defaulting to 8000, and have `scripts/dev.ps1` pass it through. Small, but it is the difference between "the whole app runs on any machine" and "the whole app runs on a machine where 8000 happens to be free". |
 | **`npm audit` is red: 11 advisories, 9 of them dev-only** ⛔ | The only two that reach production (`react-router` open redirect and constructor injection) are rated moderate and do **not** trip `--audit-level=high`; the nine that do trip it never ship. All eleven need major bumps — vitest 2→4, eslint 9→10, react-router 6→7. Needs a Phase 8 task, and the gate's threshold needs rethinking alongside it: a gate that fires on test tooling while ignoring an auth-relevant open redirect is miscalibrated, not strict. |
 | **D7 is ruled, and leaves one standing obligation** | Containment now goes through migration `0009`'s `SECURITY DEFINER` functions, which is a **trusted boundary**: `recon_resolver` reads four tables across every organization, and the only thing making that safe for a caller is the tenant-context check inside each function. Two rules follow and neither is enforceable by a test that does not yet exist. **New containment SQL goes in `repositories/resolution.py` or nowhere** — a copy written against `targets` is silently the scanning version again. **A new resolver function copies the guard verbatim**; one omitted line turns `EXECUTE` into a cross-tenant read. T101, T120 and T053a are the first callers. |
 | **Two migrations drop a contrib extension they may not have created** | `0001` and `0008` both pair `CREATE EXTENSION IF NOT EXISTS` with `DROP EXTENSION IF EXISTS` — `citext` and `btree_gist`. The create is silent about which of the two branches it took, so the drop cannot tell an extension this project installed from one that was already there, and removes it either way; where another schema's objects depend on it the un-CASCADEd drop is refused instead, which fails the rollback outright. Harmless on a database this project owns alone, which is every database it has today. **Fix**: either leave contrib extensions in place on downgrade and say so, or have the upgrade record whether it created one. Deliberately not fixed under T019 — it is `0001`'s pattern as much as `0008`'s, and a two-migration change does not belong inside a task about verifying a third. The misleading comment on `0008`'s line is corrected. |
@@ -5210,10 +5296,17 @@ Phase 8 release gate rather than merely waiting in line.
 | **T016 describes grants that migration 0001 cannot make** | The role is created in `0001`, granted in `0003`, and given row visibility in `0004`. Cosmetic, but it is a task marked complete against a description its migration never satisfied. |
 | **CI has not run green since 2026-08-04** ⛔ | The 2026-08-06 push failed with *"The job was not acquired by Runner of type hosted even after multiple attempts"* on **all three** jobs. That is runner capacity, not code — no step executed, so the run proves nothing either way. Every figure since 2026-08-04 is therefore local and unwitnessed, which this file's own status table warns about. **Needs `gh run rerun 31127067467` before any of it is believed.** |
 | **Revisiting a spent confirmation link still says "That link did not work"** | Not the original race — that one lied while confirming, and is fixed and browser-verified. This one is accurate and unhelpful: the token *is* spent, and the account behind it is already active. `useOncePerKey`'s map cannot reach it, because clicking an email link is a full document load and the map starts empty on every mount; the header says so in place. Closing it means either recognising an already-confirmed account on the failure path or persisting redemption outside React — and **persisting single-use tokens in web storage is a security decision, not a refactor.** Decide before Spec 003 adds a second token-redeeming screen. |
-| **`ValueCard` has no production caller** | Built 2026-08-06 to close the contract's standalone half; reviewed on `/_styleguide` across all five states. The screens that want it — target detail, finding detail — are Specs 003 and 006. A primitive ahead of its caller is not drift, but it is unexercised by any real data path until one arrives. |
 | **MFA has no owning specification** | FR-035 keeps the door open and `auth_factors` ships, but the work is unscheduled across all twelve phases. Schedule before real customer data. |
 | **CI pins no Python version, and the local venv is 3.14.2** — *follow-up, deliberately not Phase 1* | The constitution says Python 3.12 and `pyproject.toml` says `>=3.12`; `ci.yml` has no `setup-python` step, so `uv sync` picks for itself on the runner while `backend/.venv` has been 3.14.2 since 2026-07-29. Every gate is green on both, so nothing is broken today — but the interpreter is the one dependency the lockfile cannot pin, and "runs identically in dev, CI, and production" is currently unenforced for exactly it. **Fix**: add a `.python-version` (or a `setup-python` step) and let CI and the venv agree. Scheduled as its own change rather than folded into a phase, because a reproducibility fix that arrives inside an unrelated diff is one nobody reviews as a reproducibility fix. |
 | **Quickstart Scenarios 3 and 4 not yet run by hand** — *Spec 001's* | US2 passes 399 automated tests; the manual walkthrough is a Phase 8 gate (T138). Qualified 2026-08-04 because Spec 002's quickstart now also has a scenario 3 and 4 — appearance and density — left to its own T049. Two different pairs, same numbers. |
+
+**Closed 2026-08-12 by T057–T061**: *`ValueCard` has no production caller* — it is the target
+list's narrow presentation now (FR-020), driven by the same `Column[]` array as the table beside
+it, and exercised against real data in a browser at 375px. And *the vite proxy target is
+hard-coded, so the UI cannot follow the API off :8000* — the proxy reads `RECON_API_PORT`,
+`dev.ps1` exports it, and the end-to-end proxy check runs at every port rather than being skipped
+on the non-default one. It closed because it **blocked** verifying US2's screens: an unrelated
+container held :8000 on the day, which is the exact scenario the item described.
 
 **Closed 2026-08-06 by building it**: *no checkbox / radio primitive, against a contract that
 requires one*. `Choice` and `ChoiceGroup` exist, the three hand-rolled copies are gone, and the

@@ -369,6 +369,67 @@
   line-height: var(--leading-normal);
 }
 
+/* T059 — the narrow presentation of a collection: a stack of `ValueCard`s.
+ *
+ * A real `<ul>`, so a screen-reader user is told how many there are before entering it and
+ * can leave it in one gesture — the count is the thing a card stack otherwise loses
+ * relative to the table it replaces. The marker is removed and the semantics are not:
+ * `list-style: none` alone strips list semantics in Safari/VoiceOver, which is why
+ * `global.css` refuses a blanket list reset and why the `role` is restated here. */
+.cardStack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--density-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* T058 — a detail screen's label/value pairs.
+ *
+ * Two columns at width, stacked below it. The label column is fixed rather than
+ * content-sized so the values line up down the page: a ragged left edge on the value
+ * column is what makes a specification sheet read as a form. */
+.detailList {
+  display: grid;
+  gap: var(--space-2) var(--space-5);
+  margin: 0;
+}
+
+.detailRow {
+  display: grid;
+  grid-template-columns: 12rem 1fr;
+  gap: var(--space-2) var(--space-5);
+  align-items: baseline;
+  padding-block: var(--space-2);
+  border-block-end: var(--rule-hairline) solid var(--border-subtle);
+}
+
+.detailLabel {
+  color: var(--text-secondary);
+  font-size: var(--density-label-size);
+  font-weight: var(--weight-label);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+
+.detailValue {
+  margin: 0;
+  color: var(--text-primary);
+  overflow-wrap: break-word;
+  min-width: 0;
+}
+
+/* A domain, address or CIDR read as a value rather than as prose. Breaks on the character,
+ * never with a middle ellipsis — a domain missing its middle is a different domain. */
+.technical {
+  color: var(--text-technical);
+  font-family: var(--font-mono);
+  font-variation-settings: var(--font-axis-mono);
+  font-variant-numeric: tabular-nums;
+  word-break: break-all;
+}
+
 /* Actions inside a table cell, kept from stretching to the cell's width. */
 .rowActions {
   display: flex;
@@ -392,5 +453,11 @@
 
   .count {
     flex: 1 1 auto;
+  }
+
+  /* The label column's 12rem is most of a 375px viewport. Stacked, the label keeps its
+   * register and the value gets the width. */
+  .detailRow {
+    grid-template-columns: 1fr;
   }
 }
