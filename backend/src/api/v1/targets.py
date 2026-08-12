@@ -23,20 +23,26 @@ from src.api.dependencies import ClientIP, CurrentPrincipal, TenantSession, User
 from src.api.pagination import Page, SortCursor, normalize_limit
 from src.core.config import get_settings
 from src.models.target import Target, TargetAttestation
+from src.models.target_verification import VerificationMethod
 from src.repositories.base import OrganizationContext
 from src.repositories.target import canonical_value, sort_key
 from src.schemas.target import (
     AttestationActor,
     AttestationResponse,
     AttestationStatementResponse,
+    AuthorizationBasis,
+    ChallengeRequest,
+    ChallengeResponse,
     TargetCreateRequest,
     TargetDetailResponse,
     TargetKindLiteral,
     TargetResponse,
     TargetStatusLiteral,
+    VerificationResultResponse,
     VerificationState,
 )
 from src.services.targets.lifecycle import TargetService, scan_eligible
+from src.services.targets.verification import CheckResult, VerificationService
 
 log = structlog.get_logger(__name__)
 
@@ -47,6 +53,18 @@ def _service(
     session: TenantSession, principal: CurrentPrincipal, ip: ClientIP, ua: UserAgent
 ) -> TargetService:
     return TargetService(
+        session,
+        OrganizationContext(organization_id=principal.organization_id),
+        actor_user_id=principal.user_id,
+        ip_address=ip,
+        user_agent=ua,
+    )
+
+
+def _verification(
+    session: TenantSession, principal: CurrentPrincipal, ip: ClientIP, ua: UserAgent
+) -> VerificationService:
+    return VerificationService(
         session,
         OrganizationContext(organization_id=principal.organization_id),
         actor_user_id=principal.user_id,
@@ -67,10 +85,14 @@ def _render(target: Target) -> TargetResponse:
             network=target.network,
         ),
         status=target.status.value,
-        # Null by construction in this phase: an attestation is never a basis (FR-046),
-        # and nothing else can supply one until US3 verifies ownership or US4 attaches a
-        # grant. Both stories populate this, each with the rows that prove it.
-        authorization_basis=None,
+        # An attestation is never a basis (FR-046), so this stays null for everything
+        # creation can produce. An ownership proof fills it in from T073; a live grant
+        # will fill it in from US4 with `form="grant"` and the grant it names.
+        authorization_basis=(
+            AuthorizationBasis(form="ownership", expires_at=target.verification_expires_at)
+            if target.has_current_verification
+            else None
+        ),
         scan_eligible=scan_eligible(target),
         # No exclusion can exist before US5 builds the endpoint that creates one.
         exclusion_count=0,
@@ -81,7 +103,19 @@ def _render(target: Target) -> TargetResponse:
     )
 
 
-def _render_detail(target: Target, attestation: TargetAttestation) -> TargetDetailResponse:
+def _render_result(result: CheckResult) -> VerificationResultResponse:
+    return VerificationResultResponse(
+        method=result.method.value,
+        outcome=result.outcome.value,
+        observed_evidence=result.observed_evidence,
+        attempted_at=result.attempted_at,
+        target_status=result.target_status.value if result.target_status is not None else None,
+    )
+
+
+def _render_detail(
+    target: Target, attestation: TargetAttestation, attempts: list[CheckResult]
+) -> TargetDetailResponse:
     """The list row, plus what FR-018 requires a reader to see without leaving the page.
 
     `statement_text` is the copy stored at creation, never the setting's current value:
@@ -90,8 +124,9 @@ def _render_detail(target: Target, attestation: TargetAttestation) -> TargetDeta
 
     `verification` is null rather than an object of nulls — "not verified" and "verified at
     no time" are different facts, and the second is a claim about an attempt that never
-    happened. US3 populates it; until then, only a target carrying `verified_at` gets an
-    object at all, which no path in this phase can produce.
+    happened. **Attempts alone are enough to populate it**, not only a successful proof: a
+    domain that has been checked four times and failed four times has a verification
+    *state*, and it is the state its owner most needs to read.
     """
     return TargetDetailResponse(
         **_render(target).model_dump(),
@@ -107,8 +142,9 @@ def _render_detail(target: Target, attestation: TargetAttestation) -> TargetDeta
             VerificationState(
                 verified_at=target.verified_at,
                 expires_at=target.verification_expires_at,
+                recent_attempts=[_render_result(attempt) for attempt in attempts],
             )
-            if target.verified_at is not None
+            if target.verified_at is not None or attempts
             else None
         ),
         # US5 builds the endpoint that creates one. An empty list rather than an omitted
@@ -217,7 +253,8 @@ async def get_target(
     target, attestation = await _service(session, principal, ip, ua).get_detail(
         project_id=project_id, target_id=target_id
     )
-    return _render_detail(target, attestation)
+    attempts = await _verification(session, principal, ip, ua).recent_attempts(target.id)
+    return _render_detail(target, attestation, attempts)
 
 
 @router.post(
@@ -255,3 +292,66 @@ async def create_target(
     )
     response.headers["Location"] = f"/api/v1/projects/{project_id}/targets/{target.id}"
     return _render(target)
+
+
+@router.post(
+    "/projects/{project_id}/targets/{target_id}/verification",
+    status_code=status.HTTP_201_CREATED,
+    response_model=ChallengeResponse,
+    summary="Issue an ownership challenge",
+)
+async def issue_challenge(
+    project_id: UUID,
+    target_id: UUID,
+    payload: ChallengeRequest,
+    session: TenantSession,
+    principal: CurrentPrincipal,
+    ip: ClientIP,
+    ua: UserAgent,
+) -> ChallengeResponse:
+    """Mint a challenge and hand back the exact record to publish (FR-021).
+
+    `201` rather than `200`: a challenge is a resource with a lifetime and an identity,
+    and this is the only response that will ever contain its token — a client that
+    retried a `200` expecting idempotence would get a `409` and be right to be confused
+    about which of the two records it should publish.
+    """
+    challenge = await _verification(session, principal, ip, ua).issue(
+        project_id=project_id,
+        target_id=target_id,
+        method=VerificationMethod(payload.method),
+    )
+    return ChallengeResponse(
+        id=challenge.id,
+        method=challenge.method.value,
+        expected_record=challenge.expected_record,
+        record_name=challenge.record_name,
+        expires_at=challenge.expires_at,
+    )
+
+
+@router.put(
+    "/projects/{project_id}/targets/{target_id}/verification",
+    response_model=VerificationResultResponse,
+    summary="Check the published challenge",
+)
+async def check_challenge(
+    project_id: UUID,
+    target_id: UUID,
+    session: TenantSession,
+    principal: CurrentPrincipal,
+    ip: ClientIP,
+    ua: UserAgent,
+) -> VerificationResultResponse:
+    """Run the lookup and report what it found (FR-022, FR-023).
+
+    `PUT` rather than `POST` because the request carries no body and creates nothing the
+    caller names — it asks for the challenge's state to be brought up to date against the
+    world. Rate-limited per target and per organization; a refused check performs **no**
+    outbound lookup and answers `429` with `Retry-After`, having still recorded the
+    refusal.
+    """
+    result = await _verification(session, principal, ip, ua).check(
+        project_id=project_id, target_id=target_id
+    )
+    return _render_result(result)

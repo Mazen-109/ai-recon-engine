@@ -153,6 +153,21 @@ class Settings(BaseSettings):
     #: lookup, which is what makes these limits a control and not merely a queue.
     verification_max_checks_per_target_per_hour: int = 10
     verification_max_checks_per_org_per_hour: int = 100
+    #: How long an issued challenge stays live. Days rather than minutes because the
+    #: user's half of this is a DNS change, and a zone with a long TTL can take most of
+    #: a day to serve it everywhere. The window bounds how long a token that leaked from
+    #: a shared zone file remains redeemable; a week is the compromise, and reissuing is
+    #: one request.
+    verification_challenge_ttl_hours: int = 168
+    #: T070 — the two caps research R6 requires on the HTTP file fetch. Both are small
+    #: on purpose: the challenge file holds one short line, so a slow or large response
+    #: is never a legitimate proof and is always either a mistake or a probe using this
+    #: service as a fetcher.
+    verification_http_timeout_seconds: float = Field(default=5.0, gt=0)
+    verification_http_max_bytes: int = Field(default=4_096, ge=64)
+    #: The DNS half. Sized to the same order as the HTTP timeout so neither method can
+    #: hold a request open long enough to make "check now" a denial-of-service lever.
+    verification_dns_timeout_seconds: float = Field(default=5.0, gt=0)
 
     # ── The authorization attestation (FR-002, ruling D5) ─────────────────────
     # Stored verbatim on every target, because the record is what the user was actually

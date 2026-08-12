@@ -112,8 +112,59 @@ class AttestationResponse(BaseModel):
     statement_version: str
 
 
+VerificationMethodLiteral = Literal["dns_txt", "http_file"]
+VerificationOutcomeLiteral = Literal[
+    "succeeded", "record_absent", "record_mismatch", "lookup_failed", "refused_rate_limit"
+]
+
+
+class ChallengeRequest(BaseModel):
+    """Which proof the user intends to publish (FR-021).
+
+    No default. `dns_txt` is the method the UI presents first — it involves no outbound
+    fetch to a user-supplied host (research R6) — but presenting a default and *assuming*
+    one are different things: a client that omits the field has not chosen, and silently
+    picking the safer method for it would make the choice invisible in the record of what
+    was issued.
+    """
+
+    method: VerificationMethodLiteral
+
+
+class ChallengeResponse(BaseModel):
+    """The record to publish. **The only place the token is ever disclosed.**"""
+
+    id: UUID
+    method: VerificationMethodLiteral
+    expected_record: str
+    #: The DNS name to create the record at, or the path to serve the file from.
+    record_name: str | None = None
+    expires_at: datetime
+
+
+class VerificationResultResponse(BaseModel):
+    """What one check found (FR-022).
+
+    A failed proof is a `200` with a failing outcome. The four failure outcomes are the
+    diagnosis, and mapping them onto HTTP statuses would lose the distinction between
+    "you have not published yet" and "we could not complete the lookup", which are fixed
+    by different people.
+    """
+
+    method: VerificationMethodLiteral
+    outcome: VerificationOutcomeLiteral
+    #: What was found, truncated — never the expected token, and for `http_file` never the
+    #: response body (research R6).
+    observed_evidence: str | None = None
+    attempted_at: datetime
+    #: The status this attempt produced. Present on a check, **absent on history**: an
+    #: attempt row records what was found, not what the target became, and stamping today's
+    #: status onto every past attempt would state a fact about now as a fact about then.
+    target_status: TargetStatusLiteral | None = None
+
+
 class VerificationState(BaseModel):
-    """Ownership proof, when there is one. Null on the target until US3 supplies it.
+    """Ownership proof, when there is one. Null when nothing has ever been attempted.
 
     Null rather than an object of nulls: "not verified" and "verified at no time" are
     different facts, and an empty object reads as an attempt that happened.
@@ -121,7 +172,7 @@ class VerificationState(BaseModel):
 
     verified_at: datetime | None = None
     expires_at: datetime | None = None
-    recent_attempts: list[dict[str, object]] = Field(default_factory=list)
+    recent_attempts: list[VerificationResultResponse] = Field(default_factory=list)
 
 
 class TargetDetailResponse(TargetResponse):

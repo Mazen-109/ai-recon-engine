@@ -56,16 +56,24 @@ _DUPLICATE = "A target in this project already holds that value."
 def scan_eligible(target: Target) -> bool:
     """The FR-027 answer for the row, denormalized for the list (contract `Target`).
 
-    **Always false for anything this phase can create**, and that is FR-046 rather than a
-    stub: creation records a claim, and a claim is never a basis. A target becomes
-    eligible when an ownership verification (US3) or a live grant (US4) supplies one, and
-    each of those stories brings the branch that says so along with the rows to test it.
+    **Still false for anything *creation* can produce**, which is FR-046 rather than a
+    stub: a claim is never a basis. What changed at T073 is that a target can now acquire
+    one — an ownership proof that is current makes this true, and a live grant will make
+    it true in US4.
+
+    Spelled through `has_current_verification` rather than `status == verified` for the
+    reason `eligibility.py` gives at length: the status column lags a lapsed proof, and
+    the two spellings differ exactly when it matters. Written the obvious way, this
+    function would keep reporting a target as scannable for the entire time between its
+    proof expiring and something happening to touch the row.
 
     Authoritative per-host answers come from `eligibility.py`. This is the row's summary,
     and the two are different questions — a target can be broadly eligible while a
     specific host inside it is excluded.
     """
-    return False
+    if target.is_retired:
+        return False
+    return target.has_current_verification
 
 
 class TargetService:

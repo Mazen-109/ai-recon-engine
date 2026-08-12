@@ -30,6 +30,7 @@ import { Button } from '../../components/Button';
 import { Notice } from '../../components/Notice';
 import { Skeleton } from '../../components/Skeleton';
 import { StatusPill } from '../../components/StatusPill';
+import { describeTargetStatus } from '../../lib/format';
 import styles from '../workspace.module.css';
 import { fetchTarget } from '../../services/targets';
 import type { TargetDetail as TargetDetailData } from '../../services/targets';
@@ -38,12 +39,20 @@ export interface TargetDetailProps {
   projectId: string;
   targetId: string;
   onClose: () => void;
+  /**
+   * T075. Offered only for a domain that is not currently verified — FR-026 is explicit
+   * that an address or range is never *offered* an ownership challenge, and offering one
+   * that answers `409 verification_not_applicable` would be the same failure as showing
+   * such a target as failing verification.
+   */
+  onVerify?: (target: TargetDetailData) => void;
 }
 
 export function TargetDetailPanel({
   projectId,
   targetId,
   onClose,
+  onVerify,
 }: TargetDetailProps): JSX.Element {
   const [target, setTarget] = useState<TargetDetailData | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -93,10 +102,10 @@ export function TargetDetailPanel({
             </Row>
             <Row label="Kind">{target.kind}</Row>
             <Row label="Status">
-              <StatusPill
-                tone={target.status === 'verification_failed' ? 'danger' : 'warning'}
-                label={target.status.replace('_', ' ')}
-              />
+              {/* Shared with the list rather than spelled again here. The inline ternary
+                  this replaces was correct only while `verified` was unreachable, and drew
+                  a verified target as a warning the moment US3 made it reachable. */}
+              <StatusPill {...describeTargetStatus(target.status)} />
             </Row>
             <Row label="Scan eligibility">
               {target.scan_eligible ? (
@@ -123,7 +132,15 @@ export function TargetDetailPanel({
           <blockquote className={styles.prose}>{target.attestation.statement_text}</blockquote>
 
           <h3 className={styles.groupTitle}>Ownership verification</h3>
-          {target.verification === null ? (
+          {target.kind !== 'domain' ? (
+            /* FR-026. Not "verification failed" and not an empty region: this target was
+               never offered a proof, so reporting either would be reporting a failure at
+               something it cannot attempt. What it needs is the other basis. */
+            <p className={styles.prose}>
+              Not applicable. Ownership challenges are for domains; an address or range
+              reaches scan-eligibility through an authorization grant.
+            </p>
+          ) : target.verification === null ? (
             <p className={styles.prose}>
               Not verified. Proving control of this target is how it gains an authorization
               basis; nothing has been attempted yet.
@@ -133,6 +150,19 @@ export function TargetDetailPanel({
               <Row label="Verified at">{formatWhen(target.verification.verified_at)}</Row>
               <Row label="Expires">{formatWhen(target.verification.expires_at)}</Row>
             </dl>
+          )}
+
+          {target.kind === 'domain' && onVerify !== undefined && (
+            <div className={styles.actions}>
+              <Button
+                variant="primary"
+                onClick={() => {
+                  onVerify(target);
+                }}
+              >
+                {target.scan_eligible ? 'Verify again' : 'Verify ownership'}
+              </Button>
+            </div>
           )}
 
           <h3 className={styles.groupTitle}>Exclusions</h3>

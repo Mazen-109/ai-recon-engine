@@ -93,6 +93,7 @@ vi.mock('../src/services/targets', async () => {
     fetchAttestationStatement: vi.fn(),
     listTargets: vi.fn(),
     fetchTarget: vi.fn(),
+    issueChallenge: vi.fn(),
   };
 });
 
@@ -124,6 +125,7 @@ const mockedTargets = targetsApi as unknown as {
   fetchAttestationStatement: ReturnType<typeof vi.fn>;
   listTargets: ReturnType<typeof vi.fn>;
   fetchTarget: ReturnType<typeof vi.fn>;
+  issueChallenge: ReturnType<typeof vi.fn>;
 };
 const mockedDashboard = dashboardApi as unknown as {
   fetchDashboardSummary: ReturnType<typeof vi.fn>;
@@ -215,6 +217,13 @@ beforeEach(() => {
     },
     verification: null,
     exclusions: [],
+  });
+  mockedTargets.issueChallenge.mockResolvedValue({
+    id: '11111111-2222-3333-4444-555555555555',
+    method: 'dns_txt',
+    expected_record: 'recon-verify=fixture-token-not-a-real-secret',
+    record_name: '_recon-verify.app.example-fixture.com',
+    expires_at: '2026-08-19T10:00:00Z',
   });
   mockedDashboard.fetchDashboardSummary.mockResolvedValue({
     projects: { state: 'available', total: 1, active: 1, archived: 0, recent: [PROJECT] },
@@ -410,6 +419,35 @@ const SURFACES: { name: string; mount: () => { container: HTMLElement }; settle:
       // than passing over a panel nobody can reach.
       await user.click(await screen.findByText('app.example-fixture.com'));
       return screen.findByRole('heading', { name: 'app.example-fixture.com', level: 2 });
+    },
+  },
+  /**
+   * T076 — the verification screen, reached the way a user reaches it.
+   *
+   * Mounted through the detail panel rather than directly, which is the same rule the
+   * target detail surface above follows and it earns its keep twice here: the panel is
+   * offered only for a domain (FR-026), so a regression that offered it for an address —
+   * or stopped offering it at all — fails here rather than passing over a component
+   * nobody can open.
+   *
+   * It is also the first surface to put a readonly field with its own copy button and a
+   * `role="status"` result in front of axe. That trio is where an accessible name goes
+   * missing: two copy buttons on one screen reading "Copy" and "Copy" are correctly
+   * labelled to axe and useless to a screen-reader user, which is why they carry
+   * `aria-label`s naming what they copy.
+   */
+  {
+    name: 'Verify target',
+    mount: () => at('/projects', <ProjectsPage />),
+    settle: async () => {
+      const user = userEvent.setup();
+      const [open] = await screen.findAllByRole('button', { name: /add target/i });
+      if (open === undefined) throw new Error('no row offered an "Add target" button');
+      await user.click(open);
+      await user.click(await screen.findByText('app.example-fixture.com'));
+      await user.click(await screen.findByRole('button', { name: /verify ownership/i }));
+      await user.click(await screen.findByRole('button', { name: /get the record to publish/i }));
+      return screen.findByLabelText('Record value');
     },
   },
   {

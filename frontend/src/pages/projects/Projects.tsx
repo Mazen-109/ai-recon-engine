@@ -47,6 +47,7 @@ import { Table } from '../../components/Table';
 import type { Column } from '../../components/Table';
 import { AddTarget } from '../targets/AddTarget';
 import { TargetDetailPanel } from '../targets/TargetDetail';
+import { VerifyTargetPanel } from '../targets/VerifyTarget';
 import { TargetList } from '../targets/TargetList';
 import styles from '../workspace.module.css';
 import { describeProblem, problemCode } from '../../services/auth';
@@ -99,6 +100,12 @@ export function ProjectsPage(): JSX.Element {
   // a second copy of rows the server can answer for is how the two get to disagree.
   const [targetsChanged, setTargetsChanged] = useState(0);
   const [openTargetId, setOpenTargetId] = useState<string | null>(null);
+  // Value as well as id: the verification panel names the domain being proven in its
+  // heading, and re-fetching the target to learn a string the caller already had would
+  // leave the heading empty for a round trip.
+  const [verifyingTarget, setVerifyingTarget] = useState<{ id: string; value: string } | null>(
+    null,
+  );
 
   const refresh = useCallback(async (status: ProjectStatusFilter) => {
     setLoading(true);
@@ -240,6 +247,7 @@ export function ProjectsPage(): JSX.Element {
               // opened from, and carrying it across would show one project's target under
               // another's heading.
               setOpenTargetId(null);
+              setVerifyingTarget(null);
             }}
           >
             Add target
@@ -385,12 +393,34 @@ export function ProjectsPage(): JSX.Element {
             }}
           />
 
+          {verifyingTarget !== null ? (
+            <VerifyTargetPanel
+              projectId={addingTargetsTo.id}
+              targetId={verifyingTarget.id}
+              targetValue={verifyingTarget.value}
+              onClose={() => {
+                setVerifyingTarget(null);
+              }}
+              onVerified={() => {
+                // The detail panel and the list both read a status this just changed, and
+                // neither polls. Bumping the same token an added target bumps re-reads
+                // both, rather than leaving a verified target rendered as unverified until
+                // something else happens to refresh.
+                setTargetsChanged((count) => count + 1);
+              }}
+            />
+          ) : null}
+
           {openTargetId !== null ? (
             <TargetDetailPanel
+              key={`${openTargetId}:${String(targetsChanged)}`}
               projectId={addingTargetsTo.id}
               targetId={openTargetId}
               onClose={() => {
                 setOpenTargetId(null);
+              }}
+              onVerify={(target) => {
+                setVerifyingTarget({ id: target.id, value: target.value });
               }}
             />
           ) : null}

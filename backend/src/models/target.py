@@ -36,6 +36,7 @@ from sqlalchemy.types import DateTime, Integer, String, Text, Uuid
 
 from src.core.db import Base
 from src.core.ids import new_id
+from src.core.security import utcnow
 
 
 class TargetKind(enum.StrEnum):
@@ -226,6 +227,26 @@ class Target(Base):
     @property
     def is_retired(self) -> bool:
         return self.status is TargetStatus.RETIRED
+
+    @property
+    def has_current_verification(self) -> bool:
+        """FR-024, asked now rather than read off the status column.
+
+        Verification expires by time passing, and nothing acts when it does — so the only
+        moment at which `status = 'verified'` is reliably true is the moment it was
+        written. Every path that can authorize traffic consults this instead, which is
+        what makes a lapsed proof stop working at the instant it lapses rather than at the
+        next time something happened to update the row.
+
+        Both columns are checked, not just the expiry: `ck_targets_verified_at_consistent`
+        keeps them in step, and a predicate that depended on the constraint holding would
+        be a predicate that fails open the day it does not.
+        """
+        return (
+            self.verified_at is not None
+            and self.verification_expires_at is not None
+            and self.verification_expires_at > utcnow()
+        )
 
 
 class TargetAttestation(Base):

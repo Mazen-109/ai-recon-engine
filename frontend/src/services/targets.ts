@@ -143,6 +143,99 @@ export async function fetchTarget(projectId: string, targetId: string): Promise<
   );
 }
 
+/**
+ * T075 — ownership verification (US3).
+ *
+ * `expected_record` is the **only** place the token is ever disclosed, so it is read once
+ * from the issue response and held in component state. Nothing re-fetches it: `GET
+ * /targets/{id}` does not return it, and a screen that assumed it could recover the value
+ * by reloading would silently show a user the wrong thing to publish.
+ */
+export const verificationMethods = ['dns_txt', 'http_file'] as const;
+export type VerificationMethod = (typeof verificationMethods)[number];
+
+export const challengeSchema = z.object({
+  id: z.string().uuid(),
+  method: z.enum(verificationMethods),
+  expected_record: z.string(),
+  record_name: z.string().nullable().optional(),
+  expires_at: z.string(),
+});
+export type Challenge = z.infer<typeof challengeSchema>;
+
+export const verificationOutcomes = [
+  'succeeded',
+  'record_absent',
+  'record_mismatch',
+  'lookup_failed',
+  'refused_rate_limit',
+] as const;
+export type VerificationOutcome = (typeof verificationOutcomes)[number];
+
+export const verificationResultSchema = z.object({
+  method: z.enum(verificationMethods),
+  outcome: z.enum(verificationOutcomes),
+  observed_evidence: z.string().nullable().optional(),
+  attempted_at: z.string(),
+  /**
+   * Present on a check, absent on a history entry. An attempt row records what was found,
+   * not what the target became — so the server omits it rather than stamping the current
+   * status onto every past attempt, and this schema keeps the distinction instead of
+   * defaulting it away.
+   */
+  target_status: z.enum(targetStatuses).nullable().optional(),
+});
+export type VerificationResult = z.infer<typeof verificationResultSchema>;
+
+function verificationPath(projectId: string, targetId: string): string {
+  return `/projects/${projectId}/targets/${targetId}/verification`;
+}
+
+export async function issueChallenge(
+  projectId: string,
+  targetId: string,
+  method: VerificationMethod,
+): Promise<Challenge> {
+  return challengeSchema.parse(
+    await api.post<unknown>(verificationPath(projectId, targetId), { method }),
+  );
+}
+
+export async function checkVerification(
+  projectId: string,
+  targetId: string,
+): Promise<VerificationResult> {
+  return verificationResultSchema.parse(
+    await api.put<unknown>(verificationPath(projectId, targetId), {}),
+  );
+}
+
+/**
+ * One sentence per outcome, and they are four different sentences on purpose.
+ *
+ * FR-022 requires the outcome to be visible, and the reason the backend keeps four failure
+ * outcomes rather than one is that a user fixes each of them differently: `record_absent`
+ * means publish it or wait for propagation, `record_mismatch` means the wrong value is
+ * published, `lookup_failed` means the check could not complete at all — which is not the
+ * user's fault and must not read like it is. Collapsing these into "verification failed"
+ * would throw away the whole point of storing them separately.
+ */
+const OUTCOME_MESSAGES: Record<VerificationOutcome, string> = {
+  succeeded: 'Verified. This target now has an ownership basis and is scan-eligible.',
+  record_absent:
+    'The record was not found. If you have just published it, DNS can take up to an hour to propagate — wait and check again.',
+  record_mismatch:
+    'A record is published, but it does not carry this challenge. Check the value below against what your zone serves — a previous challenge does not count.',
+  lookup_failed:
+    'The check could not be completed. This is a problem with the lookup rather than with your record, so nothing needs changing before trying again.',
+  refused_rate_limit:
+    'Too many checks in the last hour. No lookup was performed. Wait before checking again.',
+};
+
+export function describeOutcome(outcome: VerificationOutcome): string {
+  return OUTCOME_MESSAGES[outcome];
+}
+
 export const attestationStatementSchema = z.object({
   text: z.string(),
   version: z.string(),

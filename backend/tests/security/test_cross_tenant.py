@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
@@ -575,3 +576,109 @@ class TestCreatingATargetUnderAnotherOrganizationsProject:
 
         accepted = await client_a.post(f"/api/v1/projects/{project_id}/targets", json=payload)
         assert accepted.status_code == 201, accepted.text
+
+
+# ── T063 — verification, with identifiers that are real ───────────────────────────────
+
+
+@pytest.mark.security
+class TestVerifyingAnotherOrganizationsTarget:
+    """The same gap the class above closes, on the route where it costs the most.
+
+    The generated matrix sends a random UUID, so it proves that an identifier which
+    exists *nowhere* is not found — a property a broken endpoint also has. These use ids
+    that are real and belong to somebody else, which is the only shape that can tell
+    "not yours" from "not there".
+
+    The cost is what makes this worth its own class rather than a line in the matrix.
+    Issuance mints a live secret and checking performs an **outbound lookup against a
+    name the caller does not control**, so a leak here is not a disclosed identifier but
+    a stranger's domain being probed on request, charged against a stranger's rate limit.
+    """
+
+    async def _foreign_target_with_a_live_challenge(
+        self, tenant_client_factory, target_payload
+    ) -> tuple[Any, str]:
+        """A's domain target, already carrying a live challenge, and B's client.
+
+        The challenge is issued **before** either assertion below, and that is what makes
+        them mean anything. Without it, B's check would be refused for having nothing to
+        check — the right status arrived at for the wrong reason, and one that would
+        survive the tenant scoping being deleted.
+        """
+        client_a, _ = await tenant_client_factory()
+        client_b, _ = await tenant_client_factory()
+        created = await client_a.post("/api/v1/projects", json={"name": "A's domains"})
+        assert created.status_code == 201, created.text
+        project_id = str(created.json()["id"])
+
+        target = await client_a.post(
+            f"/api/v1/projects/{project_id}/targets", json=target_payload()
+        )
+        assert target.status_code == 201, target.text
+        target_id = str(target.json()["id"])
+
+        issued = await client_a.post(
+            f"/api/v1/projects/{project_id}/targets/{target_id}/verification",
+            json={"method": "dns_txt"},
+        )
+        assert issued.status_code == 201, issued.text
+
+        return client_b, f"/api/v1/projects/{project_id}/targets/{target_id}/verification"
+
+    async def test_issuing_a_challenge_for_a_foreign_target_is_not_found(
+        self, tenant_client_factory, target_payload
+    ) -> None:
+        """404, and specifically **not** the 409 the same request would earn its owner.
+
+        A live challenge already exists, so the honest answer for the owner is
+        `challenge_already_live` — which is a statement that this target exists and is
+        mid-verification. Two different refusals leak the same fact as a 403 does.
+        """
+        client_b, path = await self._foreign_target_with_a_live_challenge(
+            tenant_client_factory, target_payload
+        )
+
+        response = await client_b.post(path, json={"method": "dns_txt"})
+
+        assert response.status_code != 403, (
+            "a 403 confirms the target exists and hands over another organization's "
+            "identifier (FR-012)"
+        )
+        assert response.status_code == 404, response.text
+
+    async def test_checking_a_foreign_target_is_not_found(
+        self, tenant_client_factory, target_payload
+    ) -> None:
+        """The one that would cost a stranger, not merely leak to one.
+
+        A check performs an outbound lookup against a name the caller does not control
+        and spends the owner's rate-limit budget doing it. This must be refused before
+        either happens.
+        """
+        client_b, path = await self._foreign_target_with_a_live_challenge(
+            tenant_client_factory, target_payload
+        )
+
+        response = await client_b.request("PUT", path)
+
+        assert response.status_code != 403
+        assert response.status_code == 404, response.text
+
+    async def test_the_owner_reaches_both(self, tenant_client_factory, target_payload) -> None:
+        """The control. Both assertions above pass against an endpoint that 404s always."""
+        client_a, _ = await tenant_client_factory()
+        created = await client_a.post("/api/v1/projects", json={"name": "A's own domains"})
+        project_id = str(created.json()["id"])
+        target = await client_a.post(
+            f"/api/v1/projects/{project_id}/targets", json=target_payload()
+        )
+        target_id = str(target.json()["id"])
+
+        issued = await client_a.post(
+            f"/api/v1/projects/{project_id}/targets/{target_id}/verification",
+            json={"method": "dns_txt"},
+        )
+
+        assert issued.status_code == 201, issued.text
+        assert issued.json()["expected_record"]

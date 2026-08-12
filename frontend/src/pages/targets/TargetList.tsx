@@ -44,6 +44,7 @@ import { StatusPill } from '../../components/StatusPill';
 import { Table } from '../../components/Table';
 import type { Column, SortState } from '../../components/Table';
 import { ValueCard } from '../../components/ValueCard';
+import { describeTargetStatus } from '../../lib/format';
 import { useNarrow } from '../../lib/useNarrow';
 import styles from '../workspace.module.css';
 import { listTargets, targetStatuses } from '../../services/targets';
@@ -56,15 +57,6 @@ import type {
 } from '../../services/targets';
 
 const PAGE_SIZE = 25;
-
-/** The five statuses, with the wording a reader outside this codebase would use. */
-const STATUS_LABEL: Record<TargetStatus, string> = {
-  unverified: 'unverified',
-  verified: 'verified',
-  verification_failed: 'verification failed',
-  authorized: 'authorized',
-  retired: 'retired',
-};
 
 const KIND_OPTIONS: ChoiceOption<TargetKind | 'any'>[] = [
   { value: 'any', label: 'any' },
@@ -207,7 +199,7 @@ export function TargetList({
         placeholder="exact label, e.g. prod"
         facets={targetStatuses.map((status) => ({
           value: status,
-          label: STATUS_LABEL[status],
+          label: describeTargetStatus(status).label,
         }))}
         activeFacets={statuses}
         onToggleFacet={(value) => {
@@ -233,7 +225,7 @@ export function TargetList({
       <p className={styles.rowNote}>
         {statuses.length === 0
           ? 'Showing every status except retired. Tick “retired” to include them.'
-          : `Showing ${statuses.map((status) => STATUS_LABEL[status]).join(', ')}.`}
+          : `Showing ${statuses.map((status) => describeTargetStatus(status).label).join(', ')}.`}
       </p>
 
       {error !== null && (
@@ -343,7 +335,10 @@ const targetColumns: Column<Target>[] = [
   {
     key: 'status',
     header: 'Status',
-    render: (target) => <StatusPill tone={statusTone(target)} label={STATUS_LABEL[target.status]} />,
+    render: (target) => {
+      const { tone, label } = describeTargetStatus(target.status);
+      return <StatusPill tone={tone} label={label} />;
+    },
   },
   {
     key: 'scan_eligible',
@@ -372,10 +367,3 @@ const targetColumns: Column<Target>[] = [
     ),
   },
 ];
-
-function statusTone(target: Target): 'verified' | 'danger' | 'warning' | 'neutral' {
-  if (target.status === 'verified' || target.status === 'authorized') return 'verified';
-  if (target.status === 'verification_failed') return 'danger';
-  if (target.status === 'retired') return 'neutral';
-  return 'warning';
-}

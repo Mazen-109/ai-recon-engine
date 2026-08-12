@@ -32,6 +32,7 @@ from uuid import UUID
 from sqlalchemy import ColumnElement, delete, func, literal, tuple_
 from sqlalchemy.engine import CursorResult
 
+from src.models.derived_target import DerivedTarget
 from src.models.target import Target, TargetKind, TargetStatus
 from src.repositories.base import TenantRepository
 
@@ -175,6 +176,56 @@ class TargetRepository(TenantRepository[Target]):
             self._scoped()
             .where(Target.kind == kind)
             .where(column == value)
+            .order_by(Target.created_at, Target.id)
+        )
+        return list((await self._session.execute(stmt)).scalars().all())
+
+    async def find_by_ancestry(self, ancestors: Sequence[str]) -> list[Target]:
+        """T073 — domain targets matching any name above the candidate (ruling D1).
+
+        The set comes from `validation.ancestor_domains`, which stops before the public
+        suffix, so the `IN` list is short and never contains a name nobody can own. One
+        indexed lookup against `ix_targets_org_normalized` rather than a query per label:
+        ten round trips to answer one question would be the cost paid on every dispatch.
+
+        **Ordered most specific first**, and that ordering is load-bearing rather than
+        cosmetic. A tenant can hold both `example.com` and `admin.example.com`, and the
+        answer must be decided by the nearer one — otherwise verifying an apex would let
+        it speak for a subdomain that was separately entered and separately unverified.
+        `length` descending is a proxy for depth that cannot disagree with it here: every
+        member of the set is a suffix of the candidate, so a longer one has strictly more
+        labels.
+        """
+        if not ancestors:
+            return []
+        stmt = (
+            self._scoped()
+            .where(Target.kind == TargetKind.DOMAIN)
+            .where(Target.normalized_value.in_(list(ancestors)))
+            .order_by(func.length(Target.normalized_value).desc(), Target.created_at, Target.id)
+        )
+        return list((await self._session.execute(stmt)).scalars().all())
+
+    async def find_derived_parents(self, normalized: str) -> list[Target]:
+        """T073a — the targets a discovered host hangs off (FR-010, FR-011).
+
+        A derived row carries no authorization of its own, so this returns its *parents*
+        and the resolver answers from them. Everything that makes a parent ineligible —
+        unverification, retirement, deletion, exclusion, project archival — therefore
+        reaches the derived host through the same code that decides the parent, with no
+        second copy of the rules to keep in step. `ON DELETE CASCADE` closes the one case
+        code cannot: a deleted parent takes its derived rows with it.
+
+        **Nothing in Spec 003 writes to `derived_targets`** (plan Gate I, T124), so this
+        path is exercised by fixture-inserted rows alone. That is the point of defining
+        the storage now: Spec 005 arrives to a resolver that already answers for hosts
+        nobody entered, rather than to one that has to be reshaped first.
+        """
+        stmt = (
+            self._scoped()
+            .join(DerivedTarget, DerivedTarget.parent_target_id == Target.id)
+            .where(DerivedTarget.organization_id == self.organization_id)
+            .where(DerivedTarget.normalized_value == normalized)
             .order_by(Target.created_at, Target.id)
         )
         return list((await self._session.execute(stmt)).scalars().all())

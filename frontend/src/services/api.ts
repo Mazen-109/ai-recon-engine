@@ -183,6 +183,10 @@ export const api = {
   get: <T>(path: string, signal?: AbortSignal) =>
     request<T>(path, signal ? { signal } : {}),
   post: <T>(path: string, body?: unknown) => request<T>(path, { method: 'POST', body }),
+  // T075. `PUT` arrived with the verification check, which is a request to bring a
+  // resource's state up to date against the world rather than to create anything the
+  // caller names — the one verb this client had no reason to speak until then.
+  put: <T>(path: string, body?: unknown) => request<T>(path, { method: 'PUT', body }),
   patch: <T>(path: string, body?: unknown) => request<T>(path, { method: 'PATCH', body }),
   delete: <T>(path: string, body?: unknown) => request<T>(path, { method: 'DELETE', body }),
 };

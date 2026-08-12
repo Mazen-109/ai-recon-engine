@@ -9,7 +9,7 @@ records *what happened and what we learned* — especially decisions that were r
 assumptions that turned out wrong, and bugs that only surfaced under real infrastructure.
 Those are the things a task list cannot carry and the next person most needs.
 
-**Last updated**: 2026-08-11 · **Spec**: 003 Target Management — **specified, ruled, planned, tasked, analyzed, and now building: 49 of 141 tasks — Phases 1, 2 and 3 complete, and the MVP works**, on branch `003-target-management`. It carries Principle II and separates the authorization *attestation* (a claim, gates creation) from ownership *verification* (a proof, gates traffic). The plan gate failed Gate II on ruling D2 and Complexity Tracking was deliberately left **empty** rather than laundering a non-negotiable violation into a justification — and the failure then turned out to indict **Principle II itself**, which required *ownership* where `PRODUCT.md` had always said *authorized to test*. **Principle II is now v1.1.0**, distinguishing ownership verification from a scoped, evidenced, expiring authorization grant; the amendment is stricter than what it replaced. Research also measured four things that contradict the obvious implementation — `is_private` misses CGNAT, `is_global` accepts multicast, network flags miss partial reserved overlap, and the IPv6 cap excluded every real netblock. `/speckit-tasks` then produced **139 task lines** (T001–T132 plus seven lettered inserts) and `/speckit-analyze` cleared them — zero critical, zero constitution violations, eighteen findings all reconciled. **Phase 1 landed 2026-08-09**: the three new dependencies, the pinned Public Suffix List, the target policy settings, the routable-by-default test factories, and the pre-change baseline — **backend 603 tests / 94.39%, frontend 565 tests / 95.79%**, both local. It also found that the IDN example used in four artifacts, `münchen.example`, is a name FR-003 requires refusing — **ruled the same day as D6**: the example moved to `münchen-fixture.com`, the reserved-use rule stands, and the old value is now a refusal fixture. **D5** fixed the attestation wording verbatim in the spec, pinned by a deliberately brittle test. **Phase 2's validation core then landed (T006–T013)** — `denylist.py` and `validation.py`, 100% covered, tests first, and the tests caught two real defects before either module shipped. **Phase 2's schema then landed across T014–T019 and T027** — migration `0008`'s six enums, eight tables, containment indexes and forced RLS, plus `0009`'s resolver boundary. Four of those tasks found something the schema could not have told anyone by being read: a state machine and a lifecycle constraint that contradicted each other (`retired_from_status` was ruled in), an evidence check that trimmed less than it read as, a start-up RLS assertion that **failed open** because it only checked the tables it was told about, and containment indexes the owner could use and the application role could not — which became **D7**. **T019** then found that the rollback had been passing without asking anything: its fixture seeded four of fourteen tables, and no assertion covered the cluster-wide role D7 introduced. **T020–T024** mapped the eight tables and found a third instance of the same shape — the model registry `migrations/env.py` depends on had imported one model module since Spec 001, so `Base.metadata` described one table in six; it is now complete and gated by a parity test rather than by a comment. The task count moved from 139 to 140: **T024a** records that repair. **T025** then found the same shape twice more — `audit_action` is a PostgreSQL enum, so fourteen new members is a schema change no unit test could catch (migration `0010`, and a new enum-label gate), and `PROJECT_ACTIONS` was a subtraction that would have silently adopted all fourteen. **T025a** records the migration; the count is now 141. **T026** then landed the org-scoped repository, whose one hard question — does `find_duplicate` see what the partial unique index sees — is answered by comparing against the database's verdict rather than a second Python opinion. **T028–T030 then closed Phase 2** with the fail-closed resolver skeleton, and implementing the contract's own "any error resolves ineligible" guarantee found that the contract had no vocabulary for it: thirteen reasons, every one a claim about the tenant's data, and none for *the resolver could not complete*. `contracts/eligibility.md` gained `resolution_failed`, and the resolver's refusal constructor gained no parameter for a basis, which makes FR-046's failure mode unreachable rather than merely untested. **Phase 3 (US1) then landed the MVP**: a target cannot be created without an affirmed authorization statement, every refusal names its own category, and a created target is *matched and refused* by the resolver rather than merely unknown — which is what made US1 touch `eligibility.py` at all. Building the form found a second contract gap (`GET /attestation-statement`), and registering the first Spec 003 route found three test harnesses that had quietly become single-contract. Next is Phase 4 (US2, T046–T060). See the last eleven timeline entries. · **Spec 002** UI Design Foundation — **closed at 52 / 52**, all five open design decisions ruled and SC-001 carried out by the product owner. Post-close work since: the masthead's settings moved behind an `AccountMenu` disclosure, and **all three items gated on Spec 003 are done** — the checkbox/radio primitive (retiring three hand-rolled copies), the value card's standalone half, and the StrictMode double-fire extracted to `useOncePerKey`. The first two were the defects Spec 002 identified in its own delivery. A review of that work then found two defects in it and one hole in the gates; all three are closed, and the review's own severity call was wrong in a way worth reading. See the last five timeline entries.
+**Last updated**: 2026-08-12 · **Spec**: 003 Target Management — **specified, ruled, planned, tasked, analyzed, and now building: 83 of 141 tasks — Phases 1 through 5 complete, and a verified domain is scannable**, on branch `003-target-management`. It carries Principle II and separates the authorization *attestation* (a claim, gates creation) from ownership *verification* (a proof, gates traffic). The plan gate failed Gate II on ruling D2 and Complexity Tracking was deliberately left **empty** rather than laundering a non-negotiable violation into a justification — and the failure then turned out to indict **Principle II itself**, which required *ownership* where `PRODUCT.md` had always said *authorized to test*. **Principle II is now v1.1.0**, distinguishing ownership verification from a scoped, evidenced, expiring authorization grant; the amendment is stricter than what it replaced. Research also measured four things that contradict the obvious implementation — `is_private` misses CGNAT, `is_global` accepts multicast, network flags miss partial reserved overlap, and the IPv6 cap excluded every real netblock. `/speckit-tasks` then produced **139 task lines** (T001–T132 plus seven lettered inserts) and `/speckit-analyze` cleared them — zero critical, zero constitution violations, eighteen findings all reconciled. **Phase 1 landed 2026-08-09**: the three new dependencies, the pinned Public Suffix List, the target policy settings, the routable-by-default test factories, and the pre-change baseline — **backend 603 tests / 94.39%, frontend 565 tests / 95.79%**, both local. It also found that the IDN example used in four artifacts, `münchen.example`, is a name FR-003 requires refusing — **ruled the same day as D6**: the example moved to `münchen-fixture.com`, the reserved-use rule stands, and the old value is now a refusal fixture. **D5** fixed the attestation wording verbatim in the spec, pinned by a deliberately brittle test. **Phase 2's validation core then landed (T006–T013)** — `denylist.py` and `validation.py`, 100% covered, tests first, and the tests caught two real defects before either module shipped. **Phase 2's schema then landed across T014–T019 and T027** — migration `0008`'s six enums, eight tables, containment indexes and forced RLS, plus `0009`'s resolver boundary. Four of those tasks found something the schema could not have told anyone by being read: a state machine and a lifecycle constraint that contradicted each other (`retired_from_status` was ruled in), an evidence check that trimmed less than it read as, a start-up RLS assertion that **failed open** because it only checked the tables it was told about, and containment indexes the owner could use and the application role could not — which became **D7**. **T019** then found that the rollback had been passing without asking anything: its fixture seeded four of fourteen tables, and no assertion covered the cluster-wide role D7 introduced. **T020–T024** mapped the eight tables and found a third instance of the same shape — the model registry `migrations/env.py` depends on had imported one model module since Spec 001, so `Base.metadata` described one table in six; it is now complete and gated by a parity test rather than by a comment. The task count moved from 139 to 140: **T024a** records that repair. **T025** then found the same shape twice more — `audit_action` is a PostgreSQL enum, so fourteen new members is a schema change no unit test could catch (migration `0010`, and a new enum-label gate), and `PROJECT_ACTIONS` was a subtraction that would have silently adopted all fourteen. **T025a** records the migration; the count is now 141. **T026** then landed the org-scoped repository, whose one hard question — does `find_duplicate` see what the partial unique index sees — is answered by comparing against the database's verdict rather than a second Python opinion. **T028–T030 then closed Phase 2** with the fail-closed resolver skeleton, and implementing the contract's own "any error resolves ineligible" guarantee found that the contract had no vocabulary for it: thirteen reasons, every one a claim about the tenant's data, and none for *the resolver could not complete*. `contracts/eligibility.md` gained `resolution_failed`, and the resolver's refusal constructor gained no parameter for a basis, which makes FR-046's failure mode unreachable rather than merely untested. **Phase 3 (US1) then landed the MVP**: a target cannot be created without an affirmed authorization statement, every refusal names its own category, and a created target is *matched and refused* by the resolver rather than merely unknown — which is what made US1 touch `eligibility.py` at all. Building the form found a second contract gap (`GET /attestation-statement`), and registering the first Spec 003 route found three test harnesses that had quietly become single-contract. **Phase 4 (US2) then made the inventory a screen** — filtered, sorted, paged and openable — and decided this product's first breakpoint in JavaScript rather than in a media query, because two element trees cannot be one DOM. **Phase 5 (US3) landed the first `eligible: true` the product can produce**: a published DNS or HTTP challenge is checked, and a verified domain becomes scan-eligible with `basis: "ownership"`, inherited by every host beneath it (ruling D1). Building it found that the eligibility contract names one fact twice, that deciding on the *nearest* match would have made entering a host reduce what you can scan, and that `ck_targets_verified_at_consistent` — not a design meeting — decides both how verification expires and that an ownership proof supersedes a grant. The HTTP file method is an SSRF sink by construction and each of research R6's five mitigations has its own assertion, with the test seam at the transport rather than at the client so no hardening flag can be faked along with the socket. Next is Phase 6 (US4, grants, T077–T091). See the last thirteen timeline entries. · **Spec 002** UI Design Foundation — **closed at 52 / 52**, all five open design decisions ruled and SC-001 carried out by the product owner. Post-close work since: the masthead's settings moved behind an `AccountMenu` disclosure, and **all three items gated on Spec 003 are done** — the checkbox/radio primitive (retiring three hand-rolled copies), the value card's standalone half, and the StrictMode double-fire extracted to `useOncePerKey`. The first two were the defects Spec 002 identified in its own delivery. A review of that work then found two defects in it and one hole in the gates; all three are closed, and the review's own severity call was wrong in a way worth reading. See the last five timeline entries.
 
 ---
 
@@ -55,15 +55,15 @@ developer machine. The distinction was not available before 2026-07-31; see
 
 | Check | Result | Verified by |
 |---|---|---|
-| Backend tests | **1216 passed, 0 failed** — 1180 before T051–T056's thirty-six, 1115 before Phase 3's sixty-five, 1059 before T028–T030's fifty-six, 1045 before T026's fourteen, 1038 before T025's seven, 1032 before T020's six (603 before Spec 003). **The 1037 carried here since D7 was wrong by five**; see the T020–T024 entry | local ⚠️ |
-| Frontend tests | **667 passed** in 28 files — 629 before T057–T061's thirty-eight, 597 before T046–T050's thirty-two, 565 before Spec 003 — Spec 001's suite plus Spec 002's contrast gate, the component primitives (including 20 on `Choice`/`ChoiceGroup`), the two deferred patterns in `table-sort.test.tsx` and `pager.test.tsx`, the US2 reading screens in `target-list.test.tsx`, the two frames, `preferences.test.ts`, the a11y matrix now covering **thirteen** surfaces, `account-menu.test.tsx` and the styleguide | local ⚠️ |
-| Frontend coverage on `src/` | **95.75%** lines (floor 80%) — above the 94.47% T003 baseline. Down 0.17 from 95.92%: US2's two screens add branches faster than they add covered ones, which is a real number rather than a regression to chase. **T048 ran 2026-08-05 and passed**, including the R9 no-assertion-weakened review. Measured from an **unpiped** `npm run test:coverage`; see the Phase 4 entry for why that matters | local ⚠️ |
+| Backend tests | **1269 passed, 0 failed** — 1216 before T062–T076's fifty-three, 1180 before T051–T056's thirty-six, 1115 before Phase 3's sixty-five, 1059 before T028–T030's fifty-six, 1045 before T026's fourteen, 1038 before T025's seven, 1032 before T020's six (603 before Spec 003). **The 1037 carried here since D7 was wrong by five**; see the T020–T024 entry | local ⚠️ |
+| Frontend tests | **689 passed** in 29 files — 667 before T062–T076's twenty-two, 629 before T057–T061's thirty-eight, 597 before T046–T050's thirty-two, 565 before Spec 003 — Spec 001's suite plus Spec 002's contrast gate, the component primitives (including 20 on `Choice`/`ChoiceGroup`), the two deferred patterns in `table-sort.test.tsx` and `pager.test.tsx`, the US2 reading screens in `target-list.test.tsx`, the two frames, `preferences.test.ts`, the US3 verification screen in `targets-verify.test.tsx`, the two frames, `preferences.test.ts`, the a11y matrix now covering **fourteen** surfaces, `account-menu.test.tsx` and the styleguide | local ⚠️ |
+| Frontend coverage on `src/` | **95.44%** lines (floor 80%) — above the 94.47% T003 baseline. Down 0.31 from 95.75%, and 0.17 before that: each new screen adds branches faster than it adds covered ones, which is a real number rather than a regression to chase. **T048 ran 2026-08-05 and passed**, including the R9 no-assertion-weakened review. Measured from an **unpiped** `npm run test:coverage`; see the Phase 4 entry for why that matters | local ⚠️ |
 | `ruff check` / `ruff format --check` | clean — 163 files | local ⚠️ |
 | `mypy --strict` | clean (67 source files) | local ⚠️ |
 | `eslint` / `tsc` | clean (0 errors, 8 pre-existing warnings) | local ⚠️ |
-| Coverage gates | backend **95.78%** · frontend **95.75%** (floor 80%, both exit 0) | local ⚠️ |
+| Coverage gates | backend **95.93%** · frontend **95.44%** (floor 80%, both exit 0) | local ⚠️ |
 | Migrations | `0001` → `0009`, applied from empty **and** round-tripped through `downgrade base` with data present, with all **fourteen** tenant tables coming back RLS-forced and `0009`'s resolver role, policies, grants and functions all removed | local ⚠️ |
-| Cross-tenant / security suite | zero failures; matrix covers **9 of 9** id-addressed tenant routes — it discovers them from the OpenAPI schema, so T054 and T056 entered it without a test edit and passed on the first run, and RLS is **enabled and forced on all 14 tenant tables** — verified by removing `FORCE` from each in turn and watching the startup assertion refuse | local ⚠️ |
+| Cross-tenant / security suite | zero failures; matrix covers **10 of 10** id-addressed tenant routes — it discovers them from the OpenAPI schema, so T054, T056 and the two verification routes entered it without a test edit and passed on the first run, and T063 adds the case the generator cannot produce (identifiers that are real and belong to somebody else, against a challenge that is genuinely live), and RLS is **enabled and forced on all 14 tenant tables** — verified by removing `FORCE` from each in turn and watching the startup assertion refuse | local ⚠️ |
 | `npm audit` (production deps) | **no blocking advisories** — gate green, one dated exception | local ⚠️ |
 | Quickstart scenarios 1–9 | **all pass** against a database created empty by `docker compose down -v` | local |
 | Definition of Done | **9 of 9** checked by execution | local |
@@ -5271,6 +5271,200 @@ that was wrong.
 surfaces: the target list and detail are scanned *in place*, opened through the row that
 reaches them, so a list that stops offering a way in fails rather than passing over a panel
 nobody can reach.
+
+---
+
+## T062–T076: the first thing that can say yes, and a fetch that had to be built as a weapon and disarmed
+
+User Story 3 is complete. A tenant publishes a challenge, the check finds it, and the target
+becomes scan-eligible with `basis: "ownership"` — **the first `eligible: true` this product
+can produce**. Everything before this recorded claims; `eligibility.py` has been shipping a
+resolver whose every rule was stubbed to deny since T029, and one of them now authorizes.
+
+### The contract names one fact twice, and the tests had already chosen
+
+`contracts/eligibility.md` lists both `target_unverified` ("matched a domain target that has
+never been verified") and `no_authorization_basis` ("matched a target carrying only an
+attestation"). Those describe the same row. US1's tests pinned the answer for exactly that
+row — `test_target_lifecycle.py` asserts `no_authorization_basis` for an unverified *domain*
+— so `target_unverified` is now defined, documented, and unreachable.
+
+It stays that way deliberately rather than being wired to something. `no_authorization_basis`
+is the fact that is true of **every** kind: an address target can never be verified at all
+(FR-026), so a reason naming verification would be unanswerable advice for a third of the
+inventory. The reason enum carries the argument in a comment so the next reader does not
+"fix" it by finding a use for the unused member.
+
+### Nearest-match would have made adding a target reduce what you can scan
+
+The first version of step 3 read exact matches and fell back to ancestry only when there were
+none, on the reasoning that a candidate which *is* a stored target should be decided by that
+target. Writing the test for it exposed the anomaly: with a verified `example.com` and a
+separately-entered, unverified `www.example.com`, the subdomain resolves **ineligible** — while
+the identical host, *not* entered as a target at all, inherits from the apex and resolves
+eligible. Entering something would make it less scannable, and the user's fix would be to
+delete a target they added for clarity. Narrowing scope is what an exclusion is for, and
+exclusions run two steps earlier with absolute precedence.
+
+So a hostname candidate is now resolved against its ancestry alone, and the basis step takes
+**the first authorization it finds** rather than the first match. That also removed a query:
+`ancestor_domains` yields the candidate itself as its first element, so the ancestry lookup
+already contains the exact row and returns it first — the separate exact-match query was
+asking a question the next one already answered, and keeping both would have meant
+de-duplicating two overlapping lists without disturbing an ordering the basis step depends on.
+
+### A CHECK constraint decided how expiry works, and then decided something else
+
+`ck_targets_verified_at_consistent` says `verified_at IS NOT NULL` **iff** the status is
+`verified` (or retirement interrupted a `verified`). Two consequences, neither of them chosen:
+
+**Expiry cannot be a lazy column update.** Recording a lapse means writing `status` and
+`verified_at` together — the schema will not hold one without the other — which is a
+maintenance sweep with the grants to do it, not something a read path can do on the way past.
+So FR-024 is answered **when the question is asked**: `Target.has_current_verification` reads
+`verification_expires_at` against the clock, and every path to `eligible: true` consults it
+instead of the status column. The stored status therefore lags a spent proof, and that is
+stated in three places rather than hidden. It is also the difference that matters — a resolver
+reading `status = 'verified'` would authorize traffic on a proof that expired months ago, and
+nothing would look wrong.
+
+**An ownership proof supersedes a grant as the basis of record.** The obvious kindness — a
+successful check on a grant-authorized target leaves it `authorized` and records the proof
+beside it — is not expressible: `verified_at` cannot be set while the status says anything
+else. The schema had already made the ruling.
+
+### "Never the token" cannot be a property of the checkers
+
+`observed_evidence` records what was actually found, and *the far end decides what that is*. A
+TXT record holding `recon-verify=<token>-extra` differs from the expected value by four
+characters, fails the comparison, and quotes the live secret straight back into a column that
+outlives the challenge. Principle VI's rule here was an argument about the far end's
+cooperation, and the parametrized test that publishes the record with a suffix is what turned
+it into a fact: one redaction at the single point where an observation becomes a row.
+
+The trailing-space case in that same table is not a mistake — a trailing space *is* the record,
+because values are stripped before comparison, so it verifies. The two that fail are the ones
+carrying the secret.
+
+### The test seam is at the transport, and putting it at the client would have been worthless
+
+The HTTP file method is server-side request forgery by construction: the user nominates the
+host and this service makes the request. Research R6 lists five mitigations and each one has an
+assertion — resolve-then-connect (the URL carries the address, the name travels as a `Host`
+header and a TLS server name), every resolved address judged against the denylist, redirects
+refused outright, size and time caps, and the body never returned.
+
+The seam a test replaces is `checkers.http_transport`, **not** `http_client`. A fixture that
+swapped the whole client would have to restate `follow_redirects=False` in its own
+scaffolding — and would then pass whether or not production still set it, which makes the most
+important assertion in the module a test of the fixture. One test reads the real client's flags
+directly, because a faked transport can show a redirect *response* being refused and cannot
+show that the client would not have followed one on its own.
+
+Two assertions are about what did **not** happen, which is the only honest shape for these:
+a name resolving into reserved space is refused with `transport.requests == []`, and a redirect
+is refused with exactly one request recorded. An implementation that connected and then refused
+would pass the first written the obvious way.
+
+`_resolve_addresses` judges **every** A and AAAA rather than the one it will connect to. A name
+answering with one routable address and one loopback address is hostile, and which comes back
+first is the attacker's to choose.
+
+### Two refusals that must survive the response that refuses them
+
+FR-023 requires a rate-limited check to perform no outbound lookup **and** to be recorded. Those
+pull against each other: the handler raises 429, which rolls back everything the request wrote,
+including the record of the refusal. The refusal path therefore commits through
+`durable_tenant_transaction` — the same mechanism, and the same reasoning, as a throttled
+sign-in in `services/authentication.py`. A rate limit nobody can audit is a rate limit that
+cannot be shown to have worked.
+
+The other one is the challenge's unique index. `ux_challenges_one_live` cannot include
+`expires_at > now()` — `now()` is not immutable, and `data-model.md` recorded that. What it did
+not record is the consequence: an expired, unconsumed challenge holds the slot **forever**, so
+without issuance retiring stale rows first, a user whose challenge timed out is locked out of
+the one affordance that would fix their problem, by a duplicate-key error. That is a test now.
+
+### A status pill with no branch for a state nothing could reach
+
+`TargetDetail.tsx` drew status as `status === 'verification_failed' ? 'danger' : 'warning'`.
+Correct while `verified` was unreachable; wrong in the direction that matters the moment this
+story made it reachable, and it would have drawn a verified target as a warning. The list had a
+complete version as a private helper. Both now share `describeTargetStatus` in `lib/format.ts`,
+whose header already argued for exactly this — the divergence arrived not as a second copy
+written by hand but as one copy that quietly stopped being complete.
+
+### What the test environment hid
+
+`userEvent.setup()` installs its own `navigator.clipboard`. A stub defined in `beforeEach` is
+silently replaced by the time a click lands, so every assertion about what was copied is an
+assertion about a spy nothing calls — it does not error, it just never records. The helper that
+fixes it is one line and the comment above it is six, because the failure has no symptom.
+
+### Driving the real app
+
+Registered, signed in, added a domain target, issued a DNS challenge and checked it against the
+running API on real infrastructure. The record name and value render and are copyable; the check
+answered `record_absent` with its own sentence; the challenge stayed live so the user can publish
+and retry. Nothing was broken that the suites had not already caught — the value of the run was
+confirming the two-panel flow is reachable from the row, which no unit test asserts.
+
+Port 8000 was held by an unrelated container again. `RECON_API_PORT` — added on 2026-08-11 for
+this exact reason — meant the stack moved to 8001 in one edit instead of running API-only.
+
+### Numbers
+
+**1269 backend tests pass** (1216 before, +53), coverage **95.93%** — *up* 0.15, which took a
+second pass to earn: the first run of this phase left `checkers.py` at 85%, and reading which
+lines were missing separated two guards for cases dnspython's contract excludes (deleted) from
+six reachable paths nobody had asked about (tested). Both checkers are now at 100%. **689
+frontend tests** in 29 files (667 before, +22), coverage **95.44%**. `ruff`, `ruff format --check`, `mypy --strict`, `eslint`, `tsc` and
+`check-direction` all clean. The axe sweep now covers **fourteen** surfaces; the new one is
+opened through the row and then through the detail panel's own button, so a regression that
+stops offering verification for a domain — or starts offering it for an address — fails there
+rather than passing over a panel nobody can reach.
+
+The contract's `NOT_YET_IMPLEMENTED` list loses two entries and now stands at fourteen.
+
+### What the guard pass changed after the phase was already green
+
+Every gate was passing before this, which is the point of recording it. Three findings had
+survived a full suite:
+
+**A historical attempt was being stamped with today's status.** `recent_attempts` read the
+target's current `status` and put it on every row it returned, against a contract field
+documented as *"the target's status after this attempt"*. A target verified in March and
+unverified since would have had all of its past attempts claim the current answer — a fact
+about now, presented as a fact about then. The field is now optional and set only by the
+check that produced it, which also removed a query.
+
+**Two guards for cases the resolver's contract excludes.** `_txt_value` fell back to
+`str(rdata)` for a TXT record with no `.strings`, and `check_dns_txt` handled an empty
+answer that `resolve()` raises `NoAnswer` for instead. Both were unreachable; both were
+deleted. What replaced them is the reasoning in one line so the next reader does not
+re-add them.
+
+**`normalized_value or ""`.** A domain target always has one — `ck_targets_kind_value_
+consistent` says so — but the column is nullable for the other two kinds, so the type
+forced a decision. The empty-string version issues a challenge for `_recon-verify.` and
+tells the user to publish it: a broken invariant turned into instructions that cannot work.
+It now fails loudly, the way `lifecycle.get_detail` already treats a target with no
+attestation.
+
+### One rule ships before its caller, on purpose
+
+`discard_verification` implements FR-025 — editing a target's value discards its proof — and
+**nothing calls it yet**, because the value edit is `PATCH /targets/{id}` at T104–T106. It is
+written now so that endpoint inherits the rule rather than re-remembering it; the alternative is
+that the edit ships and someone notices later that a target is carrying a proof of a name it no
+longer holds. T067 asserts it at the service seam and says why in the test.
+
+The same reasoning covers `find_derived_parents`: Spec 003 writes no `derived_targets` rows
+(plan Gate I, T124), so the FR-011 inheritance path is exercised by fixture-inserted rows alone.
+Two tests cover it — one that a derived host resolves through its parent's basis, and one that
+it loses eligibility the moment the parent does. The second is the one that matters, and the
+fixture puts the discovered name **outside** the parent's ancestry, or D1 would authorize it and
+the test would pass without the derived path existing at all.
 
 ---
 

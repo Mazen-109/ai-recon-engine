@@ -1,4 +1,4 @@
-"""T029 — the eligibility answer. **No rule here can yet say yes.**
+"""T029, T073 — the eligibility answer. **One rule here can now say yes.**
 
 `contracts/eligibility.md` is what this file implements, and that contract was written
 before either of its callers existed. T029 landed the **shape** and the **order**: the
@@ -20,6 +20,15 @@ exact match specifically so step 4 could refuse: an attested target must answer
 and "you claimed it and nothing authorizes it" are different facts that a user fixes
 differently. FR-046 is the MVP's central safety claim, and until something can *match*,
 there is nothing for it to refuse.
+
+**T073 is the first rule that authorizes anything, and it deliberately reads no status
+column.** A verified domain is one whose `verified_at` is set and whose
+`verification_expires_at` is still ahead — `Target.has_current_verification`, asked at the
+instant of the question. `status = 'verified'` would be the obvious predicate and it is
+the wrong one: nothing acts when a proof lapses, so that column is only reliably true at
+the moment it was written, and a resolver reading it would authorize traffic on a proof
+that expired months ago. This is the one place where the denormalized answer and the
+computed one must not be allowed to agree by accident.
 
 **Order is expressed as a sequence, not as nesting**, because the contract makes order
 part of the answer: the denylist outranks everything a tenant stored, and an exclusion
@@ -48,7 +57,11 @@ from src.repositories.resolution import DenylistedCandidateError, ResolutionRepo
 from src.repositories.target import TargetRepository
 from src.services.targets import denylist
 from src.services.targets.denylist import DenylistEntry, IPAddress, IPNetwork
-from src.services.targets.validation import TargetRefusedError, normalize_domain
+from src.services.targets.validation import (
+    TargetRefusedError,
+    ancestor_domains,
+    normalize_domain,
+)
 
 log = structlog.get_logger(__name__)
 
@@ -261,35 +274,90 @@ class EligibilityResolver:
     async def _inclusion_step(self, candidate: Candidate) -> Decision | None:
         """Steps 3-5 — in scope, then authorized, then not suspended.
 
-        **Step 3 answers by exact match only**, which is the first of the three inclusion
-        paths the contract lists. Domain ancestry arrives with T073, address containment
-        with T120, and grant scope with T089; each is a separate lookup and each brings
-        its own truth-table rows.
+        **Step 3 reads a hostname candidate against its whole ancestry** (ruling D1,
+        T073), and a discovered host against its parents (FR-010, T073a). Address
+        containment is T120's and grant scope is T089's; each is a separate lookup and
+        each brings its own truth-table rows.
 
-        **Step 4 is where FR-046 lives, and it is why US1 touches this file at all.** A
-        target that matched but carries no basis is `no_authorization_basis` — a
-        materially different fact from "nothing covers this candidate", and the one the
-        MVP has to be able to state: creation records a claim, and a claim authorizes
-        nothing. Every target this phase can produce lands here.
+        **Step 4 is where FR-046 lives.** A target that matched but carries no basis is
+        `no_authorization_basis` — a materially different fact from "nothing covers this
+        candidate". It is kept a separate step from step 3 rather than folded into the
+        query, because *being in scope* and *being authorized* are different questions and
+        collapsing them is how an attestation quietly becomes a basis.
 
-        Step 5 (retired, project archived) is T113's. It sits *after* this one in the
-        contract's order, so a target with no basis answers `no_authorization_basis`
-        whatever its status — correct today, because nothing can retire a target yet.
+        Step 5 (retired, project archived) is T113's, and sits after this one.
         """
-        matches = await self._exact_matches(candidate)
+        matches = await self._matching_targets(candidate)
         if not matches:
             return None
+        return self._basis_step(matches)
 
-        # No basis is reachable in this phase — an ownership verification (T073) or a live
-        # grant (T089) is what changes that, and each enables its own branch here.
+    def _basis_step(self, matches: list[Target]) -> Decision:
+        """Step 4 — what authorizes this, if anything.
+
+        Reads the matches in the order step 3 produced them, which is nearest-first, and
+        takes the **first authorization it finds** rather than the first match. That
+        distinction is the whole of ruling D1 in one line, and getting it wrong is worse
+        than it looks: with a verified `example.com` and a separately-entered, unverified
+        `admin.example.com`, deciding on the nearest row alone refuses the subdomain —
+        so *entering* a host would make it less scannable than not entering it, and the
+        user's fix would be to delete the target they added for clarity. Narrowing scope
+        is what an exclusion is for, and an exclusion has already run two steps above
+        this one.
+
+        The refusal, when there is one, comes from the nearest match — the target the user
+        would go and look at. `verification_expired` is reported in preference to
+        `no_authorization_basis` wherever a proof once existed: "your proof lapsed" and
+        "you never had one" are fixed by different actions, and the second reads as the
+        first having never happened.
+        """
+        for target in matches:
+            if target.has_current_verification:
+                return Decision.allow(
+                    Reason.VERIFIED_DOMAIN,
+                    matched_target_id=target.id,
+                    basis=Basis.OWNERSHIP,
+                )
+            # A live grant is US4's branch (T089) and slots in here, ahead of the refusal.
+
+        lapsed = next((target for target in matches if target.verified_at is not None), None)
+        if lapsed is not None:
+            return Decision.deny(Reason.VERIFICATION_EXPIRED, matched_target_id=lapsed.id)
+        # `no_authorization_basis` rather than `target_unverified`, and the contract lists
+        # both. The two describe the same row — a domain nobody proved — and FR-046 is the
+        # fact worth stating, because it is the one that is true of *every* kind: an
+        # address target can never be verified at all (FR-026), so a reason naming
+        # verification would be unanswerable advice for a third of the inventory.
         return Decision.deny(Reason.NO_AUTHORIZATION_BASIS, matched_target_id=matches[0].id)
 
+    async def _matching_targets(self, candidate: Candidate) -> list[Target]:
+        """Step 3's sources, nearest first, stopping at the first that answers.
+
+        **A hostname needs no separate exact-match query**, and noticing that removed one:
+        `ancestor_domains` yields the candidate itself as its first element, so the
+        ancestry lookup already contains the exact row and returns it first. Running both
+        would be two queries producing an overlapping list that then had to be
+        de-duplicated without disturbing the ordering the basis step depends on.
+
+        Derived hosts are consulted only when nothing in the ancestry matched. A discovered
+        host that is *also* a stored target is decided as a target — it has an attestation
+        and a lifecycle of its own, and inheritance is the answer for hosts that have
+        neither.
+        """
+        if candidate.hostname is not None:
+            ancestry = await self._targets.find_by_ancestry(ancestor_domains(candidate.hostname))
+            if ancestry:
+                return ancestry
+            return await self._targets.find_derived_parents(candidate.hostname)
+        return await self._exact_matches(candidate)
+
     async def _exact_matches(self, candidate: Candidate) -> list[Target]:
-        """Targets in this organization holding exactly this value.
+        """Address and range targets in this organization holding exactly this value.
 
         Not containment — that is `ResolutionRepository`'s and ruling D7's. An equality
-        test over `normalized_value`, `address` or `network` is an ordinary indexed lookup
-        with none of the leakproof-operator problem that made D7 necessary.
+        test over `address` or `network` is an ordinary indexed lookup with none of the
+        leakproof-operator problem that made D7 necessary. Containment for these two kinds
+        arrives with T120 and reads the other repository.
         """
         return await self._targets.find_by_value(kind=candidate.kind, value=candidate.value)
 

@@ -206,25 +206,25 @@ Web app layout per plan.md: `backend/src/`, `backend/tests/`, `frontend/src/`, `
 
 ### Tests for User Story 3 ⚠️
 
-- [ ] T062 [P] [US3] ⚠️ Test-first in `backend/tests/integration/test_verification.py`: a successful check moves the target to `verified` and makes it scan-eligible with `basis: "ownership"`. This is the authorization-basis path — NON-NEGOTIABLE
-- [ ] T063 [P] [US3] ⚠️ Test-first: cross-tenant challenge issuance and checking both return 404, in `backend/tests/security/test_cross_tenant.py`
-- [ ] T064 [P] [US3] Tests for every `verification_outcome`: `record_absent`, `record_mismatch`, `lookup_failed`, each recorded as an attempt with observed evidence and **never** the token
-- [ ] T065 [P] [US3] ⚠️ SSRF hardening tests for the HTTP file method in `backend/tests/integration/test_verification.py` (research R6): a redirect is refused outright, a hostname resolving to non-global space is refused, the response is size- and time-capped, and the body is never returned to the caller
-- [ ] T066 [P] [US3] Test that a rate-limited check is refused **before any outbound lookup**, recorded as `refused_rate_limit`, and returns `Retry-After` (FR-023)
-- [ ] T067 [P] [US3] State tests in `backend/tests/integration/test_verification.py` for expiry (FR-024) and for a value edit discarding verification (FR-025)
+- [X] T062 [P] [US3] ⚠️ Test-first in `backend/tests/integration/test_verification.py`: a successful check moves the target to `verified` and makes it scan-eligible with `basis: "ownership"`. This is the authorization-basis path — NON-NEGOTIABLE
+- [X] T063 [P] [US3] ⚠️ Test-first: cross-tenant challenge issuance and checking both return 404, in `backend/tests/security/test_cross_tenant.py`
+- [X] T064 [P] [US3] Tests for every `verification_outcome`: `record_absent`, `record_mismatch`, `lookup_failed`, each recorded as an attempt with observed evidence and **never** the token
+- [X] T065 [P] [US3] ⚠️ SSRF hardening tests for the HTTP file method in `backend/tests/integration/test_verification.py` (research R6): a redirect is refused outright, a hostname resolving to non-global space is refused, the response is size- and time-capped, and the body is never returned to the caller
+- [X] T066 [P] [US3] Test that a rate-limited check is refused **before any outbound lookup**, recorded as `refused_rate_limit`, and returns `Retry-After` (FR-023)
+- [X] T067 [P] [US3] State tests in `backend/tests/integration/test_verification.py` for expiry (FR-024) and for a value edit discarding verification (FR-025)
 
 ### Implementation for User Story 3
 
-- [ ] T068 [US3] Implement challenge issuance in `backend/src/services/targets/verification.py`: CSPRNG token via the `one_time_token` path, one live challenge per target enforced by service guard plus `IntegrityError` catch — the obvious partial index using `now()` is not creatable, as data-model.md records
-- [ ] T069 [US3] Implement the DNS TXT checker using `dnspython`, faked in all tests
-- [ ] T070 [US3] Implement the HTTP file checker with **resolve-then-connect**, no redirects, scheme allowlist, and size/time caps — the user supplies the host and the server makes the request, which is the definition of the vulnerability
-- [ ] T071 [US3] Wire per-target and per-organization rate limiting through `backend/src/core/rate_limit.py`
-- [ ] T072 [US3] Implement `POST` and `PUT /projects/{project_id}/targets/{target_id}/verification` in `backend/src/api/v1/targets.py`, returning `409 verification_not_applicable` for address and range kinds
-- [ ] T073 [US3] Enable the `verified_domain` rule in `backend/src/services/targets/eligibility.py`, including **ancestry inheritance (D1)** so `admin.example.com` resolves eligible under a verified apex it was never entered as
-- [ ] T073a [US3] Enable the derived-host path in `backend/src/services/targets/eligibility.py`: a candidate matching a `derived_targets` row resolves through its **parent's** basis and loses eligibility whenever the parent does — unverification, retirement, deletion, exclusion, or project archival (FR-011). Spec 003 creates no derived rows, so this path is exercised by fixture-inserted rows only; that is the point of defining the storage now, and T124 asserts no *production* path inserts
-- [ ] T074 [US3] Emit `target.verification_issued` and `target.verification_attempted`, with outcome in metadata and the token excluded by the sanitizer
-- [ ] T075 [US3] Build `frontend/src/pages/targets/VerifyTarget.tsx` with copy affordances for the record, DNS TXT presented as the default method, and specific failure reasons
-- [ ] T076 [P] [US3] Frontend tests in `frontend/tests/targets-verify.test.tsx` and a11y coverage for the verification screen in `frontend/tests/a11y.test.tsx`
+- [X] T068 [US3] Implement challenge issuance in `backend/src/services/targets/verification.py`: CSPRNG token via the `one_time_token` path, one live challenge per target enforced by service guard plus `IntegrityError` catch — the obvious partial index using `now()` is not creatable, as data-model.md records
+- [X] T069 [US3] Implement the DNS TXT checker using `dnspython`, faked in all tests
+- [X] T070 [US3] Implement the HTTP file checker with **resolve-then-connect**, no redirects, scheme allowlist, and size/time caps — the user supplies the host and the server makes the request, which is the definition of the vulnerability
+- [X] T071 [US3] Wire per-target and per-organization rate limiting through `backend/src/core/rate_limit.py`
+- [X] T072 [US3] Implement `POST` and `PUT /projects/{project_id}/targets/{target_id}/verification` in `backend/src/api/v1/targets.py`, returning `409 verification_not_applicable` for address and range kinds
+- [X] T073 [US3] Enable the `verified_domain` rule in `backend/src/services/targets/eligibility.py`, including **ancestry inheritance (D1)** so `admin.example.com` resolves eligible under a verified apex it was never entered as
+- [X] T073a [US3] Enable the derived-host path in `backend/src/services/targets/eligibility.py`: a candidate matching a `derived_targets` row resolves through its **parent's** basis and loses eligibility whenever the parent does — unverification, retirement, deletion, exclusion, or project archival (FR-011). Spec 003 creates no derived rows, so this path is exercised by fixture-inserted rows only; that is the point of defining the storage now, and T124 asserts no *production* path inserts
+- [X] T074 [US3] Emit `target.verification_issued` and `target.verification_attempted`, with outcome in metadata and the token excluded by the sanitizer
+- [X] T075 [US3] Build `frontend/src/pages/targets/VerifyTarget.tsx` with copy affordances for the record, DNS TXT presented as the default method, and specific failure reasons
+- [X] T076 [P] [US3] Frontend tests in `frontend/tests/targets-verify.test.tsx` and a11y coverage for the verification screen in `frontend/tests/a11y.test.tsx`
 
 **Checkpoint**: Domains a tenant controls are scannable. Assets it does not control still are not — which US4 fixes.
 

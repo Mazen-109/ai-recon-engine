@@ -13,6 +13,7 @@
 
 import type { StatusTone } from '../components/StatusPill';
 import type { SecurityActivityEntry } from '../services/account';
+import type { TargetStatus } from '../services/targets';
 
 /** The closed set the server sends. Widening it here would hide a contract change. */
 type AuditOutcome = SecurityActivityEntry['outcome'];
@@ -65,4 +66,32 @@ export function describeAuditOutcome(outcome: AuditOutcome): { tone: StatusTone;
   return outcome === 'success'
     ? { tone: 'verified', label: 'Succeeded' }
     : { tone: 'danger', label: 'Failed' };
+}
+
+/**
+ * A target's lifecycle state as a tone and a word — T075, and the same argument as above.
+ *
+ * This lived in `TargetList.tsx` as a private helper until the detail panel needed it too.
+ * The panel had its own inline ternary, which was correct while `verified` was unreachable
+ * and drew a *verified* target as a warning the moment US3 made it reachable — the exact
+ * divergence this module's header describes, arriving from the direction nobody watches:
+ * not a second copy written by hand, but one copy that stopped being complete.
+ *
+ * `authorized` shares `verified`'s tone because the question the column answers is "does
+ * something authorize this", and both say yes. Which basis it is belongs in the basis
+ * column, not in the colour of this one.
+ */
+export function describeTargetStatus(status: TargetStatus): { tone: StatusTone; label: string } {
+  switch (status) {
+    case 'verified':
+      return { tone: 'verified', label: 'verified' };
+    case 'authorized':
+      return { tone: 'verified', label: 'authorized' };
+    case 'verification_failed':
+      return { tone: 'danger', label: 'verification failed' };
+    case 'retired':
+      return { tone: 'neutral', label: 'retired' };
+    case 'unverified':
+      return { tone: 'warning', label: 'unverified' };
+  }
 }
