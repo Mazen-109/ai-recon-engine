@@ -57,6 +57,7 @@ import { ConfirmEmailPage } from '../src/pages/auth/ConfirmEmail';
 import { RegisterPage } from '../src/pages/auth/Register';
 import { ResetPasswordPage } from '../src/pages/auth/ResetPassword';
 import { SignInPage } from '../src/pages/auth/SignIn';
+import { GrantsPage } from '../src/pages/grants/Grants';
 import { ProjectsPage } from '../src/pages/projects/Projects';
 import { SessionsPage } from '../src/pages/settings/Sessions';
 import { SettingsPage } from '../src/pages/settings/Settings';
@@ -64,6 +65,7 @@ import { Styleguide } from '../src/pages/styleguide/Styleguide';
 import * as accountApi from '../src/services/account';
 import * as auth from '../src/services/auth';
 import * as dashboardApi from '../src/services/dashboard';
+import * as grantsApi from '../src/services/grants';
 import * as projectsApi from '../src/services/projects';
 import * as targetsApi from '../src/services/targets';
 
@@ -97,6 +99,26 @@ vi.mock('../src/services/targets', async () => {
   };
 });
 
+/**
+ * Mocked for two surfaces, not one. `GrantsPage` obviously needs it — but so does the
+ * target detail panel, which grew an `AttachGrant` block at T092a and now reads the
+ * organization's live grants on mount. An unmocked module there would leave the panel's
+ * fetch unresolved and the axe scan auditing a "Loading your authorizations…" line, which
+ * passes while asserting nothing about the control it was supposed to cover.
+ */
+vi.mock('../src/services/grants', async () => {
+  const actual = await vi.importActual<typeof grantsApi>('../src/services/grants');
+  return {
+    ...actual,
+    listGrants: vi.fn(),
+    fetchGrant: vi.fn(),
+    recordGrant: vi.fn(),
+    revokeGrant: vi.fn(),
+    attachGrant: vi.fn(),
+    detachGrant: vi.fn(),
+  };
+});
+
 vi.mock('../src/services/dashboard', async () => {
   const actual = await vi.importActual<typeof dashboardApi>('../src/services/dashboard');
   return { ...actual, fetchDashboardSummary: vi.fn() };
@@ -126,6 +148,14 @@ const mockedTargets = targetsApi as unknown as {
   listTargets: ReturnType<typeof vi.fn>;
   fetchTarget: ReturnType<typeof vi.fn>;
   issueChallenge: ReturnType<typeof vi.fn>;
+};
+const mockedGrants = grantsApi as unknown as {
+  listGrants: ReturnType<typeof vi.fn>;
+  fetchGrant: ReturnType<typeof vi.fn>;
+  recordGrant: ReturnType<typeof vi.fn>;
+  revokeGrant: ReturnType<typeof vi.fn>;
+  attachGrant: ReturnType<typeof vi.fn>;
+  detachGrant: ReturnType<typeof vi.fn>;
 };
 const mockedDashboard = dashboardApi as unknown as {
   fetchDashboardSummary: ReturnType<typeof vi.fn>;
@@ -182,6 +212,25 @@ const TARGET = {
   updated_at: '2026-08-11T10:00:00Z',
 };
 
+/**
+ * A live grant, so the attach control on the target detail panel renders its `<select>`
+ * rather than the "you hold nothing in force" sentence. The empty case has no combobox in
+ * it, so scanning it would leave the one new form control of US4 unaudited.
+ */
+const GRANT = {
+  id: '88888888-8888-8888-8888-888888888888',
+  kind: 'bounty_program' as const,
+  name: 'Acme Public Bug Bounty',
+  evidence: { kind: 'url' as const, ref: 'https://acme.example/security/bounty' },
+  scope_statement: 'Everything under acme, plus the published netblock.',
+  effective_from: '2026-08-01T00:00:00Z',
+  expires_at: '2026-11-01T00:00:00Z',
+  revoked_at: null,
+  state: 'live' as const,
+  scope_count: 2,
+  attached_target_count: 1,
+};
+
 beforeEach(() => {
   vi.clearAllMocks();
   window.sessionStorage.clear();
@@ -225,6 +274,21 @@ beforeEach(() => {
     record_name: '_recon-verify.app.example-fixture.com',
     expires_at: '2026-08-19T10:00:00Z',
   });
+  // `next_cursor` set for the same reason the target list's is: an exhausted pager removes
+  // its control, and the button is the part of that pattern with states to get wrong.
+  mockedGrants.listGrants.mockResolvedValue({ items: [GRANT], next_cursor: 'next-page' });
+  mockedGrants.fetchGrant.mockResolvedValue({
+    ...GRANT,
+    scope: [
+      { id: '99999999-1111-1111-1111-111111111111', kind: 'domain', value: 'acme-fixture.com' },
+      { id: '99999999-2222-2222-2222-222222222222', kind: 'range', value: '1.1.1.0/24' },
+    ],
+    exclusions: [],
+  });
+  mockedGrants.recordGrant.mockResolvedValue(GRANT);
+  mockedGrants.revokeGrant.mockResolvedValue({ ...GRANT, state: 'revoked' });
+  mockedGrants.attachGrant.mockResolvedValue({});
+  mockedGrants.detachGrant.mockResolvedValue({});
   mockedDashboard.fetchDashboardSummary.mockResolvedValue({
     projects: { state: 'available', total: 1, active: 1, archived: 0, recent: [PROJECT] },
     recent_activity: [
@@ -448,6 +512,33 @@ const SURFACES: { name: string; mount: () => { container: HTMLElement }; settle:
       await user.click(await screen.findByRole('button', { name: /verify ownership/i }));
       await user.click(await screen.findByRole('button', { name: /get the record to publish/i }));
       return screen.findByLabelText('Record value');
+    },
+  },
+  /**
+   * T093 — the authorizations screen (US4).
+   *
+   * One surface rather than three, because the page mounts the record form and the list
+   * together and that is how a user meets them. The detail panel is opened below, through
+   * the row, for the reason the target detail surface gives: a panel scanned in isolation
+   * is a panel that can pass while being unreachable.
+   *
+   * It brings the first `<select>` in the product and the first `<textarea>` pair whose
+   * two members differ only in what their labels claim — "In scope" and "Scope as
+   * published" — which is exactly the shape that ships with one `htmlFor` pointing at the
+   * wrong control.
+   */
+  {
+    name: 'Authorizations',
+    mount: () => at('/grants', <GrantsPage />),
+    settle: () => screen.findByLabelText(/in scope/i),
+  },
+  {
+    name: 'Authorization detail',
+    mount: () => at('/grants', <GrantsPage />),
+    settle: async () => {
+      const user = userEvent.setup();
+      await user.click(await screen.findByText('Acme Public Bug Bounty'));
+      return screen.findByRole('list', { name: 'Scope entries' });
     },
   },
   {

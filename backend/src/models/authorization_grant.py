@@ -34,6 +34,7 @@ from sqlalchemy.types import DateTime, String, Text, Uuid
 
 from src.core.db import Base
 from src.core.ids import new_id
+from src.core.security import utcnow
 from src.models.target import TARGET_KIND, TargetKind, enum_values
 
 
@@ -41,6 +42,21 @@ class GrantKind(enum.StrEnum):
     BOUNTY_PROGRAM = "bounty_program"
     PENTEST_ENGAGEMENT = "pentest_engagement"
     CUSTOMER_AUTHORIZATION = "customer_authorization"
+
+
+class GrantState(enum.StrEnum):
+    """T084 — **derived from the window and revocation, never stored.**
+
+    There is no `state` column and there must not be one, for the reason
+    `Target.has_current_verification` gives at length on the other basis: a grant expires
+    by time passing, nothing acts when it does, and so a stored state is only reliably
+    true at the instant it was written. A resolver reading that column would authorize
+    traffic under an engagement that ended months ago.
+    """
+
+    LIVE = "live"
+    EXPIRED = "expired"
+    REVOKED = "revoked"
 
 
 class EvidenceKind(enum.StrEnum):
@@ -103,6 +119,32 @@ class AuthorizationGrant(Base):
     @property
     def is_revoked(self) -> bool:
         return self.revoked_at is not None
+
+    @property
+    def state(self) -> GrantState:
+        """What this grant is *now*, asked at the moment of the question.
+
+        **Revocation outranks the window**, and the order is the answer rather than a
+        tidy-up: a grant revoked before its expiry date reports `revoked`, because the
+        engagement was withdrawn and that is the fact a reader needs — "it ran its
+        course" and "it was pulled" are fixed by different conversations.
+
+        A grant whose `effective_from` is still ahead reports `expired` as well, which is
+        the one place this name is imprecise and is kept anyway: the contract's enum has
+        three values, the fact they share is *not live*, and inventing a fourth state for
+        a window that has not opened would add a case to every caller to describe a row
+        that authorizes exactly as much as an expired one does — nothing.
+        """
+        if self.revoked_at is not None:
+            return GrantState.REVOKED
+        now = utcnow()
+        if self.effective_from > now or self.expires_at <= now:
+            return GrantState.EXPIRED
+        return GrantState.LIVE
+
+    @property
+    def is_live(self) -> bool:
+        return self.state is GrantState.LIVE
 
 
 class GrantScopeEntry(Base):

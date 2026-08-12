@@ -22,10 +22,13 @@ from fastapi import APIRouter, Query, Response, status
 from src.api.dependencies import ClientIP, CurrentPrincipal, TenantSession, UserAgent
 from src.api.pagination import Page, SortCursor, normalize_limit
 from src.core.config import get_settings
+from src.models.authorization_grant import AuthorizationGrant
 from src.models.target import Target, TargetAttestation
 from src.models.target_verification import VerificationMethod
 from src.repositories.base import OrganizationContext
+from src.repositories.grant import GrantRepository
 from src.repositories.target import canonical_value, sort_key
+from src.schemas.grant import AttachGrantRequest
 from src.schemas.target import (
     AttestationActor,
     AttestationResponse,
@@ -41,6 +44,7 @@ from src.schemas.target import (
     VerificationResultResponse,
     VerificationState,
 )
+from src.services.targets.grants import GrantService
 from src.services.targets.lifecycle import TargetService, scan_eligible
 from src.services.targets.verification import CheckResult, VerificationService
 
@@ -73,7 +77,57 @@ def _verification(
     )
 
 
-def _render(target: Target) -> TargetResponse:
+def _grants(session: TenantSession, principal: CurrentPrincipal) -> GrantRepository:
+    """The repository, not the service — these routes only *read* grants.
+
+    Rendering a target's basis needs the grant's name, expiry and liveness and nothing
+    else. Reaching for `GrantService` to get them would put the record/amend/revoke
+    surface one attribute access away from a read path, which is the shape that ends with
+    a list endpoint writing an audit entry.
+    """
+    return GrantRepository(session, OrganizationContext(organization_id=principal.organization_id))
+
+
+def _grant_service(
+    session: TenantSession, principal: CurrentPrincipal, ip: ClientIP, ua: UserAgent
+) -> GrantService:
+    return GrantService(
+        session,
+        OrganizationContext(organization_id=principal.organization_id),
+        actor_user_id=principal.user_id,
+        ip_address=ip,
+        user_agent=ua,
+    )
+
+
+def _basis(target: Target, grant: AuthorizationGrant | None) -> AuthorizationBasis | None:
+    """FR-044 — what authorizes this target, named on the row itself.
+
+    **Null is the answer for everything creation can produce**, because an attestation is
+    never a basis (FR-046). Two things can fill it in: a current ownership proof, and a
+    grant that is live *now*.
+
+    Ownership wins when both are present, and the tie-break is
+    `ck_targets_verified_at_consistent`'s rather than a preference — a verified target
+    cannot be written as `authorized` at all, so a row holding both has already been
+    decided by the schema. It is also the right way round: an ownership proof is the
+    stronger claim and does not end when somebody else's engagement does.
+
+    The grant is asked for `is_live` rather than read off `target.status`, for the reason
+    `eligibility.py` spells out about `has_current_verification`: a grant expires by time
+    passing, nothing acts when it does, and a status column would keep reporting a basis
+    that stopped existing months ago.
+    """
+    if target.has_current_verification:
+        return AuthorizationBasis(form="ownership", expires_at=target.verification_expires_at)
+    if grant is not None and grant.is_live:
+        return AuthorizationBasis(
+            form="grant", grant_id=grant.id, grant_name=grant.name, expires_at=grant.expires_at
+        )
+    return None
+
+
+def _render(target: Target, grant: AuthorizationGrant | None = None) -> TargetResponse:
     return TargetResponse(
         id=target.id,
         project_id=target.project_id,
@@ -85,15 +139,8 @@ def _render(target: Target) -> TargetResponse:
             network=target.network,
         ),
         status=target.status.value,
-        # An attestation is never a basis (FR-046), so this stays null for everything
-        # creation can produce. An ownership proof fills it in from T073; a live grant
-        # will fill it in from US4 with `form="grant"` and the grant it names.
-        authorization_basis=(
-            AuthorizationBasis(form="ownership", expires_at=target.verification_expires_at)
-            if target.has_current_verification
-            else None
-        ),
-        scan_eligible=scan_eligible(target),
+        authorization_basis=_basis(target, grant),
+        scan_eligible=scan_eligible(target, grant),
         # No exclusion can exist before US5 builds the endpoint that creates one.
         exclusion_count=0,
         labels=list(target.labels),
@@ -114,7 +161,10 @@ def _render_result(result: CheckResult) -> VerificationResultResponse:
 
 
 def _render_detail(
-    target: Target, attestation: TargetAttestation, attempts: list[CheckResult]
+    target: Target,
+    attestation: TargetAttestation,
+    attempts: list[CheckResult],
+    grant: AuthorizationGrant | None = None,
 ) -> TargetDetailResponse:
     """The list row, plus what FR-018 requires a reader to see without leaving the page.
 
@@ -129,7 +179,7 @@ def _render_detail(
     *state*, and it is the state its owner most needs to read.
     """
     return TargetDetailResponse(
-        **_render(target).model_dump(),
+        **_render(target, grant).model_dump(),
         raw_value=target.raw_value,
         note=target.note,
         attestation=AttestationResponse(
@@ -233,7 +283,22 @@ async def list_targets(
         if has_more and visible
         else None
     )
-    return Page(items=[_render(target) for target in visible], next_cursor=next_cursor)
+
+    # One query for the whole page's grants, never one per row. FR-044 puts the grant's
+    # name on every row that has one, and a relationship traversal here would be a lazy
+    # load inside async — a `MissingGreenlet` crash rather than the N+1 it looks like.
+    grants = await _grants(session, principal).get_many(
+        [target.authorization_grant_id for target in visible if target.authorization_grant_id]
+    )
+    return Page(
+        items=[
+            _render(target, grants.get(target.authorization_grant_id))
+            if target.authorization_grant_id is not None
+            else _render(target)
+            for target in visible
+        ],
+        next_cursor=next_cursor,
+    )
 
 
 @router.get(
@@ -254,7 +319,9 @@ async def get_target(
         project_id=project_id, target_id=target_id
     )
     attempts = await _verification(session, principal, ip, ua).recent_attempts(target.id)
-    return _render_detail(target, attestation, attempts)
+    return _render_detail(
+        target, attestation, attempts, await _attached_grant(session, principal, target)
+    )
 
 
 @router.post(
@@ -355,3 +422,97 @@ async def check_challenge(
         project_id=project_id, target_id=target_id
     )
     return _render_result(result)
+
+
+# ── T087 — the grant basis, attached to one target ───────────────────────────────────
+#
+# Tagged `grants` and served from this module, because the path is a target's and the
+# response is a `TargetDetail`. See the note at the top of `api/v1/grants.py`.
+
+
+async def _attached_grant(
+    session: TenantSession, principal: CurrentPrincipal, target: Target
+) -> AuthorizationGrant | None:
+    if target.authorization_grant_id is None:
+        return None
+    return await _grants(session, principal).get(target.authorization_grant_id)
+
+
+async def _detail_for(
+    session: TenantSession,
+    principal: CurrentPrincipal,
+    ip: ClientIP,
+    ua: UserAgent,
+    target: Target,
+) -> TargetDetailResponse:
+    """Re-read the target's detail after a write that changed its basis.
+
+    The attestation and the attempt history are re-fetched rather than carried through
+    the service, because both are what the *detail* response promises and neither is
+    something an attach knows about. One extra read on a write path, in exchange for one
+    renderer that every surface goes through.
+    """
+    _, attestation = await _service(session, principal, ip, ua).get_detail(
+        project_id=target.project_id, target_id=target.id
+    )
+    attempts = await _verification(session, principal, ip, ua).recent_attempts(target.id)
+    return _render_detail(
+        target, attestation, attempts, await _attached_grant(session, principal, target)
+    )
+
+
+@router.put(
+    "/projects/{project_id}/targets/{target_id}/authorization",
+    response_model=TargetDetailResponse,
+    summary="Attach a target to a grant",
+)
+async def attach_authorization(
+    project_id: UUID,
+    target_id: UUID,
+    payload: AttachGrantRequest,
+    session: TenantSession,
+    principal: CurrentPrincipal,
+    ip: ClientIP,
+    ua: UserAgent,
+) -> TargetDetailResponse:
+    """Make a grant the basis of record for this target (FR-042).
+
+    Refused with `outside_grant_scope` unless the target falls inside what the grant
+    declares — which is the check that stops a grant being a checkbox with a date on it.
+    A grant that is revoked or expired is refused too, and by two different names,
+    because a user fixes those differently.
+
+    **`If-Match` is documented on this route and not yet enforced.** The precondition
+    machinery is T106's, and honouring the header on one route while the other five
+    mutations ignore it would be worse than not honouring it anywhere: a client that saw
+    a `428` here would reasonably conclude the whole resource is guarded.
+    """
+    target = await _grant_service(session, principal, ip, ua).attach(
+        project_id=project_id, target_id=target_id, grant_id=payload.grant_id
+    )
+    return await _detail_for(session, principal, ip, ua, target)
+
+
+@router.delete(
+    "/projects/{project_id}/targets/{target_id}/authorization",
+    response_model=TargetDetailResponse,
+    summary="Detach a target from its grant",
+)
+async def detach_authorization(
+    project_id: UUID,
+    target_id: UUID,
+    session: TenantSession,
+    principal: CurrentPrincipal,
+    ip: ClientIP,
+    ua: UserAgent,
+) -> TargetDetailResponse:
+    """Remove the grant basis. The target becomes scan-ineligible immediately.
+
+    `200` with the target rather than `204`: the caller needs to see the status it landed
+    in and that `authorization_basis` is now null, and a bodiless answer would make every
+    client re-fetch to learn what its own request did.
+    """
+    target = await _grant_service(session, principal, ip, ua).detach(
+        project_id=project_id, target_id=target_id
+    )
+    return await _detail_for(session, principal, ip, ua, target)

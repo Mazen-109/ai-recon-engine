@@ -194,6 +194,10 @@ def _include_v1_routers(app: FastAPI) -> None:
         # `/attestation-statement` as well, which belongs to targets by subject and to no
         # project by URL (Spec 003 T038, T041).
         ("src.api.v1.targets", "/api/v1"),
+        # Also at the version root, and for a stronger reason: a grant is
+        # organization-scoped, because one program's scope covers targets in several
+        # projects (Spec 003 T086).
+        ("src.api.v1.grants", "/api/v1"),
         ("src.api.v1.dashboard", "/api/v1/dashboard"),
     ):
         try:

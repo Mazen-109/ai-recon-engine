@@ -25,6 +25,7 @@ predates a rule is exactly the case the denylist's second line exists for.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -32,11 +33,23 @@ import pytest
 from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-from src.core.db import get_engine, set_org_context
+from src.core.db import get_engine, get_sessionmaker, set_org_context
 from src.repositories.base import OrganizationContext
 from src.repositories.resolution import DenylistedCandidateError
 from src.services.targets import denylist
-from src.services.targets.eligibility import Candidate, Decision, EligibilityResolver, Reason
+from src.services.targets.eligibility import (
+    Basis,
+    Candidate,
+    Decision,
+    EligibilityResolver,
+    Reason,
+)
+from tests.conftest import (
+    ROUTABLE_IPV4_ADDRESS_INSIDE_RANGE,
+    ROUTABLE_IPV4_RANGE,
+    VALID_PASSWORD,
+    organization_id_from_token,
+)
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 
@@ -337,3 +350,426 @@ class TestEveryErrorPathIsIneligible:
 
         assert decision.eligible is False
         assert decision.reason is Reason.DENYLISTED
+
+
+# ── T078, T079, T081, T083 — the grant basis (US4) ────────────────────────────────────
+#
+# **This is the second rule that can answer yes, and the first one that authorizes
+# something the tenant does not control.** Everything above is a refusal; T073 added
+# ownership, and these rows add the basis constitution v1.1.0 exists for — a bug bounty
+# hunter, who cannot publish DNS for a domain they do not own, reaching eligibility.
+#
+# Driven through the API rather than by seeding rows, unlike the fixtures above. Those
+# seed states the API deliberately cannot produce (a target holding a private range); a
+# grant reaching eligibility is the whole user journey of SC-015, and a test that inserted
+# the attachment directly would pass with the scope check deleted.
+
+GRANTS = "/api/v1/authorization-grants"
+PROJECTS = "/api/v1/projects"
+
+
+@pytest.fixture
+async def tenant(api_client: Any, confirmed_user: str, clean_redis: None) -> dict[str, Any]:
+    login = await api_client.post(
+        "/api/v1/auth/login", json={"email": confirmed_user, "password": VALID_PASSWORD}
+    )
+    assert login.status_code == 200, login.text
+    token = str(login.json()["access_token"])
+    headers = {"Authorization": f"Bearer {token}"}
+
+    created = await api_client.post(PROJECTS, headers=headers, json={"name": "Bounty work"})
+    assert created.status_code == 201, created.text
+    project_id = str(created.json()["id"])
+
+    return {
+        "headers": headers,
+        "organization_id": organization_id_from_token(token),
+        "project_id": project_id,
+        "targets_path": f"{PROJECTS}/{project_id}/targets",
+    }
+
+
+async def _add_target(api_client: Any, tenant: dict[str, Any], payload: Any) -> dict[str, Any]:
+    response = await api_client.post(
+        tenant["targets_path"], headers=tenant["headers"], json=payload
+    )
+    assert response.status_code == 201, response.text
+    return dict(response.json())
+
+
+async def _record_grant(api_client: Any, tenant: dict[str, Any], payload: Any) -> dict[str, Any]:
+    response = await api_client.post(GRANTS, headers=tenant["headers"], json=payload)
+    assert response.status_code == 201, response.text
+    return dict(response.json())
+
+
+def _authorization_path(tenant: dict[str, Any], target_id: str) -> str:
+    return f"{tenant['targets_path']}/{target_id}/authorization"
+
+
+async def _attach(api_client: Any, tenant: dict[str, Any], target_id: str, grant_id: str) -> Any:
+    return await api_client.put(
+        _authorization_path(tenant, target_id),
+        headers=tenant["headers"],
+        json={"grant_id": grant_id},
+    )
+
+
+async def _resolve(organization_id: UUID, candidate: str) -> Decision:
+    """Ask the resolver on its own session — what Spec 004's dispatcher will be told."""
+    maker = get_sessionmaker()
+    async with maker() as session, session.begin():
+        await set_org_context(session, organization_id)
+        return await EligibilityResolver(session, OrganizationContext(organization_id)).resolve(
+            candidate
+        )
+
+
+class TestAnAttestationIsNeverABasis:
+    """T079, FR-046, SC-013 — **the test that catches the grant model degrading back**.
+
+    A grant sitting in the tenant's account authorizes nothing on its own; a target
+    sitting under an affirmed attestation authorizes nothing either. Only the attachment
+    of one to the other, inside the declared scope, produces a basis. Delete the scope
+    check and the first test here still passes — which is why the second one exists.
+    """
+
+    async def test_a_target_with_only_an_attestation_is_refused(
+        self, api_client, tenant, target_payload
+    ) -> None:
+        target = await _add_target(api_client, tenant, target_payload())
+
+        decision = await _resolve(tenant["organization_id"], target["value"])
+
+        assert decision.eligible is False
+        assert decision.reason is Reason.NO_AUTHORIZATION_BASIS
+        assert decision.basis is None
+
+    async def test_a_grant_that_covers_it_but_is_not_attached_authorizes_nothing(
+        self, api_client, tenant, target_payload, grant_payload
+    ) -> None:
+        """Scope alone is not a basis, and this is the assertion that says so.
+
+        The grant's scope names this exact domain and the grant is live. Nothing is
+        attached, so the answer is still `no_authorization_basis` — the attachment is the
+        recorded decision that *this* target stands on *that* engagement, and inferring it
+        from an overlap would make every scope a standing authorization for anything a
+        tenant ever adds inside it.
+        """
+        target = await _add_target(api_client, tenant, target_payload())
+        await _record_grant(api_client, tenant, grant_payload(scope=[target["value"]]))
+
+        decision = await _resolve(tenant["organization_id"], target["value"])
+
+        assert decision.eligible is False
+        assert decision.reason is Reason.NO_AUTHORIZATION_BASIS
+
+    async def test_the_row_summary_agrees(self, api_client, tenant, target_payload) -> None:
+        """`scan_eligible` and the resolver read the same facts and must not disagree."""
+        target = await _add_target(api_client, tenant, target_payload())
+
+        assert target["scan_eligible"] is False
+        assert target["authorization_basis"] is None
+
+
+class TestAttachingInsideAndOutsideTheScope:
+    """T078, FR-042 — the check that makes `authorization_grant_id` mean something."""
+
+    async def test_a_target_inside_the_scope_reaches_eligibility(
+        self, api_client, tenant, target_payload, grant_payload
+    ) -> None:
+        target = await _add_target(api_client, tenant, target_payload())
+        grant = await _record_grant(api_client, tenant, grant_payload(scope=[target["value"]]))
+
+        attached = await _attach(api_client, tenant, target["id"], grant["id"])
+
+        assert attached.status_code == 200, attached.text
+        assert attached.json()["status"] == "authorized"
+        assert attached.json()["scan_eligible"] is True
+        assert attached.json()["authorization_basis"] == {
+            "form": "grant",
+            "grant_id": grant["id"],
+            "grant_name": grant["name"],
+            "expires_at": attached.json()["authorization_basis"]["expires_at"],
+        }
+
+        decision = await _resolve(tenant["organization_id"], target["value"])
+        assert decision.eligible is True
+        assert decision.reason is Reason.GRANT_AUTHORIZED
+        assert decision.basis is Basis.GRANT
+        assert str(decision.basis_grant_id) == grant["id"]
+
+    async def test_a_target_outside_the_scope_is_refused_by_name(
+        self, api_client, tenant, target_payload, grant_payload, routable_domain
+    ) -> None:
+        target = await _add_target(api_client, tenant, target_payload())
+        grant = await _record_grant(api_client, tenant, grant_payload(scope=[routable_domain()]))
+
+        attached = await _attach(api_client, tenant, target["id"], grant["id"])
+
+        assert attached.status_code == 400, attached.text
+        assert attached.json()["rule"] == "outside_grant_scope"
+
+    async def test_the_refused_attachment_wrote_nothing(
+        self, api_client, tenant, target_payload, grant_payload, routable_domain
+    ) -> None:
+        target = await _add_target(api_client, tenant, target_payload())
+        grant = await _record_grant(api_client, tenant, grant_payload(scope=[routable_domain()]))
+
+        await _attach(api_client, tenant, target["id"], grant["id"])
+
+        decision = await _resolve(tenant["organization_id"], target["value"])
+        assert decision.reason is Reason.NO_AUTHORIZATION_BASIS
+
+    async def test_a_subdomain_inherits_from_the_scoped_apex(
+        self, api_client, tenant, target_payload, grant_payload
+    ) -> None:
+        """Ruling D1 for the grant basis — the consequence the contract spells out.
+
+        A live grant covering `acme.com` authorizes `api.acme.com` exactly as a verified
+        apex does, and the *reason* differs so FR-044 stays answerable: `grant_authorized`
+        rather than `verified_domain`.
+        """
+        apex = await _add_target(api_client, tenant, target_payload())
+        grant = await _record_grant(api_client, tenant, grant_payload(scope=[apex["value"]]))
+        assert (await _attach(api_client, tenant, apex["id"], grant["id"])).status_code == 200
+
+        decision = await _resolve(tenant["organization_id"], f"api.{apex['value']}")
+
+        assert decision.eligible is True
+        assert decision.reason is Reason.GRANT_AUTHORIZED
+        assert decision.matched_target_id == UUID(apex["id"])
+
+    async def test_a_sibling_domain_is_not_covered(
+        self, api_client, tenant, target_payload, grant_payload, routable_domain
+    ) -> None:
+        """The control for the inheritance above — ancestry stops at the registrable name."""
+        apex = await _add_target(api_client, tenant, target_payload())
+        grant = await _record_grant(api_client, tenant, grant_payload(scope=[apex["value"]]))
+        await _attach(api_client, tenant, apex["id"], grant["id"])
+
+        decision = await _resolve(tenant["organization_id"], routable_domain())
+
+        assert decision.eligible is False
+        assert decision.reason is Reason.NO_MATCHING_TARGET
+
+
+class TestRevocationAndExpiryBiteImmediately:
+    """T081, FR-041, SC-014 — **no grace period**, and two distinct reasons."""
+
+    async def test_revocation_makes_an_attached_target_ineligible_at_once(
+        self, api_client, tenant, target_payload, grant_payload
+    ) -> None:
+        target = await _add_target(api_client, tenant, target_payload())
+        grant = await _record_grant(api_client, tenant, grant_payload(scope=[target["value"]]))
+        await _attach(api_client, tenant, target["id"], grant["id"])
+        assert (await _resolve(tenant["organization_id"], target["value"])).eligible is True
+
+        revoked = await api_client.request(
+            "DELETE", f"{GRANTS}/{grant['id']}", headers=tenant["headers"]
+        )
+
+        assert revoked.status_code == 200, revoked.text
+        assert revoked.json()["attached_target_count"] == 1
+        decision = await _resolve(tenant["organization_id"], target["value"])
+        assert decision.eligible is False
+        assert decision.reason is Reason.GRANT_REVOKED
+
+    async def test_expiry_makes_an_attached_target_ineligible_at_once(
+        self, api_client, tenant, target_payload, grant_payload
+    ) -> None:
+        """Distinct from revocation, and reached by shortening a real engagement.
+
+        The window is opened in the past so the amendment that closes it is a legitimate
+        one — `ck_grants_window_ordered` still holds, and no test writes a state the API
+        could not produce.
+        """
+        started = datetime.now(UTC) - timedelta(days=30)
+        target = await _add_target(api_client, tenant, target_payload())
+        grant = await _record_grant(
+            api_client,
+            tenant,
+            grant_payload(
+                scope=[target["value"]],
+                effective_from=started.isoformat(),
+                expires_at=(started + timedelta(days=60)).isoformat(),
+            ),
+        )
+        await _attach(api_client, tenant, target["id"], grant["id"])
+        assert (await _resolve(tenant["organization_id"], target["value"])).eligible is True
+
+        amended = await api_client.request(
+            "PATCH",
+            f"{GRANTS}/{grant['id']}",
+            headers=tenant["headers"],
+            json={"expires_at": (started + timedelta(days=1)).isoformat()},
+        )
+
+        assert amended.status_code == 200, amended.text
+        assert amended.json()["state"] == "expired"
+        decision = await _resolve(tenant["organization_id"], target["value"])
+        assert decision.eligible is False
+        assert decision.reason is Reason.GRANT_EXPIRED
+
+    async def test_narrowing_the_scope_orphans_the_target_without_detaching_it(
+        self, api_client, tenant, target_payload, grant_payload, routable_domain
+    ) -> None:
+        """T088 — reported, not silently detached, and `outside_grant_scope` afterwards.
+
+        Eligibility is computed, so no target row changes and the host stops being
+        scannable at commit. The attachment survives because it is the record of what
+        authorized the traffic already sent; the response is the only place the user will
+        be told which rows it just cost them.
+        """
+        target = await _add_target(api_client, tenant, target_payload())
+        grant = await _record_grant(
+            api_client, tenant, grant_payload(scope=[target["value"], routable_domain()])
+        )
+        await _attach(api_client, tenant, target["id"], grant["id"])
+
+        amended = await api_client.request(
+            "PATCH",
+            f"{GRANTS}/{grant['id']}",
+            headers=tenant["headers"],
+            json={"scope": [routable_domain()]},
+        )
+
+        assert amended.status_code == 200, amended.text
+        assert amended.json()["orphaned_target_ids"] == [target["id"]]
+        decision = await _resolve(tenant["organization_id"], target["value"])
+        assert decision.eligible is False
+        assert decision.reason is Reason.OUTSIDE_GRANT_SCOPE
+
+    async def test_attaching_to_a_revoked_grant_is_refused_by_name(
+        self, api_client, tenant, target_payload, grant_payload
+    ) -> None:
+        target = await _add_target(api_client, tenant, target_payload())
+        grant = await _record_grant(api_client, tenant, grant_payload(scope=[target["value"]]))
+        await api_client.request("DELETE", f"{GRANTS}/{grant['id']}", headers=tenant["headers"])
+
+        attached = await _attach(api_client, tenant, target["id"], grant["id"])
+
+        assert attached.status_code == 400, attached.text
+        assert attached.json()["rule"] == "grant_revoked"
+
+    async def test_attaching_to_an_expired_grant_is_refused_by_name(
+        self, api_client, tenant, target_payload, grant_payload
+    ) -> None:
+        started = datetime.now(UTC) - timedelta(days=30)
+        target = await _add_target(api_client, tenant, target_payload())
+        grant = await _record_grant(
+            api_client,
+            tenant,
+            grant_payload(
+                scope=[target["value"]],
+                effective_from=started.isoformat(),
+                expires_at=(started + timedelta(days=1)).isoformat(),
+            ),
+        )
+
+        attached = await _attach(api_client, tenant, target["id"], grant["id"])
+
+        assert attached.status_code == 400, attached.text
+        assert attached.json()["rule"] == "grant_expired"
+
+
+class TestTheBountyHunterJourney:
+    """T083, SC-015 — **full eligibility with no DNS control anywhere**.
+
+    The scenario the constitution amendment exists for, end to end: a program publishes a
+    scope of domains and a netblock, the hunter records it with its evidence and expiry,
+    attaches both kinds of target, and both become scannable. Nothing in this test issues
+    a challenge, publishes a record, or resolves a name — because the persona cannot.
+    """
+
+    async def test_domains_and_a_netblock_reach_eligibility_without_verification(
+        self, api_client, tenant, target_payload, grant_payload, routable_domain
+    ) -> None:
+        program_domain = routable_domain()
+        grant = await _record_grant(
+            api_client,
+            tenant,
+            grant_payload(
+                name="Acme Public Bug Bounty",
+                scope=[program_domain, ROUTABLE_IPV4_RANGE],
+                scope_statement="*.acme and the published netblock are in scope.",
+            ),
+        )
+
+        domain_target = await _add_target(
+            api_client, tenant, target_payload(kind="domain", value=program_domain)
+        )
+        range_target = await _add_target(
+            api_client, tenant, target_payload(kind="range", value=ROUTABLE_IPV4_RANGE)
+        )
+
+        for target in (domain_target, range_target):
+            attached = await _attach(api_client, tenant, target["id"], grant["id"])
+            assert attached.status_code == 200, attached.text
+            assert attached.json()["scan_eligible"] is True
+            assert attached.json()["verification"] is None
+
+        for candidate in (program_domain, f"www.{program_domain}", ROUTABLE_IPV4_RANGE):
+            decision = await _resolve(tenant["organization_id"], candidate)
+            assert decision.eligible is True, candidate
+            assert decision.reason is Reason.GRANT_AUTHORIZED, candidate
+            assert decision.basis is Basis.GRANT, candidate
+
+    async def test_an_address_inside_the_scoped_netblock_is_not_yet_reached(
+        self, api_client, tenant, target_payload, grant_payload
+    ) -> None:
+        """The boundary of what US4 ships, asserted rather than assumed.
+
+        The grant's scope *does* cover `1.1.1.1` — containment is what
+        `resolve_grant_scope_matches` answers. What is missing is step 3: nothing yet
+        matches an address candidate against a stored **range** target, so there is no
+        `matched_target_id` for a basis to attach to. T120 enables that, and this test is
+        the row that flips when it does.
+        """
+        range_target = await _add_target(
+            api_client, tenant, target_payload(kind="range", value=ROUTABLE_IPV4_RANGE)
+        )
+        grant = await _record_grant(api_client, tenant, grant_payload(scope=[ROUTABLE_IPV4_RANGE]))
+        await _attach(api_client, tenant, range_target["id"], grant["id"])
+
+        decision = await _resolve(tenant["organization_id"], ROUTABLE_IPV4_ADDRESS_INSIDE_RANGE)
+
+        assert decision.eligible is False
+        assert decision.reason is Reason.NO_MATCHING_TARGET
+
+
+class TestOwnershipSupersedesAGrant:
+    """The precedence `ck_targets_verified_at_consistent` decided, asserted as behaviour.
+
+    A verified target cannot be written as `authorized` — the constraint ties `verified_at`
+    to `status = 'verified'` — so attaching a grant to one records the basis beside the
+    proof and leaves the status alone. It is also the right way round: an ownership proof
+    is the stronger claim and does not end when somebody else's engagement does.
+    """
+
+    async def test_a_verified_target_keeps_its_ownership_basis(
+        self, api_client, tenant, target_payload, grant_payload
+    ) -> None:
+        target = await _add_target(api_client, tenant, target_payload())
+        grant = await _record_grant(api_client, tenant, grant_payload(scope=[target["value"]]))
+
+        maker = get_sessionmaker()
+        async with maker() as session, session.begin():
+            await set_org_context(session, tenant["organization_id"])
+            await session.execute(
+                text(
+                    "UPDATE targets SET status = 'verified', verified_at = now(),"
+                    " verification_expires_at = now() + interval '90 days' WHERE id = :id"
+                ),
+                {"id": target["id"]},
+            )
+
+        attached = await _attach(api_client, tenant, target["id"], grant["id"])
+
+        assert attached.status_code == 200, attached.text
+        assert attached.json()["status"] == "verified"
+        assert attached.json()["authorization_basis"]["form"] == "ownership"
+
+        decision = await _resolve(tenant["organization_id"], target["value"])
+        assert decision.reason is Reason.VERIFIED_DOMAIN
+        assert decision.basis is Basis.OWNERSHIP

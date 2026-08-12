@@ -682,3 +682,159 @@ class TestVerifyingAnotherOrganizationsTarget:
 
         assert issued.status_code == 201, issued.text
         assert issued.json()["expected_record"]
+
+
+# ── T080 — grants, with identifiers that are real ─────────────────────────────────────
+
+
+@pytest.mark.security
+class TestAnotherOrganizationsGrant:
+    """The same gap the two classes above close, on the resource that *is* authorization.
+
+    The generated matrix sends a random UUID to these routes and proves that an identifier
+    existing nowhere is not found — which a broken endpoint also does. These use a grant
+    that is real and belongs to somebody else.
+
+    **The attach route is the one that would cost the most.** A grant is the second
+    authorization basis, so a cross-tenant attachment does not leak an identifier: it
+    makes one organization's target scan-eligible on the strength of another
+    organization's engagement, and every scan dispatched afterwards would carry a
+    `basis_grant_id` naming a grant its own tenant never recorded. That is authorization
+    laundering, and it is the failure mode Principle II exists to make impossible.
+    """
+
+    async def _tenants(self, tenant_client_factory, target_payload, grant_payload) -> Any:
+        """A's grant and target, both real, plus B's client."""
+        client_a, _ = await tenant_client_factory()
+        client_b, _ = await tenant_client_factory()
+
+        created = await client_a.post("/api/v1/projects", json={"name": "A's program work"})
+        assert created.status_code == 201, created.text
+        project_id = str(created.json()["id"])
+
+        target = await client_a.post(
+            f"/api/v1/projects/{project_id}/targets", json=target_payload()
+        )
+        assert target.status_code == 201, target.text
+
+        grant = await client_a.post(
+            "/api/v1/authorization-grants", json=grant_payload(scope=[target.json()["value"]])
+        )
+        assert grant.status_code == 201, grant.text
+
+        return {
+            "client_a": client_a,
+            "client_b": client_b,
+            "grant_id": str(grant.json()["id"]),
+            "target_id": str(target.json()["id"]),
+            "project_id": project_id,
+        }
+
+    @pytest.mark.parametrize("method", ["GET", "PATCH", "DELETE"])
+    async def test_a_foreign_grant_is_not_found(
+        self, tenant_client_factory, target_payload, grant_payload, method: str
+    ) -> None:
+        state = await self._tenants(tenant_client_factory, target_payload, grant_payload)
+
+        response = await state["client_b"].request(
+            method, f"/api/v1/authorization-grants/{state['grant_id']}"
+        )
+
+        assert response.status_code != 403, (
+            "a 403 confirms the grant exists and hands over another organization's "
+            "identifier (FR-012)"
+        )
+        assert response.status_code == 404, response.text
+
+    async def test_a_foreign_grant_cannot_authorize_your_own_target(
+        self, tenant_client_factory, target_payload, grant_payload
+    ) -> None:
+        """**Authorization laundering, refused.**
+
+        B owns this target and this project outright — the only foreign identifier in the
+        request is the grant. So a 404 here cannot be arrived at by the ordinary
+        project-scoping check that guards every other target route; it is specifically the
+        grant lookup being tenant-scoped, and nothing else in the suite asserts that.
+        """
+        state = await self._tenants(tenant_client_factory, target_payload, grant_payload)
+        client_b = state["client_b"]
+
+        own_project = await client_b.post("/api/v1/projects", json={"name": "B's own"})
+        own_target = await client_b.post(
+            f"/api/v1/projects/{own_project.json()['id']}/targets", json=target_payload()
+        )
+        assert own_target.status_code == 201, own_target.text
+
+        response = await client_b.request(
+            "PUT",
+            f"/api/v1/projects/{own_project.json()['id']}/targets"
+            f"/{own_target.json()['id']}/authorization",
+            json={"grant_id": state["grant_id"]},
+        )
+
+        assert response.status_code != 403
+        assert response.status_code == 404, response.text
+        assert response.json().get("rule") is None, (
+            "a rule naming grant_expired or outside_grant_scope would confirm the grant "
+            "is real and describe its state"
+        )
+
+    async def test_attaching_a_foreign_target_is_not_found(
+        self, tenant_client_factory, target_payload, grant_payload
+    ) -> None:
+        state = await self._tenants(tenant_client_factory, target_payload, grant_payload)
+
+        response = await state["client_b"].request(
+            "PUT",
+            f"/api/v1/projects/{state['project_id']}/targets/{state['target_id']}/authorization",
+            json={"grant_id": state["grant_id"]},
+        )
+
+        assert response.status_code == 404, response.text
+
+    async def test_detaching_a_foreign_target_is_not_found(
+        self, tenant_client_factory, target_payload, grant_payload
+    ) -> None:
+        state = await self._tenants(tenant_client_factory, target_payload, grant_payload)
+
+        response = await state["client_b"].request(
+            "DELETE",
+            f"/api/v1/projects/{state['project_id']}/targets/{state['target_id']}/authorization",
+        )
+
+        assert response.status_code == 404, response.text
+
+    async def test_the_grant_list_contains_none_of_the_other_tenants_rows(
+        self, tenant_client_factory, target_payload, grant_payload
+    ) -> None:
+        """The collection routes carry no id, so the generated matrix cannot cover them.
+
+        `GET /authorization-grants` and `POST /authorization-grants` are the two
+        operations T123 exempts, and this is the property that replaces the exemption:
+        the list is a different claim from "a foreign id is not found", and it is the one
+        that fails if the query loses its tenant predicate.
+        """
+        state = await self._tenants(tenant_client_factory, target_payload, grant_payload)
+
+        listed = await state["client_b"].get("/api/v1/authorization-grants?state=all")
+
+        assert listed.status_code == 200, listed.text
+        assert [g for g in listed.json()["items"] if g["id"] == state["grant_id"]] == []
+
+    async def test_the_owner_reaches_all_of_them(
+        self, tenant_client_factory, target_payload, grant_payload
+    ) -> None:
+        """The control. Every assertion above passes against an endpoint that 404s always."""
+        state = await self._tenants(tenant_client_factory, target_payload, grant_payload)
+        client_a = state["client_a"]
+
+        read = await client_a.get(f"/api/v1/authorization-grants/{state['grant_id']}")
+        attached = await client_a.request(
+            "PUT",
+            f"/api/v1/projects/{state['project_id']}/targets/{state['target_id']}/authorization",
+            json={"grant_id": state["grant_id"]},
+        )
+
+        assert read.status_code == 200, read.text
+        assert attached.status_code == 200, attached.text
+        assert attached.json()["scan_eligible"] is True

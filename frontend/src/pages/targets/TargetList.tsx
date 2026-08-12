@@ -354,6 +354,40 @@ const targetColumns: Column<Target>[] = [
       ),
   },
   {
+    // T092, FR-044, SC-012 — **which** basis, readable without opening the row.
+    //
+    // The column beside it answers "is this scannable"; this one answers "on whose
+    // authority", and they are different questions with different consequences. A tenant
+    // reviewing an inventory before a scan needs to see at a glance which rows stand on
+    // somebody else's engagement and when that engagement ends — a fact that is invisible
+    // if eligibility is a single yes/no.
+    key: 'authorization_basis',
+    header: 'Basis',
+    render: (target) => {
+      const basis = target.authorization_basis;
+      // Null is the answer for every target creation can produce: an attestation is never
+      // a basis (FR-046). Said in words rather than left blank, because an empty cell in
+      // a security inventory reads as a value that failed to load.
+      if (basis === null) return <span className={styles.rowNote}>None</span>;
+      if (basis.form === 'ownership') {
+        return (
+          <>
+            Ownership
+            <p className={styles.rowNote}>proved by DNS or HTTP</p>
+          </>
+        );
+      }
+      return (
+        <>
+          {basis.grant_name ?? 'Grant'}
+          <p className={styles.rowNote}>
+            grant{basis.expires_at ? `, until ${basis.expires_at.slice(0, 10)}` : ''}
+          </p>
+        </>
+      );
+    },
+  },
+  {
     key: 'labels',
     header: 'Labels',
     render: (target) => (target.labels.length > 0 ? target.labels.join(', ') : '—'),

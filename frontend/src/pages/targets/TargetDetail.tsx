@@ -21,6 +21,15 @@
  * where it exists, what would supply it. A blank area under a heading reads as a screen
  * that failed to load — the same failure `UnavailableCapability` exists to avoid for the
  * dashboard's panels, one screen down.
+ *
+ * ## An address or range is offered a grant, not shown a failed verification
+ *
+ * T092a, US3 AS7, FR-026. These two kinds can never hold an ownership challenge — the
+ * backend refuses one with `verification_not_applicable` — so this screen states that as
+ * *not applicable* and names the path that does work, which is attaching an authorization
+ * grant. Rendering it as a missing or failed proof would tell a user the product is broken
+ * at the exact moment it is working correctly, and would send them to re-attempt the one
+ * thing that cannot succeed.
  */
 
 import { useEffect, useState } from 'react';
@@ -32,6 +41,7 @@ import { Skeleton } from '../../components/Skeleton';
 import { StatusPill } from '../../components/StatusPill';
 import { describeTargetStatus } from '../../lib/format';
 import styles from '../workspace.module.css';
+import { AttachGrant } from './AttachGrant';
 import { fetchTarget } from '../../services/targets';
 import type { TargetDetail as TargetDetailData } from '../../services/targets';
 
@@ -46,6 +56,8 @@ export interface TargetDetailProps {
    * such a target as failing verification.
    */
   onVerify?: (target: TargetDetailData) => void;
+  /** T092a. Called after a grant is attached or detached, so the list can re-read. */
+  onBasisChanged?: () => void;
 }
 
 export function TargetDetailPanel({
@@ -53,6 +65,7 @@ export function TargetDetailPanel({
   targetId,
   onClose,
   onVerify,
+  onBasisChanged,
 }: TargetDetailProps): JSX.Element {
   const [target, setTarget] = useState<TargetDetailData | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -114,6 +127,28 @@ export function TargetDetailPanel({
                 <StatusPill tone="warning" label="No authorization basis" />
               )}
             </Row>
+            <Row label="Authorized by">
+              {/* FR-044 — which basis, and when it stops. Null is the answer for
+                  everything creation can produce, and it is said in a sentence that names
+                  the two things that would change it. */}
+              {target.authorization_basis === null ? (
+                'Nothing. An affirmed claim is not an authorization — prove ownership, or attach a grant.'
+              ) : target.authorization_basis.form === 'ownership' ? (
+                <>
+                  Ownership, proved for this domain.
+                  <p className={styles.rowNote}>
+                    {expiryNote(target.authorization_basis.expires_at)}
+                  </p>
+                </>
+              ) : (
+                <>
+                  {target.authorization_basis.grant_name ?? 'An authorization grant'}
+                  <p className={styles.rowNote}>
+                    Grant. {expiryNote(target.authorization_basis.expires_at)}
+                  </p>
+                </>
+              )}
+            </Row>
             <Row label="Labels">
               {target.labels.length > 0 ? target.labels.join(', ') : 'None.'}
             </Row>
@@ -135,7 +170,9 @@ export function TargetDetailPanel({
           {target.kind !== 'domain' ? (
             /* FR-026. Not "verification failed" and not an empty region: this target was
                never offered a proof, so reporting either would be reporting a failure at
-               something it cannot attempt. What it needs is the other basis. */
+               something it cannot attempt. What it needs is the other basis, and T092a
+               puts that route out immediately below rather than leaving the sentence to
+               be the whole of the help. */
             <p className={styles.prose}>
               Not applicable. Ownership challenges are for domains; an address or range
               reaches scan-eligibility through an authorization grant.
@@ -165,6 +202,15 @@ export function TargetDetailPanel({
             </div>
           )}
 
+          <AttachGrant
+            projectId={projectId}
+            target={target}
+            onChanged={(updated) => {
+              setTarget(updated);
+              onBasisChanged?.();
+            }}
+          />
+
           <h3 className={styles.groupTitle}>Exclusions</h3>
           <p className={styles.prose}>
             {target.exclusions.length === 0
@@ -175,6 +221,12 @@ export function TargetDetailPanel({
       )}
     </section>
   );
+}
+
+/** An expiry as a sentence. A basis with no end date is a defect, so it is named as one. */
+function expiryNote(expires: string | null | undefined): string {
+  if (expires === null || expires === undefined) return 'No expiry recorded.';
+  return `Expires ${formatWhen(expires)}`;
 }
 
 function Row({ label, children }: { label: string; children: React.ReactNode }): JSX.Element {

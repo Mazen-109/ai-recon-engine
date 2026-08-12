@@ -22,16 +22,22 @@ must not be asked about it at all.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from ipaddress import IPv4Address, IPv6Address
+from ipaddress import IPv4Address, IPv4Network, IPv6Address, IPv6Network
 from uuid import UUID
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.repositories.base import OrganizationContext
-from src.services.targets.denylist import DenylistEntry, entry_for_address
+from src.services.targets.denylist import (
+    DenylistEntry,
+    containing_entry,
+    entry_for_address,
+    overlapping_entry,
+)
 
 IPAddress = IPv4Address | IPv6Address
+IPNetwork = IPv4Network | IPv6Network
 
 
 class DenylistedCandidateError(Exception):
@@ -138,8 +144,22 @@ class ResolutionRepository:
             for row in rows
         ]
 
-    async def grant_scope_containing(self, candidate: IPAddress) -> list[GrantScopeMatch]:
-        """Scope entries of live grants that contain `candidate` (FR-042)."""
+    async def grant_scope_containing(
+        self, candidate: IPAddress | IPNetwork
+    ) -> list[GrantScopeMatch]:
+        """Scope entries of live grants that contain `candidate` (FR-042).
+
+        **The only one of these that takes a network as well as an address**, and the
+        asymmetry is deliberate rather than an oversight in the other three. A program
+        publishes a netblock as its scope and a tenant enters that same netblock as a
+        range target, so the question "is this range inside the declared scope" is asked
+        on every attach and on every resolve of a range candidate. `>>=` is "contains or
+        equals", so the identical-block case answers yes without a second operator.
+
+        The sibling methods stay address-only until T120 gives them a caller that needs
+        otherwise — a widened signature with no request behind it is a supported
+        operation nothing measures.
+        """
         self._refuse_denylisted(candidate)
         rows = await self._session.execute(
             _GRANT_SCOPE_MATCHES, {"org": self.organization_id, "candidate": str(candidate)}
@@ -168,7 +188,18 @@ class ResolutionRepository:
         )
         return [row[0] for row in rows]
 
-    def _refuse_denylisted(self, candidate: IPAddress) -> None:
-        entry = entry_for_address(candidate)
+    def _refuse_denylisted(self, candidate: IPAddress | IPNetwork) -> None:
+        """The precondition, for whichever of the two shapes arrived.
+
+        A network is checked for *overlap* as well as containment, which is the same
+        pairing `services/targets/validation.py` uses and exists for the same measured
+        reason: `203.0.112.0/23` carries globally-routable flags and contains the whole
+        of TEST-NET-3, so a check that only asked whether the block sits inside reserved
+        space would let it through (research R3).
+        """
+        if isinstance(candidate, IPv4Network | IPv6Network):
+            entry = containing_entry(candidate) or overlapping_entry(candidate)
+        else:
+            entry = entry_for_address(candidate)
         if entry is not None:
             raise DenylistedCandidateError(entry)

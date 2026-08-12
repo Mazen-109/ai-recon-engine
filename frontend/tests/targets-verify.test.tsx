@@ -30,6 +30,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../src/services/api';
 import { TargetDetailPanel } from '../src/pages/targets/TargetDetail';
 import { VerifyTargetPanel } from '../src/pages/targets/VerifyTarget';
+import * as grantsApi from '../src/services/grants';
 import * as targetsApi from '../src/services/targets';
 
 vi.mock('../src/services/targets', async () => {
@@ -42,10 +43,27 @@ vi.mock('../src/services/targets', async () => {
   };
 });
 
+/**
+ * Mocked here because the detail panel grew an `AttachGrant` block at T092a and now reads
+ * the organization's live grants on mount. Unmocked, that call goes to the real `api` and
+ * the panel renders its loading line while every assertion below still passes — a fetch
+ * nothing waited for, in a file that is not about grants.
+ */
+vi.mock('../src/services/grants', async () => {
+  const actual = await vi.importActual<typeof grantsApi>('../src/services/grants');
+  return { ...actual, listGrants: vi.fn(), attachGrant: vi.fn(), detachGrant: vi.fn() };
+});
+
 const mocked = targetsApi as unknown as {
   issueChallenge: ReturnType<typeof vi.fn>;
   checkVerification: ReturnType<typeof vi.fn>;
   fetchTarget: ReturnType<typeof vi.fn>;
+};
+
+const mockedGrants = grantsApi as unknown as {
+  listGrants: ReturnType<typeof vi.fn>;
+  attachGrant: ReturnType<typeof vi.fn>;
+  detachGrant: ReturnType<typeof vi.fn>;
 };
 
 const PROJECT_ID = '44444444-4444-4444-4444-444444444444';
@@ -150,6 +168,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocked.issueChallenge.mockResolvedValue(challenge());
   mocked.fetchTarget.mockResolvedValue(detail());
+  mockedGrants.listGrants.mockResolvedValue({ items: [], next_cursor: null });
 });
 
 afterEach(() => {
@@ -396,6 +415,39 @@ describe('the way in', () => {
     expect(screen.queryByRole('button', { name: /verify ownership/i })).toBeNull();
     expect(screen.getByText(/reaches scan-eligibility through an authorization grant/i))
       .toBeVisible();
+  });
+
+  it('names the grant that authorizes a target, and when it ends (T092, FR-044)', async () => {
+    // "Is this scannable" and "on whose authority" are different questions with different
+    // consequences, and a screen that answers only the first leaves a reviewer unable to
+    // see which of their assets stand on somebody else's engagement.
+    mocked.fetchTarget.mockResolvedValue(
+      detail({
+        kind: 'address',
+        value: '198.18.0.10',
+        raw_value: '198.18.0.10',
+        status: 'authorized',
+        scan_eligible: true,
+        authorization_basis: {
+          form: 'grant',
+          grant_id: '11111111-1111-1111-1111-111111111111',
+          grant_name: 'Acme Public Bug Bounty',
+          expires_at: '2026-11-01T00:00:00Z',
+        },
+      }),
+    );
+    render(<TargetDetailPanel projectId={PROJECT_ID} targetId={TARGET_ID} onClose={vi.fn()} />);
+
+    expect(await screen.findByText('Acme Public Bug Bounty')).toBeVisible();
+    expect(screen.getByText(/Grant\. Expires/i)).toBeVisible();
+  });
+
+  it('says that an affirmed claim is not an authorization', async () => {
+    // FR-046 in the one place a user goes looking for the answer. "Nothing" said in words,
+    // with the two things that would change it named — not an empty cell.
+    render(<TargetDetailPanel projectId={PROJECT_ID} targetId={TARGET_ID} onClose={vi.fn()} />);
+
+    expect(await screen.findByText(/An affirmed claim is not an authorization/i)).toBeVisible();
   });
 
   it('shows a verified target as verified rather than as a warning', async () => {

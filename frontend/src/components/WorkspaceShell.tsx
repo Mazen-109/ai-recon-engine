@@ -84,6 +84,9 @@ interface NavItem {
 const NAV: NavItem[] = [
   { to: '/', label: 'Dashboard', end: true },
   { to: '/projects', label: 'Projects' },
+  // Beside Projects rather than inside one: a grant is organization-scoped, and one
+  // program's scope routinely covers targets in several projects (Spec 003 US4).
+  { to: '/grants', label: 'Authorizations' },
   { to: '/settings', label: 'Account' },
 ];
 

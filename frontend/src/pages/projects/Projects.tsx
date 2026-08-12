@@ -422,6 +422,13 @@ export function ProjectsPage(): JSX.Element {
               onVerify={(target) => {
                 setVerifyingTarget({ id: target.id, value: target.value });
               }}
+              onBasisChanged={() => {
+                // Attaching or detaching a grant changes the status, the basis and the
+                // eligibility the list is rendering, and the list does not poll. The panel
+                // has already re-read itself from the server, so this only refreshes the
+                // rows behind it.
+                setTargetsChanged((count) => count + 1);
+              }}
             />
           ) : null}
 

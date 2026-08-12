@@ -240,28 +240,28 @@ Web app layout per plan.md: `backend/src/`, `backend/tests/`, `frontend/src/`, `
 
 ### Tests for User Story 4 ⚠️
 
-- [ ] T077 [P] [US4] ⚠️ Test-first in `backend/tests/contract/test_grants_api.py`: a grant is refused without an evidence artifact (`grant_evidence_missing`), without scope (`grant_scope_empty`), and without an expiry (`grant_expiry_missing`). These three are what separate a grant from a checkbox — NON-NEGOTIABLE
-- [ ] T078 [P] [US4] ⚠️ Test-first in `backend/tests/integration/test_eligibility.py`: attaching a target **outside** the grant's declared scope is refused with `outside_grant_scope` (FR-042)
-- [ ] T079 [P] [US4] ⚠️ Test-first: **a target carrying only an attestation is not scan-eligible** — resolver returns `no_authorization_basis` (FR-046, SC-013). This is the test that catches the grant model degrading back into the checkbox it replaced
-- [ ] T080 [P] [US4] ⚠️ Test-first in `backend/tests/security/test_cross_tenant.py`: every grant route and the attach/detach route return 404 across tenants
-- [ ] T081 [P] [US4] Tests for revocation and expiry rendering attached targets ineligible **immediately, with no grace period**, returning `grant_revoked` and `grant_expired` as distinct reasons (FR-041, SC-014)
-- [ ] T082 [P] [US4] Test in `backend/tests/contract/test_grants_api.py` that a grant scope entry in reserved space is refused — the denylist applies regardless of basis, so a published scope cannot unlock it
-- [ ] T083 [P] [US4] Integration test in `backend/tests/integration/test_eligibility.py` for the full SC-015 journey: a program scope of domains plus a routable range reaches full eligibility with no DNS control anywhere
+- [X] T077 [P] [US4] ⚠️ Test-first in `backend/tests/contract/test_grants_api.py`: a grant is refused without an evidence artifact (`grant_evidence_missing`), without scope (`grant_scope_empty`), and without an expiry (`grant_expiry_missing`). These three are what separate a grant from a checkbox — NON-NEGOTIABLE
+- [X] T078 [P] [US4] ⚠️ Test-first in `backend/tests/integration/test_eligibility.py`: attaching a target **outside** the grant's declared scope is refused with `outside_grant_scope` (FR-042)
+- [X] T079 [P] [US4] ⚠️ Test-first: **a target carrying only an attestation is not scan-eligible** — resolver returns `no_authorization_basis` (FR-046, SC-013). This is the test that catches the grant model degrading back into the checkbox it replaced
+- [X] T080 [P] [US4] ⚠️ Test-first in `backend/tests/security/test_cross_tenant.py`: every grant route and the attach/detach route return 404 across tenants
+- [X] T081 [P] [US4] Tests for revocation and expiry rendering attached targets ineligible **immediately, with no grace period**, returning `grant_revoked` and `grant_expired` as distinct reasons (FR-041, SC-014)
+- [X] T082 [P] [US4] Test in `backend/tests/contract/test_grants_api.py` that a grant scope entry in reserved space is refused — the denylist applies regardless of basis, so a published scope cannot unlock it
+- [X] T083 [P] [US4] Integration test in `backend/tests/integration/test_eligibility.py` for the full SC-015 journey: a program scope of domains plus a routable range reaches full eligibility with no DNS control anywhere
 
 ### Implementation for User Story 4
 
-- [ ] T084 [US4] Implement `backend/src/services/targets/grants.py`: record, amend, revoke, and derive `state` (`live` / `expired` / `revoked`) rather than storing it
-- [ ] T085 [US4] Validate grant scope entries through `validation.py`, reusing the same rules as targets (FR-039)
-- [ ] T086 [US4] Implement `GET`/`POST /authorization-grants` and `GET`/`PATCH`/`DELETE /authorization-grants/{grant_id}` in a new `backend/src/api/v1/grants.py`, with `DELETE` performing **revocation, not deletion**
-- [ ] T087 [US4] Implement `PUT`/`DELETE /projects/{project_id}/targets/{target_id}/authorization` for attach and detach, refusing attachment outside scope and setting status to `authorized`
-- [ ] T088 [US4] Return `orphaned_target_ids` when an amendment narrows scope — targets falling outside lose eligibility and are surfaced, not silently detached
-- [ ] T089 [US4] Enable the `grant_authorized` rule in `backend/src/services/targets/eligibility.py`, with **step 3 (in scope?) and step 4 (authorized?) kept as separate steps** per `contracts/eligibility.md` — collapsing them is how an attestation quietly becomes a basis
-- [ ] T090 [US4] Emit `grant.recorded`, `grant.amended`, `grant.revoked`, `grant.target_attached`, `grant.target_detached` (FR-045)
-- [ ] T091 [US4] Build `frontend/src/pages/grants/` — list, record form (scope, evidence, expiry), and detail
-- [ ] T092 [US4] Show the authorization basis in `frontend/src/pages/targets/TargetList.tsx` and `TargetDetail.tsx` — which form, which grant, and when it expires (FR-044)
-- [ ] T092a [US4] Give address and range targets their route out in `frontend/src/pages/targets/TargetDetail.tsx`: a target that can hold no ownership challenge offers **attaching an authorization grant**, named as its path to eligibility (US3 AS7, FR-026). It is not rendered as a failed or missing verification — the backend already refuses the challenge with `verification_not_applicable` (T072), and a screen that shows that as a failure tells the user the product is broken when the product is working
-- [ ] T093 [P] [US4] Frontend tests in `frontend/tests/grants.test.tsx` and a11y coverage for the grants screens in `frontend/tests/a11y.test.tsx`
-- [ ] T094 [US4] Verify the stored invariant by query: no target has status `authorized` without a live grant behind it
+- [X] T084 [US4] Implement `backend/src/services/targets/grants.py`: record, amend, revoke, and derive `state` (`live` / `expired` / `revoked`) rather than storing it
+- [X] T085 [US4] Validate grant scope entries through `validation.py`, reusing the same rules as targets (FR-039)
+- [X] T086 [US4] Implement `GET`/`POST /authorization-grants` and `GET`/`PATCH`/`DELETE /authorization-grants/{grant_id}` in a new `backend/src/api/v1/grants.py`, with `DELETE` performing **revocation, not deletion**
+- [X] T087 [US4] Implement `PUT`/`DELETE /projects/{project_id}/targets/{target_id}/authorization` for attach and detach, refusing attachment outside scope and setting status to `authorized`
+- [X] T088 [US4] Return `orphaned_target_ids` when an amendment narrows scope — targets falling outside lose eligibility and are surfaced, not silently detached
+- [X] T089 [US4] Enable the `grant_authorized` rule in `backend/src/services/targets/eligibility.py`, with **step 3 (in scope?) and step 4 (authorized?) kept as separate steps** per `contracts/eligibility.md` — collapsing them is how an attestation quietly becomes a basis
+- [X] T090 [US4] Emit `grant.recorded`, `grant.amended`, `grant.revoked`, `grant.target_attached`, `grant.target_detached` (FR-045)
+- [X] T091 [US4] Build `frontend/src/pages/grants/` — list, record form (scope, evidence, expiry), and detail
+- [X] T092 [US4] Show the authorization basis in `frontend/src/pages/targets/TargetList.tsx` and `TargetDetail.tsx` — which form, which grant, and when it expires (FR-044)
+- [X] T092a [US4] Give address and range targets their route out in `frontend/src/pages/targets/TargetDetail.tsx`: a target that can hold no ownership challenge offers **attaching an authorization grant**, named as its path to eligibility (US3 AS7, FR-026). It is not rendered as a failed or missing verification — the backend already refuses the challenge with `verification_not_applicable` (T072), and a screen that shows that as a failure tells the user the product is broken when the product is working
+- [X] T093 [P] [US4] Frontend tests in `frontend/tests/grants.test.tsx` and a11y coverage for the grants screens in `frontend/tests/a11y.test.tsx`
+- [X] T094 [US4] Verify the stored invariant by query: no target has status `authorized` without a live grant behind it
 
 **Checkpoint**: Both authorization bases work. The product is usable by the two personas `PRODUCT.md` names.
 

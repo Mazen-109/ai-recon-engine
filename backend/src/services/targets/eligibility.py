@@ -21,6 +21,12 @@ and "you claimed it and nothing authorizes it" are different facts that a user f
 differently. FR-046 is the MVP's central safety claim, and until something can *match*,
 there is nothing for it to refuse.
 
+**T089 adds the second basis and reads no status column either.** A grant authorizes when
+it is live *now* and its declared scope covers the candidate — two conditions asked at the
+instant of the question, neither of which `targets.status = 'authorized'` can answer.
+Narrowing a grant's scope changes no target row at all, so a resolver that consulted the
+column would keep authorizing every host the old scope used to cover.
+
 **T073 is the first rule that authorizes anything, and it deliberately reads no status
 column.** A verified domain is one whose `verified_at` is set and whose
 `verification_expires_at` is still ahead — `Target.has_current_verification`, asked at the
@@ -53,6 +59,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.models.target import Target, TargetKind
 from src.repositories.base import OrganizationContext
+from src.repositories.grant import GrantRepository
 from src.repositories.resolution import DenylistedCandidateError, ResolutionRepository
 from src.repositories.target import TargetRepository
 from src.services.targets import denylist
@@ -196,19 +203,21 @@ class EligibilityResolver:
     corrected mistake: two organizations may legitimately claim the same domain, so a
     global resolver would either leak that or apply the wrong tenant's exclusions.
 
-    Two repositories, and the split is ruling D7's. `TargetRepository` answers equality —
-    which target *is* this value — and `ResolutionRepository` answers containment through
-    the `SECURITY DEFINER` boundary. Giving each story a repository already scoped to this
+    Three repositories, and the split is ruling D7's. `TargetRepository` and
+    `GrantRepository` answer equality and ancestry — which target *is* this value, which
+    grant *names* it — and `ResolutionRepository` answers containment through the
+    `SECURITY DEFINER` boundary. Giving each story a repository already scoped to this
     tenant is what stops one of them reaching for a session and writing its own ``>>=``,
     which is the version that scans the tenant's whole inventory.
     """
 
     def __init__(self, session: AsyncSession, context: OrganizationContext) -> None:
         # The context is not kept beside the repositories, only inside them. Two copies of
-        # "which tenant is this" can disagree; one cannot, and these two are the only
+        # "which tenant is this" can disagree; one cannot, and these three are the only
         # things here that will ever read a tenant table.
         self._resolution = ResolutionRepository(session, context)
         self._targets = TargetRepository(session, context)
+        self._grants = GrantRepository(session, context)
 
     async def resolve(self, candidate: str) -> Decision:
         """Answer for one candidate. Never raises, never optimistic.
@@ -276,8 +285,10 @@ class EligibilityResolver:
 
         **Step 3 reads a hostname candidate against its whole ancestry** (ruling D1,
         T073), and a discovered host against its parents (FR-010, T073a). Address
-        containment is T120's and grant scope is T089's; each is a separate lookup and
-        each brings its own truth-table rows.
+        containment is T120's. Grant scope arrived at T089 and is read in step 4 rather
+        than here, which is a deliberate reading of the contract: `matched_target_id` is
+        required on every `allow`, so a scope entry cannot decide an answer on its own —
+        it can only supply the *basis* for a target that already matched.
 
         **Step 4 is where FR-046 lives.** A target that matched but carries no basis is
         `no_authorization_basis` — a materially different fact from "nothing covers this
@@ -290,9 +301,9 @@ class EligibilityResolver:
         matches = await self._matching_targets(candidate)
         if not matches:
             return None
-        return self._basis_step(matches)
+        return await self._basis_step(candidate, matches)
 
-    def _basis_step(self, matches: list[Target]) -> Decision:
+    async def _basis_step(self, candidate: Candidate, matches: list[Target]) -> Decision:
         """Step 4 — what authorizes this, if anything.
 
         Reads the matches in the order step 3 produced them, which is nearest-first, and
@@ -305,12 +316,25 @@ class EligibilityResolver:
         is what an exclusion is for, and an exclusion has already run two steps above
         this one.
 
+        **T089 adds the second basis, and it is asked about the candidate rather than
+        about the target.** A grant attached to `acme.com` authorizes `api.acme.com` only
+        if the grant's *scope* reaches that far — so the question is "does a live grant
+        cover this candidate", asked once, and the matched target's attachment is what
+        decides which grant gets to answer for it. Checking the attachment alone would
+        make FR-042 unenforceable after the fact: narrowing a scope changes no target row,
+        and a resolver reading `authorization_grant_id` and stopping would keep
+        authorizing every host the old scope used to cover.
+
         The refusal, when there is one, comes from the nearest match — the target the user
-        would go and look at. `verification_expired` is reported in preference to
-        `no_authorization_basis` wherever a proof once existed: "your proof lapsed" and
-        "you never had one" are fixed by different actions, and the second reads as the
-        first having never happened.
+        would go and look at — and it is the most specific true thing available.
+        `verification_expired` beats `no_authorization_basis` wherever a proof once
+        existed, `grant_revoked` and `grant_expired` beat both wherever a grant is
+        attached, and `outside_grant_scope` is the answer when the grant is live and
+        simply does not reach this host. Each names a different next action, which is why
+        the contract lists them separately rather than collapsing them into one refusal.
         """
+        live_grant_ids = await self._live_scope_grant_ids(candidate)
+
         for target in matches:
             if target.has_current_verification:
                 return Decision.allow(
@@ -318,17 +342,72 @@ class EligibilityResolver:
                     matched_target_id=target.id,
                     basis=Basis.OWNERSHIP,
                 )
-            # A live grant is US4's branch (T089) and slots in here, ahead of the refusal.
+            grant_id = target.authorization_grant_id
+            if grant_id is not None and grant_id in live_grant_ids:
+                return Decision.allow(
+                    Reason.GRANT_AUTHORIZED,
+                    matched_target_id=target.id,
+                    basis=Basis.GRANT,
+                    basis_grant_id=grant_id,
+                )
 
         lapsed = next((target for target in matches if target.verified_at is not None), None)
         if lapsed is not None:
             return Decision.deny(Reason.VERIFICATION_EXPIRED, matched_target_id=lapsed.id)
+
+        attached = next(
+            (target for target in matches if target.authorization_grant_id is not None), None
+        )
+        if attached is not None:
+            return await self._refuse_grant(attached, live_grant_ids)
+
         # `no_authorization_basis` rather than `target_unverified`, and the contract lists
         # both. The two describe the same row — a domain nobody proved — and FR-046 is the
         # fact worth stating, because it is the one that is true of *every* kind: an
         # address target can never be verified at all (FR-026), so a reason naming
         # verification would be unanswerable advice for a third of the inventory.
         return Decision.deny(Reason.NO_AUTHORIZATION_BASIS, matched_target_id=matches[0].id)
+
+    async def _refuse_grant(self, target: Target, live_grant_ids: set[UUID]) -> Decision:
+        """Why an attached grant did not authorize this candidate (FR-041, FR-042).
+
+        Three distinct facts, and the row is read to tell them apart because the scope
+        lookup above cannot: it returns only live grants, so a grant absent from it is
+        revoked, expired, or simply out of scope, and those are indistinguishable from
+        the absence alone. One extra read on a refusal path buys a user the difference
+        between "get the engagement reinstated", "get it renewed", and "this host was
+        never in the program".
+        """
+        grant = await self._grants.get(target.authorization_grant_id)  # type: ignore[arg-type]
+        if grant is None:
+            # The row is gone under a `RESTRICT` foreign key, which is unreachable while
+            # the constraint holds. Answered rather than raised: a resolver that trusted
+            # an invariant would fail open the day it did not.
+            log.warning("eligibility_attached_grant_missing", target_id=str(target.id))
+            return Decision.deny(Reason.NO_AUTHORIZATION_BASIS, matched_target_id=target.id)
+        if grant.is_revoked:
+            return Decision.deny(Reason.GRANT_REVOKED, matched_target_id=target.id)
+        if not grant.is_live:
+            return Decision.deny(Reason.GRANT_EXPIRED, matched_target_id=target.id)
+        return Decision.deny(Reason.OUTSIDE_GRANT_SCOPE, matched_target_id=target.id)
+
+    async def _live_scope_grant_ids(self, candidate: Candidate) -> set[UUID]:
+        """Every live grant whose declared scope covers this candidate.
+
+        Two lookups because there are two shapes of scope entry, and the split is ruling
+        D7's rather than a convenience. A domain is ancestry over an indexed equality —
+        `texteq` is leakproof, so it indexes normally for the application role — and an
+        address or range is containment through the `SECURITY DEFINER` boundary, which is
+        the only place `>>=` is written.
+        """
+        if candidate.hostname is not None:
+            return set(
+                await self._grants.live_domain_scope_grant_ids(ancestor_domains(candidate.hostname))
+            )
+        target = candidate.address if candidate.address is not None else candidate.network
+        if target is None:  # pragma: no cover — a candidate is one of the three shapes
+            return set()
+        return {match.grant_id for match in await self._resolution.grant_scope_containing(target)}
 
     async def _matching_targets(self, candidate: Candidate) -> list[Target]:
         """Step 3's sources, nearest first, stopping at the first that answers.

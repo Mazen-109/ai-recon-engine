@@ -35,6 +35,7 @@ from src.api.errors import ConflictError, NotFoundError, ValidationFailedError
 from src.core.config import get_settings
 from src.core.ids import new_id
 from src.models.audit_entry import AuditAction
+from src.models.authorization_grant import AuthorizationGrant
 from src.models.target import Target, TargetAttestation, TargetKind, TargetStatus
 from src.repositories.base import OrganizationContext
 from src.repositories.project import ProjectRepository
@@ -53,19 +54,24 @@ MAX_LABEL_LENGTH = 32
 _DUPLICATE = "A target in this project already holds that value."
 
 
-def scan_eligible(target: Target) -> bool:
+def scan_eligible(target: Target, grant: AuthorizationGrant | None = None) -> bool:
     """The FR-027 answer for the row, denormalized for the list (contract `Target`).
 
     **Still false for anything *creation* can produce**, which is FR-046 rather than a
-    stub: a claim is never a basis. What changed at T073 is that a target can now acquire
-    one — an ownership proof that is current makes this true, and a live grant will make
-    it true in US4.
+    stub: a claim is never a basis. What changed at T073 is that a target can acquire
+    one, and at T089 that there are two ways to — an ownership proof that is current, or
+    a grant that is live.
 
-    Spelled through `has_current_verification` rather than `status == verified` for the
-    reason `eligibility.py` gives at length: the status column lags a lapsed proof, and
-    the two spellings differ exactly when it matters. Written the obvious way, this
-    function would keep reporting a target as scannable for the entire time between its
-    proof expiring and something happening to touch the row.
+    Both are spelled as a question asked *now* rather than as a status column, and for
+    one reason said twice: `has_current_verification` and `AuthorizationGrant.is_live`
+    both compare a stored expiry against the clock, because nothing acts when either one
+    lapses. Written the obvious way — `status in {verified, authorized}` — this function
+    would keep reporting a target as scannable for the whole interval between its basis
+    expiring and something happening to touch the row.
+
+    **The grant is a parameter rather than a lookup.** This function is called once per
+    row of a list, and a version that fetched its own grant would be an N+1 inside a
+    renderer. The caller batches; `api/v1/targets.py` is where that happens.
 
     Authoritative per-host answers come from `eligibility.py`. This is the row's summary,
     and the two are different questions — a target can be broadly eligible while a
@@ -73,7 +79,9 @@ def scan_eligible(target: Target) -> bool:
     """
     if target.is_retired:
         return False
-    return target.has_current_verification
+    if target.has_current_verification:
+        return True
+    return grant is not None and grant.is_live
 
 
 class TargetService:

@@ -26,6 +26,7 @@ import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { WorkspaceShell } from './components/WorkspaceShell';
 import { DashboardPage } from './pages/Dashboard';
 import { ConfirmEmailPage } from './pages/auth/ConfirmEmail';
+import { GrantsPage } from './pages/grants/Grants';
 import { ProjectsPage } from './pages/projects/Projects';
 import { RegisterPage } from './pages/auth/Register';
 import { ResetPasswordPage } from './pages/auth/ResetPassword';
@@ -107,6 +108,16 @@ export function AppRoutes({ authenticated }: { authenticated: boolean }): JSX.El
         element={
           <Protected authenticated={authenticated}>
             <ProjectsPage />
+          </Protected>
+        }
+      />
+      {/* Top-level rather than nested under a project: a grant is organization-scoped,
+          because one program's scope routinely covers targets in several projects. */}
+      <Route
+        path="/grants"
+        element={
+          <Protected authenticated={authenticated}>
+            <GrantsPage />
           </Protected>
         }
       />
