@@ -8,15 +8,31 @@ useDefault = true
 
 [allowlist]
 description = """
-Synthetic credential-shaped fixtures in tests/unit/test_log_redaction.py. That
-suite proves the structured-logging filter scrubs anything that *looks* like a
-credential, so it necessarily contains strings that look like credentials. The
-JWT below is the stock jwt.io example: payload {"sub":"1234567890"}, signature
-literally "abcdefghij". It authenticates nothing.
+Synthetic credential-shaped fixtures, each allowlisted by exact value rather
+than by path — if a genuine secret is ever pasted into one of these files,
+gitleaks still fails the build.
 
-Allowlisted by exact value rather than by path on purpose — if a genuine secret
-is ever pasted into this file, gitleaks still fails the build.
+1. tests/unit/test_log_redaction.py. That suite proves the structured-logging
+   filter scrubs anything that *looks* like a credential, so it necessarily
+   contains strings that look like credentials. The JWT is the stock jwt.io
+   example: payload {"sub":"1234567890"}, signature literally "abcdefghij". It
+   authenticates nothing.
+
+2. frontend/tests/targets-verify.test.tsx. The verification screen's whole job
+   is to display a challenge token the user must transcribe into DNS, so the
+   fixture has to *be* token-shaped or the assertion about transcription is
+   about a value nothing resembles. Added 2026-08-16, after the first CI run
+   since 2026-08-12 caught it — the finding is real in the sense that gitleaks
+   is working, and false in the sense that this string has never authorized
+   anything: real challenge tokens are minted server-side per challenge, are
+   disclosed exactly once in the issue response, and are never written down
+   here.
+
+   **Do not regenerate this fixture.** Changing the value would reintroduce the
+   failure under a new fingerprint, which is why the entry is the literal string
+   and the test carries a comment pointing here.
 """
 regexes = [
   '''eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\.eyJzdWIiOiIxMjM0NTY3ODkwIn0\.abcdefghij''',
+  '''yq7Xr2N4pLd8sVb1KcT6mZ0aJ3wE5hG9uY-fRqOiPxs''',
 ]

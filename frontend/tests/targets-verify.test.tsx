@@ -70,7 +70,16 @@ const PROJECT_ID = '44444444-4444-4444-4444-444444444444';
 const TARGET_ID = '77777777-7777-7777-7777-777777777777';
 const VALUE = 'app.example-fixture.com';
 
-/** A token-shaped string, so an assertion about transcription is about a realistic value. */
+/**
+ * A token-shaped string, so an assertion about transcription is about a realistic value.
+ *
+ * **Do not regenerate it.** Its entropy is high enough that gitleaks reads it as a
+ * credential — the first CI run after this file landed failed on exactly that — so the
+ * literal is allowlisted by value in `.gitleaks.toml`. A new value would fail the scan
+ * again under a new fingerprint. The scanner is not wrong to look; this string has simply
+ * never authorized anything, and real challenge tokens are minted per challenge and
+ * disclosed once, in a response.
+ */
 const TOKEN = 'yq7Xr2N4pLd8sVb1KcT6mZ0aJ3wE5hG9uY-fRqOiPxs';
 const EXPECTED_RECORD = `recon-verify=${TOKEN}`;
 
