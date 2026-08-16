@@ -61,7 +61,7 @@ developer machine. The distinction was not available before 2026-07-31; see
 | `ruff check` / `ruff format --check` | clean — 177 files | CI ✅ |
 | `mypy --strict` | clean (79 source files) | CI ✅ |
 | `eslint` / `tsc` | clean (0 errors, 8 pre-existing warnings) | CI ✅ |
-| Coverage gates | backend **95.78%** · frontend **94.84%** (floor 80%, both exit 0). Both moved down a fraction at Phase 8 and neither is near the floor: the phase added four service methods and a lifecycle screen whose refusal branches are exercised through one path each, against suites already near their ceiling | local ✅ |
+| Coverage gates | backend **86.87%** · frontend **94.84%** (floor 80%, both exit 0), as measured by run `31974939345`. **The local backend figure for the same commit is 95.78%** — a nine-point overstatement, and the same gap this file recorded in July at 94.27% vs 87.10%. The CI number is the one that counts; the local one is not wrong so much as measuring a different set, and the cause is still uninvestigated (see Open items). Frontend agrees to the decimal in both places, as it did then. Backend moved 88.15% → 86.87% across Phase 8 against a local move of 96.00% → 95.78%: the phase's new code is further below the mean than the local figure suggests, which is precisely what an unwitnessed number hides | CI ✅ |
 | Migrations | `0001` → `0011`, applied from empty **and** round-tripped through `downgrade base` with data present, with all **fourteen** tenant tables coming back RLS-forced and `0009`'s resolver role, policies, grants and functions all removed. `0011` replaces one of those four functions in place — dropped and recreated through `0009`'s own create-then-hand-over sequence, so the ownership, the `REVOKE … FROM PUBLIC` and the single `GRANT EXECUTE` cannot drift | CI ✅ |
 | Cross-tenant / security suite | zero failures; matrix covers **26 of 26** id-addressed tenant routes — it discovers them from the OpenAPI schema, so T054, T056, the two verification routes, the five grant routes the six exclusion routes and now US6's four entered it without a test edit — the four needed one change, and it was to the *request* rather than to the assertion: a missing `If-Match` is judged before any tenant table is read, so every one of them answered `428` and the matrix stopped reaching the scoping it exists to measure. It now sends a plausible version, which drives them through to the 404. Widening the accepted status set would have fixed the test by deleting its subject. T063/T080/T105 add the cases the generator cannot produce (identifiers that are real and belong to somebody else — including a foreign *grant* named on a request whose project and target are the caller's own, which is the only shape that tests the grant lookup's scoping rather than the project's), and RLS is **enabled and forced on all 14 tenant tables** — verified by removing `FORCE` from each in turn and watching the startup assertion refuse | CI ✅ |
 | `npm audit` (production deps) | **no blocking advisories** — gate green, one dated exception | CI ✅ |
@@ -5699,8 +5699,10 @@ writes is conditional on the version the client read (FR-030 to FR-034). The pha
 be the inventory's maintenance surface. It turned out to close a hole that had been open since
 Phase 5.
 
-Backend **1461 tests / 95.78%** (1390 before, +71), frontend **794 in 32 files / 94.84%** (777
-before, +17). Every local gate green. Six things worth recording.
+Backend **1461 tests** (1390 before, +71), frontend **794 in 32 files** (777 before, +17). Every
+local gate green, and run `31974939345` green on all three CI jobs with both counts confirmed.
+Coverage: frontend **94.84%** in both places, backend **86.87%** in CI against **95.78%** locally —
+see the note below. Seven things worth recording.
 
 ### Step 5 did not exist, and a retired target with a live proof was scan-eligible
 
@@ -5829,6 +5831,24 @@ parallel workers; the same two tests take ~1.6s in isolation and the immediate r
 is a gate with less headroom than it looks, and the next person to see it red should know it is
 load and not a regression before they go looking.
 
+### The local backend coverage number was nine points high, again
+
+CI measured backend coverage on this commit at **86.87%**. The local run on the same tree said
+**95.78%**, which is what this entry said until run `31974939345` contradicted it. Frontend agreed
+to the decimal in both places, as it did the last time this happened.
+
+This file recorded exactly this failure in July — 94.27% locally against 87.10% in CI — and its
+own §Running it says to trust CI for the verdict. Recording it a second time is the point: the
+correction was written down, the mechanism was not, so the next local run overstated it again by
+about the same margin. Both figures clear the 80% floor, so no gate was ever wrong and the
+dashboard was, which is the failure mode that survives longest.
+
+What the CI number shows that the local one hid: backend coverage moved **88.15% → 86.87%** across
+this phase, a 1.3-point drop, against a local move of 96.00% → 95.78%. The phase's new code is
+further below the mean than the local figure suggested. The cause of the divergence itself is
+still uninvestigated and is now an open item rather than a paragraph — a note is not a mechanism,
+which this file has also already said once.
+
 `ConfirmDelete` was generalized to serve targets as well as projects — three props for the subject,
 the noun and the reversible alternative, none of them defaulted. A default would be one caller's
 copy, and the caller who forgot to override it would ship a target-delete dialog offering to
@@ -5847,8 +5867,9 @@ release gate, which had been true of a run that never executed.
 
 | Item | Note |
 |---|---|
+| **Local backend coverage overstates CI's by ~9 points, and nobody knows why** ⛔ | Run `31974939345` measured 86.87% on the commit whose local run said 95.78%; in July the pair was 87.10% vs 94.27%. Frontend agrees to the decimal in both places, so it is specific to the backend invocation. Both figures clear the 80% floor, which is why this has survived two discoveries: **no gate has ever been wrong, only the dashboard**. The likely suspects are the two runs not measuring the same set — CI runs the cross-tenant suite as a second, separate step, and the local `.venv` tree differs from a clean checkout's — but neither has been checked, and guessing is what produced the note that failed to stop the second occurrence. **Fix**: diff the two `coverage.xml` files file-by-file, then either make the local command reproduce CI's number or delete the local coverage gate from §Running it so there is one figure rather than two. A note is not a mechanism; this is the third time this file has written that sentence. |
 | **The target list index cannot order the target list** ⛔ | `ix_targets_project_status_created` is `(project_id, status, created_at DESC)` and `0008` introduces it as serving "the list view and its stable ordering (FR-016)". It cannot: the stable ordering is `(created_at DESC, id DESC)` and **`id` is not in the index**, so PostgreSQL will not read it in place of a sort — and the default filter is an inequality on the middle column (`status <> 'retired'`, FR-031), which disqualifies it a second time. Measured at T052a: every list page sorts, and at ten thousand rows the plan is a sequential scan of the project's targets feeding a top-N sort. SC-004's 500-target budget is met with room; the shape is what does not scale. **Fix**: a migration adding `(project_id, created_at DESC, id DESC)`, partial on `status <> 'retired'`, plus the model declaration, the index test's expectations, and a downgrade. Not folded into T052a — that task measures the query, and a schema change belongs in a task that also verifies its rollback, which is the lesson T019 records. `test_the_ordering_cannot_come_from_the_index_and_says_so` fails the day the index lands, so this cannot be closed silently. |
-| **`npm audit` is red: 11 advisories, 9 of them dev-only** ⛔ | The only two that reach production (`react-router` open redirect and constructor injection) are rated moderate and do **not** trip `--audit-level=high`; the nine that do trip it never ship. All eleven need major bumps — vitest 2→4, eslint 9→10, react-router 6→7. Needs a Phase 8 task, and the gate's threshold needs rethinking alongside it: a gate that fires on test tooling while ignoring an auth-relevant open redirect is miscalibrated, not strict. |
+| **`npm audit` is red: 11 advisories, 9 of them dev-only** ⛔ | The only two that reach production (`react-router` open redirect and constructor injection) are rated moderate and do **not** trip `--audit-level=high`; the nine that do trip it never ship. All eleven need major bumps — vitest 2→4, eslint 9→10, react-router 6→7. Needs a task of its own — Phase 8 came and went without one, and the item is carried forward rather than quietly re-dated — and the gate's threshold needs rethinking alongside it: a gate that fires on test tooling while ignoring an auth-relevant open redirect is miscalibrated, not strict. |
 | **D7 is ruled, and leaves one standing obligation** | Containment now goes through migration `0009`'s `SECURITY DEFINER` functions, which is a **trusted boundary**: `recon_resolver` reads four tables across every organization, and the only thing making that safe for a caller is the tenant-context check inside each function. Two rules follow and neither is enforceable by a test that does not yet exist. **New containment SQL goes in `repositories/resolution.py` or nowhere** — a copy written against `targets` is silently the scanning version again. **A new resolver function copies the guard verbatim**; one omitted line turns `EXECUTE` into a cross-tenant read. T101, T120 and T053a are the first callers. |
 | **Two migrations drop a contrib extension they may not have created** | `0001` and `0008` both pair `CREATE EXTENSION IF NOT EXISTS` with `DROP EXTENSION IF EXISTS` — `citext` and `btree_gist`. The create is silent about which of the two branches it took, so the drop cannot tell an extension this project installed from one that was already there, and removes it either way; where another schema's objects depend on it the un-CASCADEd drop is refused instead, which fails the rollback outright. Harmless on a database this project owns alone, which is every database it has today. **Fix**: either leave contrib extensions in place on downgrade and say so, or have the upgrade record whether it created one. Deliberately not fixed under T019 — it is `0001`'s pattern as much as `0008`'s, and a two-migration change does not belong inside a task about verifying a third. The misleading comment on `0008`'s line is corrected. |
 | **`password_changed_at` is written but never read** | `password_reset.py` opens by claiming it "invalidates refresh tokens by comparison". Nothing compares it — revocation is explicit, so nothing is broken. Either wire it as the belt-and-braces check the docstring describes, or delete the column and the claim. Belongs with US5's session work; **decide, don't leave a third state.** |
