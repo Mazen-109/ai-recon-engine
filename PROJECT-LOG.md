@@ -64,7 +64,7 @@ developer machine. The distinction was not available before 2026-07-31; see
 | Coverage gates | backend **96.00%** · frontend **95.73%** (floor 80%, both exit 0) | CI ✅ |
 | Migrations | `0001` → `0011`, applied from empty **and** round-tripped through `downgrade base` with data present, with all **fourteen** tenant tables coming back RLS-forced and `0009`'s resolver role, policies, grants and functions all removed. `0011` replaces one of those four functions in place — dropped and recreated through `0009`'s own create-then-hand-over sequence, so the ownership, the `REVOKE … FROM PUBLIC` and the single `GRANT EXECUTE` cannot drift | CI ✅ |
 | Cross-tenant / security suite | zero failures; matrix covers **22 of 22** id-addressed tenant routes — it discovers them from the OpenAPI schema, so T054, T056, the two verification routes, the five grant routes and now the six exclusion routes entered it without a test edit and passed on the first run, and T063/T080 add the cases the generator cannot produce (identifiers that are real and belong to somebody else — including a foreign *grant* named on a request whose project and target are the caller's own, which is the only shape that tests the grant lookup's scoping rather than the project's), and RLS is **enabled and forced on all 14 tenant tables** — verified by removing `FORCE` from each in turn and watching the startup assertion refuse | CI ✅ |
-| `npm audit` (production deps) | **no blocking advisories** — gate green, one dated exception | local ⚠️ |
+| `npm audit` (production deps) | **no blocking advisories** — gate green, one dated exception | CI ✅ |
 | Quickstart scenarios 1–9 | **all pass** against a database created empty by `docker compose down -v` | local |
 | Definition of Done | **9 of 9** checked by execution | local |
 | Production image | builds, runs as uid 10001 under `--read-only`, serves 24/24 operations | local |
@@ -5659,12 +5659,12 @@ inherits downwards exactly as an inclusion does — otherwise the narrowing is d
 naming a deeper host, which is the same defeat FR-013's organization-wide precedence
 closes from the other direction.
 
-**CI ran green on backend and frontend for the first time since 2026-08-04**, on a clean
-Linux checkout: 1390 backend tests, 777 frontend, lint, types and both coverage gates. The
-open item warning that every figure since was local and unwitnessed is now closed for those
-two jobs.
+**CI ran green for the first time since 2026-08-04**, on a clean Linux checkout: 1390
+backend tests, 777 frontend, lint, types and both coverage gates. The open item warning
+that every figure since was local and unwitnessed is closed — and it had been carried
+across four entries, so what closed it was pushing rather than noting it again.
 
-The third job failed, and **not on this phase's code**. `gitleaks` flagged
+It took two runs. The third job failed the first time, and **not on this phase's code**. `gitleaks` flagged
 `frontend/tests/targets-verify.test.tsx:56` — the challenge-token fixture Phase 5 landed on
 2026-08-12, four days and two phases ago, in the window where nothing was running the scan.
 The string has never authorized anything; the verification screen's job is to display a
@@ -5674,6 +5674,8 @@ pattern that file already established for the jwt.io example, and chosen over a 
 allowlist for the reason written there: a real credential pasted into that file must still
 fail the build. The fixture now carries a comment saying not to regenerate it, because a
 new value would fail the scan again under a new fingerprint.
+
+The follow-up run, `31952374710`, is green on all three.
 
 Worth stating plainly: this is what four days without CI costs, and it is the cheap version.
 A finding that sits unwitnessed for two phases is one that gets discovered by whoever pushes
@@ -5692,8 +5694,11 @@ stayed green would have been the surprising outcome.
 
 ## Open items
 
-Carried deliberately. One of them — the npm advisories — now holds CI red, so it blocks the
-Phase 8 release gate rather than merely waiting in line.
+Carried deliberately. **The npm advisories no longer hold CI red** — the scan job is green
+as of run `31952374710`, because `--audit-level=high` never tripped on them; the item stands
+on its own merits, which is that the gate's threshold is miscalibrated rather than that it
+is firing. Corrected 2026-08-16: the previous wording here said it blocked the Phase 8
+release gate, which had been true of a run that never executed.
 
 | Item | Note |
 |---|---|
@@ -5710,7 +5715,7 @@ Phase 8 release gate rather than merely waiting in line.
 | **`auth.py` module docstring still carries the disproved pre-auth claim** | Lines 10–14 say the unscoped registration and reset paths are safe because "RLS still matches nothing, so these paths address rows by primary key only". That is bug #1's exact reasoning and it is wrong for writes — `WITH CHECK` refused the insert. The artifact reconciliation on 2026-07-30 fixed this claim in `data-model.md`, `plan.md` and `research.md` and missed this copy. Comment-only fix. |
 | **`Retry-After ≈ 900` in T064/T143 task text** | The implementation asserts `880–900`; the task text still says "≈". |
 | **T016 describes grants that migration 0001 cannot make** | The role is created in `0001`, granted in `0003`, and given row visibility in `0004`. Cosmetic, but it is a task marked complete against a description its migration never satisfied. |
-| **CI: backend and frontend green again; the scan job needs one more run** | **Closed for two of three jobs on 2026-08-16.** Run `31951464397` executed on a clean Linux checkout and passed *Backend* (1390 tests, lint, types, coverage) and *Frontend* (777 tests, lint, types, coverage) — the first real verdict since 2026-08-04, superseding the 2026-08-06 push that never ran at all on runner capacity. *Dependency and secret scanning* failed at the gitleaks step on a Phase 5 test fixture, not on Phase 7's code; the allowlist entry is in and the re-run is the only thing outstanding. Two cache-service warnings on the backend job (`Failed to save` / `Failed to restore: 400`) are GitHub-side and did not affect the result. |
+| ~~**CI has not run green since 2026-08-04**~~ — **closed 2026-08-16** | Run `31952374710` is green on **all three jobs**, on a clean Linux checkout: *Backend* (1390 tests, lint, types, coverage), *Frontend* (777 tests, lint, types, coverage), *Dependency and secret scanning* (gitleaks, `pip-audit`, `npm audit`). The first fully green run since 2026-08-04, and the first ever to witness Spec 003's Phases 5–7. The preceding run `31951464397` failed the scan job on a Phase 5 test fixture — see the Phase 7 entry — which is what four days without CI costs and is the cheap version of it. Two cache-service warnings on the backend job (`Failed to save` / `Failed to restore: 400`) are GitHub-side and did not affect the result. |
 | **Revisiting a spent confirmation link still says "That link did not work"** | Not the original race — that one lied while confirming, and is fixed and browser-verified. This one is accurate and unhelpful: the token *is* spent, and the account behind it is already active. `useOncePerKey`'s map cannot reach it, because clicking an email link is a full document load and the map starts empty on every mount; the header says so in place. Closing it means either recognising an already-confirmed account on the failure path or persisting redemption outside React — and **persisting single-use tokens in web storage is a security decision, not a refactor.** Decide before Spec 003 adds a second token-redeeming screen. |
 | **MFA has no owning specification** | FR-035 keeps the door open and `auth_factors` ships, but the work is unscheduled across all twelve phases. Schedule before real customer data. |
 | **CI pins no Python version, and the local venv is 3.14.2** — *follow-up, deliberately not Phase 1* | The constitution says Python 3.12 and `pyproject.toml` says `>=3.12`; `ci.yml` has no `setup-python` step, so `uv sync` picks for itself on the runner while `backend/.venv` has been 3.14.2 since 2026-07-29. Every gate is green on both, so nothing is broken today — but the interpreter is the one dependency the lockfile cannot pin, and "runs identically in dev, CI, and production" is currently unenforced for exactly it. **Fix**: add a `.python-version` (or a `setup-python` step) and let CI and the venv agree. Scheduled as its own change rather than folded into a phase, because a reproducibility fix that arrives inside an unrelated diff is one nobody reviews as a reproducibility fix. |
