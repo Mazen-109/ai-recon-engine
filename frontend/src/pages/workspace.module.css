@@ -461,3 +461,44 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* ------------------------------------------------------------------
+ * T114 — a label in a list row, which is also the control that filters by it (FR-037).
+ *
+ * The filter above matches labels exactly, so a user who has just read one off a row would
+ * otherwise retype it character for character. Each label is therefore a button.
+ *
+ * Deliberately quieter than `Filter`'s facet: a facet is a toggle whose state the user is
+ * reading, and these are values inside a cell that happen to be actionable. Same ruled-tag
+ * grammar — no rounding, hairline edge — at the cell's own type size and case, because a
+ * label is user-entered text and uppercasing it would misreport what was stored.
+ * ------------------------------------------------------------------ */
+.labelChip {
+  display: inline-block;
+  margin-inline-end: var(--space-2);
+  margin-block-end: var(--space-1);
+  padding: 0 var(--space-2);
+
+  border: var(--rule-hairline) solid var(--border-default);
+  background-color: transparent;
+  color: var(--text-secondary);
+
+  font-family: var(--font-ui);
+  font-variation-settings: var(--font-axis-sans);
+  font-size: var(--size-sm);
+
+  cursor: pointer;
+  transition:
+    border-color var(--motion-fast) ease-out,
+    color var(--motion-fast) ease-out;
+}
+
+.labelChip:hover {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.labelChip:focus-visible {
+  outline: var(--rule-medium) solid var(--border-focus);
+  outline-offset: 2px;
+}

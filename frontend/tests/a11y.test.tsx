@@ -606,7 +606,7 @@ describe('axe-core — WCAG 2.1 AA', () => {
     // an incorrectly wired `aria-modal` / `aria-labelledby` pair is invisible
     // to every other test in the suite.
     const { container } = render(
-      <ConfirmDelete projectName="Acme Corp Engagement" onConfirm={vi.fn()} onCancel={vi.fn()} />,
+      <ConfirmDelete subject="Acme Corp Engagement" noun="project" reversibleAlternative="archive" onConfirm={vi.fn()} onCancel={vi.fn()} />,
     );
     const results = await scan(container);
     expect(describeViolations(results)).toBe('');
@@ -858,7 +858,7 @@ describe('keyboard navigation', () => {
     const user = userEvent.setup();
     const onConfirm = vi.fn();
     render(
-      <ConfirmDelete projectName="Acme Corp Engagement" onConfirm={onConfirm} onCancel={vi.fn()} />,
+      <ConfirmDelete subject="Acme Corp Engagement" noun="project" reversibleAlternative="archive" onConfirm={onConfirm} onCancel={vi.fn()} />,
     );
 
     const confirm = screen.getByRole('button', { name: /delete permanently/i });
@@ -883,7 +883,7 @@ describe('keyboard navigation', () => {
     // screen-reader user gets no event at all when the name starts matching.
     const user = userEvent.setup();
     render(
-      <ConfirmDelete projectName="Acme Corp Engagement" onConfirm={vi.fn()} onCancel={vi.fn()} />,
+      <ConfirmDelete subject="Acme Corp Engagement" noun="project" reversibleAlternative="archive" onConfirm={vi.fn()} onCancel={vi.fn()} />,
     );
 
     const field = screen.getByLabelText(/type .* to confirm/i);
@@ -895,7 +895,11 @@ describe('keyboard navigation', () => {
 
     await user.click(field);
     await user.keyboard('Acme Corp Engagement');
-    expect(hint?.textContent).toMatch(/names match/i);
+    // "That matches." since T114 — the dialog now confirms targets as well as projects,
+    // and its hint stopped saying "name" because a target's subject is a value. The claim
+    // this test makes is that the hint is wired through `aria-describedby` and *changes*
+    // when the typed text matches; the wording is incidental to it.
+    expect(hint?.textContent).toMatch(/that matches/i);
   });
 
   it('exposes errors through role="alert" so they are announced, not only shown', async () => {

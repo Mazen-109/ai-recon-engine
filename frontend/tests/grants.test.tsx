@@ -537,7 +537,8 @@ describe('attaching a grant to a target (T092a)', () => {
     await user.click(screen.getByRole('button', { name: /attach authorization/i }));
 
     await waitFor(() => {
-      expect(mocked.attachGrant).toHaveBeenCalledWith(PROJECT_ID, TARGET_ID, GRANT_ID);
+      // The target's version, not the grant's — see `services/grants.ts` (T114).
+      expect(mocked.attachGrant).toHaveBeenCalledWith(PROJECT_ID, TARGET_ID, GRANT_ID, 1);
     });
     // Re-read from the server rather than patched locally: the status, the basis and the
     // eligibility all changed, and only the server knows what they became.
@@ -587,7 +588,7 @@ describe('attaching a grant to a target (T092a)', () => {
     await user.click(screen.getByRole('button', { name: /detach grant/i }));
 
     await waitFor(() => {
-      expect(mocked.detachGrant).toHaveBeenCalledWith(PROJECT_ID, TARGET_ID);
+      expect(mocked.detachGrant).toHaveBeenCalledWith(PROJECT_ID, TARGET_ID, 1);
     });
   });
 });

@@ -5,8 +5,17 @@ before either of its callers existed. T029 landed the **shape** and the **order*
 `Decision` Spec 004's dispatcher records per send, the evaluation sequence the contract
 fixes, and the fail-closed default. Each user story then enables one rule — T036 (exact
 match, and the FR-046 refusal that goes with it), T073 (verified domains and D1
-inheritance), T089 (grants), T101 (exclusions), T113 (project archival), T120 (range
-containment).
+inheritance), T089 (grants), T101 (exclusions), T113 (retirement and project archival),
+T120 (range containment).
+
+**T113 closed a hole rather than adding a rule, and it is worth naming.** `find_by_value`
+returns retired rows deliberately, so that a retired target answers `target_retired`
+rather than `no_matching_target` — those are different facts. But step 5 did not exist
+yet, and step 4 returns on the first authorization it finds, so from T073 until now a
+**retired target holding a current proof authorized traffic**. The row said `retired`,
+the list hid it, `scan_eligible` on the row said false, and the resolver — the only one
+of the four that Spec 004 will consult — said yes. Every part of the system that a user
+can see agreed with the user; the part nothing renders did not.
 
 **Stubbing to deny is what keeps the stories independent.** A rule that has not shipped
 makes its own path unreachable, never wrong: the answer for a candidate the resolver
@@ -61,6 +70,7 @@ from src.models.target import Target, TargetKind
 from src.repositories.base import OrganizationContext
 from src.repositories.exclusion import ExclusionRepository
 from src.repositories.grant import GrantRepository
+from src.repositories.project import ProjectRepository
 from src.repositories.resolution import DenylistedCandidateError, ResolutionRepository
 from src.repositories.target import TargetRepository
 from src.services.targets import denylist
@@ -204,7 +214,7 @@ class EligibilityResolver:
     corrected mistake: two organizations may legitimately claim the same domain, so a
     global resolver would either leak that or apply the wrong tenant's exclusions.
 
-    Four repositories, and the split is ruling D7's. `TargetRepository`,
+    Five repositories, and the split is ruling D7's. `TargetRepository`,
     `GrantRepository` and `ExclusionRepository` answer equality and ancestry — which
     target *is* this value, which grant *names* it, which exclusion sits above it — and
     `ResolutionRepository` answers containment through the `SECURITY DEFINER` boundary.
@@ -221,6 +231,10 @@ class EligibilityResolver:
         self._targets = TargetRepository(session, context)
         self._grants = GrantRepository(session, context)
         self._exclusions = ExclusionRepository(session, context)
+        # T113. Step 5's other half: a target's own retirement is on the row, and its
+        # project's archival is not — FR-035 suspends an inventory by changing one row
+        # somewhere else, which is precisely why it cannot be read off the target.
+        self._projects = ProjectRepository(session, context)
 
     async def resolve(self, candidate: str) -> Decision:
         """Answer for one candidate. Never raises, never optimistic.
@@ -341,12 +355,51 @@ class EligibilityResolver:
         query, because *being in scope* and *being authorized* are different questions and
         collapsing them is how an attestation quietly becomes a basis.
 
-        Step 5 (retired, project archived) is T113's, and sits after this one.
+        **Step 5 (T113) runs before step 4, not after it, and the contract's numbering is
+        about precedence rather than sequence.** Written in the listed order it would be a
+        rule that never fires: step 4 *returns* on the first authorization it finds, so a
+        retired target holding a current proof would already have authorized the traffic
+        by the time anything looked at its status. Suspended rows are removed from the
+        match set instead, which is the same answer for every case the contract names and
+        the correct one for the case it does not.
+
+        Suspension is a property of the row, so it filters rather than decides: a
+        candidate covered by a retired target *and* by a live one is eligible through the
+        live one. The refusal is only reached when suspension is why nothing is left, and
+        it names the nearest match — the row the user would go and look at.
         """
         matches = await self._matching_targets(candidate)
         if not matches:
             return None
-        return await self._basis_step(candidate, matches)
+
+        suspended = await self._suspensions(matches)
+        live = [target for target in matches if target.id not in suspended]
+        if not live:
+            reason = suspended[matches[0].id]
+            log.info("eligibility_suspended", reason=reason, matched_target_id=str(matches[0].id))
+            return Decision.deny(reason, matched_target_id=matches[0].id)
+        return await self._basis_step(candidate, live)
+
+    async def _suspensions(self, matches: list[Target]) -> dict[UUID, Reason]:
+        """Step 5 — which of these targets cannot authorize anything, and why (FR-035).
+
+        Retirement outranks archival where a row is both, because it is the more specific
+        fact and the one whose fix is nearer to hand: restoring a target is a click on the
+        row in front of the user, and unarchiving a project changes the state of
+        everything else inside it.
+
+        Project statuses are fetched in one query for the whole match set — see
+        `ProjectRepository.archived_ids` for why a lookup per target would be an N+1 on
+        the path Spec 004 walks once per dispatch.
+        """
+        archived = await self._projects.archived_ids(
+            [target.project_id for target in matches if not target.is_retired]
+        )
+        return {
+            target.id: (Reason.TARGET_RETIRED if target.is_retired else Reason.PROJECT_ARCHIVED)
+            for target in matches
+            if target.is_retired or target.project_id in archived
+        }
 
     async def _basis_step(self, candidate: Candidate, matches: list[Target]) -> Decision:
         """Step 4 — what authorizes this, if anything.

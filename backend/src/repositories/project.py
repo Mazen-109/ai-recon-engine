@@ -7,6 +7,7 @@ the layer that makes the requirement visible in the signature.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Any, cast
 from uuid import UUID
@@ -34,6 +35,25 @@ class ProjectRepository(TenantRepository[Project]):
     async def get_active(self, project_id: UUID) -> Project | None:
         row = await self.get(project_id)
         return row if row is not None and not row.is_archived else None
+
+    async def archived_ids(self, project_ids: Sequence[UUID]) -> set[UUID]:
+        """T113 — which of these projects are archived (FR-035, eligibility step 5).
+
+        One query for a whole match set rather than one per matched target: the resolver
+        runs per dispatched candidate, and a lookup inside its loop would be an N+1 on the
+        hottest path in the product — a `MissingGreenlet` crash inside async rather than
+        merely a slow answer.
+
+        Returns the **archived** subset rather than a status map, because the caller has
+        exactly one question and a map would let it ask a different one. Only the ids
+        asked about come back, so an absent id means "not archived here", never "unknown".
+        """
+        if not project_ids:
+            return set()
+        stmt = self._scoped().where(
+            Project.id.in_(list(project_ids)), Project.status == ProjectStatus.ARCHIVED
+        )
+        return {row.id for row in (await self._session.execute(stmt)).scalars().all()}
 
     async def find_by_name(
         self, name: str, *, active_only: bool = True, exclude_id: UUID | None = None

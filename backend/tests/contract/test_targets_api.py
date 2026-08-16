@@ -88,7 +88,7 @@ UNREACHABLE_FROM_CREATE: dict[str, str] = {
     "exclusion_outside_grant_scope": "T098 (US5)",
     "verification_not_applicable": "T072 (US3)",
     "challenge_already_live": "T068 (US3)",
-    "version_conflict": "T106 (US6)",
+    "version_conflict": "T106 — tests/contract/test_target_lifecycle_api.py",
     "grant_evidence_missing": "T077 (US4)",
     "grant_scope_empty": "T077 (US4)",
     "grant_expiry_missing": "T077 (US4)",

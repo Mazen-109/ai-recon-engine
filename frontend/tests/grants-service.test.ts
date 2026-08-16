@@ -199,19 +199,32 @@ describe('revokeGrant', () => {
 });
 
 describe('attach and detach', () => {
-  it('attaches by grant id under the target', async () => {
-    await attachGrant(PROJECT_ID, TARGET_ID, GRANT_ID);
+  /**
+   * Both carry the **target's** version, not the grant's (T114, FR-034).
+   *
+   * These two write `authorization_grant_id` and `status` on the target row, so the
+   * contract guards them with the same `If-Match` as the four lifecycle routes. Asserting
+   * the third argument is the point of these two tests now: sending the grant's version
+   * would be a plausible-looking mistake that produced a `409` for every attach.
+   */
+  it('attaches by grant id under the target, conditional on the target version', async () => {
+    await attachGrant(PROJECT_ID, TARGET_ID, GRANT_ID, 3);
 
     expect(put).toHaveBeenCalledWith(
       `/projects/${PROJECT_ID}/targets/${TARGET_ID}/authorization`,
       { grant_id: GRANT_ID },
+      3,
     );
   });
 
-  it('detaches with no body', async () => {
-    await detachGrant(PROJECT_ID, TARGET_ID);
+  it('detaches with no body, conditional on the target version', async () => {
+    await detachGrant(PROJECT_ID, TARGET_ID, 7);
 
-    expect(del).toHaveBeenCalledWith(`/projects/${PROJECT_ID}/targets/${TARGET_ID}/authorization`);
+    expect(del).toHaveBeenCalledWith(
+      `/projects/${PROJECT_ID}/targets/${TARGET_ID}/authorization`,
+      undefined,
+      7,
+    );
   });
 });
 

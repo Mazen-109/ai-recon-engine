@@ -1,11 +1,23 @@
 /**
- * T097 — the delete confirmation dialog (FR-020). Restyled at T026.
+ * T097 — the delete confirmation dialog (FR-020). Restyled at T026, generalized at T114.
  *
- * The user must type the project name, not click "OK". Deletion is hard and
+ * The user must type the subject's name, not click "OK". Deletion is hard and
  * unrecoverable, and a modal you can dismiss with the same reflex that opened it is
  * acknowledgement rather than intent. Typing the name forces the user to look at *which*
- * project they are deleting — which is the actual failure mode, not "didn't realise
+ * thing they are deleting — which is the actual failure mode, not "didn't realise
  * delete deletes".
+ *
+ * ## What T114 changed, and what it deliberately did not
+ *
+ * Targets need the same dialog (FR-032 requires an explicit confirmation), so the three
+ * project-shaped strings became props: the subject to type, the noun, and the reversible
+ * alternative to offer instead. None of the three carries a default. A default would be
+ * one caller's copy, and the caller that forgot to override it would show a target-delete
+ * dialog offering to archive a project — wrong in a place nobody would think to check.
+ *
+ * The safety mechanism is untouched: the typed-name gate, the disabled confirm button, the
+ * focus trap and the Escape-cancels rule are all as they were, and `a11y.test.tsx` still
+ * walks them.
  *
  * The confirm button stays disabled until the typed name matches, so the destructive
  * action is unreachable rather than merely discouraged. The server checks again anyway;
@@ -48,7 +60,16 @@ import { cx } from '../lib/ui';
 import styles from './ConfirmDelete.module.css';
 
 interface ConfirmDeleteProps {
-  projectName: string;
+  /** The exact text the user must type. A project's name, a target's value. */
+  subject: string;
+  /** What kind of thing is being deleted, in the user's words: "project", "target". */
+  noun: string;
+  /**
+   * The reversible option, when there is one — "archive", "retire". Named rather than
+   * defaulted, because it is the sentence that keeps this dialog from being a dead end and
+   * a default would be one caller's copy quietly shown to every other caller.
+   */
+  reversibleAlternative: string;
   busy?: boolean;
   error?: string | null;
   onConfirm: (typedName: string) => void;
@@ -56,7 +77,9 @@ interface ConfirmDeleteProps {
 }
 
 export function ConfirmDelete({
-  projectName,
+  subject,
+  noun,
+  reversibleAlternative,
   busy = false,
   error = null,
   onConfirm,
@@ -68,7 +91,7 @@ export function ConfirmDelete({
   // Trimmed comparison, matching the server. A trailing space picked up by
   // double-click-to-select would otherwise leave the button dead with nothing on screen
   // to explain why.
-  const matches = typed.trim() === projectName.trim();
+  const matches = typed.trim() === subject.trim();
 
   /* Initial focus, and focus returned on close.
    *
@@ -172,14 +195,15 @@ export function ConfirmDelete({
         className={styles.dialog}
       >
         <h2 id="confirm-delete-title" className={styles.title}>
-          Delete this project?
+          Delete this {noun}?
         </h2>
         <p className={styles.body}>
-          This permanently deletes <b className={styles.subject}>{projectName}</b>. It cannot be
+          This permanently deletes <b className={styles.subject}>{subject}</b>. It cannot be
           undone.
         </p>
         <p className={styles.body}>
-          If you want to hide it but keep it, <b>archive</b> it instead.
+          If you want to take it out of the way but keep it, <b>{reversibleAlternative}</b> it
+          instead.
         </p>
 
         <form onSubmit={submit} className={styles.form}>
@@ -188,10 +212,10 @@ export function ConfirmDelete({
             type="text"
             label={
               <>
-                Type <b className={styles.subject}>{projectName}</b> to confirm
+                Type <b className={styles.subject}>{subject}</b> to confirm
               </>
             }
-            hint={matches ? 'Names match.' : 'The name must match exactly.'}
+            hint={matches ? 'That matches.' : 'It must match exactly.'}
             value={typed}
             onChange={(e) => {
               setTyped(e.target.value);

@@ -216,7 +216,7 @@ describe('delete confirmation', () => {
   it('keeps the destructive button unreachable until the name matches', async () => {
     const user = userEvent.setup();
     render(
-      <ConfirmDelete projectName="Acme Corp" onConfirm={vi.fn()} onCancel={vi.fn()} />,
+      <ConfirmDelete subject="Acme Corp" noun="project" reversibleAlternative="archive" onConfirm={vi.fn()} onCancel={vi.fn()} />,
     );
 
     const confirm = screen.getByRole('button', { name: /delete permanently/i });
@@ -232,7 +232,7 @@ describe('delete confirmation', () => {
   it('rejects a case-mismatched name', async () => {
     const user = userEvent.setup();
     render(
-      <ConfirmDelete projectName="Acme Corp" onConfirm={vi.fn()} onCancel={vi.fn()} />,
+      <ConfirmDelete subject="Acme Corp" noun="project" reversibleAlternative="archive" onConfirm={vi.fn()} onCancel={vi.fn()} />,
     );
     await user.type(screen.getByLabelText(/type/i), 'acme corp');
     expect(screen.getByRole('button', { name: /delete permanently/i })).toBeDisabled();
@@ -241,7 +241,7 @@ describe('delete confirmation', () => {
   it('tolerates surrounding whitespace, matching the server', async () => {
     const user = userEvent.setup();
     render(
-      <ConfirmDelete projectName="Acme Corp" onConfirm={vi.fn()} onCancel={vi.fn()} />,
+      <ConfirmDelete subject="Acme Corp" noun="project" reversibleAlternative="archive" onConfirm={vi.fn()} onCancel={vi.fn()} />,
     );
     await user.type(screen.getByLabelText(/type/i), '  Acme Corp  ');
     expect(screen.getByRole('button', { name: /delete permanently/i })).toBeEnabled();
@@ -255,7 +255,7 @@ describe('delete confirmation', () => {
    * appear to happen.
    */
   it('moves focus to the confirmation field when it opens', () => {
-    render(<ConfirmDelete projectName="Acme Corp" onConfirm={vi.fn()} onCancel={vi.fn()} />);
+    render(<ConfirmDelete subject="Acme Corp" noun="project" reversibleAlternative="archive" onConfirm={vi.fn()} onCancel={vi.fn()} />);
 
     expect(screen.getByLabelText(/type/i)).toHaveFocus();
   });
@@ -265,7 +265,7 @@ describe('delete confirmation', () => {
     const onCancel = vi.fn();
     const onConfirm = vi.fn();
     render(
-      <ConfirmDelete projectName="Acme Corp" onConfirm={onConfirm} onCancel={onCancel} />,
+      <ConfirmDelete subject="Acme Corp" noun="project" reversibleAlternative="archive" onConfirm={onConfirm} onCancel={onCancel} />,
     );
 
     await user.keyboard('{Escape}');
@@ -287,7 +287,7 @@ describe('delete confirmation', () => {
     render(
       <>
         <button type="button">outside before</button>
-        <ConfirmDelete projectName="Acme Corp" onConfirm={vi.fn()} onCancel={vi.fn()} />
+        <ConfirmDelete subject="Acme Corp" noun="project" reversibleAlternative="archive" onConfirm={vi.fn()} onCancel={vi.fn()} />
         <button type="button">outside after</button>
       </>,
     );
@@ -312,7 +312,7 @@ describe('delete confirmation', () => {
 
   it('keeps the hard delete out of the tab cycle until the name matches', async () => {
     const user = userEvent.setup();
-    render(<ConfirmDelete projectName="Acme Corp" onConfirm={vi.fn()} onCancel={vi.fn()} />);
+    render(<ConfirmDelete subject="Acme Corp" noun="project" reversibleAlternative="archive" onConfirm={vi.fn()} onCancel={vi.fn()} />);
 
     // Two stops while disabled: the field and Cancel. The trap reads the focusable set on
     // every Tab precisely so the destructive button joins it only once it is enabled.
@@ -333,7 +333,7 @@ describe('delete confirmation', () => {
     render(
       <>
         <button type="button">outside</button>
-        <ConfirmDelete projectName="Acme Corp" onConfirm={vi.fn()} onCancel={vi.fn()} />
+        <ConfirmDelete subject="Acme Corp" noun="project" reversibleAlternative="archive" onConfirm={vi.fn()} onCancel={vi.fn()} />
       </>,
     );
 
@@ -348,7 +348,7 @@ describe('delete confirmation', () => {
 
   it('locks the page behind it and releases on close', () => {
     const { unmount } = render(
-      <ConfirmDelete projectName="Acme Corp" onConfirm={vi.fn()} onCancel={vi.fn()} />,
+      <ConfirmDelete subject="Acme Corp" noun="project" reversibleAlternative="archive" onConfirm={vi.fn()} onCancel={vi.fn()} />,
     );
     expect(document.body).toHaveStyle({ overflow: 'hidden' });
 
@@ -362,7 +362,7 @@ describe('delete confirmation', () => {
     opener.focus();
 
     const { unmount } = render(
-      <ConfirmDelete projectName="Acme Corp" onConfirm={vi.fn()} onCancel={vi.fn()} />,
+      <ConfirmDelete subject="Acme Corp" noun="project" reversibleAlternative="archive" onConfirm={vi.fn()} onCancel={vi.fn()} />,
     );
     expect(screen.getByLabelText(/type/i)).toHaveFocus();
 
@@ -374,7 +374,7 @@ describe('delete confirmation', () => {
     const user = userEvent.setup();
     const onCancel = vi.fn();
     render(
-      <ConfirmDelete projectName="Acme Corp" busy onConfirm={vi.fn()} onCancel={onCancel} />,
+      <ConfirmDelete subject="Acme Corp" noun="project" reversibleAlternative="archive" busy onConfirm={vi.fn()} onCancel={onCancel} />,
     );
 
     await user.keyboard('{Escape}');
@@ -384,7 +384,7 @@ describe('delete confirmation', () => {
 
   it('points the user at archiving as the non-destructive option', () => {
     render(
-      <ConfirmDelete projectName="Acme Corp" onConfirm={vi.fn()} onCancel={vi.fn()} />,
+      <ConfirmDelete subject="Acme Corp" noun="project" reversibleAlternative="archive" onConfirm={vi.fn()} onCancel={vi.fn()} />,
     );
     expect(screen.getByText(/archive/i)).toBeInTheDocument();
     expect(screen.getByText(/cannot be undone/i)).toBeInTheDocument();
@@ -394,7 +394,7 @@ describe('delete confirmation', () => {
     const user = userEvent.setup();
     const onConfirm = vi.fn();
     render(
-      <ConfirmDelete projectName="Acme Corp" onConfirm={onConfirm} onCancel={vi.fn()} />,
+      <ConfirmDelete subject="Acme Corp" noun="project" reversibleAlternative="archive" onConfirm={onConfirm} onCancel={vi.fn()} />,
     );
     await user.type(screen.getByLabelText(/type/i), 'Acme Corp');
     await user.click(screen.getByRole('button', { name: /delete permanently/i }));

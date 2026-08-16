@@ -43,6 +43,7 @@ import { describeTargetStatus } from '../../lib/format';
 import styles from '../workspace.module.css';
 import { AttachGrant } from './AttachGrant';
 import { Exclusions } from './Exclusions';
+import { TargetLifecycle } from './TargetLifecycle';
 import { fetchTarget } from '../../services/targets';
 import type { TargetDetail as TargetDetailData } from '../../services/targets';
 
@@ -220,6 +221,23 @@ export function TargetDetailPanel({
               // showed "3 exclusions" beside two rows is not a state this can reach.
               setTarget({ ...target, exclusions, exclusion_count: exclusions.length });
               onBasisChanged?.();
+            }}
+          />
+
+          {/* T114. Last on the panel, below everything a reader consults before deciding:
+              the value, the claim, the basis and the carve-outs. An edit form above them
+              would put the controls that change the row in front of the evidence for
+              whether it should be changed. */}
+          <TargetLifecycle
+            projectId={projectId}
+            target={target}
+            onChanged={(updated) => {
+              setTarget(updated);
+              onBasisChanged?.();
+            }}
+            onDeleted={() => {
+              onBasisChanged?.();
+              onClose();
             }}
           />
         </>

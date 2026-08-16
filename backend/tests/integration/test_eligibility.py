@@ -407,10 +407,26 @@ def _authorization_path(tenant: dict[str, Any], target_id: str) -> str:
     return f"{tenant['targets_path']}/{target_id}/authorization"
 
 
+async def _current_version(api_client: Any, tenant: dict[str, Any], target_id: str) -> str:
+    """Read the target's `version` so a write can carry the precondition (T112).
+
+    A read before the write, which is what the guard is *for* — a client that has not seen
+    the row has no business overwriting it. Read here rather than threaded through every
+    caller because this file's subject is the resolver's answer, not concurrency: a test
+    about grant scope should not have to carry a version counter to say what it means.
+    """
+    read = await api_client.get(f"{tenant['targets_path']}/{target_id}", headers=tenant["headers"])
+    assert read.status_code == 200, read.text
+    return str(read.json()["version"])
+
+
 async def _attach(api_client: Any, tenant: dict[str, Any], target_id: str, grant_id: str) -> Any:
     return await api_client.put(
         _authorization_path(tenant, target_id),
-        headers=tenant["headers"],
+        headers={
+            **tenant["headers"],
+            "If-Match": await _current_version(api_client, tenant, target_id),
+        },
         json={"grant_id": grant_id},
     )
 

@@ -82,6 +82,22 @@ class ConflictError(AppError):
     title = "Conflict"
 
 
+class PreconditionRequiredError(AppError):
+    """T112 — the request must be conditional and was not (FR-034, research R10).
+
+    Distinct from ``ConflictError`` on purpose, and the split is the whole of R10. A stale
+    ``If-Match`` is a client that read *a* state and lost the race; the fix is to re-read
+    and decide again. An absent one is a client that never read the row at all — it cannot
+    have seen what it is about to overwrite, and no version it could have sent would make
+    the request safe. One status for both would tell a UI to do one of those when it
+    needed the other.
+    """
+
+    status_code = status.HTTP_428_PRECONDITION_REQUIRED
+    error_code = "precondition_required"
+    title = "Precondition Required"
+
+
 class RateLimitedError(AppError):
     status_code = status.HTTP_429_TOO_MANY_REQUESTS
     error_code = "rate_limited"
@@ -198,6 +214,7 @@ _CODE_BY_STATUS: dict[int, str] = {
     409: "conflict",
     413: "request_too_large",
     422: "validation_error",
+    428: "precondition_required",
     429: "rate_limited",
     503: "service_unavailable",
 }
@@ -211,6 +228,7 @@ _TITLE_BY_STATUS: dict[int, str] = {
     409: "Conflict",
     413: "Request Too Large",
     422: "Validation Error",
+    428: "Precondition Required",
     429: "Too Many Requests",
     503: "Service Unavailable",
 }

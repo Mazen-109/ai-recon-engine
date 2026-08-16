@@ -495,7 +495,9 @@ export function ProjectsPage(): JSX.Element {
 
       {deleting !== null && (
         <ConfirmDelete
-          projectName={deleting.name}
+          subject={deleting.name}
+          noun="project"
+          reversibleAlternative="archive"
           busy={deleteBusy}
           error={deleteError}
           onConfirm={(typed) => void onDelete(typed)}

@@ -123,17 +123,28 @@ interface RequestOptions {
   // `| undefined` is required under `exactOptionalPropertyTypes`: the retry path
   // forwards the caller's signal verbatim, which may legitimately be undefined.
   signal?: AbortSignal | undefined;
+  /**
+   * T114 — the optimistic-locking precondition (FR-034). The version the client last read.
+   *
+   * A number rather than a string, and not defaulted: every target mutation requires one,
+   * and a client that could omit it would get a `428` at runtime for something the type
+   * system was in a position to catch. The retry path forwards it verbatim, so a request
+   * replayed after a token refresh carries the same precondition — replaying without it
+   * would turn a refreshed session into a last-write-wins.
+   */
+  ifMatch?: number | undefined;
   /** Internal: prevents an infinite refresh loop. */
   retryOnUnauthorized?: boolean;
 }
 
 export async function request<T>(
   path: string,
-  { method = 'GET', body, signal, retryOnUnauthorized = true }: RequestOptions = {},
+  { method = 'GET', body, signal, ifMatch, retryOnUnauthorized = true }: RequestOptions = {},
 ): Promise<T> {
   const headers: Record<string, string> = {};
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+  if (ifMatch !== undefined) headers['If-Match'] = String(ifMatch);
 
   const init: RequestInit = {
     method,
@@ -153,7 +164,7 @@ export async function request<T>(
 
     const refreshed = await refresh();
     if (refreshed) {
-      return request<T>(path, { method, body, signal, retryOnUnauthorized: false });
+      return request<T>(path, { method, body, signal, ifMatch, retryOnUnauthorized: false });
     }
 
     // The session is genuinely gone — revoked elsewhere (a password change in another
@@ -186,9 +197,12 @@ export const api = {
   // T075. `PUT` arrived with the verification check, which is a request to bring a
   // resource's state up to date against the world rather than to create anything the
   // caller names — the one verb this client had no reason to speak until then.
-  put: <T>(path: string, body?: unknown) => request<T>(path, { method: 'PUT', body }),
-  patch: <T>(path: string, body?: unknown) => request<T>(path, { method: 'PATCH', body }),
-  delete: <T>(path: string, body?: unknown) => request<T>(path, { method: 'DELETE', body }),
+  put: <T>(path: string, body?: unknown, ifMatch?: number) =>
+    request<T>(path, { method: 'PUT', body, ifMatch }),
+  patch: <T>(path: string, body?: unknown, ifMatch?: number) =>
+    request<T>(path, { method: 'PATCH', body, ifMatch }),
+  delete: <T>(path: string, body?: unknown, ifMatch?: number) =>
+    request<T>(path, { method: 'DELETE', body, ifMatch }),
 };
 
 export async function login(email: string, password: string): Promise<TokenResponse> {

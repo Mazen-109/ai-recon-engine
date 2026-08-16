@@ -302,21 +302,21 @@ Web app layout per plan.md: `backend/src/`, `backend/tests/`, `frontend/src/`, `
 
 ### Tests for User Story 6 ⚠️
 
-- [ ] T105 [P] [US6] ⚠️ Test-first in `backend/tests/security/test_cross_tenant.py`: edit, retire, restore and delete all return 404 across tenants
-- [ ] T106 [P] [US6] Test optimistic locking: a stale `If-Match` is 409 `version_conflict`, an absent one is 428 (FR-034, research R10)
-- [ ] T107 [P] [US6] State tests in `backend/tests/integration/test_target_lifecycle.py` for retire → restore returning the **prior** status, for a lapsed verification coming back unverified, and for FR-033: retiring or deleting a target frees its value for re-creation in the same project, while restoring a target whose value has since been taken is refused rather than silently duplicating it. The partial unique index over non-retired rows (T014) is what arbitrates, and until now nothing asserted it did
-- [ ] T108 [P] [US6] Test in `backend/tests/integration/test_audit_targets.py` that audit entries survive target deletion, and that a derived host loses eligibility when its parent is retired or deleted (FR-011). The derived rows are inserted by the fixture, not by any endpoint — Spec 003 has no producer, and T124's empty-table assertion is scoped to `src/` for exactly this reason
+- [X] T105 [P] [US6] ⚠️ Test-first in `backend/tests/security/test_cross_tenant.py`: edit, retire, restore and delete all return 404 across tenants
+- [X] T106 [P] [US6] Test optimistic locking: a stale `If-Match` is 409 `version_conflict`, an absent one is 428 (FR-034, research R10)
+- [X] T107 [P] [US6] State tests in `backend/tests/integration/test_target_lifecycle.py` for retire → restore returning the **prior** status, for a lapsed verification coming back unverified, and for FR-033: retiring or deleting a target frees its value for re-creation in the same project, while restoring a target whose value has since been taken is refused rather than silently duplicating it. The partial unique index over non-retired rows (T014) is what arbitrates, and until now nothing asserted it did
+- [X] T108 [P] [US6] Test in `backend/tests/integration/test_audit_targets.py` that audit entries survive target deletion, and that a derived host loses eligibility when its parent is retired or deleted (FR-011). The derived rows are inserted by the fixture, not by any endpoint — Spec 003 has no producer, and T124's empty-table assertion is scoped to `src/` for exactly this reason
 
 ### Implementation for User Story 6
 
-- [ ] T109 [US6] Implement edit in `backend/src/services/targets/lifecycle.py`: re-validate, re-check duplicates, increment `version`, and discard verification on a value change
-- [ ] T109a [US6] Implement label and note writes on create and edit in `backend/src/services/targets/lifecycle.py` (FR-036): bounds validated at the Pydantic boundary for a clean `label_count_exceeded` / `label_too_long`, with the column type and CHECK constraints as the backstop that actually holds — the same argument `services/projects.py` makes for letting the index arbitrate uniqueness
-- [ ] T110 [US6] Implement retire and restore in `backend/src/services/targets/lifecycle.py`, preserving the pre-retirement status
-- [ ] T111 [US6] Implement delete, refusing when a grant attachment would be orphaned by `ON DELETE RESTRICT`, and emit `target.deleted`
-- [ ] T112 [US6] Implement `PATCH`/`DELETE /targets/{id}` and `PUT`/`DELETE /targets/{id}/retirement` in `backend/src/api/v1/targets.py`
-- [ ] T113 [US6] Handle project archival suspending eligibility in `backend/src/services/targets/eligibility.py` and project deletion cascading to targets in `backend/src/services/projects.py` (FR-035)
-- [ ] T114 [US6] Add edit, retire, restore and delete to the frontend, reusing the existing `ConfirmDelete` modal for deletion, and label/note editing on `TargetDetail.tsx` with the label filter reachable from the list (FR-036, FR-037)
-- [ ] T115 [P] [US6] Frontend tests in `frontend/tests/targets.test.tsx` for the lifecycle actions and the version-conflict path
+- [X] T109 [US6] Implement edit in `backend/src/services/targets/lifecycle.py`: re-validate, re-check duplicates, increment `version`, and discard verification on a value change
+- [X] T109a [US6] Implement label and note writes on create and edit in `backend/src/services/targets/lifecycle.py` (FR-036): bounds validated at the Pydantic boundary for a clean `label_count_exceeded` / `label_too_long`, with the column type and CHECK constraints as the backstop that actually holds — the same argument `services/projects.py` makes for letting the index arbitrate uniqueness
+- [X] T110 [US6] Implement retire and restore in `backend/src/services/targets/lifecycle.py`, preserving the pre-retirement status
+- [X] T111 [US6] Implement delete, refusing when a grant attachment would be orphaned by `ON DELETE RESTRICT`, and emit `target.deleted`
+- [X] T112 [US6] Implement `PATCH`/`DELETE /targets/{id}` and `PUT`/`DELETE /targets/{id}/retirement` in `backend/src/api/v1/targets.py`
+- [X] T113 [US6] Handle project archival suspending eligibility in `backend/src/services/targets/eligibility.py` and project deletion cascading to targets in `backend/src/services/projects.py` (FR-035)
+- [X] T114 [US6] Add edit, retire, restore and delete to the frontend, reusing the existing `ConfirmDelete` modal for deletion, and label/note editing on `TargetDetail.tsx` with the label filter reachable from the list (FR-036, FR-037)
+- [X] T115 [P] [US6] Frontend tests in `frontend/tests/targets.test.tsx` for the lifecycle actions and the version-conflict path
 
 **Checkpoint**: The inventory can be maintained over time.
 

@@ -282,6 +282,79 @@ export async function fetchAttestationStatement(): Promise<AttestationStatement>
   return attestationStatementSchema.parse(await api.get<unknown>('/attestation-statement'));
 }
 
+/**
+ * T114 — the four lifecycle operations (FR-030 to FR-034).
+ *
+ * ## Every one of them carries the version, and it is a required argument
+ *
+ * The server answers `428` to a mutation with no `If-Match` and `409 version_conflict` to
+ * a stale one, so a call that could omit the version would be a runtime failure the type
+ * system was in a position to prevent. It is taken as a separate parameter rather than
+ * read off a `Target` the caller happens to hold, so it is visible at the call site *which
+ * read* the write is conditional on — which is the whole content of the guarantee.
+ *
+ * ## `note: null` and an absent note are different requests
+ *
+ * `EditTargetInput` distinguishes them the only way JavaScript can: an absent key leaves
+ * the note alone and an explicit `null` clears it. `undefined` is dropped from the body
+ * rather than serialized, because `JSON.stringify` omits it — which is the behaviour we
+ * want and is worth stating, since relying on it silently is how the two cases get
+ * conflated by an innocent-looking refactor.
+ */
+export interface EditTargetInput {
+  value?: string;
+  note?: string | null;
+  labels?: string[];
+}
+
+function targetPath(projectId: string, targetId: string): string {
+  return `/projects/${projectId}/targets/${targetId}`;
+}
+
+export async function editTarget(
+  projectId: string,
+  targetId: string,
+  version: number,
+  input: EditTargetInput,
+): Promise<TargetDetail> {
+  const body: Record<string, unknown> = {};
+  if (input.value !== undefined) body.value = input.value;
+  if ('note' in input) body.note = input.note;
+  if (input.labels !== undefined) body.labels = input.labels;
+
+  return targetDetailSchema.parse(
+    await api.patch<unknown>(targetPath(projectId, targetId), body, version),
+  );
+}
+
+export async function retireTarget(
+  projectId: string,
+  targetId: string,
+  version: number,
+): Promise<Target> {
+  return targetSchema.parse(
+    await api.put<unknown>(`${targetPath(projectId, targetId)}/retirement`, {}, version),
+  );
+}
+
+export async function restoreTarget(
+  projectId: string,
+  targetId: string,
+  version: number,
+): Promise<Target> {
+  return targetSchema.parse(
+    await api.delete<unknown>(`${targetPath(projectId, targetId)}/retirement`, undefined, version),
+  );
+}
+
+export async function deleteTarget(
+  projectId: string,
+  targetId: string,
+  version: number,
+): Promise<void> {
+  await api.delete<undefined>(targetPath(projectId, targetId), undefined, version);
+}
+
 /** The server's category for a refusal, when it sent one. */
 export function refusalRule(error: unknown): string | undefined {
   if (error instanceof ApiError) return error.problem.rule;
@@ -328,6 +401,13 @@ const RULE_MESSAGES: Record<string, string> = {
 
   label_count_exceeded: `A target can carry at most ${String(TARGET_LABEL_MAX_COUNT)} labels.`,
   label_too_long: `Labels can be at most ${String(TARGET_LABEL_MAX_LENGTH)} characters.`,
+
+  // T114, FR-034. The one refusal here that is not about what the user typed — it says
+  // somebody else got there first — so the sentence names the other editor rather than
+  // the field, and asks for a reload rather than a correction. Answering "that value is
+  // invalid" would send the user to re-check input that was never the problem.
+  version_conflict:
+    'Somebody else changed this target while this screen was open. Reload it to see the current state, then make your change again — nothing here has been saved.',
 };
 
 export function describeRefusal(error: unknown): string {

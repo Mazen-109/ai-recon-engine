@@ -31,19 +31,30 @@ class TenantClient:
         self._headers = {"Authorization": f"Bearer {token}"}
         self.organization_id = organization_id
 
+    def _with_credential(self, extra: dict[str, str] | None) -> dict[str, str]:
+        """Merge caller headers over the bearer token, never in place of it.
+
+        ``headers=`` used to collide with the credential this wrapper exists to attach —
+        passing one through ``**kwargs`` raised ``TypeError: got multiple values for
+        'headers'``, so the only way to send a header was to send no token. The four
+        lifecycle routes need an `If-Match` *and* a credential on the same request.
+        """
+        return {**self._headers, **(extra or {})}
+
     async def request(self, method: str, path: str, **kwargs: Any) -> Any:
         json_body = kwargs.pop("json", None)
         if json_body is None and method.upper() in {"POST", "PATCH", "PUT", "DELETE"}:
             json_body = {}
-        return await self._client.request(
-            method, path, headers=self._headers, json=json_body, **kwargs
-        )
+        headers = self._with_credential(kwargs.pop("headers", None))
+        return await self._client.request(method, path, headers=headers, json=json_body, **kwargs)
 
     async def get(self, path: str, **kwargs: Any) -> Any:
-        return await self._client.get(path, headers=self._headers, **kwargs)
+        headers = self._with_credential(kwargs.pop("headers", None))
+        return await self._client.get(path, headers=headers, **kwargs)
 
     async def post(self, path: str, **kwargs: Any) -> Any:
-        return await self._client.post(path, headers=self._headers, **kwargs)
+        headers = self._with_credential(kwargs.pop("headers", None))
+        return await self._client.post(path, headers=headers, **kwargs)
 
 
 @pytest_asyncio.fixture

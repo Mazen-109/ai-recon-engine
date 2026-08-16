@@ -1,4 +1,5 @@
-"""T036 — creating a target under an explicit authorization claim (FR-001 to FR-008).
+"""T036, T109 to T111 — a target's whole life: created under a claim, corrected, retired,
+restored, removed (FR-001 to FR-008, FR-025, FR-030 to FR-034).
 
 The division of labour is the same one `services/projects.py` argues for, with sharper
 consequences. The duplicate check here is **advisory**: two concurrent requests can both
@@ -18,6 +19,12 @@ longer offering, and storing today's text against yesterday's affirmation would 
 record say something the user never read. The refusal reuses `attestation_not_affirmed` —
 the rule enum has no separate category, and the shortest true statement is that the
 current statement has not been affirmed.
+
+**T109 adds the four mutations, and one rule runs through all of them: an operation that
+changes nothing does not increment `version`.** The counter is what every other reader's
+`If-Match` is compared against, so bumping it for a no-op would invalidate their
+preconditions on behalf of a request that asked for nothing — a conflict manufactured
+rather than detected, which is the opposite of what FR-034 is for.
 """
 
 from __future__ import annotations
@@ -34,10 +41,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.api.errors import ConflictError, NotFoundError, ValidationFailedError
 from src.core.config import get_settings
 from src.core.ids import new_id
+from src.core.security import utcnow
 from src.models.audit_entry import AuditAction
 from src.models.authorization_grant import AuthorizationGrant
 from src.models.target import Target, TargetAttestation, TargetKind, TargetStatus
 from src.repositories.base import OrganizationContext
+from src.repositories.grant import GrantRepository
 from src.repositories.project import ProjectRepository
 from src.repositories.target import TargetRepository, canonical_value
 from src.services.audit import AuditService
@@ -52,6 +61,45 @@ MAX_LABELS = 16
 MAX_LABEL_LENGTH = 32
 
 _DUPLICATE = "A target in this project already holds that value."
+_NO_TARGET = "That target does not exist."
+
+
+def require_version(target: Target, expected: int) -> None:
+    """FR-034 — the precondition, compared against the row the caller means.
+
+    Module-level and imported by `services/targets/grants.py`, because the contract puts
+    `If-Match` on **all six** target mutations and two of them live over there. A second
+    copy would be a second chance to disagree about what a conflict is, on a guard whose
+    whole value is that it behaves identically everywhere — a client that learned the
+    `409` shape from one route has to be right about the other five.
+
+    Called **after** the target resolves, without exception. A `409` for an identifier
+    that exists in another organization would confirm it is real, which is the whole of
+    FR-012; the header check in `api/dependencies.py` runs earlier still and is safe there
+    precisely because it reads no tenant data.
+    """
+    if target.version == expected:
+        return
+    log.info("target_version_conflict", target_id=str(target.id), supplied=expected)
+    raise ConflictError(
+        "This target changed since you loaded it. Reload to see the current state, then try again.",
+        rule="version_conflict",
+    )
+
+
+def _value_of(target: Target) -> str:
+    """The canonical value of a stored row, in the one spelling everything compares.
+
+    A shorthand for `canonical_value` over the three columns, because four call sites
+    below unpack the same row the same way and a fourth spelling of it is a fourth chance
+    to compare a domain against an address column.
+    """
+    return canonical_value(
+        target.kind,
+        normalized=target.normalized_value,
+        address=target.address,
+        network=target.network,
+    )
 
 
 def scan_eligible(target: Target, grant: AuthorizationGrant | None = None) -> bool:
@@ -97,6 +145,11 @@ class TargetService:
         self._db = session
         self._repo = TargetRepository(session, context)
         self._projects = ProjectRepository(session, context)
+        # Read-only here, and only on the restore path: `basis_still_live` is the one fact
+        # worth recording about a restore and it cannot be read off the target row. The
+        # repository rather than `GrantService`, for the reason `api/v1/targets.py` gives
+        # about keeping a record/revoke surface away from a path that only reads.
+        self._grants = GrantRepository(session, context)
         self._audit = AuditService(session)
         self._organization_id = context.organization_id
         self._actor = actor_user_id
@@ -236,7 +289,7 @@ class TargetService:
 
         target = await self._repo.get(target_id)
         if target is None or target.project_id != project_id:
-            raise NotFoundError("That target does not exist.")
+            raise NotFoundError(_NO_TARGET)
 
         attestation = (
             await self._db.execute(
@@ -254,7 +307,333 @@ class TargetService:
 
         return target, attestation
 
+    # ── T109 to T111 — maintaining the inventory over time ────────────────────
+
+    async def edit(
+        self,
+        *,
+        project_id: UUID,
+        target_id: UUID,
+        expected_version: int,
+        value: str | None = None,
+        note: str | None = None,
+        note_set: bool = False,
+        labels: list[str] | None = None,
+    ) -> Target:
+        """FR-030 — the same validation and duplicate rules as creation, and FR-025.
+
+        **A submitted value is only an edit if it normalizes to something different.**
+        That follows from FR-006 rather than being a convenience: casing, a trailing dot
+        and an IDN spelling are one value, which is the premise the duplicate rule stands
+        on. A form posts every field it displays, so treating a re-typed spelling as a
+        change would cost the user a DNS round trip and a wait for touching a label.
+
+        **The kind is the stored one and is not editable**; see `schemas/target.py`.
+
+        Two bases are bound to the value and both go with it. The verification is FR-025
+        and says so. The grant is the same argument one step further: FR-042 makes scope
+        containment a *precondition* of the attachment, and it was checked against a value
+        that no longer exists — so keeping the column would leave a row reporting
+        `scan_eligible: true` and naming a basis while the resolver, which asks the grant
+        about the candidate rather than about the row, refuses it. Detaching is recorded
+        rather than silent: `grant.target_detached` carries `reason`, which is what makes
+        this different from the silent clearing `GrantService.amend` refuses to do.
+        """
+        target = await self._require_target(project_id, target_id)
+        require_version(target, expected_version)
+
+        changed: list[str] = []
+        detached: UUID | None = None
+        if value is not None:
+            moved, detached = self._apply_value(target, value)
+            if moved:
+                changed.append("value")
+        if note_set:
+            target.note = note
+            changed.append("note")
+        if labels is not None:
+            target.labels = self._clean_labels(labels)
+            changed.append("labels")
+
+        if not changed:
+            # Every submitted field already held the value it was given. Incrementing
+            # here would invalidate every other reader's precondition on behalf of a
+            # request that changed nothing — a conflict manufactured rather than detected.
+            return target
+
+        target.version += 1
+        await self._flush_or_conflict(target)
+
+        await self._audit.record(
+            action=AuditAction.TARGET_UPDATED,
+            organization_id=self._organization_id,
+            actor_user_id=self._actor,
+            resource_type="target",
+            resource_id=target.id,
+            ip_address=self._ip,
+            user_agent=self._ua,
+            metadata={"changed_fields": sorted(changed), "version": target.version},
+        )
+        if detached is not None:
+            # A second entry rather than a field on the first, because it is a fact about
+            # the *grant* and a reviewer asking "what happened to this engagement's
+            # attachments" reads `grant.target_detached` — an edit buried inside a
+            # `target.updated` entry would not appear in that answer at all.
+            await self._audit.record(
+                action=AuditAction.GRANT_TARGET_DETACHED,
+                organization_id=self._organization_id,
+                actor_user_id=self._actor,
+                resource_type="target",
+                resource_id=target.id,
+                ip_address=self._ip,
+                user_agent=self._ua,
+                metadata={
+                    "grant_id": str(detached),
+                    "target_id": str(target.id),
+                    "reason": "value_changed",
+                },
+            )
+        return target
+
+    async def retire(self, *, project_id: UUID, target_id: UUID, expected_version: int) -> Target:
+        """FR-031, FR-033 — out of the list and out of eligibility, and the value is free.
+
+        `retired_from_status` is what makes this reversible rather than merely
+        re-enterable: without it a restore would land on `unverified`, so retiring a
+        verified domain for a week would cost a proof to undo and the cheapest way to keep
+        one would be to never retire anything.
+
+        Idempotent, and therefore not a version bump — see `edit` for why a no-op must not
+        invalidate anyone's precondition.
+        """
+        target = await self._require_target(project_id, target_id)
+        require_version(target, expected_version)
+        if target.is_retired:
+            return target
+
+        target.retired_from_status = target.status
+        target.status = TargetStatus.RETIRED
+        target.retired_at = utcnow()
+        target.version += 1
+        await self._flush_or_conflict(target)
+
+        await self._audit.record(
+            action=AuditAction.TARGET_RETIRED,
+            organization_id=self._organization_id,
+            actor_user_id=self._actor,
+            resource_type="target",
+            resource_id=target.id,
+            ip_address=self._ip,
+            user_agent=self._ua,
+            metadata={"retired_from_status": target.retired_from_status.value},
+        )
+        return target
+
+    async def restore(self, *, project_id: UUID, target_id: UUID, expected_version: int) -> Target:
+        """Back to the state retirement interrupted — or as close as is still true.
+
+        **The expiry kept running.** A proof that lapsed while the row was out of the list
+        does not come back with it: `has_current_verification` compares a stored expiry
+        against the clock, and writing `verified` back would be the one place a status
+        column got to overrule it. `verified_at` is cleared with the status, because
+        `ck_targets_verified_at_consistent` ties the two together and would refuse the
+        half-written row anyway.
+
+        **Retiring freed the value, so somebody may have taken it.** Refused rather than
+        renamed on the user's behalf: there are two reasonable resolutions and only they
+        can choose, which is the same call `services/projects.py` makes for a project name.
+        """
+        target = await self._require_target(project_id, target_id)
+        require_version(target, expected_version)
+        if not target.is_retired:
+            return target
+
+        if (
+            await self._repo.find_duplicate(
+                project_id=target.project_id,
+                kind=target.kind,
+                value=_value_of(target),
+                exclude_id=target.id,
+            )
+            is not None
+        ):
+            raise ConflictError(
+                "Another target in this project now holds that value. Remove or retire it, "
+                "then restore this one.",
+                rule="duplicate_target",
+            )
+
+        restored = target.retired_from_status or TargetStatus.UNVERIFIED
+        if restored is TargetStatus.VERIFIED and not target.has_current_verification:
+            self._discard_verification(target)
+            restored = TargetStatus.UNVERIFIED
+
+        target.status = restored
+        target.retired_at = None
+        target.retired_from_status = None
+        target.version += 1
+        await self._flush_or_conflict(target)
+
+        grant = await self._attached_grant(target)
+        await self._audit.record(
+            action=AuditAction.TARGET_RESTORED,
+            organization_id=self._organization_id,
+            actor_user_id=self._actor,
+            resource_type="target",
+            resource_id=target.id,
+            ip_address=self._ip,
+            user_agent=self._ua,
+            metadata={
+                "restored_to_status": target.status.value,
+                # The one fact a reviewer wants about a restore: did it come back
+                # scannable? Asked of the clock and the grant rather than read off the
+                # status column, for the reason `scan_eligible` gives.
+                "basis_still_live": scan_eligible(target, grant),
+            },
+        )
+        return target
+
+    async def delete(self, *, project_id: UUID, target_id: UUID, expected_version: int) -> None:
+        """FR-032 — the row goes, the audit entries stay.
+
+        The entry is written **after** the delete is known to have happened and describes
+        the row it removed, because it is the only remaining evidence the target existed.
+
+        A conditional delete, so the database decides who won: two tabs both pass the
+        lookup above, and an ORM delete of an already-removed row succeeds silently, which
+        would tell both callers they destroyed a target.
+
+        **T111 asks this to refuse when a grant attachment would be orphaned by
+        `ON DELETE RESTRICT`, and that constraint runs the other way.** It is on
+        `targets.authorization_grant_id` and protects the *grant* from disappearing under
+        a target that stands on it; `repositories/target.py` recorded the direction at
+        T026. Every foreign key pointing *at* `targets` cascades, so no orphan of the kind
+        the task describes is reachable in this schema. What is kept is the backstop the
+        task was reaching for: an integrity failure on this path becomes a refusal naming
+        the obstruction rather than a 500, so the day a `RESTRICT` does arrive it is a
+        message rather than a stack trace.
+        """
+        target = await self._require_target(project_id, target_id)
+        require_version(target, expected_version)
+
+        kind, value = target.kind.value, _value_of(target)
+        try:
+            removed = await self._repo.delete_if_present(target.id)
+        except IntegrityError as exc:
+            log.info("target_delete_restricted", target_id=str(target.id))
+            raise ConflictError(
+                "Something still depends on this target, so it was not deleted.",
+            ) from exc
+        if not removed:
+            raise NotFoundError(_NO_TARGET)
+
+        await self._audit.record(
+            action=AuditAction.TARGET_DELETED,
+            organization_id=self._organization_id,
+            actor_user_id=self._actor,
+            resource_type="target",
+            resource_id=target.id,
+            ip_address=self._ip,
+            user_agent=self._ua,
+            # The value, because the row is gone and an entry saying only "a target was
+            # deleted" is unreviewable. The **normalized** form: a confusable is worth
+            # showing beside the original in the UI and is not worth preserving forever in
+            # a record an incident responder reads under pressure (T025).
+            metadata={"target_kind": kind, "normalized_value": value},
+        )
+        await self._db.flush()
+
     # ── internals ─────────────────────────────────────────────────────────────
+
+    async def _require_target(self, project_id: UUID, target_id: UUID) -> Target:
+        """Resolve a target under a project this organization owns — **retired included**.
+
+        `GrantService` reaches for `get_live` and is right to: attaching a grant to a
+        retired target would record a basis for something out of scope. These four
+        operations are the ones retirement does not remove — a retired target is restored,
+        deleted, and corrected before either, and a lookup that hid it would leave a user
+        unable to act on the row they are looking at.
+        """
+        if await self._projects.get(project_id) is None:
+            raise NotFoundError("That project does not exist.")
+        target = await self._repo.get(target_id)
+        if target is None or target.project_id != project_id:
+            raise NotFoundError(_NO_TARGET)
+        return target
+
+    def _apply_value(self, target: Target, submitted: str) -> tuple[bool, UUID | None]:
+        """Validate a submitted value and write it.
+
+        Returns whether the value moved, and the grant that stopped being its basis if
+        one did — the caller audits that separately, because it is a fact about the grant.
+
+        Uniqueness is left to `_flush_or_conflict` and the index behind it, rather than
+        pre-checked here. That is the division `create` already makes and the reason is
+        sharper on this path: the row being edited is itself in the table, so a pre-check
+        would need `exclude_id` to avoid reporting the target as a collision with itself,
+        and the partial unique index gets that right without being told.
+        """
+        normalized = self._validate(target.kind.value, submitted)
+        candidate = canonical_value(
+            target.kind,
+            normalized=normalized.normalized_value,
+            address=str(normalized.address) if normalized.address is not None else None,
+            network=str(normalized.network) if normalized.network is not None else None,
+        )
+        if candidate == _value_of(target):
+            return False, None
+
+        target.raw_value = normalized.raw_value
+        target.normalized_value = normalized.normalized_value
+        target.address = str(normalized.address) if normalized.address is not None else None
+        target.network = str(normalized.network) if normalized.network is not None else None
+        self._discard_verification(target)
+        return True, self._drop_grant(target)
+
+    def _discard_verification(self, target: Target) -> None:
+        """FR-025 — a proof is bound to the value that was proven.
+
+        Both columns move together and so does `retired_from_status`, because
+        `ck_targets_verified_at_consistent` reads them as one fact: on a retired row the
+        proof is recorded in the status retirement interrupted, and clearing `verified_at`
+        without it would leave the constraint refusing a write the user was told succeeded.
+        """
+        target.verified_at = None
+        target.verification_expires_at = None
+        if target.status in {TargetStatus.VERIFIED, TargetStatus.VERIFICATION_FAILED}:
+            target.status = TargetStatus.UNVERIFIED
+        if target.retired_from_status in {
+            TargetStatus.VERIFIED,
+            TargetStatus.VERIFICATION_FAILED,
+        }:
+            target.retired_from_status = TargetStatus.UNVERIFIED
+
+    def _drop_grant(self, target: Target) -> UUID | None:
+        """Detach on a value change, and demote whichever status column named it.
+
+        Both columns are cleared because `ck_targets_authorized_has_grant` covers both: a
+        retired row that was `authorized` when it was retired still requires the
+        attachment, so a detach that only looked at `status` would be refused by the
+        database on exactly the rows a user is most likely to be tidying up.
+
+        `unverified` rather than `_demote`'s "verified if a proof was ever recorded":
+        `_discard_verification` has already run, so there is no proof to fall back to.
+        """
+        previous = target.authorization_grant_id
+        if previous is None:
+            return None
+
+        target.authorization_grant_id = None
+        if target.status is TargetStatus.AUTHORIZED:
+            target.status = TargetStatus.UNVERIFIED
+        if target.retired_from_status is TargetStatus.AUTHORIZED:
+            target.retired_from_status = TargetStatus.UNVERIFIED
+        return previous
+
+    async def _attached_grant(self, target: Target) -> AuthorizationGrant | None:
+        if target.authorization_grant_id is None:
+            return None
+        return await self._grants.get(target.authorization_grant_id)
 
     def _require_affirmed(self, affirmed: bool, submitted_version: str | None) -> None:
         """FR-002 — NON-NEGOTIABLE, and the one refusal that must precede validation.

@@ -25,15 +25,25 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AddTarget } from '../src/pages/targets/AddTarget';
 import { Exclusions } from '../src/pages/targets/Exclusions';
+import { TargetLifecycle } from '../src/pages/targets/TargetLifecycle';
 import { ApiError } from '../src/services/api';
 import * as exclusionsApi from '../src/services/exclusions';
 import * as targetsApi from '../src/services/targets';
 
 vi.mock('../src/services/targets', async () => {
   const actual = await vi.importActual<typeof targetsApi>('../src/services/targets');
-  // `describeRefusal` stays real — it is the thing under test. Only the two calls that
-  // reach the network are replaced.
-  return { ...actual, createTarget: vi.fn(), fetchAttestationStatement: vi.fn() };
+  // `describeRefusal` stays real — it is the thing under test. Only the calls that reach
+  // the network are replaced.
+  return {
+    ...actual,
+    createTarget: vi.fn(),
+    fetchAttestationStatement: vi.fn(),
+    fetchTarget: vi.fn(),
+    editTarget: vi.fn(),
+    retireTarget: vi.fn(),
+    restoreTarget: vi.fn(),
+    deleteTarget: vi.fn(),
+  };
 });
 
 vi.mock('../src/services/exclusions', async () => {
@@ -46,6 +56,11 @@ vi.mock('../src/services/exclusions', async () => {
 const mocked = targetsApi as unknown as {
   createTarget: ReturnType<typeof vi.fn>;
   fetchAttestationStatement: ReturnType<typeof vi.fn>;
+  fetchTarget: ReturnType<typeof vi.fn>;
+  editTarget: ReturnType<typeof vi.fn>;
+  retireTarget: ReturnType<typeof vi.fn>;
+  restoreTarget: ReturnType<typeof vi.fn>;
+  deleteTarget: ReturnType<typeof vi.fn>;
 };
 
 const mockedExclusions = exclusionsApi as unknown as {
@@ -237,16 +252,18 @@ const CONTRACT = resolve(
 );
 
 /**
- * Rules the *server* can send that this form can never provoke, each with the screen that
- * will. Listed rather than ignored, so the coverage test stays a question about drift
- * instead of a question about which file happens to be open.
+ * Rules the *server* can send that no screen in this file can provoke, each with the
+ * screen that will. Listed rather than ignored, so the coverage test stays a question
+ * about drift instead of a question about which file happens to be open.
+ *
+ * `version_conflict` left this list at T114: the lifecycle screen below provokes it, and
+ * it is the one rule here that is not about what the user typed.
  */
 const NOT_REACHABLE_FROM_THIS_FORM = new Set([
   'exclusion_outside_target',
   'exclusion_outside_grant_scope',
   'verification_not_applicable',
   'challenge_already_live',
-  'version_conflict',
   'grant_evidence_missing',
   'grant_scope_empty',
   'grant_expiry_missing',
@@ -440,5 +457,304 @@ describe('managing exclusions', () => {
     // FR-043's whole argument, in the sentence a user reads: the list belongs to the
     // program, not to each target the program happens to cover.
     expect(screen.getByText(/rather than copied onto every target/i)).toBeInTheDocument();
+  });
+});
+
+/* ------------------------------------------------------------------ *
+ * T115 — editing, retiring, restoring and deleting (US6).
+ *
+ * Three properties, and they fail in three different ways.
+ *
+ * **Every write carries the version it read.** FR-034 is enforced by the server, and the
+ * only thing this screen can get wrong is *which* version it sends — which no user could
+ * ever see and which turns a guard into a last-write-wins. So the assertions read the
+ * third argument, not merely that a call happened.
+ *
+ * **A conflict is not a validation error.** `version_conflict` is the one refusal here
+ * that is not about what the user typed, and the screen has to say so *and* offer the
+ * reload. A message that read like a field error would send the user to re-check input
+ * that was never the problem.
+ *
+ * **The value field warns before the edit, not after.** Changing a value discards the
+ * ownership proof (FR-025) and detaches a grant, and neither is guessable from a text
+ * input. The warning is asserted as text a user can read, and asserted *absent* when there
+ * is no basis to lose — a permanent warning is one people learn to look past.
+ * ------------------------------------------------------------------ */
+
+const DETAIL = {
+  ...TARGET,
+  version: 4,
+  labels: ['prod'],
+  note: 'A note.',
+  raw_value: 'Example-Fixture.com',
+  attestation: {
+    attested_by: { id: '11111111-1111-1111-1111-111111111111' },
+    attested_at: '2026-08-11T10:00:00Z',
+    statement_text: STATEMENT.text,
+    statement_version: STATEMENT.version,
+  },
+  verification: null,
+  exclusions: [],
+};
+
+const VERIFIED_DETAIL = {
+  ...DETAIL,
+  status: 'verified' as const,
+  scan_eligible: true,
+  authorization_basis: { form: 'ownership' as const, expires_at: '2026-11-09T10:00:00Z' },
+};
+
+function mountLifecycle(
+  // Typed as the real thing rather than as `typeof DETAIL`: inferring from the fixture
+  // narrows `status` to the one literal that fixture happens to hold, so the retired and
+  // verified variants below stop being assignable to the helper that exists for them.
+  target: targetsApi.TargetDetail = DETAIL,
+  handlers: { onChanged?: () => void; onDeleted?: () => void } = {},
+) {
+  return render(
+    <TargetLifecycle
+      projectId={TARGET.project_id}
+      target={target}
+      onChanged={handlers.onChanged ?? vi.fn()}
+      onDeleted={handlers.onDeleted ?? vi.fn()}
+    />,
+  );
+}
+
+describe('editing a target', () => {
+  beforeEach(() => {
+    mocked.editTarget.mockResolvedValue(DETAIL);
+    mocked.fetchTarget.mockResolvedValue(DETAIL);
+  });
+
+  it('opens with the stored values rather than an empty form', () => {
+    mountLifecycle();
+
+    expect(screen.getByLabelText(/^value$/i)).toHaveValue(DETAIL.value);
+    expect(screen.getByLabelText(/^labels$/i)).toHaveValue('prod');
+    expect(screen.getByLabelText(/^note$/i)).toHaveValue('A note.');
+  });
+
+  it('sends the version it read, so a stale tab is refused rather than winning', async () => {
+    const user = userEvent.setup();
+    mountLifecycle();
+
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+
+    await waitFor(() => {
+      expect(mocked.editTarget).toHaveBeenCalledWith(
+        TARGET.project_id,
+        TARGET.id,
+        DETAIL.version,
+        expect.anything(),
+      );
+    });
+  });
+
+  it('splits the labels field on commas and drops the blanks', async () => {
+    const user = userEvent.setup();
+    mountLifecycle();
+
+    const labels = screen.getByLabelText(/^labels$/i);
+    await user.clear(labels);
+    await user.type(labels, 'prod, external, ');
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+
+    await waitFor(() => {
+      expect(mocked.editTarget).toHaveBeenCalledWith(
+        TARGET.project_id,
+        TARGET.id,
+        DETAIL.version,
+        expect.objectContaining({ labels: ['prod', 'external'] }),
+      );
+    });
+  });
+
+  it('clears a note by sending null rather than an empty string', async () => {
+    const user = userEvent.setup();
+    mountLifecycle();
+
+    await user.clear(screen.getByLabelText(/^note$/i));
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+
+    await waitFor(() => {
+      // An empty string and null are different requests, and only one means "remove this".
+      expect(mocked.editTarget).toHaveBeenCalledWith(
+        TARGET.project_id,
+        TARGET.id,
+        DETAIL.version,
+        expect.objectContaining({ note: null }),
+      );
+    });
+  });
+
+  it('warns that changing the value costs the basis, while there is one to lose', () => {
+    mountLifecycle(VERIFIED_DETAIL);
+
+    expect(screen.getByText(/discards the authorization basis/i)).toBeInTheDocument();
+  });
+
+  it('does not warn when the target has no basis', () => {
+    // A warning that is always on screen is one a user stops reading, and this target has
+    // nothing to lose: it carries an attestation, which was never an authorization.
+    mountLifecycle();
+
+    expect(screen.queryByText(/discards the authorization basis/i)).not.toBeInTheDocument();
+  });
+
+  it('names a refused value by its rule rather than generically', async () => {
+    const user = userEvent.setup();
+    mocked.editTarget.mockRejectedValue(refusal('domain_public_suffix'));
+    mountLifecycle();
+
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+
+    expect(await screen.findByText(/public suffix/i)).toBeInTheDocument();
+  });
+});
+
+describe('a version conflict', () => {
+  beforeEach(() => {
+    mocked.editTarget.mockRejectedValue(refusal('version_conflict', 409));
+    mocked.fetchTarget.mockResolvedValue({ ...DETAIL, version: 9, note: 'Theirs.' });
+  });
+
+  it('says somebody else changed it, and that nothing here was saved', async () => {
+    const user = userEvent.setup();
+    mountLifecycle();
+
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+
+    expect(await screen.findByText(/somebody else changed this target/i)).toBeInTheDocument();
+  });
+
+  it('offers the reload only after the conflict, and not before', async () => {
+    const user = userEvent.setup();
+    mountLifecycle();
+
+    expect(screen.queryByRole('button', { name: /reload this target/i })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+
+    expect(await screen.findByRole('button', { name: /reload this target/i })).toBeInTheDocument();
+  });
+
+  it('keeps what the user typed until they choose to reload', async () => {
+    const user = userEvent.setup();
+    mountLifecycle();
+
+    const note = screen.getByLabelText(/^note$/i);
+    await user.clear(note);
+    await user.type(note, 'Mine.');
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+
+    // The write was refused, not lost. Discarding the edit on a conflict would punish the
+    // user for a race they had no part in.
+    expect(await screen.findByText(/somebody else changed this target/i)).toBeInTheDocument();
+    expect(note).toHaveValue('Mine.');
+
+    await user.click(screen.getByRole('button', { name: /reload this target/i }));
+
+    await waitFor(() => {
+      expect(note).toHaveValue('Theirs.');
+    });
+  });
+});
+
+describe('retiring and restoring', () => {
+  beforeEach(() => {
+    mocked.retireTarget.mockResolvedValue({ ...TARGET, status: 'retired', version: 5 });
+    mocked.restoreTarget.mockResolvedValue({ ...TARGET, version: 5 });
+    mocked.fetchTarget.mockResolvedValue(DETAIL);
+  });
+
+  it('offers retirement for a live target, conditional on its version', async () => {
+    const user = userEvent.setup();
+    mountLifecycle();
+
+    await user.click(screen.getByRole('button', { name: /retire this target/i }));
+
+    await waitFor(() => {
+      expect(mocked.retireTarget).toHaveBeenCalledWith(
+        TARGET.project_id,
+        TARGET.id,
+        DETAIL.version,
+      );
+    });
+  });
+
+  it('offers restoration instead once it is retired, never both', () => {
+    // Two buttons would mean one of them is always inert, and an inert control beside a
+    // destructive one is a thing people click to find out what it does.
+    mountLifecycle({ ...DETAIL, status: 'retired' });
+
+    expect(screen.getByRole('button', { name: /restore this target/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /retire this target/i })).not.toBeInTheDocument();
+  });
+
+  it('says what restoring will and will not bring back', () => {
+    mountLifecycle({ ...DETAIL, status: 'retired' });
+
+    // The lapsed-proof case is the one a user cannot predict, so it is stated rather than
+    // discovered when the target comes back unverified.
+    expect(screen.getByText(/comes back unverified/i)).toBeInTheDocument();
+  });
+
+  it('says the value is freed, which is the part with a consequence elsewhere', () => {
+    mountLifecycle();
+
+    expect(screen.getByText(/frees its value/i)).toBeInTheDocument();
+  });
+});
+
+describe('deleting a target', () => {
+  beforeEach(() => {
+    mocked.deleteTarget.mockResolvedValue(undefined);
+  });
+
+  it('requires the value to be typed before the delete is reachable', async () => {
+    const user = userEvent.setup();
+    mountLifecycle();
+
+    await user.click(screen.getByRole('button', { name: /delete permanently/i }));
+
+    // The confirm button is *disabled*, not merely discouraged: a keyboard user must not
+    // be able to Tab-Enter into a hard delete before the value matches.
+    const confirm = screen.getAllByRole('button', { name: /delete permanently/i }).at(-1);
+    expect(confirm).toBeDisabled();
+    expect(mocked.deleteTarget).not.toHaveBeenCalled();
+  });
+
+  it('offers retirement as the reversible alternative rather than archival', async () => {
+    const user = userEvent.setup();
+    mountLifecycle();
+
+    await user.click(screen.getByRole('button', { name: /delete permanently/i }));
+
+    // The dialog is shared with projects, whose alternative is "archive". A default would
+    // have shown a target-delete dialog offering to archive it.
+    expect(await screen.findByText(/take it out of the way but keep it/i)).toBeInTheDocument();
+    expect(screen.getByText('retire')).toBeInTheDocument();
+  });
+
+  it('deletes on the typed value and tells the panel there is nothing left to show', async () => {
+    const user = userEvent.setup();
+    const onDeleted = vi.fn();
+    mountLifecycle(DETAIL, { onDeleted });
+
+    await user.click(screen.getByRole('button', { name: /delete permanently/i }));
+    await user.type(screen.getByLabelText(/type .* to confirm/i), DETAIL.value);
+
+    const confirm = screen.getAllByRole('button', { name: /delete permanently/i }).at(-1);
+    await user.click(confirm as HTMLElement);
+
+    await waitFor(() => {
+      expect(mocked.deleteTarget).toHaveBeenCalledWith(
+        TARGET.project_id,
+        TARGET.id,
+        DETAIL.version,
+      );
+    });
+    expect(onDeleted).toHaveBeenCalled();
   });
 });

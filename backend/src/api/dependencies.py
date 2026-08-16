@@ -17,7 +17,7 @@ import structlog
 from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api.errors import UnauthenticatedError
+from src.api.errors import ConflictError, PreconditionRequiredError, UnauthenticatedError
 from src.core import metrics
 from src.core.correlation import bind_request_context
 from src.core.db import get_sessionmaker, set_org_context
@@ -122,6 +122,60 @@ async def unscoped_session() -> AsyncIterator[AsyncSession]:
 
 
 UnscopedSession = Annotated[AsyncSession, Depends(unscoped_session)]
+
+
+#: The refusal a malformed, wildcard, or stale precondition all share. One message rather
+#: than three, because the user's next action is the same in every case — re-read the row —
+#: and three wordings would be three chances to describe a race in a way that sounds like a
+#: validation error.
+_STALE_PRECONDITION = (
+    "This target changed since you loaded it. Reload to see the current state, then try again."
+)
+
+
+def if_match_version(request: Request) -> int:
+    """T112 — the precondition every target mutation carries (FR-034, research R10).
+
+    **Judged here, before any tenant table is read.** The header is a property of the
+    request rather than of the resource, so a missing one answers `428` identically for a
+    target that exists, one that does not, and one belonging to somebody else — which is
+    what keeps this check from becoming an existence oracle. The scoping underneath is
+    unaffected: `tests/security/test_cross_tenant.py` sends a plausible version precisely
+    so its 404s are about who is asking rather than about this line.
+
+    Three inputs are refused as `version_conflict` rather than as a bad request, and they
+    are the same refusal for one reason: none of them can be the current version, so each
+    one *is* a failed precondition.
+
+    * **`*`** would be RFC 9110's "if the resource exists at all", and honouring it would
+      publish a way for any client to opt out of FR-034. A requirement that concurrent
+      modification be detected cannot have a documented wildcard that detects nothing.
+    * **Anything unparseable** — including a weak validator like `W/"3"`, which RFC 9110
+      forbids for `If-Match` anyway. Ignoring it would turn a typo in a header into a
+      silent last-write-wins, which is the exact failure this guard exists to prevent.
+    * **A version that is simply not the current one**, which the service decides, because
+      only it has the row.
+
+    Quotes are stripped first. `If-Match` is an entity-tag field and entity-tags are
+    quoted, so a client written against HTTP rather than against this contract sends
+    `"3"` — refusing the correct spelling would be a refusal of the more careful client.
+    """
+    raw = request.headers.get("If-Match")
+    if raw is None:
+        raise PreconditionRequiredError(
+            "This change needs the version you are editing. Reload the target and try again.",
+        )
+
+    candidate = raw.strip()
+    if len(candidate) >= 2 and candidate.startswith('"') and candidate.endswith('"'):
+        candidate = candidate[1:-1]
+    if not (candidate.isascii() and candidate.isdigit()):
+        log.info("if_match_unusable", supplied=candidate[:16])
+        raise ConflictError(_STALE_PRECONDITION, rule="version_conflict")
+    return int(candidate)
+
+
+IfMatchVersion = Annotated[int, Depends(if_match_version)]
 
 
 def client_ip(request: Request) -> str:

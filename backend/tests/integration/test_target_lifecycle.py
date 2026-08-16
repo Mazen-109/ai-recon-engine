@@ -1,4 +1,5 @@
-"""T034, T035, T044, T052, T052a — creation end to end, and reading the result at volume.
+"""T034, T035, T044, T052, T052a, T107 — creation end to end, reading it at volume, and
+the states retirement moves a row through.
 
 Three properties, and they are three because each fails differently.
 
@@ -21,6 +22,12 @@ T052 and T052a add the two reading properties, and they are separate for the sam
 once — and **500 targets are found in seconds** (SC-004), which is a budget *and* a claim
 about the query's shape. Writing the second found that the index `0008` describes as
 serving this list cannot order it; the class says why, and pins the finding.
+
+T107 adds the fourth: **retirement is a state, not a flag.** Restoring returns a target to
+what it was rather than to a default, a proof that lapsed while the row was away does not
+come back with it, and the value is genuinely free in between — arbitrated by the partial
+unique index rather than by the advisory check that consults it, which is the half nothing
+asserted until now.
 """
 
 from __future__ import annotations
@@ -32,6 +39,7 @@ from uuid import UUID
 
 import pytest
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 
 from src.core.db import get_sessionmaker, set_org_context
 from tests.conftest import (
@@ -574,6 +582,238 @@ class TestFindingATargetAmongFiveHundred:
             "the list index is now chosen for this query; re-read the reasoning above "
             f"before deciding what this test should assert:\n{plan}"
         )
+
+
+# ── T107 — the states retirement moves through, and the index that arbitrates ─────────
+
+
+#: Whole statements, never fragments spliced into one. The same rule `set_status` follows
+#: in the contract tier: an f-string here is a flagged injection vector even over a
+#: hard-coded table of values, and arguing with the linter about a fixture is a worse use
+#: of the exemption than not needing one.
+_STATE_WRITES: dict[str, str] = {
+    # `verification_expires_at` is set from the policy window rather than hard-coded, so
+    # this fixture cannot quietly disagree with the setting the service reads.
+    "verify": (
+        "UPDATE targets SET status = 'verified', verified_at = now(),"
+        " verification_expires_at = now() + interval '90 days' WHERE id = :id"
+    ),
+    # A proof that lapsed *while the target was retired*. Both columns move together
+    # because `ck_targets_verified_at_consistent` will not hold one without the other,
+    # and `retired_from_status` stays `verified` — which is exactly the row this test is
+    # about: retirement recorded a state that has since stopped being true.
+    "lapse": (
+        "UPDATE targets SET verification_expires_at = now() - interval '1 day' WHERE id = :id"
+    ),
+}
+
+
+async def _write_state(organization_id: UUID, target_id: str, key: str) -> None:
+    maker = get_sessionmaker()
+    async with maker() as session, session.begin():
+        await set_org_context(session, organization_id)
+        result = await session.execute(text(_STATE_WRITES[key]), {"id": target_id})
+        assert result.rowcount == 1, f"{target_id} was not visible to the tenant session"
+
+
+async def _retire(api_client, signed_in: dict[str, Any], target: dict[str, Any]) -> Any:
+    return await api_client.request(
+        "PUT",
+        f"{signed_in['targets_path']}/{target['id']}/retirement",
+        headers={**signed_in["headers"], "If-Match": str(target["version"])},
+    )
+
+
+async def _restore(api_client, signed_in: dict[str, Any], target: dict[str, Any]) -> Any:
+    return await api_client.request(
+        "DELETE",
+        f"{signed_in['targets_path']}/{target['id']}/retirement",
+        headers={**signed_in["headers"], "If-Match": str(target["version"])},
+    )
+
+
+class TestRetirementRemembersWhatItInterrupted:
+    """FR-031 — restorable means restorable *to something*, and the something matters.
+
+    A restore that always landed on `unverified` would satisfy every wording of FR-031 and
+    still be the wrong feature: retiring a verified domain for a week would cost a DNS
+    round trip and a wait to undo, so the cheapest way to keep a proof would be to never
+    retire anything. `retired_from_status` exists to make the state reversible rather than
+    merely re-enterable.
+
+    The opposite failure is the one below it, and it is the dangerous direction: restoring
+    a proof that expired while the target was away would resurrect an authorization by
+    changing a status column, which is the one move `has_current_verification` exists to
+    make impossible everywhere else.
+    """
+
+    async def test_a_verified_target_comes_back_verified(
+        self, api_client, signed_in, target_payload
+    ) -> None:
+        created = await _add(api_client, signed_in, target_payload(value="kept-fixture.com"))
+        target = created.json()
+        await _write_state(signed_in["organization_id"], target["id"], "verify")
+
+        retired = await _retire(api_client, signed_in, target)
+        assert retired.status_code == 200, retired.text
+        assert retired.json()["status"] == "retired"
+
+        restored = await _restore(api_client, signed_in, retired.json())
+
+        assert restored.status_code == 200, restored.text
+        assert restored.json()["status"] == "verified"
+        assert restored.json()["authorization_basis"]["form"] == "ownership"
+        assert restored.json()["scan_eligible"] is True
+
+    async def test_a_proof_that_lapsed_while_retired_comes_back_unverified(
+        self, api_client, signed_in, target_payload
+    ) -> None:
+        """The expiry keeps running while the row is out of the list.
+
+        Restoring the recorded status verbatim would put `verified` back on a target whose
+        proof is months old — and `scan_eligible` reads `has_current_verification` rather
+        than the column, so the two would disagree on the same response body. The status
+        is the one that has to give way.
+        """
+        created = await _add(api_client, signed_in, target_payload(value="lapsed-fixture.com"))
+        target = created.json()
+        await _write_state(signed_in["organization_id"], target["id"], "verify")
+        retired = await _retire(api_client, signed_in, target)
+        await _write_state(signed_in["organization_id"], target["id"], "lapse")
+
+        restored = await _restore(api_client, signed_in, retired.json())
+
+        assert restored.status_code == 200, restored.text
+        assert restored.json()["status"] == "unverified"
+        assert restored.json()["authorization_basis"] is None
+        assert restored.json()["scan_eligible"] is False
+
+    async def test_a_retired_target_is_not_scan_eligible_even_while_verified(
+        self, api_client, signed_in, target_payload
+    ) -> None:
+        """FR-028 and step 5 of `contracts/eligibility.md`, asked of the resolver itself.
+
+        `scan_eligible` on the row is a denormalization and agreeing with itself proves
+        nothing. This is the gap the contract left open until now: `find_by_value` includes
+        retired rows deliberately, so that a retired target answers `target_retired` rather
+        than `no_matching_target` — and until step 5 existed, a retired target with a
+        current proof reached step 4 and was **authorized**.
+        """
+        created = await _add(api_client, signed_in, target_payload(value="retired-fixture.com"))
+        target = created.json()
+        await _write_state(signed_in["organization_id"], target["id"], "verify")
+        retired = await _retire(api_client, signed_in, target)
+        assert retired.status_code == 200, retired.text
+
+        decision = await _resolve(signed_in["organization_id"], target["value"])
+
+        assert decision.eligible is False
+        assert decision.reason.value == "target_retired"
+        assert decision.matched_target_id == UUID(target["id"])
+
+
+class TestRetirementFreesTheValue:
+    """FR-033, and the index that has to be the thing enforcing it (T014)."""
+
+    async def test_the_value_can_be_re_created_in_the_same_project(
+        self, api_client, signed_in, target_payload
+    ) -> None:
+        value = "recycled-fixture.com"
+        created = await _add(api_client, signed_in, target_payload(value=value))
+        assert (await _add(api_client, signed_in, target_payload(value=value))).status_code == 409
+
+        retired = await _retire(api_client, signed_in, created.json())
+        assert retired.status_code == 200, retired.text
+
+        response = await _add(api_client, signed_in, target_payload(value=value))
+
+        assert response.status_code == 201, response.text
+        assert response.json()["id"] != created.json()["id"]
+
+    async def test_deleting_frees_it_too(self, api_client, signed_in, target_payload) -> None:
+        value = "deleted-fixture.com"
+        created = await _add(api_client, signed_in, target_payload(value=value))
+        target = created.json()
+
+        removed = await api_client.request(
+            "DELETE",
+            f"{signed_in['targets_path']}/{target['id']}",
+            headers={**signed_in["headers"], "If-Match": str(target["version"])},
+        )
+        assert removed.status_code == 204, removed.text
+
+        response = await _add(api_client, signed_in, target_payload(value=value))
+
+        assert response.status_code == 201, response.text
+
+    async def test_restoring_into_a_taken_value_is_refused(
+        self, api_client, signed_in, target_payload
+    ) -> None:
+        """The other side of FR-033, and the one that would corrupt the inventory.
+
+        Retirement freed the value and somebody used it. A restore that wrote the status
+        back regardless would put two live rows with the same value in one project — which
+        FR-006 forbids and the resolver would then answer from whichever it read first.
+        There are two reasonable resolutions and only the user can pick, so this refuses
+        rather than renaming on their behalf, exactly as `services/projects.py` does for a
+        project name.
+        """
+        value = "contested-fixture.com"
+        created = await _add(api_client, signed_in, target_payload(value=value))
+        retired = await _retire(api_client, signed_in, created.json())
+        assert retired.status_code == 200, retired.text
+
+        replacement = await _add(api_client, signed_in, target_payload(value=value))
+        assert replacement.status_code == 201, replacement.text
+
+        response = await _restore(api_client, signed_in, retired.json())
+
+        assert response.status_code == 409, response.text
+        assert response.json()["rule"] == "duplicate_target"
+
+    async def test_the_partial_index_is_what_arbitrates(self, api_client, signed_in) -> None:
+        """The service's duplicate check is advisory; this is the thing that is not.
+
+        Written against the database directly, with no endpoint in the way, because the
+        claim is about `ux_targets_project_value` and not about any code that consults it.
+        Two live rows sharing a value must be refused by the index; the same pair with one
+        retired must be accepted, because the index is partial over non-retired rows. A
+        test that went through the API would pass against an index that did neither, so
+        long as the advisory check happened to agree.
+        """
+        maker = get_sessionmaker()
+        columns = (
+            "INSERT INTO targets (id, organization_id, project_id, kind, raw_value,"
+            " normalized_value, status, retired_at, retired_from_status, labels, version,"
+            " created_by_user_id) VALUES (gen_random_uuid(), :org, :project, 'domain',"
+            " :value, :value, "
+        )
+        live = text(columns + "'unverified', NULL, NULL, ARRAY[]::varchar(32)[], 1, :user)")
+        retired = text(
+            columns + "'retired', now(), 'unverified', ARRAY[]::varchar(32)[], 1, :user)"
+        )
+        row = {
+            "org": signed_in["organization_id"],
+            "project": signed_in["project_id"],
+            "value": "arbitrated-fixture.com",
+            "user": signed_in["user_id"],
+        }
+
+        async def _insert(statement: Any) -> None:
+            async with maker() as session, session.begin():
+                await set_org_context(session, signed_in["organization_id"])
+                await session.execute(statement, row)
+
+        await _insert(live)
+
+        with pytest.raises(IntegrityError) as refused:
+            await _insert(live)
+        assert "ux_targets_project_value" in str(refused.value.orig)
+
+        # The same value again, retired this time. The index is partial over non-retired
+        # rows, so this must be accepted — that is FR-033 expressed as a constraint rather
+        # than as a code path, and it is what frees the value in the first place.
+        await _insert(retired)
 
 
 async def _seed_targets(signed_in: dict[str, Any], *, count: int) -> None:

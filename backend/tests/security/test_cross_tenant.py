@@ -165,7 +165,16 @@ class TestCrossTenantIsolation:
     async def test_actor_from_other_organization_gets_404(
         self, route: RouteUnderTest, tenant_client_factory: object
     ) -> None:
-        """An actor in organization B must not distinguish "absent" from "not yours"."""
+        """An actor in organization B must not distinguish "absent" from "not yours".
+
+        **Every request carries an `If-Match`**, and the four routes that require one
+        (T112) are why. That precondition is judged at the boundary, before any tenant
+        table is read, so a request without one answers `428` for a target that exists and
+        for one that does not — safe, and useless to this assertion, which would be
+        measuring the header check rather than the scoping underneath it. Supplying a
+        plausible version drives those routes through to the answer this test is about.
+        The header is inert on the other routes.
+        """
         client_b, _org_b = await tenant_client_factory()  # type: ignore[operator]
         foreign_id = str(uuid4())
 
@@ -173,6 +182,7 @@ class TestCrossTenantIsolation:
             route.method,
             route.concrete_path(foreign_id),
             json={} if route.method in {"POST", "PATCH", "PUT", "DELETE"} else None,
+            headers={"If-Match": "1"},
         )
 
         assert response.status_code != 403, (
@@ -727,6 +737,7 @@ class TestAnotherOrganizationsGrant:
             "client_b": client_b,
             "grant_id": str(grant.json()["id"]),
             "target_id": str(target.json()["id"]),
+            "version": str(target.json()["version"]),
             "project_id": project_id,
         }
 
@@ -770,6 +781,7 @@ class TestAnotherOrganizationsGrant:
             f"/api/v1/projects/{own_project.json()['id']}/targets"
             f"/{own_target.json()['id']}/authorization",
             json={"grant_id": state["grant_id"]},
+            headers={"If-Match": str(own_target.json()["version"])},
         )
 
         assert response.status_code != 403
@@ -788,6 +800,7 @@ class TestAnotherOrganizationsGrant:
             "PUT",
             f"/api/v1/projects/{state['project_id']}/targets/{state['target_id']}/authorization",
             json={"grant_id": state["grant_id"]},
+            headers={"If-Match": "1"},
         )
 
         assert response.status_code == 404, response.text
@@ -800,6 +813,7 @@ class TestAnotherOrganizationsGrant:
         response = await state["client_b"].request(
             "DELETE",
             f"/api/v1/projects/{state['project_id']}/targets/{state['target_id']}/authorization",
+            headers={"If-Match": "1"},
         )
 
         assert response.status_code == 404, response.text
@@ -833,8 +847,151 @@ class TestAnotherOrganizationsGrant:
             "PUT",
             f"/api/v1/projects/{state['project_id']}/targets/{state['target_id']}/authorization",
             json={"grant_id": state["grant_id"]},
+            headers={"If-Match": str(state["version"])},
         )
 
         assert read.status_code == 200, read.text
         assert attached.status_code == 200, attached.text
         assert attached.json()["scan_eligible"] is True
+
+
+# ── T105 — the lifecycle four, with identifiers that are real ─────────────────────────
+
+
+@pytest.mark.security
+class TestAnotherOrganizationsTargetLifecycle:
+    """Edit, retire, restore and delete, against a target that exists and is not yours.
+
+    The same gap the three classes above close, on the four operations that *change* or
+    *destroy* a row. The generated matrix sends a random UUID and proves an identifier
+    existing nowhere is not found — true of a broken endpoint as well. These use a real
+    id belonging to somebody else, which is the only shape that distinguishes "not yours"
+    from "not there".
+
+    **Each request carries a correct `If-Match`.** B can read A's `version` from nothing,
+    but `1` is what a freshly created target holds, so the precondition genuinely passes
+    and the refusal that follows cannot be the header check standing in for the scoping.
+    A test whose 404 came from a stale precondition would keep passing with the tenant
+    predicate deleted.
+
+    Delete is the one that matters most here and it is also the quietest: a leak on
+    `PATCH` corrupts a stranger's inventory and a leak on `DELETE` removes it, and neither
+    leaves the victim anything to look at except an audit entry naming an actor from an
+    organization they have never heard of.
+    """
+
+    async def _foreign_target(self, tenant_client_factory, target_payload) -> dict[str, Any]:
+        client_a, _ = await tenant_client_factory()
+        client_b, _ = await tenant_client_factory()
+
+        created = await client_a.post("/api/v1/projects", json={"name": "A's inventory"})
+        assert created.status_code == 201, created.text
+        project_id = str(created.json()["id"])
+
+        target = await client_a.post(
+            f"/api/v1/projects/{project_id}/targets", json=target_payload()
+        )
+        assert target.status_code == 201, target.text
+
+        return {
+            "client_a": client_a,
+            "client_b": client_b,
+            "project_id": project_id,
+            "target_id": str(target.json()["id"]),
+            "version": str(target.json()["version"]),
+            "path": f"/api/v1/projects/{project_id}/targets/{target.json()['id']}",
+        }
+
+    async def test_editing_a_foreign_target_is_not_found(
+        self, tenant_client_factory, target_payload
+    ) -> None:
+        state = await self._foreign_target(tenant_client_factory, target_payload)
+
+        response = await state["client_b"].request(
+            "PATCH",
+            state["path"],
+            json={"labels": ["stolen"]},
+            headers={"If-Match": state["version"]},
+        )
+
+        assert response.status_code != 403, (
+            "a 403 confirms the target exists and hands over another organization's "
+            "identifier (FR-012)"
+        )
+        assert response.status_code == 404, response.text
+
+    async def test_retiring_a_foreign_target_is_not_found(
+        self, tenant_client_factory, target_payload
+    ) -> None:
+        state = await self._foreign_target(tenant_client_factory, target_payload)
+
+        response = await state["client_b"].request(
+            "PUT", f"{state['path']}/retirement", headers={"If-Match": state["version"]}
+        )
+
+        assert response.status_code == 404, response.text
+
+    async def test_restoring_a_foreign_target_is_not_found(
+        self, tenant_client_factory, target_payload
+    ) -> None:
+        """Retired first by its owner, so the operation B attempts is one that would work.
+
+        Against a live target a restore is a no-op for anyone, so this assertion would
+        hold with no scoping at all. The row has to be genuinely restorable for the 404
+        to be about who is asking.
+        """
+        state = await self._foreign_target(tenant_client_factory, target_payload)
+        retired = await state["client_a"].request(
+            "PUT", f"{state['path']}/retirement", headers={"If-Match": state["version"]}
+        )
+        assert retired.status_code == 200, retired.text
+
+        response = await state["client_b"].request(
+            "DELETE",
+            f"{state['path']}/retirement",
+            headers={"If-Match": str(retired.json()["version"])},
+        )
+
+        assert response.status_code == 404, response.text
+
+    async def test_deleting_a_foreign_target_is_not_found_and_removes_nothing(
+        self, tenant_client_factory, target_payload
+    ) -> None:
+        """The refusal, and then the proof that it was a refusal rather than a 404 after
+        the fact — the owner must still be able to read the row."""
+        state = await self._foreign_target(tenant_client_factory, target_payload)
+
+        response = await state["client_b"].request(
+            "DELETE", state["path"], headers={"If-Match": state["version"]}
+        )
+
+        assert response.status_code == 404, response.text
+        survived = await state["client_a"].get(state["path"])
+        assert survived.status_code == 200, survived.text
+
+    async def test_the_owner_reaches_all_four(self, tenant_client_factory, target_payload) -> None:
+        """The control. Every assertion above passes against endpoints that 404 always."""
+        state = await self._foreign_target(tenant_client_factory, target_payload)
+        client_a, path = state["client_a"], state["path"]
+
+        edited = await client_a.request(
+            "PATCH", path, json={"labels": ["prod"]}, headers={"If-Match": state["version"]}
+        )
+        assert edited.status_code == 200, edited.text
+
+        retired = await client_a.request(
+            "PUT", f"{path}/retirement", headers={"If-Match": str(edited.json()["version"])}
+        )
+        assert retired.status_code == 200, retired.text
+
+        restored = await client_a.request(
+            "DELETE",
+            f"{path}/retirement",
+            headers={"If-Match": str(retired.json()["version"])},
+        )
+        assert restored.status_code == 200, restored.text
+
+        removed = await client_a.request(
+            "DELETE", path, headers={"If-Match": str(restored.json()["version"])}
+        )
+        assert removed.status_code == 204, removed.text

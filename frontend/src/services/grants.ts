@@ -165,16 +165,34 @@ function authorizationPath(projectId: string, targetId: string): string {
   return `/projects/${projectId}/targets/${targetId}/authorization`;
 }
 
+/**
+ * Attaching and detaching mutate the **target**, so both carry its version (T114).
+ *
+ * These two are target mutations that happen to be about grants — they write
+ * `authorization_grant_id` and `status` on the target row — so the contract guards them
+ * with the same `If-Match` as the other four (FR-034). The version is the target's, never
+ * the grant's, which is worth being explicit about here because this module is otherwise
+ * entirely about grants.
+ */
 export async function attachGrant(
   projectId: string,
   targetId: string,
   grantId: string,
+  targetVersion: number,
 ): Promise<unknown> {
-  return api.put<unknown>(authorizationPath(projectId, targetId), { grant_id: grantId });
+  return api.put<unknown>(
+    authorizationPath(projectId, targetId),
+    { grant_id: grantId },
+    targetVersion,
+  );
 }
 
-export async function detachGrant(projectId: string, targetId: string): Promise<unknown> {
-  return api.delete<unknown>(authorizationPath(projectId, targetId));
+export async function detachGrant(
+  projectId: string,
+  targetId: string,
+  targetVersion: number,
+): Promise<unknown> {
+  return api.delete<unknown>(authorizationPath(projectId, targetId), undefined, targetVersion);
 }
 
 /** One line per grant kind, in the user's words rather than the enum's. */

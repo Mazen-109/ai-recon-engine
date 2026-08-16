@@ -39,14 +39,12 @@ HTTP_METHODS = frozenset({"get", "post", "put", "patch", "delete"})
 #: Written out by hand rather than derived, because deriving it from "whatever is missing"
 #: is the same as deleting the test. `test_no_stale_exemptions` is what keeps it honest in
 #: the other direction: an operation that ships and is not removed from this list fails.
-NOT_YET_IMPLEMENTED: frozenset[str] = frozenset(
-    {
-        "PATCH /projects/{project_id}/targets/{target_id}",
-        "DELETE /projects/{project_id}/targets/{target_id}",
-        "PUT /projects/{project_id}/targets/{target_id}/retirement",
-        "DELETE /projects/{project_id}/targets/{target_id}/retirement",
-    }
-)
+#:
+#: **Empty as of T112**, which is what the list was counting down to: the four target
+#: mutations were its last four entries and Phase 8 shipped them. Kept rather than deleted
+#: because `test_documented_operations_are_implemented` reads it and an empty frozenset is
+#: the strongest form of that assertion — every documented operation is served.
+NOT_YET_IMPLEMENTED: frozenset[str] = frozenset()
 
 
 @pytest.fixture(scope="session")

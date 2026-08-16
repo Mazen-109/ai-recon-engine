@@ -84,7 +84,7 @@ export function AttachGrant({ projectId, target, onChanged }: AttachGrantProps):
     setBusy(true);
     setError(null);
     try {
-      await attachGrant(projectId, target.id, selected);
+      await attachGrant(projectId, target.id, selected, target.version);
       await reload();
     } catch (caught) {
       setError(describeGrantRefusal(caught));
@@ -97,7 +97,7 @@ export function AttachGrant({ projectId, target, onChanged }: AttachGrantProps):
     setBusy(true);
     setError(null);
     try {
-      await detachGrant(projectId, target.id);
+      await detachGrant(projectId, target.id, target.version);
       await reload();
     } catch (caught) {
       setError(describeGrantRefusal(caught));

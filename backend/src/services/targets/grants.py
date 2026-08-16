@@ -63,6 +63,7 @@ from src.repositories.project import ProjectRepository
 from src.repositories.resolution import ResolutionRepository
 from src.repositories.target import TargetRepository
 from src.services.audit import AuditService
+from src.services.targets.lifecycle import require_version
 from src.services.targets.validation import (
     NormalizedTarget,
     TargetRefusedError,
@@ -353,8 +354,15 @@ class GrantService:
 
     # ── attach and detach (T087) ──────────────────────────────────────────────
 
-    async def attach(self, *, project_id: UUID, target_id: UUID, grant_id: UUID) -> Target:
+    async def attach(
+        self, *, project_id: UUID, target_id: UUID, grant_id: UUID, expected_version: int
+    ) -> Target:
         """Make a grant the basis of record for one target (FR-042).
+
+        Guarded by `If-Match` like the other four target mutations (T112). The check is
+        `lifecycle.require_version` rather than a copy: the contract puts the precondition
+        on all six, and a client that learned the `409` shape from one of them has to be
+        right about the rest.
 
         Three refusals, in the order that tells the user the most:
 
@@ -371,6 +379,7 @@ class GrantService:
         when somebody else's engagement does.
         """
         target = await self._require_target(project_id=project_id, target_id=target_id)
+        require_version(target, expected_version)
         grant = await self._require_grant(grant_id)
         self._require_live(grant)
 
@@ -400,14 +409,16 @@ class GrantService:
         )
         return target
 
-    async def detach(self, *, project_id: UUID, target_id: UUID) -> Target:
+    async def detach(self, *, project_id: UUID, target_id: UUID, expected_version: int) -> Target:
         """Remove the grant basis. The target loses eligibility immediately.
 
         Detaching a target that carries no grant is not an error: the caller asked for a
         state, the state already holds, and a 404 here would make an idempotent operation
-        answer as though the target were missing.
+        answer as though the target were missing. It is also not a version bump, for the
+        reason `lifecycle.py` gives about no-ops.
         """
         target = await self._require_target(project_id=project_id, target_id=target_id)
+        require_version(target, expected_version)
         previous = target.authorization_grant_id
         if previous is None:
             return target

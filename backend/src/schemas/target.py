@@ -25,7 +25,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 TargetKindLiteral = Literal["domain", "address", "range"]
 TargetStatusLiteral = Literal[
@@ -61,6 +61,54 @@ class TargetCreateRequest(BaseModel):
     attestation: AttestationRequest | None = None
     note: Annotated[str | None, Field(default=None, max_length=2000)] = None
     labels: list[str] = Field(default_factory=list)
+
+
+class TargetEditRequest(BaseModel):
+    """T109 — a partial update, and the three fields FR-030 makes editable.
+
+    **`kind` is absent, and its absence is the rule.** The stored kind decides which
+    validation runs, so a body that could change it would let one row's value move between
+    `normalized_value` and `address` — the state `ck_targets_kind_value_consistent` exists
+    to make unreachable, arriving as a 500 rather than as a refusal. A user who typed the
+    wrong kind deletes the target and adds it again, which is one more click and leaves an
+    audit trail that says what happened.
+
+    ``labels`` carries no ``max_length`` here for the reason `TargetCreateRequest` gives:
+    `label_count_exceeded` and `label_too_long` are named rules, and a Pydantic failure
+    produces a generic `validation_error` with no `rule` for a UI to act on.
+
+    Unknown keys are ignored rather than refused. A client that sends the whole row back —
+    which is what a form built from a `TargetDetail` does — must not be refused for
+    including the fields it was given.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    value: Annotated[str | None, Field(default=None, max_length=255)] = None
+    note: Annotated[str | None, Field(default=None, max_length=2000)] = None
+    labels: list[str] | None = None
+
+    @model_validator(mode="after")
+    def _at_least_one_field(self) -> TargetEditRequest:
+        """`minProperties: 1`. An empty patch is a conflict manufactured from nothing.
+
+        Accepted, it would increment `version` and change no field — invalidating every
+        other tab's precondition on behalf of a request that asked for nothing.
+        """
+        if not self.model_fields_set:
+            msg = "Send at least one of value, note, or labels."
+            raise ValueError(msg)
+        return self
+
+    @property
+    def note_set(self) -> bool:
+        """Whether the client *sent* a note, which is not whether it sent a value.
+
+        `{"note": null}` clears it and `{}` leaves it alone, and only a client that can
+        express both can offer a "clear this field" control. The same distinction
+        `schemas/project.py` draws for a description.
+        """
+        return "note" in self.model_fields_set
 
 
 class AuthorizationBasis(BaseModel):

@@ -481,8 +481,12 @@ describe('the detail screen', () => {
     // Read through the label rather than by text alone: the canonical value is also the
     // panel's heading, and an assertion that matched either one would pass on a screen that
     // had dropped the pairing entirely.
-    const asEntered = (await screen.findByText('As entered')).closest('div');
-    const canonical = screen.getByText('Value').closest('div');
+    // Scoped to the definition list since T114: the edit form below it labels its own
+    // prefilled input "Value", so an unscoped query now matches two elements — the read-only
+    // row this test is about and the control for changing it.
+    const rows = (await screen.findByText('As entered')).closest('dl') as HTMLElement;
+    const asEntered = within(rows).getByText('As entered').closest('div');
+    const canonical = within(rows).getByText('Value').closest('div');
 
     expect(within(asEntered as HTMLElement).getByText('App.Example-Fixture.COM')).toBeInTheDocument();
     expect(

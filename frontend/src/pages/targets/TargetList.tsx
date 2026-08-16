@@ -31,7 +31,7 @@
  * else in this product.
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { JSX } from 'react';
 
 import { ChoiceGroup } from '../../components/Choice';
@@ -168,8 +168,13 @@ export function TargetList({
     }
   }
 
-  const columns = targetColumns;
-  const sortState: SortState = { key: sort, direction: order === 'asc' ? 'ascending' : 'descending' };
+  // Memoized because `Table` and `ValueCard` take it by identity; rebuilt on every render
+  // it would remount the whole list each keystroke in the filter above.
+  const columns = useMemo(() => buildTargetColumns(setLabel), []);
+  const sortState: SortState = {
+    key: sort,
+    direction: order === 'asc' ? 'ascending' : 'descending',
+  };
 
   function applySort(next: SortState): void {
     setSort(next.key as TargetSortKey);
@@ -238,7 +243,9 @@ export function TargetList({
         // FR-019 — an empty table says "nothing matched" whatever the reason. These are two
         // different facts and only one of them is about the project.
         <FirstRunEmptyState
-          title={hasFilters(statuses, kind, label) ? 'No targets match those filters' : 'No targets yet'}
+          title={
+            hasFilters(statuses, kind, label) ? 'No targets match those filters' : 'No targets yet'
+          }
           message={
             hasFilters(statuses, kind, label)
               ? 'No target in this project matches the filters above. Labels are matched exactly, so a partial label finds nothing.'
@@ -318,102 +325,135 @@ function hasFilters(statuses: TargetStatus[], kind: TargetKind | 'any', label: s
  * sortable for the same reason, though it is the column an operator most wants to sort by;
  * it is a denormalization the query does not index.
  */
-const targetColumns: Column<Target>[] = [
-  {
-    key: 'value',
-    header: 'Target',
-    monumental: true,
-    technical: true,
-    sortable: true,
-    render: (target) => (
-      <>
-        {target.value}
-        <p className={styles.rowNote}>{target.kind}</p>
-      </>
-    ),
-  },
-  {
-    key: 'status',
-    header: 'Status',
-    render: (target) => {
-      const { tone, label } = describeTargetStatus(target.status);
-      return <StatusPill tone={tone} label={label} />;
-    },
-  },
-  {
-    key: 'scan_eligible',
-    header: 'Scan eligibility',
-    render: (target) =>
-      target.scan_eligible ? (
-        <StatusPill tone="verified" label="Scannable" />
-      ) : (
-        // `warning`, not `unavailable`: the capability exists and the user can supply what
-        // is missing. `unavailable` means "this cannot be measured yet", which is a
-        // different sentence and the one the dashboard's empty panels speak.
-        <StatusPill tone="warning" label="No authorization basis" />
+function buildTargetColumns(onFilterByLabel: (label: string) => void): Column<Target>[] {
+  return [
+    {
+      key: 'value',
+      header: 'Target',
+      monumental: true,
+      technical: true,
+      sortable: true,
+      render: (target) => (
+        <>
+          {target.value}
+          <p className={styles.rowNote}>{target.kind}</p>
+        </>
       ),
-  },
-  {
-    // T092, FR-044, SC-012 — **which** basis, readable without opening the row.
-    //
-    // The column beside it answers "is this scannable"; this one answers "on whose
-    // authority", and they are different questions with different consequences. A tenant
-    // reviewing an inventory before a scan needs to see at a glance which rows stand on
-    // somebody else's engagement and when that engagement ends — a fact that is invisible
-    // if eligibility is a single yes/no.
-    key: 'authorization_basis',
-    header: 'Basis',
-    render: (target) => {
-      const basis = target.authorization_basis;
-      // Null is the answer for every target creation can produce: an attestation is never
-      // a basis (FR-046). Said in words rather than left blank, because an empty cell in
-      // a security inventory reads as a value that failed to load.
-      if (basis === null) return <span className={styles.rowNote}>None</span>;
-      if (basis.form === 'ownership') {
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      render: (target) => {
+        const { tone, label } = describeTargetStatus(target.status);
+        return <StatusPill tone={tone} label={label} />;
+      },
+    },
+    {
+      key: 'scan_eligible',
+      header: 'Scan eligibility',
+      render: (target) =>
+        target.scan_eligible ? (
+          <StatusPill tone="verified" label="Scannable" />
+        ) : (
+          // `warning`, not `unavailable`: the capability exists and the user can supply what
+          // is missing. `unavailable` means "this cannot be measured yet", which is a
+          // different sentence and the one the dashboard's empty panels speak.
+          <StatusPill tone="warning" label="No authorization basis" />
+        ),
+    },
+    {
+      // T092, FR-044, SC-012 — **which** basis, readable without opening the row.
+      //
+      // The column beside it answers "is this scannable"; this one answers "on whose
+      // authority", and they are different questions with different consequences. A tenant
+      // reviewing an inventory before a scan needs to see at a glance which rows stand on
+      // somebody else's engagement and when that engagement ends — a fact that is invisible
+      // if eligibility is a single yes/no.
+      key: 'authorization_basis',
+      header: 'Basis',
+      render: (target) => {
+        const basis = target.authorization_basis;
+        // Null is the answer for every target creation can produce: an attestation is never
+        // a basis (FR-046). Said in words rather than left blank, because an empty cell in
+        // a security inventory reads as a value that failed to load.
+        if (basis === null) return <span className={styles.rowNote}>None</span>;
+        if (basis.form === 'ownership') {
+          return (
+            <>
+              Ownership
+              <p className={styles.rowNote}>proved by DNS or HTTP</p>
+            </>
+          );
+        }
         return (
           <>
-            Ownership
-            <p className={styles.rowNote}>proved by DNS or HTTP</p>
+            {basis.grant_name ?? 'Grant'}
+            <p className={styles.rowNote}>
+              grant{basis.expires_at ? `, until ${basis.expires_at.slice(0, 10)}` : ''}
+            </p>
           </>
         );
-      }
-      return (
-        <>
-          {basis.grant_name ?? 'Grant'}
-          <p className={styles.rowNote}>
-            grant{basis.expires_at ? `, until ${basis.expires_at.slice(0, 10)}` : ''}
-          </p>
-        </>
-      );
+      },
     },
-  },
-  {
-    // T103, FR-015 — the *presence* of carve-outs, readable without opening the row.
-    //
-    // A count rather than a flag, and a dash rather than a zero. "3" and "none" are the
-    // two facts a reviewer needs before a scan: a target with exclusions is one whose
-    // eligibility column is answering about fewer hosts than the value suggests, and a
-    // column of zeroes would bury the rows that say so among the rows that do not.
-    key: 'exclusion_count',
-    header: 'Exclusions',
-    render: (target) =>
-      target.exclusion_count === 0 ? (
-        <span className={styles.rowNote}>—</span>
-      ) : (
-        String(target.exclusion_count)
+    {
+      // T103, FR-015 — the *presence* of carve-outs, readable without opening the row.
+      //
+      // A count rather than a flag, and a dash rather than a zero. "3" and "none" are the
+      // two facts a reviewer needs before a scan: a target with exclusions is one whose
+      // eligibility column is answering about fewer hosts than the value suggests, and a
+      // column of zeroes would bury the rows that say so among the rows that do not.
+      key: 'exclusion_count',
+      header: 'Exclusions',
+      render: (target) =>
+        target.exclusion_count === 0 ? (
+          <span className={styles.rowNote}>—</span>
+        ) : (
+          String(target.exclusion_count)
+        ),
+    },
+    {
+      // T114, FR-036/FR-037 — the labels, and the filter reachable *from* them.
+      //
+      // A label is only useful as a grouping if the grouping can be taken, and a filter box
+      // that requires an exact string is one a user has to retype a label into character for
+      // character — after reading it off the row two inches away. Each label is therefore the
+      // control that filters by it. Buttons rather than links: this changes state on the
+      // screen already open, and a link would promise a destination.
+      //
+      // `stopPropagation` because the row itself is activatable and opens the detail panel.
+      // Without it, filtering by a label would also open the target whose label was clicked
+      // — two things happening for one click, one of them unasked for.
+      key: 'labels',
+      header: 'Labels',
+      render: (target) =>
+        target.labels.length > 0 ? (
+          <>
+            {target.labels.map((label) => (
+              <button
+                key={label}
+                type="button"
+                className={styles.labelChip}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onFilterByLabel(label);
+                }}
+                aria-label={`Show only targets labelled ${label}`}
+              >
+                {label}
+              </button>
+            ))}
+          </>
+        ) : (
+          '—'
+        ),
+    },
+    {
+      key: 'created_at',
+      header: 'Added',
+      sortable: true,
+      render: (target) => (
+        <span className={styles.timestamp}>{target.created_at.slice(0, 16).replace('T', ' ')}</span>
       ),
-  },
-  {
-    key: 'labels',
-    header: 'Labels',
-    render: (target) => (target.labels.length > 0 ? target.labels.join(', ') : '—'),
-  },
-  {
-    key: 'created_at',
-    header: 'Added',
-    sortable: true,
-    render: (target) => (
-      <span className={styles.timestamp}>{target.created_at.slice(0, 16).replace('T', ' ')}</span>
-    ),
-  },
-];
+    },
+  ];
+}

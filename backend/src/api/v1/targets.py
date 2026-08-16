@@ -19,7 +19,13 @@ from uuid import UUID
 import structlog
 from fastapi import APIRouter, Query, Response, status
 
-from src.api.dependencies import ClientIP, CurrentPrincipal, TenantSession, UserAgent
+from src.api.dependencies import (
+    ClientIP,
+    CurrentPrincipal,
+    IfMatchVersion,
+    TenantSession,
+    UserAgent,
+)
 from src.api.pagination import Page, SortCursor, normalize_limit
 from src.core.config import get_settings
 from src.models.authorization_grant import AuthorizationGrant
@@ -42,6 +48,7 @@ from src.schemas.target import (
     ExclusionResponse,
     TargetCreateRequest,
     TargetDetailResponse,
+    TargetEditRequest,
     TargetKindLiteral,
     TargetResponse,
     TargetStatusLiteral,
@@ -430,6 +437,146 @@ async def create_target(
     return _render(target)
 
 
+# ── T112 — editing, retiring, restoring, removing (FR-030 to FR-034) ─────────────────
+#
+# All four take `IfMatchVersion`, and the dependency is what makes that uniform rather
+# than remembered: it raises `428` before the handler body runs, so there is no ordering
+# in which one of these routes reaches the database without a precondition. See
+# `api/dependencies.py` for why an absent header and a stale one are different statuses.
+
+
+async def _row_for(
+    session: TenantSession,
+    principal: CurrentPrincipal,
+    target: Target,
+) -> TargetResponse:
+    """One list-shaped row for a target a mutation just returned.
+
+    The retirement routes answer with `Target` rather than `TargetDetail` — the contract's
+    choice, and the right one: retiring a target does not change its attestation or its
+    attempt history, and re-reading both to render them would be two queries serving a
+    screen that is about to navigate away from the row.
+    """
+    return _render(
+        target,
+        await _attached_grant(session, principal, target),
+        exclusion_count=len(await _exclusions(session, principal).for_target(target.id)),
+    )
+
+
+@router.patch(
+    "/projects/{project_id}/targets/{target_id}",
+    response_model=TargetDetailResponse,
+    summary="Edit a target's value, labels, or note",
+)
+async def edit_target(
+    project_id: UUID,
+    target_id: UUID,
+    payload: TargetEditRequest,
+    expected_version: IfMatchVersion,
+    session: TenantSession,
+    principal: CurrentPrincipal,
+    ip: ClientIP,
+    ua: UserAgent,
+) -> TargetDetailResponse:
+    """FR-030 — the same rules creation applies, and FR-025's consequence.
+
+    `TargetDetail` rather than `Target`, because the edit is the moment a reader most
+    needs the claim beside the value: what is on screen may no longer be what was attested
+    to, and the whole point of storing the statement verbatim is that it can disagree.
+    """
+    target = await _service(session, principal, ip, ua).edit(
+        project_id=project_id,
+        target_id=target_id,
+        expected_version=expected_version,
+        value=payload.value,
+        note=payload.note,
+        note_set=payload.note_set,
+        labels=payload.labels,
+    )
+    return await _detail_for(session, principal, ip, ua, target)
+
+
+@router.delete(
+    "/projects/{project_id}/targets/{target_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Permanently delete a target",
+)
+async def delete_target(
+    project_id: UUID,
+    target_id: UUID,
+    expected_version: IfMatchVersion,
+    session: TenantSession,
+    principal: CurrentPrincipal,
+    ip: ClientIP,
+    ua: UserAgent,
+) -> None:
+    """FR-032 — the row and everything hanging off it, except the audit trail.
+
+    No confirmation field, unlike `DELETE /projects/{id}`, and the asymmetry is
+    deliberate: a project deletion takes an inventory with it and is confirmed by typing
+    the name, while a target is one row a user can re-add in a minute. The `If-Match` is
+    the guard here — it is what stops a stale tab deleting a target somebody else has
+    since changed.
+    """
+    await _service(session, principal, ip, ua).delete(
+        project_id=project_id, target_id=target_id, expected_version=expected_version
+    )
+
+
+@router.put(
+    "/projects/{project_id}/targets/{target_id}/retirement",
+    response_model=TargetResponse,
+    summary="Retire a target",
+)
+async def retire_target(
+    project_id: UUID,
+    target_id: UUID,
+    expected_version: IfMatchVersion,
+    session: TenantSession,
+    principal: CurrentPrincipal,
+    ip: ClientIP,
+    ua: UserAgent,
+) -> TargetResponse:
+    """FR-031, FR-033 — out of the default list and out of eligibility, value freed.
+
+    Retirement is modelled as a **sub-resource** rather than as a status field on the
+    patch body, and that is what keeps the two operations separable: `PATCH` carries an
+    arbitrary set of fields and would make "retire this" indistinguishable from "set this
+    column", so a client could retire a target as a side effect of saving a note.
+    """
+    target = await _service(session, principal, ip, ua).retire(
+        project_id=project_id, target_id=target_id, expected_version=expected_version
+    )
+    return await _row_for(session, principal, target)
+
+
+@router.delete(
+    "/projects/{project_id}/targets/{target_id}/retirement",
+    response_model=TargetResponse,
+    summary="Restore a retired target",
+)
+async def restore_target(
+    project_id: UUID,
+    target_id: UUID,
+    expected_version: IfMatchVersion,
+    session: TenantSession,
+    principal: CurrentPrincipal,
+    ip: ClientIP,
+    ua: UserAgent,
+) -> TargetResponse:
+    """Back to the status retirement interrupted — or to `unverified` if it has lapsed.
+
+    `200` with the row rather than `204`: the caller cannot predict which status it lands
+    in, because a proof may have expired while the target was out of the list, and a
+    bodiless answer would make every client re-fetch to learn what its own request did.
+    """
+    target = await _service(session, principal, ip, ua).restore(
+        project_id=project_id, target_id=target_id, expected_version=expected_version
+    )
+    return await _row_for(session, principal, target)
+
+
 @router.post(
     "/projects/{project_id}/targets/{target_id}/verification",
     status_code=status.HTTP_201_CREATED,
@@ -543,6 +690,7 @@ async def attach_authorization(
     project_id: UUID,
     target_id: UUID,
     payload: AttachGrantRequest,
+    expected_version: IfMatchVersion,
     session: TenantSession,
     principal: CurrentPrincipal,
     ip: ClientIP,
@@ -555,13 +703,17 @@ async def attach_authorization(
     A grant that is revoked or expired is refused too, and by two different names,
     because a user fixes those differently.
 
-    **`If-Match` is documented on this route and not yet enforced.** The precondition
-    machinery is T106's, and honouring the header on one route while the other five
-    mutations ignore it would be worse than not honouring it anywhere: a client that saw
-    a `428` here would reasonably conclude the whole resource is guarded.
+    **`If-Match` is enforced here as of T112**, which is what this route's note said it
+    was waiting for. The argument for waiting was that honouring the header on one route
+    while the other five mutations ignored it would be worse than not honouring it
+    anywhere — a client seeing a `428` here would reasonably conclude the whole resource
+    was guarded. All six are guarded now, so the reason to defer has gone.
     """
     target = await _grant_service(session, principal, ip, ua).attach(
-        project_id=project_id, target_id=target_id, grant_id=payload.grant_id
+        project_id=project_id,
+        target_id=target_id,
+        grant_id=payload.grant_id,
+        expected_version=expected_version,
     )
     return await _detail_for(session, principal, ip, ua, target)
 
@@ -574,6 +726,7 @@ async def attach_authorization(
 async def detach_authorization(
     project_id: UUID,
     target_id: UUID,
+    expected_version: IfMatchVersion,
     session: TenantSession,
     principal: CurrentPrincipal,
     ip: ClientIP,
@@ -586,7 +739,7 @@ async def detach_authorization(
     client re-fetch to learn what its own request did.
     """
     target = await _grant_service(session, principal, ip, ua).detach(
-        project_id=project_id, target_id=target_id
+        project_id=project_id, target_id=target_id, expected_version=expected_version
     )
     return await _detail_for(session, principal, ip, ua, target)
 

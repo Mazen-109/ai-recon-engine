@@ -74,10 +74,18 @@ async def _exercise_every_grant_action(
     grant_id = str(grant.json()["id"])
 
     authorization = f"{tenant['targets_path']}/{target_id}/authorization"
-    attached = await api_client.put(authorization, headers=headers, json={"grant_id": grant_id})
+    attached = await api_client.put(
+        authorization,
+        headers={**headers, "If-Match": str(target.json()["version"])},
+        json={"grant_id": grant_id},
+    )
     assert attached.status_code == 200, attached.text
 
-    detached = await api_client.request("DELETE", authorization, headers=headers)
+    detached = await api_client.request(
+        "DELETE",
+        authorization,
+        headers={**headers, "If-Match": str(attached.json()["version"])},
+    )
     assert detached.status_code == 200, detached.text
 
     amended = await api_client.request(
@@ -201,9 +209,17 @@ class TestDetaching:
             GRANTS, headers=headers, json=grant_payload(scope=[target.json()["value"]])
         )
         authorization = f"{tenant['targets_path']}/{target_id}/authorization"
-        await api_client.put(authorization, headers=headers, json={"grant_id": grant.json()["id"]})
+        attached = await api_client.put(
+            authorization,
+            headers={**headers, "If-Match": str(target.json()["version"])},
+            json={"grant_id": grant.json()["id"]},
+        )
 
-        detached = await api_client.request("DELETE", authorization, headers=headers)
+        detached = await api_client.request(
+            "DELETE",
+            authorization,
+            headers={**headers, "If-Match": str(attached.json()["version"])},
+        )
 
         assert detached.status_code == 200, detached.text
         assert detached.json()["status"] == "unverified"
@@ -225,7 +241,9 @@ class TestDetaching:
         target_id = str(target.json()["id"])
 
         detached = await api_client.request(
-            "DELETE", f"{tenant['targets_path']}/{target_id}/authorization", headers=headers
+            "DELETE",
+            f"{tenant['targets_path']}/{target_id}/authorization",
+            headers={**headers, "If-Match": str(target.json()["version"])},
         )
 
         assert detached.status_code == 200, detached.text
@@ -293,7 +311,7 @@ class TestNoTargetIsAuthorizedWithoutAGrantBehindIt:
         grant_id = str(grant.json()["id"])
         await api_client.put(
             f"{tenant['targets_path']}/{target_id}/authorization",
-            headers=headers,
+            headers={**headers, "If-Match": str(target.json()["version"])},
             json={"grant_id": grant_id},
         )
 
