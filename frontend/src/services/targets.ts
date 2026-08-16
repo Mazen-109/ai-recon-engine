@@ -78,6 +78,23 @@ export const targetPageSchema = z.object({
 });
 export type TargetPage = z.infer<typeof targetPageSchema>;
 
+/**
+ * T103 — one carve-out (FR-012).
+ *
+ * Declared here rather than in `services/exclusions.ts` because both detail schemas embed
+ * it and that module imports this one for the refusal vocabulary; the other direction
+ * would be a cycle. `services/exclusions.ts` re-exports it, so callers still reach it
+ * through the module that owns the endpoints.
+ */
+export const exclusionSchema = z.object({
+  id: z.string().uuid(),
+  kind: z.enum(targetKinds),
+  /** As entered: an address reads `1.0.0.1`, not the `1.0.0.1/32` the column holds. */
+  value: z.string(),
+  created_at: z.string(),
+});
+export type Exclusion = z.infer<typeof exclusionSchema>;
+
 export const attestationSchema = z.object({
   attested_by: z.object({ id: z.string().uuid() }),
   attested_at: z.string(),
@@ -97,7 +114,7 @@ export const targetDetailSchema = targetSchema.extend({
       recent_attempts: z.array(z.unknown()).default([]),
     })
     .nullable(),
-  exclusions: z.array(z.unknown()),
+  exclusions: z.array(exclusionSchema),
 });
 export type TargetDetail = z.infer<typeof targetDetailSchema>;
 

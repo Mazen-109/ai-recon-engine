@@ -22,7 +22,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from src.schemas.target import TargetKindLiteral
+from src.schemas.target import ExclusionResponse, TargetKindLiteral
 
 GrantKindLiteral = Literal["bounty_program", "pentest_engagement", "customer_authorization"]
 EvidenceKindLiteral = Literal["url", "document"]
@@ -109,15 +109,16 @@ class ScopeEntryResponse(BaseModel):
 
 
 class GrantDetailResponse(GrantResponse):
-    """The grant, its declared scope, and the exclusions carved out of it.
+    """The grant, its declared scope, and the out-of-scope list carved out of it.
 
-    ``exclusions`` is an empty list rather than an omitted key, exactly as on a target:
-    US5 builds the endpoint that creates one, and a missing field would leave a client
-    unable to tell "none" from "this version does not report them".
+    ``exclusions`` is an empty list rather than an omitted key, exactly as on a target, so
+    a client can tell "none" from "this version does not report them". The same
+    `ExclusionResponse` the target detail carries — one contract schema, one model
+    (FR-043).
     """
 
     scope: list[ScopeEntryResponse] = Field(default_factory=list)
-    exclusions: list[dict[str, object]] = Field(default_factory=list)
+    exclusions: list[ExclusionResponse] = Field(default_factory=list)
 
 
 class GrantAmendResponse(GrantDetailResponse):

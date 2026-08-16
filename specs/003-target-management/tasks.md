@@ -275,19 +275,20 @@ Web app layout per plan.md: `backend/src/`, `backend/tests/`, `frontend/src/`, `
 
 ### Tests for User Story 5 ⚠️
 
-- [ ] T095 [P] [US5] ⚠️ Test-first in `backend/tests/integration/test_eligibility.py`: an exclusion beats inheritance from a verified apex **and** a grant's declared scope, regardless of creation order
-- [ ] T096 [P] [US5] ⚠️ Test-first in `backend/tests/integration/test_eligibility.py`: **precedence is organization-wide, not per-target** — a host excluded on target A and included by target B's inheritance stays ineligible. Otherwise the narrowing is defeated by adding a second target
-- [ ] T097 [P] [US5] Contract tests for **all six** exclusion endpoints — the three under a target and the three under a grant — including the `exclusion_outside_target` and `exclusion_outside_grant_scope` refusals (FR-014, FR-043). The grant-side three were absent from `openapi.yaml` until the scope was reconciled; they are the surface a program's published out-of-scope list is entered through
-- [ ] T098 [P] [US5] Test grant-level exclusions in `backend/tests/integration/test_eligibility.py` — a program's published out-of-scope list attached to the grant rather than copied onto every target (FR-043)
+- [X] T095 [P] [US5] ⚠️ Test-first in `backend/tests/integration/test_eligibility.py`: an exclusion beats inheritance from a verified apex **and** a grant's declared scope, regardless of creation order
+- [X] T096 [P] [US5] ⚠️ Test-first in `backend/tests/integration/test_eligibility.py`: **precedence is organization-wide, not per-target** — a host excluded on target A and included by target B's inheritance stays ineligible. Otherwise the narrowing is defeated by adding a second target
+- [X] T097 [P] [US5] Contract tests for **all six** exclusion endpoints — the three under a target and the three under a grant — including the `exclusion_outside_target` and `exclusion_outside_grant_scope` refusals (FR-014, FR-043). The grant-side three were absent from `openapi.yaml` until the scope was reconciled; they are the surface a program's published out-of-scope list is entered through
+- [X] T098 [P] [US5] Test grant-level exclusions in `backend/tests/integration/test_eligibility.py` — a program's published out-of-scope list attached to the grant rather than copied onto every target (FR-043)
 
 ### Implementation for User Story 5
 
-- [ ] T099 [US5] Implement `backend/src/services/targets/exclusions.py` for both target-level and grant-level exclusions, sharing one containment path
-- [ ] T100 [US5] Implement the exclusion endpoints: `GET`/`POST /projects/{project_id}/targets/{target_id}/exclusions` and `DELETE .../exclusions/{exclusion_id}` in `backend/src/api/v1/targets.py`, and `GET`/`POST /authorization-grants/{grant_id}/exclusions` and `DELETE .../exclusions/{exclusion_id}` in `grants.py`
-- [ ] T101 [US5] Enable the `excluded` rule in `backend/src/services/targets/eligibility.py` as **step 2** — after the denylist, before every inclusion path
-- [ ] T102 [US5] Emit `target.exclusion_added` and `target.exclusion_removed`
-- [ ] T103 [US5] Add exclusion management to `TargetDetail.tsx` and the grant detail screen, with the count visible in the list (FR-015)
-- [ ] T104 [P] [US5] Frontend tests in `frontend/tests/targets.test.tsx` and a11y coverage for exclusion management in `frontend/tests/a11y.test.tsx`
+- [X] T099 [US5] Implement `backend/src/services/targets/exclusions.py` for both target-level and grant-level exclusions, sharing one containment path
+- [X] T100 [US5] Implement the exclusion endpoints: `GET`/`POST /projects/{project_id}/targets/{target_id}/exclusions` and `DELETE .../exclusions/{exclusion_id}` in `backend/src/api/v1/targets.py`, and `GET`/`POST /authorization-grants/{grant_id}/exclusions` and `DELETE .../exclusions/{exclusion_id}` in `grants.py`
+- [X] T101 [US5] Enable the `excluded` rule in `backend/src/services/targets/eligibility.py` as **step 2** — after the denylist, before every inclusion path
+- [X] T101a [US5] Migration `0011_exclusion_overlap`: `resolve_exclusion_matches` asks `&&`, not `>>=`. Found while writing T101 — the operator `0009` gave all four resolver functions is right for the three that *include* and wrong for the one that *denies*. A range candidate with a carved-out sub-range inside it matched no exclusion and resolved eligible, which made FR-013's absolute precedence conditional on how the caller phrased the question. Identical answer for every address candidate; `gix_exclusions_network` serves `&&` unchanged
+- [X] T102 [US5] Emit `target.exclusion_added` and `target.exclusion_removed`
+- [X] T103 [US5] Add exclusion management to `TargetDetail.tsx` and the grant detail screen, with the count visible in the list (FR-015)
+- [X] T104 [P] [US5] Frontend tests in `frontend/tests/targets.test.tsx` and a11y coverage for exclusion management in `frontend/tests/a11y.test.tsx`
 
 **Checkpoint**: Scope can be narrowed as precisely as it can be granted.
 

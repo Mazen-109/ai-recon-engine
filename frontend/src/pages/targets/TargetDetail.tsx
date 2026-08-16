@@ -42,6 +42,7 @@ import { StatusPill } from '../../components/StatusPill';
 import { describeTargetStatus } from '../../lib/format';
 import styles from '../workspace.module.css';
 import { AttachGrant } from './AttachGrant';
+import { Exclusions } from './Exclusions';
 import { fetchTarget } from '../../services/targets';
 import type { TargetDetail as TargetDetailData } from '../../services/targets';
 
@@ -211,12 +212,16 @@ export function TargetDetailPanel({
             }}
           />
 
-          <h3 className={styles.groupTitle}>Exclusions</h3>
-          <p className={styles.prose}>
-            {target.exclusions.length === 0
-              ? 'None. Every host inside this target is in scope, subject to its authorization basis.'
-              : `${String(target.exclusions.length)} recorded.`}
-          </p>
+          <Exclusions
+            owner={{ level: 'target', projectId, targetId: target.id }}
+            exclusions={target.exclusions}
+            onChanged={(exclusions) => {
+              // Both the list and the count come off this one array, so a screen that
+              // showed "3 exclusions" beside two rows is not a state this can reach.
+              setTarget({ ...target, exclusions, exclusion_count: exclusions.length });
+              onBasisChanged?.();
+            }}
+          />
         </>
       )}
     </section>

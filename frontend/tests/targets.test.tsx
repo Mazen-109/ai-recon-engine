@@ -24,7 +24,9 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AddTarget } from '../src/pages/targets/AddTarget';
+import { Exclusions } from '../src/pages/targets/Exclusions';
 import { ApiError } from '../src/services/api';
+import * as exclusionsApi from '../src/services/exclusions';
 import * as targetsApi from '../src/services/targets';
 
 vi.mock('../src/services/targets', async () => {
@@ -34,9 +36,21 @@ vi.mock('../src/services/targets', async () => {
   return { ...actual, createTarget: vi.fn(), fetchAttestationStatement: vi.fn() };
 });
 
+vi.mock('../src/services/exclusions', async () => {
+  const actual = await vi.importActual<typeof exclusionsApi>('../src/services/exclusions');
+  // Same division: `describeExclusionRefusal` is under test and stays real, because the
+  // two named refusals are the point of the screen.
+  return { ...actual, addExclusion: vi.fn(), removeExclusion: vi.fn() };
+});
+
 const mocked = targetsApi as unknown as {
   createTarget: ReturnType<typeof vi.fn>;
   fetchAttestationStatement: ReturnType<typeof vi.fn>;
+};
+
+const mockedExclusions = exclusionsApi as unknown as {
+  addExclusion: ReturnType<typeof vi.fn>;
+  removeExclusion: ReturnType<typeof vi.fn>;
 };
 
 const STATEMENT = {
@@ -279,5 +293,152 @@ describe('the rule vocabulary', () => {
     // Two rules sharing one message is the generic error wearing a costume.
     const messages = targetsApi.knownRules.map((rule) => targetsApi.describeRefusal(refusal(rule)));
     expect(new Set(messages).size).toBe(messages.length);
+  });
+});
+
+/* ------------------------------------------------------------------ *
+ * T104 — exclusions (US5).
+ *
+ * The screen is the same component at two levels, so the tests are written against the
+ * one that carries the sharper consequence: an exclusion on a *target* narrows the whole
+ * organization, and the copy has to say so before a user clicks anything.
+ *
+ * The two refusals matter more here than anywhere else in the product, because the fix
+ * for each is a different action on a different screen. `exclusion_outside_target` means
+ * "you are on the wrong target"; a generic "invalid" would send a user to edit the value
+ * they typed correctly.
+ * ------------------------------------------------------------------ */
+
+const EXCLUSION = {
+  id: '55555555-5555-5555-5555-555555555555',
+  kind: 'domain' as const,
+  value: 'legacy.example-fixture.com',
+  created_at: '2026-08-12T10:00:00Z',
+};
+
+const TARGET_OWNER = {
+  level: 'target' as const,
+  projectId: TARGET.project_id,
+  targetId: TARGET.id,
+};
+
+function mountExclusions(
+  exclusions: exclusionsApi.Exclusion[] = [],
+  onChanged: (next: exclusionsApi.Exclusion[]) => void = vi.fn(),
+) {
+  return render(
+    <Exclusions owner={TARGET_OWNER} exclusions={exclusions} onChanged={onChanged} />,
+  );
+}
+
+describe('managing exclusions', () => {
+  beforeEach(() => {
+    mockedExclusions.addExclusion.mockResolvedValue(EXCLUSION);
+    mockedExclusions.removeExclusion.mockResolvedValue(undefined);
+  });
+
+  it('says the list is empty in words rather than leaving the region blank', () => {
+    mountExclusions();
+
+    expect(screen.getByText(/every host inside this target is in scope/i)).toBeInTheDocument();
+  });
+
+  it('states the organization-wide reach before anything is added', () => {
+    // FR-013 is the surprising part of this feature: the narrowing is not scoped to the
+    // target it hangs off. A user who learns that after the fact learns it from a scan
+    // that did not run.
+    mountExclusions();
+
+    expect(screen.getByText(/across this whole organization/i)).toBeInTheDocument();
+  });
+
+  it('sends the entered value and hands back the extended set', async () => {
+    const user = userEvent.setup();
+    const onChanged = vi.fn();
+    mountExclusions([], onChanged);
+
+    await user.type(screen.getByLabelText(/exclude a host/i), EXCLUSION.value);
+    await user.click(screen.getByRole('button', { name: /add exclusion/i }));
+
+    await waitFor(() => {
+      expect(mockedExclusions.addExclusion).toHaveBeenCalledWith(TARGET_OWNER, EXCLUSION.value);
+    });
+    expect(onChanged).toHaveBeenCalledWith([EXCLUSION]);
+  });
+
+  it('will not submit an empty value', () => {
+    mountExclusions();
+
+    expect(screen.getByRole('button', { name: /add exclusion/i })).toBeDisabled();
+  });
+
+  it('names the wrong-target refusal and keeps what was typed', async () => {
+    const user = userEvent.setup();
+    mockedExclusions.addExclusion.mockRejectedValue(refusal('exclusion_outside_target'));
+    mountExclusions();
+
+    await user.type(screen.getByLabelText(/exclude a host/i), 'somewhere-else.com');
+    await user.click(screen.getByRole('button', { name: /add exclusion/i }));
+
+    expect(await screen.findByText(/not inside this target/i)).toBeInTheDocument();
+    // The fix is usually "add it to a different target", so clearing the field would make
+    // the user retype the value they were told was in the wrong place.
+    expect(screen.getByLabelText(/exclude a host/i)).toHaveValue('somewhere-else.com');
+  });
+
+  it('names a duplicate from the status alone, since the 409 carries no rule', async () => {
+    const user = userEvent.setup();
+    mockedExclusions.addExclusion.mockRejectedValue(
+      new ApiError(409, {
+        type: 'https://recon.local/problems/conflict',
+        title: 'Conflict',
+        status: 409,
+        detail: 'That value is already excluded here.',
+      }),
+    );
+    mountExclusions();
+
+    await user.type(screen.getByLabelText(/exclude a host/i), EXCLUSION.value);
+    await user.click(screen.getByRole('button', { name: /add exclusion/i }));
+
+    expect(await screen.findByText(/already excluded here/i)).toBeInTheDocument();
+  });
+
+  it('lists what is excluded, with a remove control named after the host', () => {
+    mountExclusions([EXCLUSION]);
+
+    expect(screen.getByText(EXCLUSION.value)).toBeInTheDocument();
+    // Not "Remove": a column of identically-announced buttons is a screen reader reading
+    // out the same sentence for controls that put different hosts back in scope.
+    expect(
+      screen.getByRole('button', { name: `Stop excluding ${EXCLUSION.value}` }),
+    ).toBeInTheDocument();
+  });
+
+  it('removes one and hands back the shortened set', async () => {
+    const user = userEvent.setup();
+    const onChanged = vi.fn();
+    mountExclusions([EXCLUSION], onChanged);
+
+    await user.click(screen.getByRole('button', { name: `Stop excluding ${EXCLUSION.value}` }));
+
+    await waitFor(() => {
+      expect(mockedExclusions.removeExclusion).toHaveBeenCalledWith(TARGET_OWNER, EXCLUSION.id);
+    });
+    expect(onChanged).toHaveBeenCalledWith([]);
+  });
+
+  it('speaks the grant copy when it is a grant being narrowed', () => {
+    render(
+      <Exclusions
+        owner={{ level: 'grant', grantId: '66666666-6666-6666-6666-666666666666' }}
+        exclusions={[]}
+        onChanged={vi.fn()}
+      />,
+    );
+
+    // FR-043's whole argument, in the sentence a user reads: the list belongs to the
+    // program, not to each target the program happens to cover.
+    expect(screen.getByText(/rather than copied onto every target/i)).toBeInTheDocument();
   });
 });

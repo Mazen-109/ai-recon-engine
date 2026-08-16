@@ -175,16 +175,31 @@ class VerificationState(BaseModel):
     recent_attempts: list[VerificationResultResponse] = Field(default_factory=list)
 
 
+class ExclusionResponse(BaseModel):
+    """One carve-out (FR-012). Defined here so `TargetDetail` can hold the real type.
+
+    `schemas/exclusion.py` re-exports this rather than declaring a second copy: the six
+    exclusion endpoints and the two detail responses serve one contract schema, and two
+    models that had to be kept agreeing would eventually not.
+    """
+
+    id: UUID
+    kind: TargetKindLiteral
+    #: The canonical value as entered — an address renders as `1.0.0.1`, not as the
+    #: `1.0.0.1/32` network the column holds.
+    value: str
+    created_at: datetime
+
+
 class TargetDetailResponse(TargetResponse):
     """One target, with everything FR-018 requires a reader to see without leaving.
 
-    ``exclusions`` is an empty list rather than an omitted field: the endpoint that creates
-    one is US5's, and a missing key would make a client unable to tell "none" from "this
-    version does not report them".
+    ``exclusions`` is an empty list rather than an omitted field, so a client can tell
+    "none" from "this version does not report them".
     """
 
     raw_value: str
     note: str | None
     attestation: AttestationResponse
     verification: VerificationState | None
-    exclusions: list[dict[str, object]] = Field(default_factory=list)
+    exclusions: list[ExclusionResponse] = Field(default_factory=list)

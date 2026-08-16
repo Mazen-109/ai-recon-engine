@@ -24,10 +24,13 @@ from src.api.pagination import Page, SortCursor, normalize_limit
 from src.core.config import get_settings
 from src.models.authorization_grant import AuthorizationGrant
 from src.models.target import Target, TargetAttestation
+from src.models.target_exclusion import TargetExclusion
 from src.models.target_verification import VerificationMethod
 from src.repositories.base import OrganizationContext
+from src.repositories.exclusion import ExclusionRepository
 from src.repositories.grant import GrantRepository
 from src.repositories.target import canonical_value, sort_key
+from src.schemas.exclusion import ExclusionCreateRequest, ExclusionListResponse
 from src.schemas.grant import AttachGrantRequest
 from src.schemas.target import (
     AttestationActor,
@@ -36,6 +39,7 @@ from src.schemas.target import (
     AuthorizationBasis,
     ChallengeRequest,
     ChallengeResponse,
+    ExclusionResponse,
     TargetCreateRequest,
     TargetDetailResponse,
     TargetKindLiteral,
@@ -44,6 +48,7 @@ from src.schemas.target import (
     VerificationResultResponse,
     VerificationState,
 )
+from src.services.targets.exclusions import ExclusionService, exclusion_value
 from src.services.targets.grants import GrantService
 from src.services.targets.lifecycle import TargetService, scan_eligible
 from src.services.targets.verification import CheckResult, VerificationService
@@ -100,6 +105,45 @@ def _grant_service(
     )
 
 
+def _exclusion_service(
+    session: TenantSession, principal: CurrentPrincipal, ip: ClientIP, ua: UserAgent
+) -> ExclusionService:
+    return ExclusionService(
+        session,
+        OrganizationContext(organization_id=principal.organization_id),
+        actor_user_id=principal.user_id,
+        ip_address=ip,
+        user_agent=ua,
+    )
+
+
+def _exclusions(session: TenantSession, principal: CurrentPrincipal) -> ExclusionRepository:
+    """The repository, not the service — the read paths here only count and list.
+
+    Same division as `_grants` above: rendering a row needs `exclusion_count` and nothing
+    that writes, and reaching for the service to get it would put the add/remove surface
+    one attribute access away from a list endpoint.
+    """
+    return ExclusionRepository(
+        session, OrganizationContext(organization_id=principal.organization_id)
+    )
+
+
+def render_exclusion(exclusion: TargetExclusion) -> ExclusionResponse:
+    """One carve-out, as both levels serve it.
+
+    Imported by `api/v1/grants.py` rather than copied: the contract defines a single
+    `Exclusion` schema for the six endpoints, and a second renderer would be a second
+    chance to disagree about how an address is displayed.
+    """
+    return ExclusionResponse(
+        id=exclusion.id,
+        kind=exclusion.kind.value,
+        value=exclusion_value(exclusion),
+        created_at=exclusion.created_at,
+    )
+
+
 def _basis(target: Target, grant: AuthorizationGrant | None) -> AuthorizationBasis | None:
     """FR-044 — what authorizes this target, named on the row itself.
 
@@ -127,7 +171,19 @@ def _basis(target: Target, grant: AuthorizationGrant | None) -> AuthorizationBas
     return None
 
 
-def _render(target: Target, grant: AuthorizationGrant | None = None) -> TargetResponse:
+def _render(
+    target: Target, grant: AuthorizationGrant | None = None, exclusion_count: int = 0
+) -> TargetResponse:
+    """One row. **The count is a parameter, never a lookup** (FR-015).
+
+    The same argument `scan_eligible` makes about its grant: this runs once per row of a
+    list, and a version that counted its own exclusions would be an N+1 inside a renderer
+    — a `MissingGreenlet` crash inside async rather than merely a slow page. The caller
+    batches; `list_targets` below is where that happens.
+
+    Zero is the default because it is the honest answer for the two callers that write
+    rather than read — `create_target` returns a target that cannot have exclusions yet.
+    """
     return TargetResponse(
         id=target.id,
         project_id=target.project_id,
@@ -141,8 +197,7 @@ def _render(target: Target, grant: AuthorizationGrant | None = None) -> TargetRe
         status=target.status.value,
         authorization_basis=_basis(target, grant),
         scan_eligible=scan_eligible(target, grant),
-        # No exclusion can exist before US5 builds the endpoint that creates one.
-        exclusion_count=0,
+        exclusion_count=exclusion_count,
         labels=list(target.labels),
         version=target.version,
         created_at=target.created_at,
@@ -165,6 +220,7 @@ def _render_detail(
     attestation: TargetAttestation,
     attempts: list[CheckResult],
     grant: AuthorizationGrant | None = None,
+    exclusions: list[TargetExclusion] | None = None,
 ) -> TargetDetailResponse:
     """The list row, plus what FR-018 requires a reader to see without leaving the page.
 
@@ -178,8 +234,9 @@ def _render_detail(
     domain that has been checked four times and failed four times has a verification
     *state*, and it is the state its owner most needs to read.
     """
+    carved = exclusions or []
     return TargetDetailResponse(
-        **_render(target, grant).model_dump(),
+        **_render(target, grant, exclusion_count=len(carved)).model_dump(),
         raw_value=target.raw_value,
         note=target.note,
         attestation=AttestationResponse(
@@ -197,9 +254,9 @@ def _render_detail(
             if target.verified_at is not None or attempts
             else None
         ),
-        # US5 builds the endpoint that creates one. An empty list rather than an omitted
-        # key: a client cannot tell "none" from "this version does not report them".
-        exclusions=[],
+        # The count above and this list are the same set, counted and rendered once. A
+        # detail view that queried the count separately could show "3" beside two rows.
+        exclusions=[render_exclusion(row) for row in carved],
     )
 
 
@@ -290,11 +347,19 @@ async def list_targets(
     grants = await _grants(session, principal).get_many(
         [target.authorization_grant_id for target in visible if target.authorization_grant_id]
     )
+    # And one for the whole page's exclusion counts, for the same reason (FR-015).
+    counts = await _exclusions(session, principal).counts_for_targets(
+        [target.id for target in visible]
+    )
     return Page(
         items=[
-            _render(target, grants.get(target.authorization_grant_id))
-            if target.authorization_grant_id is not None
-            else _render(target)
+            _render(
+                target,
+                grants.get(target.authorization_grant_id)
+                if target.authorization_grant_id is not None
+                else None,
+                exclusion_count=counts.get(target.id, 0),
+            )
             for target in visible
         ],
         next_cursor=next_cursor,
@@ -320,7 +385,11 @@ async def get_target(
     )
     attempts = await _verification(session, principal, ip, ua).recent_attempts(target.id)
     return _render_detail(
-        target, attestation, attempts, await _attached_grant(session, principal, target)
+        target,
+        attestation,
+        attempts,
+        await _attached_grant(session, principal, target),
+        await _exclusions(session, principal).for_target(target.id),
     )
 
 
@@ -457,7 +526,11 @@ async def _detail_for(
     )
     attempts = await _verification(session, principal, ip, ua).recent_attempts(target.id)
     return _render_detail(
-        target, attestation, attempts, await _attached_grant(session, principal, target)
+        target,
+        attestation,
+        attempts,
+        await _attached_grant(session, principal, target),
+        await _exclusions(session, principal).for_target(target.id),
     )
 
 
@@ -516,3 +589,90 @@ async def detach_authorization(
         project_id=project_id, target_id=target_id
     )
     return await _detail_for(session, principal, ip, ua, target)
+
+
+# ── T100 — exclusions on a target (FR-012 to FR-015) ─────────────────────────────────
+
+
+@router.get(
+    "/projects/{project_id}/targets/{target_id}/exclusions",
+    response_model=ExclusionListResponse,
+    tags=["exclusions"],
+    summary="List a target's exclusions",
+)
+async def list_exclusions(
+    project_id: UUID,
+    target_id: UUID,
+    session: TenantSession,
+    principal: CurrentPrincipal,
+    ip: ClientIP,
+    ua: UserAgent,
+) -> ExclusionListResponse:
+    """Everything carved out of this target, oldest first.
+
+    Unpaginated, and readable on a retired target — see `services/targets/exclusions.py`
+    for both. The detail response embeds the same list, so this endpoint exists for the
+    client that has just written one and wants the set back without re-reading the target.
+    """
+    rows = await _exclusion_service(session, principal, ip, ua).list_for_target(
+        project_id=project_id, target_id=target_id
+    )
+    return ExclusionListResponse(items=[render_exclusion(row) for row in rows])
+
+
+@router.post(
+    "/projects/{project_id}/targets/{target_id}/exclusions",
+    status_code=status.HTTP_201_CREATED,
+    response_model=ExclusionResponse,
+    tags=["exclusions"],
+    summary="Exclude a host, address, or subnet from a target",
+)
+async def add_exclusion(
+    project_id: UUID,
+    target_id: UUID,
+    payload: ExclusionCreateRequest,
+    response: Response,
+    session: TenantSession,
+    principal: CurrentPrincipal,
+    ip: ClientIP,
+    ua: UserAgent,
+) -> ExclusionResponse:
+    """Narrow this target, absolutely and organization-wide (FR-013).
+
+    Refused with `exclusion_outside_target` unless the value falls inside the target it is
+    attached to (FR-014) — an exclusion that did not would narrow the whole organization
+    from a row nobody would think to open.
+    """
+    exclusion = await _exclusion_service(session, principal, ip, ua).add_to_target(
+        project_id=project_id, target_id=target_id, value=payload.value
+    )
+    response.headers["Location"] = (
+        f"/api/v1/projects/{project_id}/targets/{target_id}/exclusions/{exclusion.id}"
+    )
+    return render_exclusion(exclusion)
+
+
+@router.delete(
+    "/projects/{project_id}/targets/{target_id}/exclusions/{exclusion_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    tags=["exclusions"],
+    summary="Remove an exclusion",
+)
+async def remove_exclusion(
+    project_id: UUID,
+    target_id: UUID,
+    exclusion_id: UUID,
+    session: TenantSession,
+    principal: CurrentPrincipal,
+    ip: ClientIP,
+    ua: UserAgent,
+) -> None:
+    """The previously excluded host becomes eligible again, if anything still covers it.
+
+    `204` rather than the target: removing a carve-out changes no field on the target row,
+    and eligibility is computed rather than stored, so there is nothing to hand back that
+    the caller does not already hold.
+    """
+    await _exclusion_service(session, principal, ip, ua).remove_from_target(
+        project_id=project_id, target_id=target_id, exclusion_id=exclusion_id
+    )

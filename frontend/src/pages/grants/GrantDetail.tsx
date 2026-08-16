@@ -28,6 +28,7 @@ import { Skeleton } from '../../components/Skeleton';
 import { StatusPill } from '../../components/StatusPill';
 import { formatWhen } from '../../lib/format';
 import styles from '../workspace.module.css';
+import { Exclusions } from '../targets/Exclusions';
 import {
   describeGrantKind,
   describeGrantRefusal,
@@ -157,12 +158,13 @@ export function GrantDetailPanel({ grantId, onClose, onRevoked }: GrantDetailPro
             <blockquote className={styles.prose}>{grant.scope_statement}</blockquote>
           )}
 
-          <h3 className={styles.groupTitle}>Out of scope</h3>
-          <p className={styles.prose}>
-            {grant.exclusions.length === 0
-              ? 'Nothing carved out. A program’s published out-of-scope list belongs here rather than copied onto every target it covers.'
-              : `${String(grant.exclusions.length)} recorded.`}
-          </p>
+          <Exclusions
+            owner={{ level: 'grant', grantId }}
+            exclusions={grant.exclusions}
+            onChanged={(exclusions) => {
+              setGrant({ ...grant, exclusions });
+            }}
+          />
 
           {grant.state !== 'revoked' && (
             <div className={styles.actions}>

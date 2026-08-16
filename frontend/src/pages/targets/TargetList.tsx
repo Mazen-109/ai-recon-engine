@@ -388,6 +388,22 @@ const targetColumns: Column<Target>[] = [
     },
   },
   {
+    // T103, FR-015 — the *presence* of carve-outs, readable without opening the row.
+    //
+    // A count rather than a flag, and a dash rather than a zero. "3" and "none" are the
+    // two facts a reviewer needs before a scan: a target with exclusions is one whose
+    // eligibility column is answering about fewer hosts than the value suggests, and a
+    // column of zeroes would bury the rows that say so among the rows that do not.
+    key: 'exclusion_count',
+    header: 'Exclusions',
+    render: (target) =>
+      target.exclusion_count === 0 ? (
+        <span className={styles.rowNote}>—</span>
+      ) : (
+        String(target.exclusion_count)
+      ),
+  },
+  {
     key: 'labels',
     header: 'Labels',
     render: (target) => (target.labels.length > 0 ? target.labels.join(', ') : '—'),

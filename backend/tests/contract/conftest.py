@@ -45,12 +45,6 @@ NOT_YET_IMPLEMENTED: frozenset[str] = frozenset(
         "DELETE /projects/{project_id}/targets/{target_id}",
         "PUT /projects/{project_id}/targets/{target_id}/retirement",
         "DELETE /projects/{project_id}/targets/{target_id}/retirement",
-        "GET /projects/{project_id}/targets/{target_id}/exclusions",
-        "POST /projects/{project_id}/targets/{target_id}/exclusions",
-        "DELETE /projects/{project_id}/targets/{target_id}/exclusions/{exclusion_id}",
-        "GET /authorization-grants/{grant_id}/exclusions",
-        "POST /authorization-grants/{grant_id}/exclusions",
-        "DELETE /authorization-grants/{grant_id}/exclusions/{exclusion_id}",
     }
 )
 

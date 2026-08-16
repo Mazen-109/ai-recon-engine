@@ -773,3 +773,262 @@ class TestOwnershipSupersedesAGrant:
         decision = await _resolve(tenant["organization_id"], target["value"])
         assert decision.reason is Reason.VERIFIED_DOMAIN
         assert decision.basis is Basis.OWNERSHIP
+
+
+# ── T095, T096, T098 — exclusions (US5) ───────────────────────────────────────────────
+#
+# **Step 2, and the only step that can overrule a yes.** Everything above this line is
+# about reaching eligibility; these rows are about taking it away again, and FR-013 makes
+# that precedence absolute: it does not depend on creation order, it is not scoped to the
+# target that would otherwise include the candidate, and it beats both bases equally.
+#
+# Driven through the API for the reason the grant rows above give — an exclusion inserted
+# directly would pass with the containment check deleted, and that check is FR-014.
+
+
+async def _verify(organization_id: UUID, target_id: str) -> None:
+    """Give a target a current ownership proof, the way T073's rows do.
+
+    Written directly because publishing a real DNS record is not something a test can do;
+    `TestOwnershipSupersedesAGrant` above established the shape.
+    """
+    maker = get_sessionmaker()
+    async with maker() as session, session.begin():
+        await set_org_context(session, organization_id)
+        await session.execute(
+            text(
+                "UPDATE targets SET status = 'verified', verified_at = now(),"
+                " verification_expires_at = now() + interval '90 days' WHERE id = :id"
+            ),
+            {"id": target_id},
+        )
+
+
+async def _exclude(api_client: Any, tenant: dict[str, Any], target_id: str, value: str) -> Any:
+    return await api_client.post(
+        f"{tenant['targets_path']}/{target_id}/exclusions",
+        headers=tenant["headers"],
+        json={"value": value},
+    )
+
+
+async def _exclude_from_grant(
+    api_client: Any, tenant: dict[str, Any], grant_id: str, value: str
+) -> Any:
+    return await api_client.post(
+        f"{GRANTS}/{grant_id}/exclusions", headers=tenant["headers"], json={"value": value}
+    )
+
+
+class TestAnExclusionOutranksEveryInclusion:
+    """T095, FR-013 — absolute precedence over both bases, in either creation order."""
+
+    async def test_an_exclusion_beats_inheritance_from_a_verified_apex(
+        self, api_client, tenant, target_payload
+    ) -> None:
+        apex = await _add_target(api_client, tenant, target_payload())
+        await _verify(tenant["organization_id"], apex["id"])
+        excluded = f"legacy.{apex['value']}"
+
+        assert (await _exclude(api_client, tenant, apex["id"], excluded)).status_code == 201
+
+        decision = await _resolve(tenant["organization_id"], excluded)
+        assert decision.eligible is False
+        assert decision.reason is Reason.EXCLUDED
+        assert decision.matched_target_id == UUID(apex["id"])
+        assert decision.basis is None
+
+    async def test_a_sibling_of_the_excluded_host_is_untouched(
+        self, api_client, tenant, target_payload
+    ) -> None:
+        """The control. An exclusion that took its whole apex with it would pass the test
+        above and be useless — narrowing has to be as precise as the granting was."""
+        apex = await _add_target(api_client, tenant, target_payload())
+        await _verify(tenant["organization_id"], apex["id"])
+        await _exclude(api_client, tenant, apex["id"], f"legacy.{apex['value']}")
+
+        decision = await _resolve(tenant["organization_id"], f"api.{apex['value']}")
+
+        assert decision.eligible is True
+        assert decision.reason is Reason.VERIFIED_DOMAIN
+
+    async def test_an_exclusion_beats_a_grants_declared_scope(
+        self, api_client, tenant, target_payload, grant_payload
+    ) -> None:
+        target = await _add_target(api_client, tenant, target_payload())
+        grant = await _record_grant(api_client, tenant, grant_payload(scope=[target["value"]]))
+        await _attach(api_client, tenant, target["id"], grant["id"])
+        excluded = f"payments.{target['value']}"
+
+        assert (await _exclude(api_client, tenant, target["id"], excluded)).status_code == 201
+
+        assert (await _resolve(tenant["organization_id"], excluded)).reason is Reason.EXCLUDED
+        still_covered = await _resolve(tenant["organization_id"], target["value"])
+        assert still_covered.reason is Reason.GRANT_AUTHORIZED
+
+    async def test_precedence_does_not_depend_on_creation_order(
+        self, api_client, tenant, target_payload, grant_payload
+    ) -> None:
+        """FR-013 in as many words: the exclusion is written **before** the basis exists.
+
+        A resolver that applied exclusions only to what was authorized at the time they
+        were added would pass every test above this one.
+        """
+        target = await _add_target(api_client, tenant, target_payload())
+        excluded = f"payments.{target['value']}"
+        assert (await _exclude(api_client, tenant, target["id"], excluded)).status_code == 201
+
+        grant = await _record_grant(api_client, tenant, grant_payload(scope=[target["value"]]))
+        await _attach(api_client, tenant, target["id"], grant["id"])
+
+        assert (await _resolve(tenant["organization_id"], excluded)).reason is Reason.EXCLUDED
+
+    async def test_excluding_a_targets_own_value_leaves_nothing_eligible(
+        self, api_client, tenant, target_payload
+    ) -> None:
+        """The spec's edge case, permitted and surfaced rather than refused.
+
+        Excluding `example.com` from the target `example.com` is a target that can never
+        be scanned. That is a state a user can reach on purpose — an engagement paused
+        without dismantling its inventory — and refusing it would be the system deciding
+        what they meant.
+        """
+        apex = await _add_target(api_client, tenant, target_payload())
+        await _verify(tenant["organization_id"], apex["id"])
+
+        assert (await _exclude(api_client, tenant, apex["id"], apex["value"])).status_code == 201
+
+        for candidate in (apex["value"], f"api.{apex['value']}"):
+            assert (await _resolve(tenant["organization_id"], candidate)).reason is Reason.EXCLUDED
+
+
+class TestPrecedenceIsOrganizationWide:
+    """T096 — **not** scoped to the target that would otherwise include the candidate.
+
+    The defeat this prevents is cheap to perform: narrow a scope with an exclusion, then
+    add a second, broader target and the narrowing evaporates. FR-013 is evaluated over
+    the organization for exactly that reason, and this is the only test that tells the two
+    implementations apart.
+    """
+
+    async def test_a_host_excluded_under_one_target_stays_excluded_under_another(
+        self, api_client, tenant, target_payload, routable_domain
+    ) -> None:
+        apex_value = routable_domain()
+        branch = await _add_target(api_client, tenant, target_payload(value=f"sub.{apex_value}"))
+        apex = await _add_target(api_client, tenant, target_payload(value=apex_value))
+        await _verify(tenant["organization_id"], apex["id"])
+
+        excluded = f"deep.sub.{apex_value}"
+        assert (await _exclude(api_client, tenant, branch["id"], excluded)).status_code == 201
+
+        decision = await _resolve(tenant["organization_id"], excluded)
+
+        assert decision.eligible is False
+        assert decision.reason is Reason.EXCLUDED
+        assert decision.matched_target_id == UUID(branch["id"])
+
+    async def test_the_broader_target_still_authorizes_everything_else(
+        self, api_client, tenant, target_payload, routable_domain
+    ) -> None:
+        apex_value = routable_domain()
+        branch = await _add_target(api_client, tenant, target_payload(value=f"sub.{apex_value}"))
+        apex = await _add_target(api_client, tenant, target_payload(value=apex_value))
+        await _verify(tenant["organization_id"], apex["id"])
+        await _exclude(api_client, tenant, branch["id"], f"deep.sub.{apex_value}")
+
+        decision = await _resolve(tenant["organization_id"], f"other.sub.{apex_value}")
+
+        assert decision.eligible is True
+        assert decision.reason is Reason.VERIFIED_DOMAIN
+        assert decision.matched_target_id == UUID(apex["id"])
+
+
+class TestAGrantCarriesItsOwnOutOfScopeList:
+    """T098, FR-043 — the program's published exclusions, on the grant that carries them.
+
+    Copied onto every target instead, the list drifts the moment the program edits it —
+    and one grant commonly covers targets in several projects, so "every target" is not a
+    set the user can see in one place.
+    """
+
+    async def test_a_grant_exclusion_suppresses_a_host_inside_the_scope(
+        self, api_client, tenant, target_payload, grant_payload
+    ) -> None:
+        target = await _add_target(api_client, tenant, target_payload())
+        grant = await _record_grant(api_client, tenant, grant_payload(scope=[target["value"]]))
+        await _attach(api_client, tenant, target["id"], grant["id"])
+        excluded = f"out-of-scope.{target['value']}"
+
+        response = await _exclude_from_grant(api_client, tenant, grant["id"], excluded)
+
+        assert response.status_code == 201, response.text
+        assert (await _resolve(tenant["organization_id"], excluded)).reason is Reason.EXCLUDED
+        sibling = await _resolve(tenant["organization_id"], f"api.{target['value']}")
+        assert sibling.reason is Reason.GRANT_AUTHORIZED
+
+    async def test_a_grant_exclusion_also_beats_an_ownership_proof(
+        self, api_client, tenant, target_payload, grant_payload
+    ) -> None:
+        """Neither level outranks the other — both are read by the same step.
+
+        The grant's out-of-scope list suppresses a host a *verified* target would
+        otherwise authorize, which is what "the same absolute precedence" in FR-043 has
+        to mean if it means anything.
+        """
+        target = await _add_target(api_client, tenant, target_payload())
+        await _verify(tenant["organization_id"], target["id"])
+        grant = await _record_grant(api_client, tenant, grant_payload(scope=[target["value"]]))
+        excluded = f"out-of-scope.{target['value']}"
+
+        created = await _exclude_from_grant(api_client, tenant, grant["id"], excluded)
+        assert created.status_code == 201, created.text
+
+        decision = await _resolve(tenant["organization_id"], excluded)
+        assert decision.reason is Reason.EXCLUDED
+        assert decision.matched_target_id is None
+
+    async def test_removing_the_exclusion_gives_the_host_back(
+        self, api_client, tenant, target_payload, grant_payload
+    ) -> None:
+        target = await _add_target(api_client, tenant, target_payload())
+        grant = await _record_grant(api_client, tenant, grant_payload(scope=[target["value"]]))
+        await _attach(api_client, tenant, target["id"], grant["id"])
+        excluded = f"out-of-scope.{target['value']}"
+        created = await _exclude_from_grant(api_client, tenant, grant["id"], excluded)
+
+        removed = await api_client.delete(
+            f"{GRANTS}/{grant['id']}/exclusions/{created.json()['id']}",
+            headers=tenant["headers"],
+        )
+
+        assert removed.status_code == 204, removed.text
+        back = await _resolve(tenant["organization_id"], excluded)
+        assert back.reason is Reason.GRANT_AUTHORIZED
+
+    async def test_a_revoked_grants_out_of_scope_list_still_denies(
+        self, api_client, tenant, target_payload, grant_payload
+    ) -> None:
+        """A narrowing does not lapse on its own, at either level.
+
+        The tempting reading is that a revoked grant should stop having opinions — its
+        *authorization* certainly does, at the instant it is revoked. But an exclusion is
+        not an authorization, and filtering these by the owner's state would mean scope
+        widens by the passage of time, with no act to audit and nobody to notice. Here the
+        target keeps an ownership proof of its own, so the grant dying takes nothing else
+        with it and the carve-out is the only thing deciding.
+        """
+        target = await _add_target(api_client, tenant, target_payload())
+        await _verify(tenant["organization_id"], target["id"])
+        grant = await _record_grant(api_client, tenant, grant_payload(scope=[target["value"]]))
+        excluded = f"out-of-scope.{target['value']}"
+        await _exclude_from_grant(api_client, tenant, grant["id"], excluded)
+
+        revoked = await api_client.delete(f"{GRANTS}/{grant['id']}", headers=tenant["headers"])
+        assert revoked.status_code == 200, revoked.text
+
+        assert (await _resolve(tenant["organization_id"], excluded)).reason is Reason.EXCLUDED
+        # And the control: revocation took nothing else away, because ownership is the
+        # basis here and it does not end when somebody else's engagement does.
+        sibling = await _resolve(tenant["organization_id"], f"api.{target['value']}")
+        assert sibling.reason is Reason.VERIFIED_DOMAIN

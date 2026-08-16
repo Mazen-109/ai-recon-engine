@@ -478,11 +478,28 @@ describe('the grant detail', () => {
     expect(screen.queryByText('Never.')).not.toBeInTheDocument();
   });
 
-  it('counts a grant-level exclusion once US5 can create one', async () => {
-    mocked.fetchGrant.mockResolvedValue(grantDetail({ exclusions: [{ id: 'x' }] }));
+  it('lists a grant-level exclusion by value, not as a count (T103)', async () => {
+    // The placeholder this replaces said "1 recorded." A number is not an out-of-scope
+    // list: a user checking what a program excluded needs the names, and FR-043 exists so
+    // that list lives here rather than transcribed onto every target the grant covers.
+    mocked.fetchGrant.mockResolvedValue(
+      grantDetail({
+        exclusions: [
+          {
+            id: '9c2f4a52-08b1-4c62-9e70-2c9a3f5c1d44',
+            kind: 'domain' as const,
+            value: 'out-of-scope.acme.com',
+            created_at: '2026-08-12T10:00:00Z',
+          },
+        ],
+      }),
+    );
     render(<GrantDetailPanel grantId={GRANT_ID} onClose={vi.fn()} />);
 
-    expect(await screen.findByText('1 recorded.')).toBeInTheDocument();
+    expect(await screen.findByText('out-of-scope.acme.com')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /stop excluding out-of-scope\.acme\.com/i }),
+    ).toBeInTheDocument();
   });
 
   it('offers no revocation for a grant already revoked', async () => {

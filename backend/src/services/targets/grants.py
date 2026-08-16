@@ -67,6 +67,8 @@ from src.services.targets.validation import (
     NormalizedTarget,
     TargetRefusedError,
     ancestor_domains,
+    infer_kind,
+    unfold_network,
     validate_target,
 )
 
@@ -122,20 +124,10 @@ class GrantView:
 
 
 def scope_value(entry: GrantScopeEntry) -> str:
-    """The canonical string one scope entry holds.
-
-    Addresses fold into `network` as a `/32` or `/128` so containment is one operator
-    against one index, which means the stored form of an address entry is `1.0.0.1/32`
-    and the form the user typed is `1.0.0.1`. This renders the stored form back to the
-    entered one, because a scope list that answers `/32` to everything reads as though
-    the tenant declared a hundred single-host ranges rather than a hundred hosts.
-    """
+    """The canonical string one scope entry holds, as the user entered it."""
     if entry.normalized_value is not None:
         return entry.normalized_value
-    network = ip_network(str(entry.network))
-    if network.prefixlen == network.max_prefixlen:
-        return str(network.network_address)
-    return str(network)
+    return unfold_network(str(entry.network))
 
 
 class GrantService:
@@ -546,17 +538,13 @@ class GrantService:
     def _validate_entry(self, value: str) -> NormalizedTarget:
         """Classify a scope entry by its shape, then validate it as a target would be.
 
-        The kind is **inferred here and not asked for**, which is the one place this
-        differs from `POST /targets`. A target's kind decides the column, the CHECK and
-        the uniqueness scope, so guessing it there would let one value land in two
-        different columns; a scope is a list a user pastes out of a program page, where
-        requiring a kind per line would be a form nobody would fill in correctly. The
-        shapes are unambiguous — a `/` is a prefix, an all-numeric dotted quad is an
-        address — and every one of them still goes through `validate_target`.
+        The kind is **inferred rather than asked for** — see `validation.infer_kind` for
+        why that is right here and wrong on `POST /targets`. Every entry still goes
+        through `validate_target`, which is what stops a published scope declaring
+        reserved space.
         """
-        kind = _infer_kind(value)
         try:
-            return validate_target(kind, value)  # type: ignore[arg-type]
+            return validate_target(infer_kind(value), value)
         except TargetRefusedError as exc:
             raise ValidationFailedError(
                 exc.message, rule=exc.rule, field="scope", **exc.detail
@@ -664,16 +652,6 @@ def _normalized_key(normalized: NormalizedTarget) -> str:
     if normalized.normalized_value is not None:
         return normalized.normalized_value
     return str(normalized.address if normalized.address is not None else normalized.network)
-
-
-def _infer_kind(value: str) -> str:
-    if "/" in value:
-        return "range"
-    try:
-        ip_address(value)
-    except ValueError:
-        return "domain"
-    return "address"
 
 
 def _target_value(target: Target) -> str:

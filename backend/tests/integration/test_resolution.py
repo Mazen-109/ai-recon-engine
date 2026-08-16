@@ -35,9 +35,17 @@ SEEDED_NETWORKS = 4000
 
 #: The containment query each function runs, as it must appear inside the function body.
 #: Checked against `pg_proc.prosrc` so a plan measured here is a plan the product uses.
+#:
+#: **Three ask `>>=` and one asks `&&`, and the odd one out is the point.** Migration
+#: `0011` changed the exclusion function alone: `>>=` is "covers the whole candidate",
+#: which is the right question for the three that *authorize* — a scope covering part of
+#: a range authorizes none of it. Denial is the other direction, so an exclusion that
+#: merely overlaps a range candidate must still deny it (FR-013). The two operators give
+#: the same answer for every address candidate, which is why this asymmetry has to be
+#: pinned here rather than left to be noticed.
 RESOLVER_BODIES = {
     "resolve_target_matches": "t.network >>= p_candidate",
-    "resolve_exclusion_matches": "e.network >>= p_candidate",
+    "resolve_exclusion_matches": "e.network && p_candidate",
     "resolve_grant_scope_matches": "s.network >>= p_candidate",
     "resolve_labelled_target_ids": "t.labels @> p_labels",
 }

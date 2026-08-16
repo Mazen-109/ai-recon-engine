@@ -26,7 +26,7 @@
 import { z } from 'zod';
 
 import { api } from './api';
-import { describeRefusal, refusalRule, targetKinds } from './targets';
+import { describeRefusal, exclusionSchema, refusalRule, targetKinds } from './targets';
 
 export const grantKinds = ['bounty_program', 'pentest_engagement', 'customer_authorization'] as const;
 export type GrantKind = (typeof grantKinds)[number];
@@ -69,7 +69,8 @@ export type ScopeEntry = z.infer<typeof scopeEntrySchema>;
 
 export const grantDetailSchema = grantSchema.extend({
   scope: z.array(scopeEntrySchema),
-  exclusions: z.array(z.unknown()),
+  /** The program's published out-of-scope list (FR-043) — the same shape a target's is. */
+  exclusions: z.array(exclusionSchema),
 });
 export type GrantDetail = z.infer<typeof grantDetailSchema>;
 

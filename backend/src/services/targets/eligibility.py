@@ -59,6 +59,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.models.target import Target, TargetKind
 from src.repositories.base import OrganizationContext
+from src.repositories.exclusion import ExclusionRepository
 from src.repositories.grant import GrantRepository
 from src.repositories.resolution import DenylistedCandidateError, ResolutionRepository
 from src.repositories.target import TargetRepository
@@ -203,12 +204,13 @@ class EligibilityResolver:
     corrected mistake: two organizations may legitimately claim the same domain, so a
     global resolver would either leak that or apply the wrong tenant's exclusions.
 
-    Three repositories, and the split is ruling D7's. `TargetRepository` and
-    `GrantRepository` answer equality and ancestry — which target *is* this value, which
-    grant *names* it — and `ResolutionRepository` answers containment through the
-    `SECURITY DEFINER` boundary. Giving each story a repository already scoped to this
-    tenant is what stops one of them reaching for a session and writing its own ``>>=``,
-    which is the version that scans the tenant's whole inventory.
+    Four repositories, and the split is ruling D7's. `TargetRepository`,
+    `GrantRepository` and `ExclusionRepository` answer equality and ancestry — which
+    target *is* this value, which grant *names* it, which exclusion sits above it — and
+    `ResolutionRepository` answers containment through the `SECURITY DEFINER` boundary.
+    Giving each story a repository already scoped to this tenant is what stops one of them
+    reaching for a session and writing its own ``>>=``, which is the version that scans
+    the tenant's whole inventory.
     """
 
     def __init__(self, session: AsyncSession, context: OrganizationContext) -> None:
@@ -218,6 +220,7 @@ class EligibilityResolver:
         self._resolution = ResolutionRepository(session, context)
         self._targets = TargetRepository(session, context)
         self._grants = GrantRepository(session, context)
+        self._exclusions = ExclusionRepository(session, context)
 
     async def resolve(self, candidate: str) -> Decision:
         """Answer for one candidate. Never raises, never optimistic.
@@ -272,13 +275,55 @@ class EligibilityResolver:
         return Decision.deny(Reason.DENYLISTED)
 
     async def _exclusion_step(self, candidate: Candidate) -> Decision | None:
-        """Step 2 — organization-wide exclusions. **Enabled by T101.**
+        """Step 2 — organization-wide exclusions (T101). **The only step that can say no
+        to something a later step would have said yes to.**
 
-        Stubbed to "nothing is excluded", which is safe only because step 3 is stubbed to
-        "nothing is included": the two must be enabled in this order, or an exclusion that
-        does not run yet would let an inclusion through.
+        Three properties, each of which has a way of being lost:
+
+        *Organization-wide.* Both lookups are scoped to the tenant and to nothing else —
+        not to the target that would otherwise include the candidate. A host excluded
+        under target A and included by target B's inheritance is ineligible (FR-013),
+        because the alternative lets the narrowing be undone by adding a second target.
+
+        *Both levels, one answer.* A target's exclusion and a grant's published
+        out-of-scope list arrive in one result set and neither outranks the other
+        (FR-043).
+
+        *Denial is the fail-closed direction, so it uses the wider operator.* Inclusion
+        asks `>>=` — a scope authorizes a range only if it covers the whole of it —
+        while exclusion asks `&&`, so a range candidate that merely *overlaps* an
+        exclusion is refused. The two are identical for an address candidate, which is
+        why the distinction only shows up on a range: answering yes for a `/16` because
+        the excluded `/24` inside it is not the whole block would authorize traffic to
+        every host the tenant carved out.
+
+        **Neither lookup filters by the owner's state**, and that is the third property
+        rather than an omission. A retired target's carve-out still denies, and so does a
+        revoked or expired grant's out-of-scope list. Filtering them would mean a
+        narrowing lapses on its own — scope widening by the passage of time, which is the
+        one direction this system must never move by itself. Removing a carve-out is an
+        act a user performs and an audit entry records; a grant expiring is not.
+
+        The deciding row is the exclusion's target where there is one — the target a user
+        would go and look at (`contracts/eligibility.md`). A grant-level exclusion names
+        no target, and `matched_target_id` is honestly null rather than pointed at
+        whatever happened to match.
         """
-        return None
+        if candidate.hostname is not None:
+            rows = await self._exclusions.find_by_ancestry(ancestor_domains(candidate.hostname))
+            target_ids = [row.target_id for row in rows]
+        else:
+            subject = candidate.address if candidate.address is not None else candidate.network
+            if subject is None:  # pragma: no cover — a candidate is one of the three shapes
+                return None
+            matches = await self._resolution.exclusions_containing(subject)
+            target_ids = [match.target_id for match in matches]
+        if not target_ids:
+            return None
+
+        deciding = next((target_id for target_id in target_ids if target_id is not None), None)
+        log.info("eligibility_excluded", kind=candidate.kind, matched_target_id=str(deciding))
+        return Decision.deny(Reason.EXCLUDED, matched_target_id=deciding)
 
     async def _inclusion_step(self, candidate: Candidate) -> Decision | None:
         """Steps 3-5 — in scope, then authorized, then not suspended.

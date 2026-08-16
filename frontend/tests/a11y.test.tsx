@@ -58,6 +58,7 @@ import { RegisterPage } from '../src/pages/auth/Register';
 import { ResetPasswordPage } from '../src/pages/auth/ResetPassword';
 import { SignInPage } from '../src/pages/auth/SignIn';
 import { GrantsPage } from '../src/pages/grants/Grants';
+import { Exclusions } from '../src/pages/targets/Exclusions';
 import { ProjectsPage } from '../src/pages/projects/Projects';
 import { SessionsPage } from '../src/pages/settings/Sessions';
 import { SettingsPage } from '../src/pages/settings/Settings';
@@ -610,6 +611,39 @@ describe('axe-core — WCAG 2.1 AA', () => {
     const results = await scan(container);
     expect(describeViolations(results)).toBe('');
   }, 20_000);
+
+  it('exclusion management has no violations, empty or populated', async () => {
+    // T104. Scanned in both states because they are different documents: empty, it is a
+    // sentence and a form; populated, it is a list whose every row carries a control that
+    // puts hosts back in scope. Those controls are named after the host rather than
+    // "Remove" — a rule no behavioural test can see, because a duplicated accessible name
+    // is perfectly clickable and only fails a user who cannot see which row they are in.
+    const { container } = render(
+      <Exclusions
+        owner={{ level: 'target', projectId: PROJECT.id, targetId: TARGET.id }}
+        exclusions={[]}
+        onChanged={vi.fn()}
+      />,
+    );
+    expect(describeViolations(await scan(container))).toBe('');
+    cleanup();
+
+    const populated = render(
+      <Exclusions
+        owner={{ level: 'grant', grantId: GRANT.id }}
+        exclusions={[
+          {
+            id: '55555555-5555-5555-5555-555555555555',
+            kind: 'domain',
+            value: 'legacy.acme.com',
+            created_at: '2026-08-12T10:00:00Z',
+          },
+        ]}
+        onChanged={vi.fn()}
+      />,
+    );
+    expect(describeViolations(await scan(populated.container))).toBe('');
+  }, 30_000);
 
   it('the instrument panel has no violations', async () => {
     // New at T039, and the only interactive control that lives in the shell rather than on

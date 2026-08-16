@@ -398,3 +398,44 @@ def validate_target(
     return NormalizedTarget(
         kind=kind, raw_value=raw_value.strip(), network=validate_range(sanitized, policy=effective)
     )
+
+
+def infer_kind(value: str) -> TargetKind:
+    """Read the kind off the shape, for the surfaces that cannot ask for one.
+
+    **`POST /targets` does not use this, and that asymmetry is the point.** A target's
+    kind decides its column, its CHECK constraint and its uniqueness scope, so guessing
+    there would let one value land in two different columns depending on what it happened
+    to look like. A grant's scope list and an exclusion are pasted out of a program page a
+    line at a time, where a form demanding a kind per line is one nobody fills in
+    correctly — and the shapes are unambiguous: a `/` is a prefix, and an address parses
+    as an address.
+
+    Whatever this returns still goes through :func:`validate_target`. Inferring the kind
+    never softens a rule; it only decides which set applies.
+    """
+    if "/" in value:
+        return "range"
+    try:
+        ip_address(value)
+    except ValueError:
+        return "domain"
+    return "address"
+
+
+def unfold_network(stored: str) -> str:
+    """A stored `cidr` rendered back as the user entered it.
+
+    Scope entries and exclusions both fold an address into a single-host network, so that
+    containment is one operator against one index (`data-model.md`). The consequence is
+    cosmetic and it reaches the screen: a program that declared a hundred hosts would read
+    back as a hundred `/32` ranges, which is not what anybody typed and is not how the
+    same value appears on a target.
+
+    One function rather than one per table, because it is one rule — the two callers hold
+    different row types and encode the same fact about the column.
+    """
+    network = ip_network(stored)
+    if network.prefixlen == network.max_prefixlen:
+        return str(network.network_address)
+    return str(network)

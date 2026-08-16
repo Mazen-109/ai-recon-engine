@@ -166,8 +166,21 @@ class ResolutionRepository:
         )
         return [GrantScopeMatch(grant_id=row[0], scope_entry_id=row[1]) for row in rows]
 
-    async def exclusions_containing(self, candidate: IPAddress) -> list[ExclusionMatch]:
-        """Exclusions at either level that contain `candidate` (FR-013, FR-043)."""
+    async def exclusions_containing(self, candidate: IPAddress | IPNetwork) -> list[ExclusionMatch]:
+        """Exclusions at either level that **overlap** `candidate` (FR-013, FR-043).
+
+        The name is kept from `0009` and the method is still the exclusion lookup, but
+        migration `0011` widened the operator behind it from `>>=` to `&&`, so the
+        docstring has to say overlap or it would describe the wrong answer for a range.
+        The two agree exactly for an address; they differ where the candidate is itself a
+        network, and there the wider one is the fail-closed one — a `/16` with a carved-out
+        `/24` inside it must not resolve eligible.
+
+        Takes a network as well as an address for that reason, which makes it the second
+        of these to do so. `targets_containing` stays address-only until T120 gives it a
+        caller: it answers an *inclusion* question, where full containment is the correct
+        and narrower test.
+        """
         self._refuse_denylisted(candidate)
         rows = await self._session.execute(
             _EXCLUSION_MATCHES, {"org": self.organization_id, "candidate": str(candidate)}
