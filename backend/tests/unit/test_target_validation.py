@@ -299,6 +299,52 @@ class TestRangeValidation:
     def test_the_ipv6_prefix_boundary_is_inclusive(self) -> None:
         assert validate_range("2606:4700::/32", policy=POLICY).prefixlen == 32
 
+    def test_an_ipv6_range_is_a_membership_test_and_is_never_enumerated(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """T118 — research R8's second half, asserted as behaviour rather than as a number.
+
+        The first half (accepted by prefix length) is the two tests above. This is the
+        half that a passing suite would otherwise never state: *nothing walks the range*.
+
+        A timing assertion would say it badly. `/32` holds 7.9e28 addresses, so a test
+        that merely finished would be asserting the clock rather than the rule, and it
+        would report a hang as a timeout in whichever test happened to run next. The trap
+        below raises instead, so the failure names the thing that broke.
+
+        It also guards a plausible future edit. The IPv4 branch of `_check_size` reads
+        `num_addresses`, and the obvious way to unify the two branches is to compare
+        counts everywhere — which is a property, not an enumeration, and would still pass
+        this. What would not pass is anything reaching for `.hosts()` or a comprehension
+        over the network to size, sample or display it.
+        """
+
+        class NeverEnumerated(ipaddress.IPv6Network):
+            def __iter__(self):  # type: ignore[no-untyped-def]
+                msg = "an IPv6 range was enumerated"
+                raise AssertionError(msg)
+
+            def hosts(self):  # type: ignore[no-untyped-def]
+                msg = "an IPv6 range was enumerated"
+                raise AssertionError(msg)
+
+        def _trapped(value: str, *, strict: bool = True):  # type: ignore[no-untyped-def]
+            parsed = ipaddress.ip_network(value, strict=strict)
+            if isinstance(parsed, ipaddress.IPv6Network):
+                return NeverEnumerated(value, strict=strict)
+            return parsed
+
+        monkeypatch.setattr("src.services.targets.validation.ip_network", _trapped)
+
+        accepted = validate_range("2606:4700::/32", policy=POLICY)
+
+        assert accepted.prefixlen == 32
+        # The trap is armed — without this the test passes just as well when the
+        # monkeypatch silently fails to apply, which is the usual way a guard like this
+        # rots into decoration.
+        with pytest.raises(AssertionError, match="enumerated"):
+            next(iter(accepted))
+
     @pytest.mark.parametrize("value", ["1.1.1.0/33", "notacidr", "1.1.1.1/", "2606::/129", ""])
     def test_a_malformed_range_is_refused(self, value: str) -> None:
         assert _rule_for(validate_range, value, policy=POLICY) == "range_malformed"

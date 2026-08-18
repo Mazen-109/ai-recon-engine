@@ -850,6 +850,20 @@ components:
             The FR-027 answer for this target as a whole, denormalized for the list.
             Authoritative per-host answers come from the eligibility resolver - see
             `contracts/eligibility.md`.
+        address_count:
+          type: [integer, 'null']
+          minimum: 1
+          description: |
+            How many addresses a `range` covers, so a netblock is legible as a unit of
+            work without mental arithmetic (US7 scenario 1).
+
+            **Null for every other kind, and null for an IPv6 range.** The two nulls mean
+            the same thing - the question does not apply. An address is genuinely one
+            address and a domain's host count is unknown rather than zero, so no single
+            number is true of both. IPv6 is null because research R8 caps it by prefix
+            length rather than by count: a /48 holds 1.2e24 addresses, which does not fit
+            the integer clients assume and would invite comparing a containment test
+            against a work queue. Derived from the stored CIDR on read, never stored.
         exclusion_count: { type: integer, minimum: 0 }
         labels:
           type: array

@@ -44,6 +44,14 @@ export const targetSchema = z.object({
   status: z.enum(['unverified', 'verified', 'verification_failed', 'authorized', 'retired']),
   authorization_basis: authorizationBasisSchema.nullable(),
   scan_eligible: z.boolean(),
+  /**
+   * How many addresses a range covers. **Null for every other kind, and null for an IPv6
+   * range** — research R8 caps IPv6 by prefix length because a /48 is a containment test
+   * and never a work queue, so there is no count to report. `.nullish()` rather than
+   * `.nullable()`: the field is absent from responses written before T119 and a missing
+   * key and an explicit null mean the same thing here.
+   */
+  address_count: z.number().nullish(),
   exclusion_count: z.number(),
   labels: z.array(z.string()),
   version: z.number(),
@@ -388,7 +396,11 @@ const RULE_MESSAGES: Record<string, string> = {
     'That address is reserved for documentation and examples, so it belongs to nobody.',
   address_reserved: 'That address is reserved and is not publicly routable.',
 
-  range_malformed: 'Enter a range in CIDR notation, for example 198.18.0.0/24.',
+  // No example block. `198.18.0.0/24` stood here until T121 and is RFC 2544 benchmarking
+  // space — refused by the same validator that produces this message, so following the
+  // advice earned a second refusal. See `AddTarget.tsx`'s PLACEHOLDER for why no literal
+  // can replace it.
+  range_malformed: 'Enter a range in CIDR notation — an address, a slash, and a prefix length.',
   range_too_large: 'That range is larger than this deployment allows. Add a narrower one.',
   range_overlaps_reserved:
     'Part of that range is reserved space that must never be scanned, even though the range itself looks routable. Split it so the reserved part is excluded.',

@@ -9,7 +9,7 @@ records *what happened and what we learned* — especially decisions that were r
 assumptions that turned out wrong, and bugs that only surfaced under real infrastructure.
 Those are the things a task list cannot carry and the next person most needs.
 
-**Last updated**: 2026-08-17 · **Spec**: 003 Target Management — **specified, ruled, planned, tasked, analyzed, and now building: 125 of 142 tasks — Phases 1 through 8 complete, both authorization bases work, scope can be narrowed as precisely as it can be granted, and the inventory can be maintained over time**, on branch `003-target-management`. It carries Principle II and separates the authorization *attestation* (a claim, gates creation) from ownership *verification* (a proof, gates traffic). The plan gate failed Gate II on ruling D2 and Complexity Tracking was deliberately left **empty** rather than laundering a non-negotiable violation into a justification — and the failure then turned out to indict **Principle II itself**, which required *ownership* where `PRODUCT.md` had always said *authorized to test*. **Principle II is now v1.1.0**, distinguishing ownership verification from a scoped, evidenced, expiring authorization grant; the amendment is stricter than what it replaced. Research also measured four things that contradict the obvious implementation — `is_private` misses CGNAT, `is_global` accepts multicast, network flags miss partial reserved overlap, and the IPv6 cap excluded every real netblock. `/speckit-tasks` then produced **139 task lines** (T001–T132 plus seven lettered inserts) and `/speckit-analyze` cleared them — zero critical, zero constitution violations, eighteen findings all reconciled. **Phase 1 landed 2026-08-09**: the three new dependencies, the pinned Public Suffix List, the target policy settings, the routable-by-default test factories, and the pre-change baseline — **backend 603 tests / 94.39%, frontend 565 tests / 95.79%**, both local. It also found that the IDN example used in four artifacts, `münchen.example`, is a name FR-003 requires refusing — **ruled the same day as D6**: the example moved to `münchen-fixture.com`, the reserved-use rule stands, and the old value is now a refusal fixture. **D5** fixed the attestation wording verbatim in the spec, pinned by a deliberately brittle test. **Phase 2's validation core then landed (T006–T013)** — `denylist.py` and `validation.py`, 100% covered, tests first, and the tests caught two real defects before either module shipped. **Phase 2's schema then landed across T014–T019 and T027** — migration `0008`'s six enums, eight tables, containment indexes and forced RLS, plus `0009`'s resolver boundary. Four of those tasks found something the schema could not have told anyone by being read: a state machine and a lifecycle constraint that contradicted each other (`retired_from_status` was ruled in), an evidence check that trimmed less than it read as, a start-up RLS assertion that **failed open** because it only checked the tables it was told about, and containment indexes the owner could use and the application role could not — which became **D7**. **T019** then found that the rollback had been passing without asking anything: its fixture seeded four of fourteen tables, and no assertion covered the cluster-wide role D7 introduced. **T020–T024** mapped the eight tables and found a third instance of the same shape — the model registry `migrations/env.py` depends on had imported one model module since Spec 001, so `Base.metadata` described one table in six; it is now complete and gated by a parity test rather than by a comment. The task count moved from 139 to 140: **T024a** records that repair. **T025** then found the same shape twice more — `audit_action` is a PostgreSQL enum, so fourteen new members is a schema change no unit test could catch (migration `0010`, and a new enum-label gate), and `PROJECT_ACTIONS` was a subtraction that would have silently adopted all fourteen. **T025a** records the migration; the count is now 141. **T026** then landed the org-scoped repository, whose one hard question — does `find_duplicate` see what the partial unique index sees — is answered by comparing against the database's verdict rather than a second Python opinion. **T028–T030 then closed Phase 2** with the fail-closed resolver skeleton, and implementing the contract's own "any error resolves ineligible" guarantee found that the contract had no vocabulary for it: thirteen reasons, every one a claim about the tenant's data, and none for *the resolver could not complete*. `contracts/eligibility.md` gained `resolution_failed`, and the resolver's refusal constructor gained no parameter for a basis, which makes FR-046's failure mode unreachable rather than merely untested. **Phase 3 (US1) then landed the MVP**: a target cannot be created without an affirmed authorization statement, every refusal names its own category, and a created target is *matched and refused* by the resolver rather than merely unknown — which is what made US1 touch `eligibility.py` at all. Building the form found a second contract gap (`GET /attestation-statement`), and registering the first Spec 003 route found three test harnesses that had quietly become single-contract. **Phase 4 (US2) then made the inventory a screen** — filtered, sorted, paged and openable — and decided this product's first breakpoint in JavaScript rather than in a media query, because two element trees cannot be one DOM. **Phase 5 (US3) landed the first `eligible: true` the product can produce**: a published DNS or HTTP challenge is checked, and a verified domain becomes scan-eligible with `basis: "ownership"`, inherited by every host beneath it (ruling D1). Building it found that the eligibility contract names one fact twice, that deciding on the *nearest* match would have made entering a host reduce what you can scan, and that `ck_targets_verified_at_consistent` — not a design meeting — decides both how verification expires and that an ownership proof supersedes a grant. The HTTP file method is an SSRF sink by construction and each of research R6's five mitigations has its own assertion, with the test seam at the transport rather than at the client so no hardening flag can be faked along with the socket. **Phase 6 (US4) then landed the second basis, which is the one constitution v1.1.0 was amended for**: a bug bounty hunter records a program with a scope, an artifact and an expiry, attaches the targets it covers, and reaches full eligibility **without controlling DNS for any of it**. Building it found that scope containment has to be re-asked at resolve time rather than read off `authorization_grant_id` — narrowing a scope changes no target row, so a resolver reading the column would keep authorizing every host the old scope used to cover — and that `ck_targets_verified_at_consistent` decides the precedence between the two bases for the third time in this spec. Revocation is an event that can be acted on and expiry is time passing that cannot, which is why one of them writes the status column back and the other is a documented, asserted lag. **Phase 7 (US5) then landed the first rule that can overrule a yes**: an exclusion, at the target and at the grant, absolute and evaluated organization-wide (FR-013, FR-043). Writing its docstring found that migration `0009` had given all four resolver functions the same containment operator — right for the three that authorize, and wrong for the one that denies, because a range candidate merely *overlapping* a carve-out matched nothing and resolved eligible. **Migration `0011`** changes that one function to `&&`; the answer is identical for every address candidate, which is why no existing test moved. **T101a** records it, and the count is now 142. The phase also fixed the direction a narrowing must never move on its own: a retired target's or a revoked grant's exclusion still denies, because an exclusion that lapsed with its owner would widen scope by the passage of time with no act to audit. Two of the suite's own guards failed on cue — the stale-exemption list and the function-body probe — which is what they are for. **Phase 8 (US6) then landed the maintenance surface** — edit, retire, restore, delete, each conditional on the version the client read (FR-034) — and found that the resolver had been **authorizing retired targets since Phase 5**: `contracts/eligibility.md`'s step 5 was scheduled for this phase, `find_by_value` returns retired rows deliberately so they can answer `target_retired` rather than `no_matching_target`, and step 4 returned on the first basis it found before anything looked at the status. Every surface a user can see was correct — the row said `retired`, the list hid it, `scan_eligible` said false — and only the resolver, the one Spec 004 will consult, disagreed. Implementing it also showed the contract's numbered order is about **precedence, not sequence**: written literally the rule never fires, so suspended rows leave the match set before the basis is asked. The phase also found **T111's premise backwards** — `ON DELETE RESTRICT` protects the grant from the target, not the reverse, as `repositories/target.py` recorded at T026 — and honoured the deferral T087 wrote down, so all six documented target mutations enforce `If-Match` rather than four. `NOT_YET_IMPLEMENTED` is now an **empty** frozenset: every operation the contract documents is served. Next is Phase 9 (US7, address ranges, T116–T122). See the last fifteen timeline entries. · **Spec 002** UI Design Foundation — **closed at 52 / 52**, all five open design decisions ruled and SC-001 carried out by the product owner. Post-close work since: the masthead's settings moved behind an `AccountMenu` disclosure, and **all three items gated on Spec 003 are done** — the checkbox/radio primitive (retiring three hand-rolled copies), the value card's standalone half, and the StrictMode double-fire extracted to `useOncePerKey`. The first two were the defects Spec 002 identified in its own delivery. A review of that work then found two defects in it and one hole in the gates; all three are closed, and the review's own severity call was wrong in a way worth reading. See the last five timeline entries.
+**Last updated**: 2026-08-17 · **Spec**: 003 Target Management — **specified, ruled, planned, tasked, analyzed, and now building: 132 of 142 tasks — Phases 1 through 9 complete, all seven user stories delivered, both authorization bases work, scope can be narrowed as precisely as it can be granted, and a netblock is one target whose addresses actually resolve**, on branch `003-target-management`. It carries Principle II and separates the authorization *attestation* (a claim, gates creation) from ownership *verification* (a proof, gates traffic). The plan gate failed Gate II on ruling D2 and Complexity Tracking was deliberately left **empty** rather than laundering a non-negotiable violation into a justification — and the failure then turned out to indict **Principle II itself**, which required *ownership* where `PRODUCT.md` had always said *authorized to test*. **Principle II is now v1.1.0**, distinguishing ownership verification from a scoped, evidenced, expiring authorization grant; the amendment is stricter than what it replaced. Research also measured four things that contradict the obvious implementation — `is_private` misses CGNAT, `is_global` accepts multicast, network flags miss partial reserved overlap, and the IPv6 cap excluded every real netblock. `/speckit-tasks` then produced **139 task lines** (T001–T132 plus seven lettered inserts) and `/speckit-analyze` cleared them — zero critical, zero constitution violations, eighteen findings all reconciled. **Phase 1 landed 2026-08-09**: the three new dependencies, the pinned Public Suffix List, the target policy settings, the routable-by-default test factories, and the pre-change baseline — **backend 603 tests / 94.39%, frontend 565 tests / 95.79%**, both local. It also found that the IDN example used in four artifacts, `münchen.example`, is a name FR-003 requires refusing — **ruled the same day as D6**: the example moved to `münchen-fixture.com`, the reserved-use rule stands, and the old value is now a refusal fixture. **D5** fixed the attestation wording verbatim in the spec, pinned by a deliberately brittle test. **Phase 2's validation core then landed (T006–T013)** — `denylist.py` and `validation.py`, 100% covered, tests first, and the tests caught two real defects before either module shipped. **Phase 2's schema then landed across T014–T019 and T027** — migration `0008`'s six enums, eight tables, containment indexes and forced RLS, plus `0009`'s resolver boundary. Four of those tasks found something the schema could not have told anyone by being read: a state machine and a lifecycle constraint that contradicted each other (`retired_from_status` was ruled in), an evidence check that trimmed less than it read as, a start-up RLS assertion that **failed open** because it only checked the tables it was told about, and containment indexes the owner could use and the application role could not — which became **D7**. **T019** then found that the rollback had been passing without asking anything: its fixture seeded four of fourteen tables, and no assertion covered the cluster-wide role D7 introduced. **T020–T024** mapped the eight tables and found a third instance of the same shape — the model registry `migrations/env.py` depends on had imported one model module since Spec 001, so `Base.metadata` described one table in six; it is now complete and gated by a parity test rather than by a comment. The task count moved from 139 to 140: **T024a** records that repair. **T025** then found the same shape twice more — `audit_action` is a PostgreSQL enum, so fourteen new members is a schema change no unit test could catch (migration `0010`, and a new enum-label gate), and `PROJECT_ACTIONS` was a subtraction that would have silently adopted all fourteen. **T025a** records the migration; the count is now 141. **T026** then landed the org-scoped repository, whose one hard question — does `find_duplicate` see what the partial unique index sees — is answered by comparing against the database's verdict rather than a second Python opinion. **T028–T030 then closed Phase 2** with the fail-closed resolver skeleton, and implementing the contract's own "any error resolves ineligible" guarantee found that the contract had no vocabulary for it: thirteen reasons, every one a claim about the tenant's data, and none for *the resolver could not complete*. `contracts/eligibility.md` gained `resolution_failed`, and the resolver's refusal constructor gained no parameter for a basis, which makes FR-046's failure mode unreachable rather than merely untested. **Phase 3 (US1) then landed the MVP**: a target cannot be created without an affirmed authorization statement, every refusal names its own category, and a created target is *matched and refused* by the resolver rather than merely unknown — which is what made US1 touch `eligibility.py` at all. Building the form found a second contract gap (`GET /attestation-statement`), and registering the first Spec 003 route found three test harnesses that had quietly become single-contract. **Phase 4 (US2) then made the inventory a screen** — filtered, sorted, paged and openable — and decided this product's first breakpoint in JavaScript rather than in a media query, because two element trees cannot be one DOM. **Phase 5 (US3) landed the first `eligible: true` the product can produce**: a published DNS or HTTP challenge is checked, and a verified domain becomes scan-eligible with `basis: "ownership"`, inherited by every host beneath it (ruling D1). Building it found that the eligibility contract names one fact twice, that deciding on the *nearest* match would have made entering a host reduce what you can scan, and that `ck_targets_verified_at_consistent` — not a design meeting — decides both how verification expires and that an ownership proof supersedes a grant. The HTTP file method is an SSRF sink by construction and each of research R6's five mitigations has its own assertion, with the test seam at the transport rather than at the client so no hardening flag can be faked along with the socket. **Phase 6 (US4) then landed the second basis, which is the one constitution v1.1.0 was amended for**: a bug bounty hunter records a program with a scope, an artifact and an expiry, attaches the targets it covers, and reaches full eligibility **without controlling DNS for any of it**. Building it found that scope containment has to be re-asked at resolve time rather than read off `authorization_grant_id` — narrowing a scope changes no target row, so a resolver reading the column would keep authorizing every host the old scope used to cover — and that `ck_targets_verified_at_consistent` decides the precedence between the two bases for the third time in this spec. Revocation is an event that can be acted on and expiry is time passing that cannot, which is why one of them writes the status column back and the other is a documented, asserted lag. **Phase 7 (US5) then landed the first rule that can overrule a yes**: an exclusion, at the target and at the grant, absolute and evaluated organization-wide (FR-013, FR-043). Writing its docstring found that migration `0009` had given all four resolver functions the same containment operator — right for the three that authorize, and wrong for the one that denies, because a range candidate merely *overlapping* a carve-out matched nothing and resolved eligible. **Migration `0011`** changes that one function to `&&`; the answer is identical for every address candidate, which is why no existing test moved. **T101a** records it, and the count is now 142. The phase also fixed the direction a narrowing must never move on its own: a retired target's or a revoked grant's exclusion still denies, because an exclusion that lapsed with its owner would widen scope by the passage of time with no act to audit. Two of the suite's own guards failed on cue — the stale-exemption list and the function-body probe — which is what they are for. **Phase 8 (US6) then landed the maintenance surface** — edit, retire, restore, delete, each conditional on the version the client read (FR-034) — and found that the resolver had been **authorizing retired targets since Phase 5**: `contracts/eligibility.md`'s step 5 was scheduled for this phase, `find_by_value` returns retired rows deliberately so they can answer `target_retired` rather than `no_matching_target`, and step 4 returned on the first basis it found before anything looked at the status. Every surface a user can see was correct — the row said `retired`, the list hid it, `scan_eligible` said false — and only the resolver, the one Spec 004 will consult, disagreed. Implementing it also showed the contract's numbered order is about **precedence, not sequence**: written literally the rule never fires, so suspended rows leave the match set before the basis is asked. The phase also found **T111's premise backwards** — `ON DELETE RESTRICT` protects the grant from the target, not the reverse, as `repositories/target.py` recorded at T026 — and honoured the deferral T087 wrote down, so all six documented target mutations enforce `If-Match` rather than four. `NOT_YET_IMPLEMENTED` is now an **empty** frozenset: every operation the contract documents is served. **Phase 9 (US7) then completed all seven user stories** — a netblock is one target, and the addresses inside it now resolve. Most of the phase was already built at T012; what had never shipped was containment, so a stored `1.1.1.0/24` left `1.1.1.1` answering `no_matching_target` while every visible surface said otherwise — **the second time this spec found a rule whose only reader was the resolver**, after Phase 8's retired targets. Containment *replaced* the exact-match lookup rather than joining it (`>>=` is equality for a host address), so `find_by_value` is deleted rather than left as a second way to decide what a match is; the match set is ordered by prefix length in Python because "nearest" is otherwise whichever row the planner returned. T119's "storing the address count" is not stored — it is a total function of the CIDR — and is **null for IPv6**, because R8's cap is by prefix for the same reason a `/48` has no count worth printing. The phase also found that **the add-target form suggested three values the validator refuses** — TEST-NET-2, the RFC 2544 benchmarking block, and both `range_malformed` messages recommending the latter by name — which is research R9's predicted trap, acted on for fixtures two phases ago and left sitting in the shipped UI. There is no literal that fixes it, so the placeholders now describe a shape. Next is Phase 10 (polish and release gates, T123–T132). See the last sixteen timeline entries. · **Spec 002** UI Design Foundation — **closed at 52 / 52**, all five open design decisions ruled and SC-001 carried out by the product owner. Post-close work since: the masthead's settings moved behind an `AccountMenu` disclosure, and **all three items gated on Spec 003 are done** — the checkbox/radio primitive (retiring three hand-rolled copies), the value card's standalone half, and the StrictMode double-fire extracted to `useOncePerKey`. The first two were the defects Spec 002 identified in its own delivery. A review of that work then found two defects in it and one hole in the gates; all three are closed, and the review's own severity call was wrong in a way worth reading. See the last five timeline entries.
 
 ---
 
@@ -55,8 +55,8 @@ developer machine. The distinction was not available before 2026-07-31; see
 
 | Check | Result | Verified by |
 |---|---|---|
-| Backend tests | **1461 passed, 0 failed** — 1390 before T105–T115's seventy-one, 1335 before T095–T104's fifty-five, 1269 before T077–T094's sixty-six, 1216 before T062–T076's fifty-three, 1180 before T051–T056's thirty-six, 1115 before Phase 3's sixty-five, 1059 before T028–T030's fifty-six, 1045 before T026's fourteen, 1038 before T025's seven, 1032 before T020's six (603 before Spec 003). **The 1037 carried here since D7 was wrong by five**; see the T020–T024 entry | CI ✅ |
-| Frontend tests | **794 passed** in 32 files — 777 before T115's seventeen, 755 before T103–T104's twenty-two, 689 before T091–T093's sixty-six, 667 before T062–T076's twenty-two, 629 before T057–T061's thirty-eight, 597 before T046–T050's thirty-two, 565 before Spec 003 — Spec 001's suite plus Spec 002's contrast gate, the component primitives (including 20 on `Choice`/`ChoiceGroup`), the two deferred patterns in `table-sort.test.tsx` and `pager.test.tsx`, the US2 reading screens in `target-list.test.tsx`, the two frames, `preferences.test.ts`, the US3 verification screen in `targets-verify.test.tsx`, the US4 grant screens in `grants.test.tsx` and `grants-service.test.ts`, the a11y matrix now covering **sixteen** surfaces, `account-menu.test.tsx` and the styleguide | CI ✅ |
+| Backend tests | **1475 passed, 0 failed** ⚠️ local — 1461 before T116–T120's fourteen (CI-witnessed), 1390 before T105–T115's seventy-one, 1335 before T095–T104's fifty-five, 1269 before T077–T094's sixty-six, 1216 before T062–T076's fifty-three, 1180 before T051–T056's thirty-six, 1115 before Phase 3's sixty-five, 1059 before T028–T030's fifty-six, 1045 before T026's fourteen, 1038 before T025's seven, 1032 before T020's six (603 before Spec 003). **The 1037 carried here since D7 was wrong by five**; see the T020–T024 entry | CI ✅ |
+| Frontend tests | **803 passed** in 32 files ⚠️ local — 794 before T121–T122's nine (CI-witnessed), 777 before T115's seventeen, 755 before T103–T104's twenty-two, 689 before T091–T093's sixty-six, 667 before T062–T076's twenty-two, 629 before T057–T061's thirty-eight, 597 before T046–T050's thirty-two, 565 before Spec 003 — Spec 001's suite plus Spec 002's contrast gate, the component primitives (including 20 on `Choice`/`ChoiceGroup`), the two deferred patterns in `table-sort.test.tsx` and `pager.test.tsx`, the US2 reading screens in `target-list.test.tsx`, the two frames, `preferences.test.ts`, the US3 verification screen in `targets-verify.test.tsx`, the US4 grant screens in `grants.test.tsx` and `grants-service.test.ts`, the a11y matrix now covering **sixteen** surfaces, `account-menu.test.tsx` and the styleguide | CI ✅ |
 | Frontend coverage on `src/` | **94.84%** lines (floor 80%) — above the 94.47% T003 baseline, and down 0.04 from 95.77%, which is the exclusion *screen* arriving with its service module tested separately and the screen itself a shade below the mean. The pattern the last entry named held: `exclusions-service.test.ts` was written because the module's coverage said the paths were untested, not because a task listed it. **T048 ran 2026-08-05 and passed**, including the R9 no-assertion-weakened review. Measured from an **unpiped** `npm run test:coverage`; see the Phase 4 entry for why that matters | CI ✅ |
 | `ruff check` / `ruff format --check` | clean — 177 files | CI ✅ |
 | `mypy --strict` | clean (79 source files) | CI ✅ |
@@ -68,7 +68,7 @@ developer machine. The distinction was not available before 2026-07-31; see
 | Quickstart scenarios 1–9 | **all pass** against a database created empty by `docker compose down -v` | local |
 | Definition of Done | **9 of 9** checked by execution | local |
 | Production image | builds, runs as uid 10001 under `--read-only`, serves 24/24 operations | local |
-| API operations | Spec 001: **24 of 24**. Spec 003: **23 of 23** — the attestation statement, the four target routes, the two verification routes, the five grant routes, the two attach/detach routes, the six exclusion routes and now US6's four. `NOT_YET_IMPLEMENTED` is an **empty** frozenset, kept rather than deleted because the reconciliation test reads it and an empty one is the strongest form of that assertion. (T127's task text says 22 operations; the contract holds 23. The list is right and the sentence is off by one — reconciling it is T127's job and it is noted here so the discrepancy is not discovered as a surprise.) | local ⚠️ |
+| API operations | Spec 001: **24 of 24**. Spec 003: **23 of 23** — the attestation statement, the four target routes, the two verification routes, the five grant routes, the two attach/detach routes, the six exclusion routes and US6's four. US7 added no operation: a range was always creatable through `POST /targets`, and what Phase 9 changed was the resolver and one derived response field (`address_count`), which is now in the contract rather than waiting for T127. `NOT_YET_IMPLEMENTED` is an **empty** frozenset, kept rather than deleted because the reconciliation test reads it and an empty one is the strongest form of that assertion. (T127's task text says 22 operations; the contract holds 23. The list is right and the sentence is off by one — reconciling it is T127's job and it is noted here so the discrepancy is not discovered as a surprise.) | local ⚠️ |
 
 ⚠️ **These are local figures and have not yet been through CI.** That distinction is
 load-bearing here: the row above this table's last revision recorded backend coverage as
@@ -112,8 +112,25 @@ spelling of a name already in the project is refused as the duplicate it is.
 
 **Nothing added this way is scannable, and the product says so on the row.** Creation records a
 claim, and a claim is not an authorization (FR-046): the eligibility resolver matches the target
-and refuses it for want of a basis. Ownership verification and authorization grants are what
-supply one, and they arrive in the next two stories.
+and refuses it for want of a basis.
+
+**Both bases now exist.** A user who controls DNS publishes a TXT record or an HTTP file and the
+domain becomes scan-eligible on *ownership*, inherited by every host beneath it. A bug bounty
+hunter who controls nothing records the program's scope, evidence and expiry, attaches the targets
+it covers, and reaches the same eligibility on a *grant* — which is the case constitution v1.1.0
+was amended for. Either way an exclusion overrules the answer, absolutely and organization-wide,
+and a target can be corrected, retired, restored and deleted, each conditional on the version the
+client read.
+
+**Since 2026-08-17 a netblock is one target that actually covers its contents.** Adding
+`1.1.1.0/24` makes every address inside it resolve against that row, with the most specific stored
+block deciding; excluding a `/28` splits the eligible set without splitting the target. An IPv6
+range is accepted by prefix length and answered by containment — it is never enumerated, and the
+detail screen says so rather than printing a number nobody can use.
+
+All seven user stories are delivered. What remains for Spec 003 is Phase 10: logging, metrics, the
+contract reconciliation, the accessibility sweep, the quickstart by hand, and a CI run to witness
+the figures above.
 
 ---
 
@@ -5854,6 +5871,147 @@ the noun and the reversible alternative, none of them defaulted. A default would
 copy, and the caller who forgot to override it would ship a target-delete dialog offering to
 *archive* it: wrong in a place nobody would think to check. The safety mechanism is untouched, and
 `a11y.test.tsx` still walks the typed-name gate, the disabled confirm button and the focus trap.
+
+---
+
+## 2026-08-17 — Phase 9 (US7): a range that covered nothing, and a form that suggested what it refuses
+
+T116–T122. An allocated netblock is now one target instead of 256, and — this is the part that
+was missing — the addresses inside it resolve. All seven user stories are complete.
+
+Backend **1475 tests** (1461 before, +14), frontend **803 in 32 files** (794 before, +9). Every
+local gate green: ruff both ways, mypy strict on 79 files, eslint/tsc at 0 errors and the same 8
+pre-existing warnings, backend coverage 95.79% local, frontend 94.85%. **Both coverage figures are
+local and unwitnessed** — the open item below says why the backend one should be read as roughly
+nine points high until CI (T132) says otherwise.
+
+Four things worth recording, and only one of them was on the task list.
+
+### Most of this phase was already built, and the one part that was not is the one that mattered
+
+T119 and T116 asked for range validation and its refusals. Both had shipped at T012 in Phase 2 —
+the size cap, the straddling-overlap check, the IPv6 prefix rule, all covered. The frontend
+already offered `range` as a kind. What had never shipped was **containment**: the resolver
+matched an address candidate only against an address target, so a tenant who stored `1.1.1.0/24`
+and asked about `1.1.1.1` was told `no_matching_target`.
+
+Every surface a user can see disagreed with that answer. The target existed, the list showed it,
+`scan_eligible` said true once a grant was attached — and the resolver, the one reader Spec 004
+will consult, said nothing covered the host. **This is the second time this spec has found that
+exact shape**; Phase 8 found the first, where retired targets stayed authorized. Both were rules
+whose only reader was the resolver, and in both cases the visible product was correct, which is
+what kept them alive.
+
+The deferral was at least honest. `test_an_address_inside_the_scoped_netblock_is_not_yet_reached`
+asserted `no_matching_target` for two phases and named T120 as the task that would flip it. It has
+been rewritten in place rather than deleted, because the assertion changing *is* the evidence the
+deferral closed — a test quietly removed leaves no record the boundary ever existed.
+
+### Containment replaced the exact-match lookup rather than joining it
+
+The obvious implementation adds a containment query beside `find_by_value`. That would have been
+two round trips producing an overlapping list to de-duplicate, because `resolve_target_matches`
+asks `t.address >>= candidate` as well as `t.network >>= candidate`, and **`>>=` is equality for a
+host address**. Containment answers everything the exact match answered.
+
+So `find_by_value` is deleted. Keeping it would have left two ways to perform step 3 — two chances
+to disagree about what a match is, on the one query whose answer decides whether traffic is
+authorized. The property it documented is the non-obvious one and had to survive the deletion:
+retired rows come back deliberately, so step 5 can answer `target_retired` rather than
+`no_matching_target`. That paragraph now lives on `find_by_ids`.
+
+`Candidate.value` went with it, for the same reason one step further out: it existed to
+render a candidate into the string that equality test compared against, and its docstring
+said so. Nothing called it once the comparison was gone. A property nobody calls, carrying
+a docstring describing a mechanism that no longer exists, is worse than no property —
+it is a confident answer to a question the code stopped asking.
+
+**The ordering turned out to be load-bearing and is not expressible in SQL here.** `_basis_step`
+walks the match set and takes the first *authorization* it finds, which only means something if
+the order does. For a hostname that ordering is the ancestry walk. For containment it has to be
+prefix length — and a stored row's prefix length is not a fact the rows can be sorted by
+independently of the candidate, so it is sorted in Python. Without it, a `/22` carrying no basis
+and a `/24` carrying one decide between `no_authorization_basis` and `grant_authorized` by whichever
+row Postgres happened to return: correct today, different after the planner changes its mind.
+`test_the_more_specific_range_decides_where_two_overlap` is the assertion, and writing its fixture
+found FR-005 refusing the fixture itself — the `/16` it originally used is 65,536 addresses against
+a 1,024 cap.
+
+### The address count cannot be stored, and for IPv6 it must not be shown
+
+T119 says "storing the address count for display". It is not stored, and the task text is wrong in
+two independent ways.
+
+There is nowhere to store it that is not a denormalization: the count is a total function of the
+CIDR, so a column would be a second copy of a fact the row already holds, kept correct by nothing.
+It is derived on read, at the cost of no query at all.
+
+The second way is the interesting one. **For IPv6 there is no count to report.** The `/32` minimum
+prefix is 2^96 addresses — a number that does not fit the integer every JSON client assumes, and
+one that research R8 measured as meaningless here: an IPv6 range is a containment test, never an
+enumeration, which is the entire reason the cap is by prefix length rather than by count. Printing
+`79228162514264337593543950336` beside an IPv4 `/24`'s `256` invites comparing a work queue against
+a set-membership question. So `address_count` is null for IPv6, and null for the other two kinds
+as well — an address is genuinely one address and a domain's host count is *unknown* rather than
+zero, and one field cannot mean "exactly one" in one row and "we have no idea" in the next. Null
+in all three says the question does not apply, which is the only thing true of all of them. The
+screen renders "Not enumerated — an IPv6 range is matched by containment" rather than a blank cell,
+because a blank reads as data the page failed to load.
+
+T118 asserts the never-enumerated half as behaviour, which no existing test did. A timing
+assertion would have stated it badly — `/32` is large enough that a test which merely *finished*
+would be asserting the clock — so the test substitutes a network subclass that raises on `__iter__`
+and `hosts()`, and then checks the trap is armed, since otherwise it passes just as well when the
+monkeypatch silently fails to apply.
+
+### The add-target form suggested three values the validator refuses
+
+Found by reading the file T121 was going to touch anyway, not by a test.
+
+The placeholders were `198.51.100.10` (TEST-NET-2) and `198.18.0.0/24` (RFC 2544 benchmarking), and
+**both `range_malformed` messages — the backend's and the frontend's — recommended the second one
+by name**. All three are on the denylist. A user who typed what the form showed them was refused,
+and a user who then followed the refusal's advice was refused again by a different rule.
+
+Research R9 predicted this exactly, and predicted it for *fixtures*: every RFC 5737 / RFC 3849
+range is non-global, so the obvious example of "a valid CIDR" is one FR-005 requires refusing. The
+prediction was acted on in the test suite two phases ago and the same trap was sitting in the
+shipped UI the whole time.
+
+**There is no literal that fixes it**, which is why this took a decision rather than an edit. An
+example has to be recognisable as an example — that is what the documentation ranges are *for* —
+and it has to be acceptable, which no documentation range is. The only remaining literals are
+somebody's real production addresses, and a scanner whose add-target form proposes a third party's
+netblock is teaching the wrong habit on the one screen where scope is chosen. So the address and
+range placeholders describe a shape (`a routable CIDR block`) and the hints carry the rule instead.
+`example.com` stays: RFC 2606 reserves it, it is a real registrable name, and it passes.
+
+The regression test asserts the property rather than the strings — no dotted quad in any
+placeholder, hint or address/range refusal message this form can show — because the failure mode
+is somebody helpfully putting a literal back.
+
+The new hints then broke two assertions by naming the same categories the refusals name. That
+overlap is deliberate: warning before a round trip is worth more than the duplication costs. The
+tests were scoped to the alert region, which they should have been all along — an assertion about
+what a *refusal* says should look where refusals are rendered, and the unscoped version passed only
+while nothing else on the screen mentioned a public suffix.
+
+### Verified in a browser, on a port the machine did not have free
+
+Driven end to end against a real session: registered, confirmed through Mailpit, signed in, created
+a project, added `1.1.1.0/24` and `2606:4700::/48`, opened both, and submitted `203.0.112.0/23` to
+see the straddling refusal. The detail rows read **"256 addresses"** and **"Not enumerated — an
+IPv6 range is matched by containment"**, and the refusal named the reserved portion. Console clean
+apart from the pre-auth 401s and the 400 that was the point of the exercise.
+
+Port 8000 was held by an unrelated project's container, which is the scenario the closed
+`RECON_API_PORT` item was built for — the API ran on 8001 and the UI followed it. `launch.json`
+still says 8000, since that is the documented default everywhere else and a local port conflict is
+not a reason to change a committed file.
+
+Phase 10 (T123–T132) is what remains: the cross-tenant matrix confirmation, the `derived_targets`
+assertion, logging and metrics, the contract reconciliation, the a11y sweep, the quickstart by
+hand, and CI.
 
 ---
 

@@ -127,8 +127,28 @@ class ResolutionRepository:
     def organization_id(self) -> UUID:
         return self._context.organization_id
 
-    async def targets_containing(self, candidate: IPAddress) -> list[TargetMatch]:
-        """Targets whose `address` or `network` contains `candidate`."""
+    async def targets_containing(self, candidate: IPAddress | IPNetwork) -> list[TargetMatch]:
+        """Targets whose `address` or `network` contains `candidate` (FR-005, T120).
+
+        **`>>=` — contains or equals — and the narrower operator is the right one here.**
+        This answers an *inclusion* question, so a stored `/24` authorizes a candidate
+        only if it covers the whole of it. `exclusions_containing` asks `&&` for the
+        opposite reason, and migration `0011` exists because the two were once the same
+        function; the docstring there has the argument.
+
+        Takes a network as well as an address from T120, which is the caller the note
+        below waited for. The two shapes ask genuinely different questions: an address
+        candidate is "is this host in something I may scan", a network candidate is "may I
+        sweep this whole block", and `>>=` answers both without a second operator because
+        an address is a `/32` that contains only itself.
+
+        **This subsumes the exact-match lookup it replaced.** `t.address >>= candidate` is
+        equality for a host address, and a stored range equal to a range candidate
+        contains it — so wiring containment in did not add a second query beside the old
+        one, it deleted the old one. Retired rows are still returned: the function filters
+        by tenant, never by status, so step 5 can answer `target_retired` rather than
+        `no_matching_target`.
+        """
         self._refuse_denylisted(candidate)
         rows = await self._session.execute(
             _TARGET_MATCHES, {"org": self.organization_id, "candidate": str(candidate)}
@@ -156,9 +176,9 @@ class ResolutionRepository:
         on every attach and on every resolve of a range candidate. `>>=` is "contains or
         equals", so the identical-block case answers yes without a second operator.
 
-        The sibling methods stay address-only until T120 gives them a caller that needs
-        otherwise — a widened signature with no request behind it is a supported
-        operation nothing measures.
+        It stopped being the only one at T120, which gave `targets_containing` the caller
+        this note was waiting for. `targets_with_labels` never takes either — a label is
+        not an address.
         """
         self._refuse_denylisted(candidate)
         rows = await self._session.execute(

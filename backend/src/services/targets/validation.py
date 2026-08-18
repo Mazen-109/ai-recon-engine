@@ -308,8 +308,14 @@ def validate_range(value: str, *, policy: TargetPolicy) -> IPv4Network | IPv6Net
     """
     candidate = value.strip()
     if "/" not in candidate:
+        # No example block, and there is no good one to put back. `198.18.0.0/24` stood
+        # here and is RFC 2544 benchmarking space, which `denylist.py` refuses two lines
+        # below — so a user who copied the example was refused a second time, by a
+        # different rule. Research R9 measured why every obvious candidate fails: the
+        # documentation ranges exist to be used in examples and are all non-global.
         raise TargetRefusedError(
-            "range_malformed", "Enter a range in CIDR notation, for example 198.18.0.0/24."
+            "range_malformed",
+            "Enter a range in CIDR notation — an address, a slash, and a prefix length.",
         )
 
     try:

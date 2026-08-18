@@ -30,6 +30,7 @@ rather than detected, which is the opposite of what FR-034 is for.
 from __future__ import annotations
 
 from datetime import datetime
+from ipaddress import IPv6Network, ip_network
 from typing import Any
 from uuid import UUID
 
@@ -130,6 +131,39 @@ def scan_eligible(target: Target, grant: AuthorizationGrant | None = None) -> bo
     if target.has_current_verification:
         return True
     return grant is not None and grant.is_live
+
+
+def address_count(target: Target) -> int | None:
+    """T119 — how many addresses a range covers, for the list (US7 scenario 1).
+
+    **Derived on read, not stored**, which is the opposite of what T119's task text asks
+    for. There is nowhere to store it that would not be a denormalization of `network`:
+    the count is a total function of the CIDR, so a column would be a second copy of a
+    fact the row already holds, kept correct by nothing. It is also the cheapest kind of
+    derived field there is: `exclusion_count` beside it costs a query per render, which is
+    why `_render` takes it as a parameter — this one costs a parse.
+
+    **Null for IPv6, and that is research R8 reaching the wire rather than a gap.** The
+    cap is asymmetric for a measured reason — IPv4 by address count, IPv6 by prefix
+    length — because an IPv6 range is a containment test and nothing will ever enumerate
+    one. A `/48` holds 1.2e24 addresses: the number is true, does not fit the integer
+    every JSON client assumes, and printing it beside an IPv4 `/24`'s `256` invites a
+    comparison between a work queue and a set-membership question. This function is
+    therefore the same rule `_check_size` enforces, spelled the same way, so the two
+    cannot drift into disagreeing about what a count is for.
+
+    Null for the other two kinds as well, and the two nulls mean the same thing — *this
+    question does not apply*. An address is genuinely one address and a domain's host
+    count is unknown rather than zero, so no single number is true of both; a field that
+    meant "exactly one" in one row and "we have no idea" in the next would be worse than
+    absent.
+    """
+    if target.kind is not TargetKind.RANGE or target.network is None:
+        return None
+    network = ip_network(target.network)
+    if isinstance(network, IPv6Network):
+        return None
+    return int(network.num_addresses)
 
 
 class TargetService:

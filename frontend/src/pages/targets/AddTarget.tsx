@@ -51,11 +51,55 @@ const KIND_OPTIONS: ChoiceOption<TargetKind>[] = [
   { value: 'range', label: 'range' },
 ];
 
-/** What to type, per kind. Guessing the format is not part of the task. */
+/**
+ * What to type, per kind — as a **shape, not a value**, for the two kinds where no honest
+ * value exists.
+ *
+ * These read `198.51.100.10` and `198.18.0.0/24` until T121, and both are values this form
+ * refuses: TEST-NET-2 (RFC 5737) and the RFC 2544 benchmarking block are both on the
+ * denylist, so the product was suggesting exactly what it would reject. Research R9
+ * predicted this trap for test fixtures — every RFC 5737 / RFC 3849 range is non-global —
+ * and it landed in the UI instead, where the cost is a user who types what they were shown
+ * and is told it is reserved.
+ *
+ * The trap has no way out that keeps a literal value. An example must be recognisable as
+ * an example, which is what the documentation ranges are *for*; it must also be
+ * acceptable, which no documentation range is. The only remaining literals are somebody's
+ * real production addresses, and a scanner whose add-target form suggests a third party's
+ * netblock is teaching the wrong habit on the one screen where scope is chosen.
+ *
+ * So the address and range hints describe the notation and stop. `example.com` stays: it
+ * is a real registrable name under a real suffix, it passes validation, and RFC 2606
+ * reserves it for precisely this.
+ */
 const PLACEHOLDER: Record<TargetKind, string> = {
   domain: 'example.com',
-  address: '198.51.100.10',
-  range: '198.18.0.0/24',
+  address: 'a routable IP address',
+  range: 'a routable CIDR block',
+};
+
+/**
+ * The rule behind each kind, in one line.
+ *
+ * Separate from the placeholder because the two stopped being one sentence when the
+ * placeholders became shapes: `A range, for example a routable CIDR block.` is not English.
+ * More usefully, the interesting half of each rule was never the format — it is *which
+ * values are refused*, and that is what a user cannot guess. Saying so before submission
+ * is cheaper than a round trip that names a category.
+ *
+ * **No size cap is quoted here.** It is operator configuration the browser does not
+ * receive, so a number in this string would be a second copy of a setting, correct only
+ * until someone changes it. The refusal carries the real cap and the submitted size, which
+ * is where a number can be true.
+ */
+const HINT: Record<TargetKind, string> = {
+  domain: 'A domain name, for example example.com. Public suffixes and reserved names are refused.',
+  address:
+    'A publicly routable IPv4 or IPv6 address. Private, loopback, carrier-grade NAT and ' +
+    'documentation addresses are refused.',
+  range:
+    'A block in CIDR notation. Blocks over the size limit, or overlapping reserved space ' +
+    'at any point, are refused — the refusal names which.',
 };
 
 export interface AddTargetProps {
@@ -154,7 +198,7 @@ export function AddTarget({ projectId, projectName, onCreated }: AddTargetProps)
           maxLength={TARGET_VALUE_MAX}
           placeholder={PLACEHOLDER[kind]}
           required
-          hint={`A ${kind === 'range' ? 'CIDR range' : kind}, for example ${PLACEHOLDER[kind]}.`}
+          hint={HINT[kind]}
         />
 
         <Field

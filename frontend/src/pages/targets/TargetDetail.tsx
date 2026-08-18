@@ -116,6 +116,9 @@ export function TargetDetailPanel({
               <span className={styles.technical}>{target.raw_value}</span>
             </Row>
             <Row label="Kind">{target.kind}</Row>
+            {target.kind === 'range' && (
+              <Row label="Addresses">{describeAddressCount(target.address_count)}</Row>
+            )}
             <Row label="Status">
               {/* Shared with the list rather than spelled again here. The inline ternary
                   this replaces was correct only while `verified` was unreachable, and drew
@@ -265,4 +268,24 @@ function Row({ label, children }: { label: string; children: React.ReactNode }):
 function formatWhen(value: string | null): string {
   if (value === null) return 'Never.';
   return value.slice(0, 16).replace('T', ' ');
+}
+
+/**
+ * T121 — a range's size, and the sentence an IPv6 range gets instead of a number.
+ *
+ * The null case is the whole reason this is a function rather than an interpolation. An
+ * IPv6 range has no count by design (research R8): the API sends null because a /48 holds
+ * 1.2e24 addresses, which is a true number that no client can render usefully and that
+ * invites comparison with an IPv4 /24's `256` — one is a work queue, the other is a
+ * set-membership question. Drawing a blank cell there would read as data we failed to
+ * load. The dash-and-explanation says which of the two it is.
+ *
+ * Grouped by thousands, because the number's only job is to make `/24` and `/22` visibly
+ * different at a glance and four unseparated digits do not.
+ */
+function describeAddressCount(count: number | null | undefined): string {
+  if (count === null || count === undefined) {
+    return 'Not enumerated — an IPv6 range is matched by containment.';
+  }
+  return `${count.toLocaleString('en-US')} addresses`;
 }

@@ -19,7 +19,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -193,6 +193,24 @@ describe('the authorization affirmation', () => {
   });
 });
 
+/**
+ * The refusal region, and why these assertions are scoped to it.
+ *
+ * T121 gave the value field a hint naming the categories it refuses, so that a user is
+ * warned *before* a round trip rather than only after one. That is a deliberate overlap
+ * with the refusal copy — and it makes an unscoped `findByText(/public suffix/i)` match
+ * both the warning and the error. The unscoped form was never quite right: a test about
+ * what a *refusal* says should look where refusals are rendered, and it passed only while
+ * nothing else on the screen mentioned the same category.
+ *
+ * `target-list.test.tsx` scopes its "As entered" assertions for the same reason and
+ * records the same lesson at T114.
+ */
+async function refusalText(): Promise<HTMLElement> {
+  const alerts = await screen.findAllByRole('alert');
+  return alerts[alerts.length - 1] as HTMLElement;
+}
+
 describe('refusals', () => {
   it.each([
     ['address_cgnat', /carrier-grade nat/i],
@@ -209,7 +227,7 @@ describe('refusals', () => {
     await user.click(screen.getByRole('checkbox', { name: /i confirm the statement/i }));
     await user.click(screen.getByRole('button', { name: /add target/i }));
 
-    expect(await screen.findByText(expected)).toBeInTheDocument();
+    expect(within(await refusalText()).getByText(expected)).toBeInTheDocument();
   });
 
   it('does not fall back to the server sentence for a rule it knows', async () => {
@@ -285,6 +303,83 @@ function documentedRules(): string[] {
     match[1] === undefined ? [] : [match[1]],
   );
 }
+
+/* ------------------------------------------------------------------ *
+ * T122 — entering a range (US7).
+ * ------------------------------------------------------------------ */
+
+describe('entering a range', () => {
+  it('submits the CIDR under the range kind', async () => {
+    const user = userEvent.setup();
+    mount();
+    await screen.findByText(STATEMENT.text);
+
+    await user.click(screen.getByRole('radio', { name: 'range' }));
+    await user.type(screen.getByLabelText(/^value$/i), '1.1.1.0/24');
+    await user.click(screen.getByRole('checkbox', { name: /i confirm the statement/i }));
+    await user.click(screen.getByRole('button', { name: /add target/i }));
+
+    await waitFor(() => {
+      expect(mocked.createTarget).toHaveBeenCalledWith(
+        TARGET.project_id,
+        expect.objectContaining({ kind: 'range', value: '1.1.1.0/24' }),
+      );
+    });
+  });
+
+  it.each([
+    ['range_too_large', /larger than this deployment allows/i],
+    ['range_malformed', /an address, a slash, and a prefix length/i],
+    ['range_overlaps_reserved', /reserved space that must never be scanned/i],
+  ])('names %s rather than saying the value is invalid', async (rule, expected) => {
+    const user = userEvent.setup();
+    mocked.createTarget.mockRejectedValue(refusal(rule));
+    mount();
+    await screen.findByText(STATEMENT.text);
+
+    await user.click(screen.getByRole('radio', { name: 'range' }));
+    await user.type(screen.getByLabelText(/^value$/i), '8.0.0.0/8');
+    await user.click(screen.getByRole('checkbox', { name: /i confirm the statement/i }));
+    await user.click(screen.getByRole('button', { name: /add target/i }));
+
+    expect(within(await refusalText()).getByText(expected)).toBeInTheDocument();
+  });
+
+  it('never suggests an example value the validator would refuse', async () => {
+    /**
+     * The regression test for a defect this phase found in the shipped form.
+     *
+     * The placeholders read `203.0.113.10` and `198.18.0.0/24` — TEST-NET-3 and the RFC
+     * 2544 benchmarking block — and the `range_malformed` message recommended the second
+     * one by name. All three are on the denylist, so the product was suggesting exactly
+     * what it refuses, and a user who typed what they were shown was refused twice.
+     *
+     * Asserted as a property rather than against the current strings, because the failure
+     * mode is somebody helpfully putting a literal back. Every reserved block is
+     * non-global by construction (research R9), so the check is simply: no dotted quad and
+     * no CIDR anywhere in the hints, placeholders or refusal messages this form can show.
+     */
+    const user = userEvent.setup();
+    mount();
+    await screen.findByText(STATEMENT.text);
+
+    const looksLikeAnAddress = /\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/;
+    const field = screen.getByLabelText(/^value$/i);
+
+    for (const kindLabel of ['domain', 'address', 'range']) {
+      await user.click(screen.getByRole('radio', { name: kindLabel }));
+      expect(field.getAttribute('placeholder') ?? '').not.toMatch(looksLikeAnAddress);
+    }
+
+    const rangeMessages = targetsApi.knownRules
+      .filter((rule) => rule.startsWith('range_') || rule.startsWith('address_'))
+      .map((rule) => targetsApi.describeRefusal(refusal(rule)));
+
+    for (const message of rangeMessages) {
+      expect(message).not.toMatch(looksLikeAnAddress);
+    }
+  });
+});
 
 describe('the rule vocabulary', () => {
   it('finds the enum in the contract', () => {

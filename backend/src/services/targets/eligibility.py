@@ -8,7 +8,7 @@ match, and the FR-046 refusal that goes with it), T073 (verified domains and D1
 inheritance), T089 (grants), T101 (exclusions), T113 (retirement and project archival),
 T120 (range containment).
 
-**T113 closed a hole rather than adding a rule, and it is worth naming.** `find_by_value`
+**T113 closed a hole rather than adding a rule, and it is worth naming.** Step 3's lookup
 returns retired rows deliberately, so that a retired target answers `target_retired`
 rather than `no_matching_target` — those are different facts. But step 5 did not exist
 yet, and step 4 returns on the first authorization it finds, so from T073 until now a
@@ -189,19 +189,6 @@ class Candidate:
     hostname: str | None = None
     address: IPAddress | None = None
     network: IPNetwork | None = None
-
-    @property
-    def value(self) -> str:
-        """The canonical string a stored target would hold for this candidate.
-
-        The same three renderings `repositories/target.canonical_value` produces, and they
-        have to stay the same three: this is what step 3's equality test compares against.
-        """
-        if self.hostname is not None:
-            return self.hostname
-        if self.address is not None:
-            return str(self.address)
-        return str(self.network)
 
 
 _Step = Callable[[Candidate], Awaitable[Decision | None]]
@@ -526,17 +513,62 @@ class EligibilityResolver:
             if ancestry:
                 return ancestry
             return await self._targets.find_derived_parents(candidate.hostname)
-        return await self._exact_matches(candidate)
+        return await self._containment_matches(candidate)
 
-    async def _exact_matches(self, candidate: Candidate) -> list[Target]:
-        """Address and range targets in this organization holding exactly this value.
+    async def _containment_matches(self, candidate: Candidate) -> list[Target]:
+        """T120 — address and range targets that *contain* this candidate, nearest first.
 
-        Not containment — that is `ResolutionRepository`'s and ruling D7's. An equality
-        test over `address` or `network` is an ordinary indexed lookup with none of the
-        leakproof-operator problem that made D7 necessary. Containment for these two kinds
-        arrives with T120 and reads the other repository.
+        **This replaced an exact-match lookup rather than joining it.** Through US1 to
+        US6 the answer here was `find_by_value`, an equality test on the typed column,
+        and the deferral was recorded in the suite: an address inside a stored range
+        resolved `no_matching_target` while every other surface said the target existed
+        and was in scope. `resolve_target_matches` asks `t.address >>= candidate` as well
+        as `t.network >>= candidate`, and `>>=` is equality for a host address — so
+        containment subsumes the old query exactly, and keeping both would have been two
+        round trips producing an overlapping list to de-duplicate.
+
+        **Ordered by prefix length, descending, and the ordering is load-bearing.**
+        `_basis_step` walks these in order and takes the first *authorization* it finds,
+        so "nearest" has to mean something. For a hostname that is the ancestry walk;
+        here it is specificity, and without an explicit sort it would mean "whichever row
+        the planner returned first" — an answer that is right until an index is added.
+        With a `/22` carrying no basis and a `/24` inside it carrying one, an unordered
+        match set decides between `no_authorization_basis` and `grant_authorized` by luck.
+
+        `created_at` then `id` break ties, which is `find_by_value`'s ordering and is kept
+        so two targets holding the identical block resolve the same way every time.
+
+        Two queries rather than one: the D7 boundary returns ids, and the rows come back
+        through ordinary RLS. `find_by_ids` says why that split is the right one.
         """
-        return await self._targets.find_by_value(kind=candidate.kind, value=candidate.value)
+        subject = candidate.address if candidate.address is not None else candidate.network
+        if subject is None:  # pragma: no cover — a candidate is one of the three shapes
+            return []
+
+        matches = await self._resolution.targets_containing(subject)
+        targets = await self._targets.find_by_ids([match.target_id for match in matches])
+        return sorted(
+            targets, key=lambda target: (-_specificity(target), target.created_at, target.id)
+        )
+
+
+def _specificity(target: Target) -> int:
+    """How tightly a stored row covers a candidate it matched — its prefix length.
+
+    A host address is its family's maximum (32 or 128), which correctly ranks an exact
+    address match above every range containing it. Families never mix: Postgres answers
+    `>>=` false across them, so a match set is all-IPv4 or all-IPv6 and the numbers are
+    always comparable.
+
+    `-1` for a domain row, which is unreachable — this is only called on the containment
+    path — and is the fail-safe direction anyway: a row with no network sorts last rather
+    than silently winning the basis.
+    """
+    if target.network is not None:
+        return ip_network(target.network).prefixlen
+    if target.address is not None:
+        return ip_address(target.address).max_prefixlen
+    return -1
 
 
 def _parse_candidate(raw: str) -> Candidate:

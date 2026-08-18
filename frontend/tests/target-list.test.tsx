@@ -527,6 +527,51 @@ describe('the detail screen', () => {
     expect(screen.queryByText(/not verified/i)).toBeNull();
   });
 
+  it('reports a range by its address count, grouped so sizes are comparable at a glance', async () => {
+    // T121, US7 scenario 1. `/24` and `/22` differ by two characters and by a factor of
+    // four, so the CIDR alone makes comparing scope an arithmetic exercise on the one
+    // screen where scope is being reviewed.
+    mocked.fetchTarget.mockResolvedValue(
+      detail({ kind: 'range', value: '1.1.1.0/24', address_count: 256 }),
+    );
+    renderDetail();
+
+    expect(await screen.findByText('256 addresses')).toBeInTheDocument();
+  });
+
+  it('groups a four-figure count rather than running the digits together', async () => {
+    mocked.fetchTarget.mockResolvedValue(
+      detail({ kind: 'range', value: '1.1.0.0/22', address_count: 1024 }),
+    );
+    renderDetail();
+
+    expect(await screen.findByText('1,024 addresses')).toBeInTheDocument();
+  });
+
+  it('explains an IPv6 range instead of leaving the count blank', async () => {
+    // Research R8 reaching the screen. The API sends null because an IPv6 /48 holds
+    // 1.2e24 addresses and is a containment test rather than a work queue — but a blank
+    // cell reads as data the page failed to load, which is the wrong fact entirely. The
+    // sentence is what distinguishes "not applicable" from "not fetched".
+    mocked.fetchTarget.mockResolvedValue(
+      detail({ kind: 'range', value: '2606:4700::/48', address_count: null }),
+    );
+    renderDetail();
+
+    expect(await screen.findByText(/not enumerated/i)).toBeInTheDocument();
+    expect(screen.getByText(/matched by containment/i)).toBeInTheDocument();
+  });
+
+  it('shows no address row at all for the kinds it cannot describe', async () => {
+    // A domain's host count is unknown rather than zero and an address is trivially one,
+    // so neither has anything to report. An "Addresses" row reading "1" or "—" would be
+    // noise on every row of the inventory that is not a range.
+    renderDetail();
+
+    await screen.findByText('As entered');
+    expect(screen.queryByText('Addresses')).toBeNull();
+  });
+
   it('shows a note when there is one, and says so when there is not', async () => {
     mocked.fetchTarget.mockResolvedValue(detail({ note: 'Owned by the platform team.' }));
     renderDetail();

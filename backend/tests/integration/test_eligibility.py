@@ -45,8 +45,11 @@ from src.services.targets.eligibility import (
     Reason,
 )
 from tests.conftest import (
+    ROUTABLE_IPV4_ADDRESS,
     ROUTABLE_IPV4_ADDRESS_INSIDE_RANGE,
     ROUTABLE_IPV4_RANGE,
+    ROUTABLE_IPV6_ADDRESS_INSIDE_RANGE,
+    ROUTABLE_IPV6_RANGE,
     VALID_PASSWORD,
     organization_id_from_token,
 )
@@ -731,16 +734,21 @@ class TestTheBountyHunterJourney:
             assert decision.reason is Reason.GRANT_AUTHORIZED, candidate
             assert decision.basis is Basis.GRANT, candidate
 
-    async def test_an_address_inside_the_scoped_netblock_is_not_yet_reached(
+    async def test_an_address_inside_the_scoped_netblock_is_reached_from_t120(
         self, api_client, tenant, target_payload, grant_payload
     ) -> None:
-        """The boundary of what US4 ships, asserted rather than assumed.
+        """The boundary US4 shipped with, moved by T120 — kept as the record of the move.
 
-        The grant's scope *does* cover `1.1.1.1` — containment is what
-        `resolve_grant_scope_matches` answers. What is missing is step 3: nothing yet
-        matches an address candidate against a stored **range** target, so there is no
-        `matched_target_id` for a basis to attach to. T120 enables that, and this test is
-        the row that flips when it does.
+        Through US4 and US5 this asserted `no_matching_target` and named T120 as the task
+        that would flip it. The grant's scope always covered `1.1.1.1` — containment is
+        what `resolve_grant_scope_matches` answers — and what was missing was step 3:
+        nothing matched an address candidate against a stored **range** target, so there
+        was no `matched_target_id` for a basis to attach to.
+
+        Rewritten rather than deleted. The deferral was deliberate and asserted, and the
+        assertion changing is the evidence the deferral closed; a test quietly removed
+        leaves no record that the boundary ever existed. `TestARangeCoversTheAddressesInsideIt`
+        below is where the behaviour is covered in full.
         """
         range_target = await _add_target(
             api_client, tenant, target_payload(kind="range", value=ROUTABLE_IPV4_RANGE)
@@ -750,8 +758,9 @@ class TestTheBountyHunterJourney:
 
         decision = await _resolve(tenant["organization_id"], ROUTABLE_IPV4_ADDRESS_INSIDE_RANGE)
 
-        assert decision.eligible is False
-        assert decision.reason is Reason.NO_MATCHING_TARGET
+        assert decision.eligible is True
+        assert decision.reason is Reason.GRANT_AUTHORIZED
+        assert decision.matched_target_id == UUID(range_target["id"])
 
 
 class TestOwnershipSupersedesAGrant:
@@ -1048,3 +1057,209 @@ class TestAGrantCarriesItsOwnOutOfScopeList:
         # basis here and it does not end when somebody else's engagement does.
         sibling = await _resolve(tenant["organization_id"], f"api.{target['value']}")
         assert sibling.reason is Reason.VERIFIED_DOMAIN
+
+
+# ── T117, T120 — containment (US7) ────────────────────────────────────────────────────
+
+
+class TestARangeCoversTheAddressesInsideIt:
+    """T117, T120, FR-005 — the whole point of storing a netblock as one target.
+
+    Until this phase the resolver matched an address candidate only against an address
+    target, so a tenant who entered `1.1.1.0/24` and then asked about `1.1.1.1` was told
+    nothing covered it. Every other surface disagreed with that answer — the target
+    existed, it was in scope, the list showed it as scannable — which is the shape a
+    resolver bug takes when it is the only reader of a rule nothing else consults. It is
+    the second time this spec has found that shape; the first was Phase 8's retired rows.
+
+    A range cannot carry an ownership proof (FR-026), so a grant is the only basis these
+    tests can use. That is not a limitation of the fixture; it is the product.
+    """
+
+    async def _covered_range(
+        self, api_client: Any, tenant: dict[str, Any], target_payload: Any, grant_payload: Any
+    ) -> dict[str, Any]:
+        """A stored range with a live grant covering it — the precondition, once."""
+        target = await _add_target(
+            api_client, tenant, target_payload(kind="range", value=ROUTABLE_IPV4_RANGE)
+        )
+        grant = await _record_grant(api_client, tenant, grant_payload(scope=[ROUTABLE_IPV4_RANGE]))
+        attached = await _attach(api_client, tenant, target["id"], grant["id"])
+        assert attached.status_code == 200, attached.text
+        return {"target": target, "grant": grant}
+
+    async def test_an_address_inside_a_stored_range_is_eligible(
+        self, api_client, tenant, target_payload, grant_payload
+    ) -> None:
+        """The row that flips at T120.
+
+        `test_an_address_inside_the_scoped_netblock_is_not_yet_reached` asserted the
+        opposite two phases ago and named this task as the reason it would change. That
+        test was rewritten in place rather than left beside this one: a suite holding both
+        answers has stopped saying which is right.
+        """
+        covered = await self._covered_range(api_client, tenant, target_payload, grant_payload)
+
+        decision = await _resolve(tenant["organization_id"], ROUTABLE_IPV4_ADDRESS_INSIDE_RANGE)
+
+        assert decision.eligible is True
+        assert decision.reason is Reason.GRANT_AUTHORIZED
+        assert decision.basis is Basis.GRANT
+        # The range is the row a user would go and look at, and naming it is what makes
+        # the decision reviewable — an allow that cannot say which target authorized it
+        # is not auditable.
+        assert decision.matched_target_id == UUID(covered["target"]["id"])
+
+    async def test_an_address_outside_the_range_is_still_covered_by_nothing(
+        self, api_client, tenant, target_payload, grant_payload
+    ) -> None:
+        """The control, and the one that fails if the operator degrades to something wider.
+
+        `1.0.0.1` is routable, is not inside `1.1.1.0/24`, and differs from an address
+        that is by two octets. Without this, a containment query matching every row in the
+        organization would pass the test above perfectly.
+        """
+        await self._covered_range(api_client, tenant, target_payload, grant_payload)
+
+        decision = await _resolve(tenant["organization_id"], ROUTABLE_IPV4_ADDRESS)
+
+        assert decision.eligible is False
+        assert decision.reason is Reason.NO_MATCHING_TARGET
+
+    async def test_an_excluded_sub_range_splits_the_eligible_set_not_the_target(
+        self, api_client, tenant, target_payload, grant_payload
+    ) -> None:
+        """FR-013 over containment — the spec's edge case, which names the property.
+
+        One carve-out, three answers from one stored row: the excluded address is denied,
+        another address in the same excluded `/28` is denied with it, and the rest of the
+        `/24` is untouched. The target is not modified, which is what the edge case is
+        about — narrowing scope must not force a user to re-enter their inventory as a set
+        of non-contiguous blocks.
+        """
+        covered = await self._covered_range(api_client, tenant, target_payload, grant_payload)
+
+        response = await _exclude(api_client, tenant, covered["target"]["id"], "1.1.1.0/28")
+        assert response.status_code == 201, response.text
+
+        inside = await _resolve(tenant["organization_id"], ROUTABLE_IPV4_ADDRESS_INSIDE_RANGE)
+        assert inside.eligible is False
+        assert inside.reason is Reason.EXCLUDED
+        assert inside.matched_target_id == UUID(covered["target"]["id"])
+
+        # A second address in the carve-out, so the assertion is about the *block* rather
+        # than about the one address the exclusion happens to share a spelling with.
+        neighbour = await _resolve(tenant["organization_id"], "1.1.1.14")
+        assert neighbour.reason is Reason.EXCLUDED
+
+        remainder = await _resolve(tenant["organization_id"], "1.1.1.200")
+        assert remainder.eligible is True
+        assert remainder.reason is Reason.GRANT_AUTHORIZED
+        assert remainder.basis is Basis.GRANT
+
+    async def test_the_range_itself_is_denied_when_part_of_it_is_carved_out(
+        self, api_client, tenant, target_payload, grant_payload
+    ) -> None:
+        """Migration `0011`'s operator, asked the question only a range candidate can ask.
+
+        Spec 004 may dispatch against the block rather than against a host. Inclusion asks
+        `>>=` and exclusion asks `&&`, so a `/24` that merely *overlaps* the excluded `/28`
+        is refused — an eligible answer here would authorize a sweep of every host the
+        tenant carved out, one operator away from the answer above.
+        """
+        covered = await self._covered_range(api_client, tenant, target_payload, grant_payload)
+        await _exclude(api_client, tenant, covered["target"]["id"], "1.1.1.0/28")
+
+        decision = await _resolve(tenant["organization_id"], ROUTABLE_IPV4_RANGE)
+
+        assert decision.eligible is False
+        assert decision.reason is Reason.EXCLUDED
+
+    async def test_a_retired_range_stops_covering_the_addresses_inside_it(
+        self, api_client, tenant, target_payload, grant_payload
+    ) -> None:
+        """Step 5 reaching the kind it was never exercised on.
+
+        Phase 8 found the resolver authorizing retired targets and fixed it against
+        domains and addresses, because ranges matched nothing at the time. Containment now
+        puts a retired range in the match set for every host inside it, so the suspension
+        rule has a far larger blast radius than the rows it was written against.
+        """
+        covered = await self._covered_range(api_client, tenant, target_payload, grant_payload)
+        target_id = covered["target"]["id"]
+
+        retired = await api_client.put(
+            f"{tenant['targets_path']}/{target_id}/retirement",
+            headers={
+                **tenant["headers"],
+                "If-Match": await _current_version(api_client, tenant, target_id),
+            },
+            json={},
+        )
+        assert retired.status_code == 200, retired.text
+
+        decision = await _resolve(tenant["organization_id"], ROUTABLE_IPV4_ADDRESS_INSIDE_RANGE)
+
+        assert decision.eligible is False
+        assert decision.reason is Reason.TARGET_RETIRED
+        assert decision.matched_target_id == UUID(target_id)
+
+    async def test_the_more_specific_range_decides_where_two_overlap(
+        self, api_client, tenant, target_payload, grant_payload
+    ) -> None:
+        """Nearest-first, for containment rather than for ancestry.
+
+        `_basis_step` reads matches in the order step 3 produced them and takes the first
+        *authorization* it finds, which only means anything if the order means something.
+        For domains that ordering is the ancestry walk; for containment it has to be
+        prefix length, or "nearest" quietly becomes "whichever row Postgres returned
+        first" — an answer that is right today and different after the planner changes its
+        mind.
+
+        Here the narrow block carries the basis and the wide one carries none, so an
+        unordered match set decides by luck between `no_authorization_basis` from the `/22`
+        and `grant_authorized` from the `/24`.
+
+        The wide block is a `/22` rather than the `/16` this test was first written with,
+        because a `/16` is 65,536 addresses and FR-005's cap is 1,024 — the fixture was
+        refused by the rule it had nothing to do with. `/22` is the widest block this
+        product accepts, which makes it the widest overlap the ordering can ever be asked
+        about.
+        """
+        wide = await _add_target(
+            api_client, tenant, target_payload(kind="range", value="1.1.0.0/22")
+        )
+        narrow = await _add_target(
+            api_client, tenant, target_payload(kind="range", value=ROUTABLE_IPV4_RANGE)
+        )
+        grant = await _record_grant(api_client, tenant, grant_payload(scope=[ROUTABLE_IPV4_RANGE]))
+        await _attach(api_client, tenant, narrow["id"], grant["id"])
+
+        decision = await _resolve(tenant["organization_id"], ROUTABLE_IPV4_ADDRESS_INSIDE_RANGE)
+
+        assert decision.eligible is True
+        assert decision.reason is Reason.GRANT_AUTHORIZED
+        assert decision.matched_target_id == UUID(narrow["id"])
+        assert decision.matched_target_id != UUID(wide["id"])
+
+    async def test_an_ipv6_address_inside_a_stored_ipv6_range_is_eligible(
+        self, api_client, tenant, target_payload, grant_payload
+    ) -> None:
+        """Research R8's decision, asserted as the behaviour it was made for.
+
+        The whole argument for accepting an IPv6 `/48` by prefix length rather than
+        refusing it by address count is that containment is useful and costs nothing. If
+        this did not work, the cap decision would have bought nothing and the honest
+        change would be to refuse IPv6 ranges outright — which R8 considered and rejected.
+        """
+        target = await _add_target(
+            api_client, tenant, target_payload(kind="range", value=ROUTABLE_IPV6_RANGE)
+        )
+        grant = await _record_grant(api_client, tenant, grant_payload(scope=[ROUTABLE_IPV6_RANGE]))
+        await _attach(api_client, tenant, target["id"], grant["id"])
+
+        decision = await _resolve(tenant["organization_id"], ROUTABLE_IPV6_ADDRESS_INSIDE_RANGE)
+
+        assert decision.eligible is True
+        assert decision.reason is Reason.GRANT_AUTHORIZED
+        assert decision.matched_target_id == UUID(target["id"])

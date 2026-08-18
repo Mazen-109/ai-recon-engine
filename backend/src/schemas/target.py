@@ -132,6 +132,11 @@ class TargetResponse(BaseModel):
     status: TargetStatusLiteral
     authorization_basis: AuthorizationBasis | None
     scan_eligible: bool
+    #: How many addresses a range covers — **null for every other kind, and null for an
+    #: IPv6 range** (research R8). Derived from `network` on read rather than stored; see
+    #: `services/targets/lifecycle.py::address_count` for why both nulls are the same
+    #: answer rather than a missing value.
+    address_count: int | None = None
     exclusion_count: int
     labels: list[str]
     version: int

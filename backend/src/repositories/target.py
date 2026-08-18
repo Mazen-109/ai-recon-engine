@@ -149,35 +149,47 @@ class TargetRepository(TenantRepository[Target]):
             stmt = stmt.where(Target.id != exclude_id)
         return (await self._session.execute(stmt)).scalar_one_or_none()
 
-    async def find_by_value(self, *, kind: TargetKind, value: str) -> list[Target]:
-        """Every target in this organization holding exactly this value (resolver step 3).
+    async def find_by_ids(self, target_ids: Sequence[UUID]) -> list[Target]:
+        """T120 — the rows behind a containment match, in one query.
 
-        **Organization-wide, not per-project**, which is the difference from
-        `find_duplicate` above: uniqueness is a per-project rule, but the eligibility
-        question is "may this organization scan this host", and two of its projects may
-        legitimately both name it.
+        **This replaced `find_by_value`, which T120 made unreachable.** That method was
+        resolver step 3's exact-match lookup for addresses and ranges from T036 until this
+        phase; `>>=` is equality for a host address and contains-or-equals for a block, so
+        `ResolutionRepository.targets_containing` answers everything it answered and more.
+        Two ways to perform step 3 would be two chances to disagree about what a match is,
+        on the one query whose answer decides whether traffic is authorized — the argument
+        `require_version` makes about conflict detection, applied to matching.
 
-        **Retired rows are included on purpose.** The contract matches at step 3 and
-        refuses at step 5, so a retired target is a match with a reason (`target_retired`,
-        T113) rather than an absence. Filtering it here would answer `no_matching_target`,
-        which says the organization never claimed the host at all.
+        The property it documented survives the deletion and is worth restating, because
+        it is the non-obvious one: **retired rows come back deliberately**. The contract
+        matches at step 3 and refuses at step 5, so a retired target is a match carrying a
+        reason (`target_retired`) rather than an absence — filtering it out here would
+        answer `no_matching_target`, which claims the organization never named the host at
+        all. Nothing below filters by status, and that is not an omission.
 
-        Compares the *typed column* per kind rather than the COALESCE expression
-        `find_duplicate` uses. Both are exact and they agree — but only this spelling can
-        reach `ix_targets_org_normalized`, and the ancestry lookup T073 adds is the same
-        column with an `IN`.
+        Organization-wide rather than per-project, for the reason the old method gave:
+        uniqueness is a per-project rule, but eligibility asks whether *this organization*
+        may scan a host, and two of its projects may legitimately both name it.
+
+        `ResolutionRepository` answers containment through the `SECURITY DEFINER`
+        boundary and returns ids with a handful of columns, which is the right shape for
+        that boundary: widening the function's return type to everything the resolver
+        might one day read would put the whole `targets` row behind a privileged path.
+        The resolver needs the full row — `has_current_verification` compares two
+        timestamps, `is_retired` reads a status — so it re-reads them here, through
+        ordinary RLS, where the tenant boundary is the database's rather than an
+        argument's.
+
+        **Empty in, empty out, without a query.** `WHERE id IN ()` is legal SQL and a
+        wasted round trip on the commonest path there is: most candidates match nothing.
+
+        Ordering is the caller's, not this method's, and deliberately so — the resolver
+        orders by containment specificity, which is a fact about the *candidate* and
+        cannot be expressed as an ORDER BY over these rows alone.
         """
-        column = {
-            TargetKind.DOMAIN: Target.normalized_value,
-            TargetKind.ADDRESS: Target.address,
-            TargetKind.RANGE: Target.network,
-        }[kind]
-        stmt = (
-            self._scoped()
-            .where(Target.kind == kind)
-            .where(column == value)
-            .order_by(Target.created_at, Target.id)
-        )
+        if not target_ids:
+            return []
+        stmt = self._scoped().where(Target.id.in_(list(target_ids)))
         return list((await self._session.execute(stmt)).scalars().all())
 
     async def find_by_ancestry(self, ancestors: Sequence[str]) -> list[Target]:

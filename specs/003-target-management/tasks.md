@@ -330,16 +330,16 @@ Web app layout per plan.md: `backend/src/`, `backend/tests/`, `frontend/src/`, `
 
 ### Tests for User Story 7 ⚠️
 
-- [ ] T116 [P] [US7] Contract tests for range creation: within-cap success on **routable** space, `range_too_large` naming the cap and the submitted size, and `range_overlaps_reserved` for `203.0.112.0/23`
-- [ ] T117 [P] [US7] Integration test in `backend/tests/integration/test_eligibility.py` for containment: an address inside a stored range resolves eligible; an excluded sub-range inside it does not, while the remainder stays eligible
-- [ ] T118 [P] [US7] Test in `backend/tests/unit/test_target_validation.py` that IPv6 ranges are accepted by prefix length and treated as a **membership test, never an enumeration** (research R8)
+- [X] T116 [P] [US7] Contract tests for range creation: within-cap success on **routable** space, `range_too_large` naming the cap and the submitted size, and `range_overlaps_reserved` for `203.0.112.0/23`
+- [X] T117 [P] [US7] Integration test in `backend/tests/integration/test_eligibility.py` for containment: an address inside a stored range resolves eligible; an excluded sub-range inside it does not, while the remainder stays eligible
+- [X] T118 [P] [US7] Test in `backend/tests/unit/test_target_validation.py` that IPv6 ranges are accepted by prefix length and treated as a **membership test, never an enumeration** (research R8)
 
 ### Implementation for User Story 7
 
-- [ ] T119 [US7] Enable the `range` kind through the create path in `backend/src/services/targets/lifecycle.py`, storing the address count for display
-- [ ] T120 [US7] Enable range containment in `backend/src/services/targets/eligibility.py` via the GiST-indexed `>>=` operator
-- [ ] T121 [US7] Add range entry and address-count display to `frontend/src/pages/targets/AddTarget.tsx` and `TargetDetail.tsx`
-- [ ] T122 [P] [US7] Frontend tests in `frontend/tests/targets.test.tsx` for range entry and its refusal messages
+- [X] T119 [US7] Enable the `range` kind through the create path in `backend/src/services/targets/lifecycle.py`, storing the address count for display
+- [X] T120 [US7] Enable range containment in `backend/src/services/targets/eligibility.py` via the GiST-indexed `>>=` operator
+- [X] T121 [US7] Add range entry and address-count display to `frontend/src/pages/targets/AddTarget.tsx` and `TargetDetail.tsx`
+- [X] T122 [P] [US7] Frontend tests in `frontend/tests/targets.test.tsx` for range entry and its refusal messages
 
 **Checkpoint**: All seven stories complete.
 

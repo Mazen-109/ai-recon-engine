@@ -57,7 +57,7 @@ from src.schemas.target import (
 )
 from src.services.targets.exclusions import ExclusionService, exclusion_value
 from src.services.targets.grants import GrantService
-from src.services.targets.lifecycle import TargetService, scan_eligible
+from src.services.targets.lifecycle import TargetService, address_count, scan_eligible
 from src.services.targets.verification import CheckResult, VerificationService
 
 log = structlog.get_logger(__name__)
@@ -204,6 +204,7 @@ def _render(
         status=target.status.value,
         authorization_basis=_basis(target, grant),
         scan_eligible=scan_eligible(target, grant),
+        address_count=address_count(target),
         exclusion_count=exclusion_count,
         labels=list(target.labels),
         version=target.version,

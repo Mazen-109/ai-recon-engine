@@ -32,7 +32,14 @@ import pytest
 import yaml
 from sqlalchemy import text
 
-from tests.conftest import VALID_PASSWORD, organization_id_from_token
+from src.core.config import get_settings
+from tests.conftest import (
+    ROUTABLE_IPV4_ADDRESS,
+    ROUTABLE_IPV4_RANGE,
+    ROUTABLE_IPV6_RANGE,
+    VALID_PASSWORD,
+    organization_id_from_token,
+)
 
 #: No explicit `asyncio` mark: `asyncio_mode = "auto"` already collects the async tests,
 #: and the three synchronous ones at the bottom would warn about carrying a mark they
@@ -407,6 +414,121 @@ class TestEveryRefusalNamesItsRule:
         body = response.json()
         assert body["rule"] == rule, f"{value} was refused as {body.get('rule')}"
         assert body["field"] == "value"
+
+    async def test_an_over_large_range_names_the_cap_and_the_submitted_size(
+        self, api_client, auth, project, target_payload
+    ) -> None:
+        """T116 — the table above proves the *rule*; this proves the numbers travel.
+
+        `range_too_large` alone is unactionable: a user told only that their block is too
+        big has to guess the limit, and the limit is operator-configurable, so guessing is
+        exactly what they cannot do. `TargetRefusedError` has carried `maximum` and
+        `submitted` since T012 and the unit test asserts them there — but a detail dict
+        that never reaches the wire is a message nobody is shown, and `problem_response`
+        merges `extra` into the body, which is the hop this covers.
+        """
+        response = await api_client.post(
+            _targets_path(project),
+            headers=auth,
+            json=target_payload(kind="range", value="8.0.0.0/8"),
+        )
+
+        assert response.status_code == 400, response.text
+        body = response.json()
+        assert body["rule"] == "range_too_large"
+        assert body["submitted"] == 16777216
+        assert body["maximum"] == get_settings().target_ipv4_range_max_addresses
+        assert body["maximum"] < body["submitted"]
+
+    async def test_a_straddling_range_identifies_the_offending_portion(
+        self, api_client, auth, project, target_payload
+    ) -> None:
+        """T116 and US7 scenario 3 — *which* part is reserved, not merely that some is.
+
+        `203.0.112.0/23` is research R3's measured case: globally routable by its own
+        address, and it contains the whole of TEST-NET-3. The user's next action depends
+        entirely on being told which block collided, because the fix is to re-enter a
+        narrower range and nothing in `203.0.112.0/23` says where the boundary is.
+        """
+        response = await api_client.post(
+            _targets_path(project),
+            headers=auth,
+            json=target_payload(kind="range", value="203.0.112.0/23"),
+        )
+
+        assert response.status_code == 400, response.text
+        body = response.json()
+        assert body["rule"] == "range_overlaps_reserved"
+        assert body["overlaps"] == "203.0.113.0/24"
+        assert body["category"] == "address_documentation"
+
+    async def test_a_routable_range_within_the_cap_reports_its_address_count(
+        self, api_client, auth, project, target_payload
+    ) -> None:
+        """T119 — US7 scenario 1: stored as one target, *reporting its address count*.
+
+        The count is what makes a range legible as a unit of work. `1.1.1.0/24` and
+        `1.1.0.0/16` differ by two characters and by a factor of 256, and a list that
+        showed only the CIDR would make the difference between them a mental arithmetic
+        problem on the one screen where scope is being reviewed.
+        """
+        response = await api_client.post(
+            _targets_path(project),
+            headers=auth,
+            json=target_payload(kind="range", value=ROUTABLE_IPV4_RANGE),
+        )
+
+        assert response.status_code == 201, response.text
+        body = response.json()
+        assert body["kind"] == "range"
+        assert body["value"] == ROUTABLE_IPV4_RANGE
+        assert body["address_count"] == 256
+
+    @pytest.mark.parametrize(
+        ("kind", "value"),
+        [("domain", None), ("address", ROUTABLE_IPV4_ADDRESS)],
+    )
+    async def test_only_a_range_carries_an_address_count(
+        self, api_client, auth, project, target_payload, kind, value
+    ) -> None:
+        """Null rather than 1 for an address, and null rather than 0 for a domain.
+
+        Both alternatives are defensible in isolation and wrong together: an address
+        genuinely is one address, but a domain's count is *unknown* rather than zero — it
+        is however many hosts DNS answers with — and one field cannot mean "exactly one"
+        in one row and "we have no idea" in the next. Null in both says the question does
+        not apply, which is the only thing true of both.
+        """
+        payload = (
+            target_payload(kind=kind) if value is None else target_payload(kind=kind, value=value)
+        )
+        response = await api_client.post(_targets_path(project), headers=auth, json=payload)
+
+        assert response.status_code == 201, response.text
+        assert response.json()["address_count"] is None
+
+    async def test_an_ipv6_range_reports_no_count_because_it_is_never_enumerated(
+        self, api_client, auth, project, target_payload
+    ) -> None:
+        """Research R8 reaching the wire, and the reason the field is nullable at all.
+
+        A `/48` holds 1.2e24 addresses. The number is truthful and useless: it is larger
+        than any scan could ever visit, it does not fit the JSON integer every client
+        assumes, and printing it beside an IPv4 `/24`'s `256` invites a comparison that is
+        meaningless — an IPv6 range is a containment test, not a work queue. Null is the
+        honest answer, and it is the same null the other two kinds send for the same
+        reason: the question does not apply.
+        """
+        response = await api_client.post(
+            _targets_path(project),
+            headers=auth,
+            json=target_payload(kind="range", value=ROUTABLE_IPV6_RANGE),
+        )
+
+        assert response.status_code == 201, response.text
+        body = response.json()
+        assert body["kind"] == "range"
+        assert body["address_count"] is None
 
     async def test_a_duplicate_value_is_409_and_names_the_rule(
         self, api_client, auth, project, target_payload
