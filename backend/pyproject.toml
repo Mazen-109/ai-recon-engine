@@ -120,6 +120,10 @@ markers = [
 source = ["src"]
 branch = true
 omit = ["src/__init__.py"]
+# SQLAlchemy's async session resumes coroutines through greenlets. Without this, the
+# 3.12 tracer loses every line after such an `await` — CI measured ~87% where the
+# lines had run (Spec 003 T130).
+concurrency = ["greenlet", "thread"]
 
 [tool.coverage.report]
 # Constitution Principle IV: >=80% on src/. CI runs with --cov-fail-under=80.
