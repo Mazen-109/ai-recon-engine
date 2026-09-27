@@ -357,3 +357,69 @@ class TestUnknownGrantsAreNotFound:
     async def test_revoking_a_grant_that_does_not_exist(self, api_client, auth) -> None:
         response = await api_client.request("DELETE", f"{GRANTS}/{uuid4()}", headers=auth)
         assert response.status_code == 404
+
+
+class TestAttachRefusals:
+    """T127 — the three refusals `PUT .../authorization` documents, at the endpoint.
+
+    All three were raised by `services/targets/grants.py` from Phase 6 and asserted only in
+    integration tests, so no contract test had ever seen one come back from the endpoint
+    the contract documents them on. `grant_revoked` and `grant_expired` put the target
+    inside the grant's scope, so the only thing refusing it is the grant's state;
+    `outside_grant_scope` is the converse.
+    """
+
+    async def _attach(self, api_client, auth, target_payload, domain: str, grant_id: str) -> Any:
+        project = await api_client.post("/api/v1/projects", headers=auth, json={"name": "Attach"})
+        targets = f"/api/v1/projects/{project.json()['id']}/targets"
+        target = await api_client.post(targets, headers=auth, json=target_payload(value=domain))
+        assert target.status_code == 201, target.text
+        return await api_client.put(
+            f"{targets}/{target.json()['id']}/authorization",
+            headers={**auth, "If-Match": str(target.json()["version"])},
+            json={"grant_id": grant_id},
+        )
+
+    async def test_a_revoked_grant_is_refused_as_revoked(
+        self, api_client, auth, grant_payload, target_payload, routable_domain
+    ) -> None:
+        domain = routable_domain()
+        grant = await _record(api_client, auth, grant_payload(scope=[domain]))
+        await api_client.request("DELETE", f"{GRANTS}/{grant['id']}", headers=auth)
+
+        response = await self._attach(api_client, auth, target_payload, domain, grant["id"])
+
+        assert response.status_code == 400, response.text
+        assert response.json()["rule"] == "grant_revoked"
+
+    async def test_an_expired_grant_is_refused_as_expired(
+        self, api_client, auth, grant_payload, target_payload, routable_domain
+    ) -> None:
+        domain = routable_domain()
+        past = datetime.now(UTC) - timedelta(days=10)
+        grant = await _record(
+            api_client,
+            auth,
+            grant_payload(
+                scope=[domain],
+                effective_from=past.isoformat(),
+                expires_at=(past + timedelta(days=1)).isoformat(),
+            ),
+        )
+
+        response = await self._attach(api_client, auth, target_payload, domain, grant["id"])
+
+        assert response.status_code == 400, response.text
+        assert response.json()["rule"] == "grant_expired"
+
+    async def test_a_target_outside_the_declared_scope_is_refused(
+        self, api_client, auth, grant_payload, target_payload, routable_domain
+    ) -> None:
+        grant = await _record(api_client, auth, grant_payload(scope=[routable_domain()]))
+
+        response = await self._attach(
+            api_client, auth, target_payload, routable_domain(), grant["id"]
+        )
+
+        assert response.status_code == 400, response.text
+        assert response.json()["rule"] == "outside_grant_scope"

@@ -9,11 +9,8 @@ the schema needed before any user story ran: reading a target, deciding whether 
 exists, and removing one.
 
 A `count_by_status` was written here first, mirroring the one `ProjectRepository` has, and
-then removed. That one has a caller — the dashboard summary — and this one would not have
-had one until T053 built the view it feeds. Mirroring a sibling module is a good way to
-find the *shape* of a class and a bad way to decide its contents: an unexercised method
-reads as a supported operation to the next caller, and nothing measures whether it is
-right until something depends on it.
+then removed: it had no caller, and an unexercised method reads as a supported operation to
+the next caller. It came back at T126 with one — the `targets_by_status` gauge.
 
 **Containment lookups are not here either, and that is a rule rather than an omission.**
 Anything asking "which targets contain this candidate" goes through `ResolutionRepository`
@@ -29,7 +26,7 @@ from datetime import datetime
 from typing import Any, cast
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, delete, func, literal, tuple_
+from sqlalchemy import ColumnElement, delete, func, literal, select, tuple_
 from sqlalchemy.engine import CursorResult
 
 from src.models.derived_target import DerivedTarget
@@ -309,6 +306,16 @@ class TargetRepository(TenantRepository[Target]):
         )
         stmt = stmt.order_by(*ordering).limit(limit)
         return list((await self._session.execute(stmt)).scalars().all())
+
+    async def count_by_status(self) -> dict[str, int]:
+        """The organization's inventory by status, for the `targets_by_status` gauge."""
+        stmt = (
+            select(Target.status, func.count())
+            .where(Target.organization_id == self.organization_id)
+            .group_by(Target.status)
+        )
+        rows = (await self._session.execute(stmt)).all()
+        return {TargetStatus(status).value: int(count) for status, count in rows}
 
     async def delete_if_present(self, target_id: UUID) -> bool:
         """Delete by id, reporting whether this call was the one that removed it.

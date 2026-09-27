@@ -63,6 +63,7 @@ from src.repositories.project import ProjectRepository
 from src.repositories.resolution import ResolutionRepository
 from src.repositories.target import TargetRepository
 from src.services.audit import AuditService
+from src.services.targets.levels import publish_grant_horizon, publish_inventory
 from src.services.targets.lifecycle import require_version
 from src.services.targets.validation import (
     NormalizedTarget,
@@ -209,6 +210,7 @@ class GrantService:
                 "scope_entries": len(entries),
             },
         )
+        await publish_grant_horizon(self._repo)
         return GrantView(grant=grant, scope=_views(entries), attached_target_count=0)
 
     # ── read ──────────────────────────────────────────────────────────────────
@@ -302,6 +304,7 @@ class GrantService:
             user_agent=self._ua,
             metadata={"changed_fields": sorted(changed), "scope_entries": len(entries)},
         )
+        await publish_grant_horizon(self._repo)
         view = await self._view(grant)
         return GrantView(
             grant=view.grant,
@@ -350,6 +353,8 @@ class GrantService:
             user_agent=self._ua,
             metadata={"grant_kind": grant.kind.value, "attached_targets": len(attached)},
         )
+        await publish_grant_horizon(self._repo)
+        await publish_inventory(self._targets)
         return await self._view(grant)
 
     # ── attach and detach (T087) ──────────────────────────────────────────────
@@ -407,6 +412,7 @@ class GrantService:
             user_agent=self._ua,
             metadata={"grant_id": str(grant.id), "target_id": str(target.id)},
         )
+        await publish_inventory(self._targets)
         return target
 
     async def detach(self, *, project_id: UUID, target_id: UUID, expected_version: int) -> Target:
@@ -442,6 +448,7 @@ class GrantService:
                 "reason": "detached",
             },
         )
+        await publish_inventory(self._targets)
         return target
 
     # ── internals ─────────────────────────────────────────────────────────────

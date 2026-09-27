@@ -165,6 +165,21 @@ class AuditService:
             # Flush, not commit: the entry lands in the same transaction as the action
             # it records, and commits or rolls back with it.
             await self._session.flush()
+        # T125 — one structured line per audited action, which is every state change the
+        # target, verification, grant and exclusion services make. Emitted here rather than
+        # at each call site for the reason the allowlist above is enforced here: a call
+        # site can be forgotten. The request id, organization and user ride on the
+        # contextvars `bind_request_context` set, so they are not repeated as arguments.
+        # Only the *sanitized* metadata is logged, which is what keeps the challenge
+        # token, the observed evidence and the grant's evidence reference out of it.
+        log.info(
+            "audit_recorded",
+            action=action.value,
+            outcome=outcome.value,
+            resource_type=resource_type,
+            resource_id=str(resource_id) if resource_id is not None else None,
+            **{f"meta_{key}": value for key, value in entry.audit_metadata.items()},
+        )
         return entry
 
     async def list_for_user(

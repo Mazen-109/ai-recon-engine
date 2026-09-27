@@ -217,9 +217,13 @@ export function TargetList({
         }}
       />
 
+      {/* Not "Kind": the add-target form sits beside this list with a group of that name,
+          and two fieldsets announced identically leave a screen-reader user unable to tell
+          the one that filters what they see from the one that sets what they add. Found by
+          T128's range surface, whose selector could not tell them apart either. */}
       <ChoiceGroup
         id="target-kind-filter"
-        legend="Kind"
+        legend="Filter by kind"
         name="target-kind-filter"
         scale="fixed"
         options={KIND_OPTIONS}

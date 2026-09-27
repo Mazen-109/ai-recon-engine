@@ -51,6 +51,7 @@ from src.repositories.grant import GrantRepository
 from src.repositories.project import ProjectRepository
 from src.repositories.target import TargetRepository, canonical_value
 from src.services.audit import AuditService
+from src.services.targets.levels import publish_inventory
 from src.services.targets.validation import NormalizedTarget, TargetRefusedError, validate_target
 
 log = structlog.get_logger(__name__)
@@ -272,6 +273,7 @@ class TargetService:
                 "attested_by_user_id": str(self._actor),
             },
         )
+        await publish_inventory(self._repo)
         return target
 
     async def list_page(
@@ -427,6 +429,7 @@ class TargetService:
                     "reason": "value_changed",
                 },
             )
+        await publish_inventory(self._repo)
         return target
 
     async def retire(self, *, project_id: UUID, target_id: UUID, expected_version: int) -> Target:
@@ -461,6 +464,7 @@ class TargetService:
             user_agent=self._ua,
             metadata={"retired_from_status": target.retired_from_status.value},
         )
+        await publish_inventory(self._repo)
         return target
 
     async def restore(self, *, project_id: UUID, target_id: UUID, expected_version: int) -> Target:
@@ -525,6 +529,7 @@ class TargetService:
                 "basis_still_live": scan_eligible(target, grant),
             },
         )
+        await publish_inventory(self._repo)
         return target
 
     async def delete(self, *, project_id: UUID, target_id: UUID, expected_version: int) -> None:
@@ -576,6 +581,7 @@ class TargetService:
             metadata={"target_kind": kind, "normalized_value": value},
         )
         await self._db.flush()
+        await publish_inventory(self._repo)
 
     # ── internals ─────────────────────────────────────────────────────────────
 

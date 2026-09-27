@@ -73,3 +73,55 @@ class TestContractReconciliation:
         assert not unknown, (
             f"these are listed as pending but appear in no contract: {sorted(unknown)}"
         )
+
+
+# ── T127 — every refusal rule is asserted by some endpoint's contract test ────────────
+
+
+def _asserted_rule_literals() -> set[str]:
+    """String constants in the contract tests, minus the one table that only *classifies*.
+
+    `UNREACHABLE_FROM_CREATE` in `test_targets_api.py` names rules in order to say another
+    file reaches them, so a rule appearing there proves nothing about whether it is ever
+    asserted. Every other exact-match constant is a request table row or a
+    `["rule"] == "..."` comparison — a docstring mentioning a rule is never *equal* to it.
+    """
+    import ast
+    from pathlib import Path
+
+    literals: set[str] = set()
+    for path in sorted(Path(__file__).parent.glob("test_*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        skipped: set[int] = set()
+        for node in tree.body:
+            if isinstance(node, ast.AnnAssign | ast.Assign):
+                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                if any(getattr(t, "id", None) == "UNREACHABLE_FROM_CREATE" for t in targets):
+                    skipped |= {id(n) for n in ast.walk(node)}
+        literals |= {
+            node.value
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and id(node) not in skipped
+        }
+    return literals
+
+
+@pytest.mark.contract
+def test_every_validation_rule_is_asserted_by_a_contract_test() -> None:
+    """The union across endpoints, which no single file can check (T127).
+
+    `test_targets_api.py` accounts for the enum from `POST /targets`' side and lists what it
+    cannot reach. This asks whether anything reaches those: a rule defined in the contract
+    and asserted by no endpoint test is an error message no user can ever be shown — or,
+    as `no_authorization_basis` turned out to be, one no endpoint returns at all.
+    """
+    from tests.contract.conftest import CONTRACT_PATHS, _load
+
+    schema = _load(CONTRACT_PATHS[1])["components"]["schemas"]["ValidationProblem"]
+    documented = set(schema["allOf"][1]["properties"]["rule"]["enum"])
+    unasserted = documented - _asserted_rule_literals()
+
+    assert len(documented) >= 30, "the enum did not parse — the check would be vacuous"
+    assert not unasserted, f"documented and asserted by no contract test: {sorted(unasserted)}"

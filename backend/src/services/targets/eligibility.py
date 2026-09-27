@@ -66,6 +66,7 @@ from uuid import UUID
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core import metrics
 from src.models.target import Target, TargetKind
 from src.repositories.base import OrganizationContext
 from src.repositories.exclusion import ExclusionRepository
@@ -224,6 +225,19 @@ class EligibilityResolver:
         self._projects = ProjectRepository(session, context)
 
     async def resolve(self, candidate: str) -> Decision:
+        """Answer for one candidate, and count the answer (T126).
+
+        Counted here rather than at each `return` in :meth:`_decide`, so a refusal path
+        added later is counted without anyone remembering to.
+        """
+        decision = await self._decide(candidate)
+        metrics.increment(
+            metrics.ELIGIBILITY_DECISIONS,
+            labels={"eligible": str(decision.eligible).lower(), "reason": decision.reason.value},
+        )
+        return decision
+
+    async def _decide(self, candidate: str) -> Decision:
         """Answer for one candidate. Never raises, never optimistic.
 
         Two failure directions arrive here and they are different facts. A candidate this

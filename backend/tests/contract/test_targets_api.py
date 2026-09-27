@@ -93,17 +93,16 @@ OTHER_REACHABLE: frozenset[str] = frozenset(
 UNREACHABLE_FROM_CREATE: dict[str, str] = {
     "exclusion_outside_target": "T097 (US5)",
     "exclusion_outside_grant_scope": "T098 (US5)",
-    "verification_not_applicable": "T072 (US3)",
-    "challenge_already_live": "T068 (US3)",
+    "verification_not_applicable": "T072 — tests/contract/test_verification_api.py",
+    "challenge_already_live": "T068 — tests/contract/test_verification_api.py",
     "version_conflict": "T106 — tests/contract/test_target_lifecycle_api.py",
     "grant_evidence_missing": "T077 (US4)",
     "grant_scope_empty": "T077 (US4)",
     "grant_expiry_missing": "T077 (US4)",
     "grant_window_invalid": "T077 (US4)",
-    "grant_expired": "T089 (US4)",
-    "grant_revoked": "T089 (US4)",
+    "grant_expired": "T089 — tests/contract/test_grants_api.py",
+    "grant_revoked": "T089 — tests/contract/test_grants_api.py",
     "outside_grant_scope": "T078 (US4)",
-    "no_authorization_basis": "T035 — the resolver's answer, not a request's",
 }
 
 

@@ -22,7 +22,7 @@ import yaml
 _SPECS = Path(__file__).resolve().parents[3] / "specs"
 
 #: **Every** contract this service serves, not just the first one written. Spec 003 adds
-#: twenty-two operations under the same `/api/v1`, and with only Spec 001 read here the
+#: twenty-three operations under the same `/api/v1`, and with only Spec 001 read here the
 #: first target route to ship would have been reported as an undocumented surface — a
 #: true statement about the wrong document, and the kind of failure that gets silenced by
 #: adding an exception rather than by fixing the question.

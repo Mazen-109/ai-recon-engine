@@ -1022,6 +1022,11 @@ components:
               description: |
                 Machine-readable category so the UI names the specific rule rather than
                 "invalid" (FR-007).
+
+                Every value here is one some endpoint in this document returns. Why a host
+                may not be scanned — `no_authorization_basis` among them — is an eligibility
+                *reason*, answered by the resolver, and is listed in `eligibility.md`
+                rather than here: no request to this API is refused with it.
               enum:
                 - attestation_not_affirmed
                 - domain_malformed
@@ -1055,7 +1060,6 @@ components:
                 - grant_expired
                 - grant_revoked
                 - outside_grant_scope
-                - no_authorization_basis
             field: { type: [string, 'null'] }
 
   responses:

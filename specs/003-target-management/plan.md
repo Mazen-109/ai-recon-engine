@@ -173,7 +173,7 @@ specs/003-target-management/
 ├── data-model.md                # Phase 1 output — eight tables, RLS, state machine
 ├── quickstart.md                # Phase 1 output — validation scenarios
 ├── contracts/
-│   ├── openapi.yaml             #   HTTP contract — 22 operations, 20 of them id-addressed
+│   ├── openapi.yaml             #   HTTP contract — 23 operations, 20 of them id-addressed
 │   ├── eligibility.md           #   the FR-027 answer — the contract Spec 004 consumes
 │   └── component-states.md      #   the two Spec 002 gaps, contracted here
 └── checklists/

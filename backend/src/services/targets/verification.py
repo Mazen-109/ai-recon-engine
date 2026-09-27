@@ -57,6 +57,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.errors import ConflictError, NotFoundError, RateLimitedError
+from src.core import metrics
 from src.core.config import get_settings
 from src.core.db import durable_tenant_transaction
 from src.core.ids import new_id
@@ -75,6 +76,7 @@ from src.repositories.project import ProjectRepository
 from src.repositories.target import TargetRepository
 from src.services.audit import AuditService
 from src.services.targets import checkers
+from src.services.targets.levels import publish_inventory
 
 log = structlog.get_logger(__name__)
 
@@ -258,6 +260,7 @@ class VerificationService:
         await self._db.flush()
 
         await self._audit_attempt(target_id=target.id, challenge=challenge, attempt=attempt)
+        await publish_inventory(self._repo)
         return CheckResult(
             method=challenge.method,
             outcome=observation.outcome,
@@ -383,6 +386,10 @@ class VerificationService:
             method=challenge.method.value,
             outcome=attempt.outcome.value,
         )
+        metrics.increment(
+            metrics.VERIFICATION_ATTEMPTS,
+            labels={"method": challenge.method.value, "outcome": attempt.outcome.value},
+        )
 
     def _apply(
         self, *, target: Target, challenge: VerificationChallenge, outcome: VerificationOutcome
@@ -438,6 +445,13 @@ class VerificationService:
                 },
             )
         log.warning("verification_rate_limited", target_id=str(challenge.target_id), scope=scope)
+        metrics.increment(
+            metrics.VERIFICATION_ATTEMPTS,
+            labels={
+                "method": challenge.method.value,
+                "outcome": VerificationOutcome.REFUSED_RATE_LIMIT.value,
+            },
+        )
 
 
 def _hostname(target: Target) -> str:

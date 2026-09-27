@@ -104,6 +104,15 @@ class GrantRepository(TenantRepository[AuthorizationGrant]):
             .all()
         )
 
+    async def soonest_live_expiry(self) -> datetime | None:
+        """When the first live grant stops authorizing, for the expiry-horizon gauge."""
+        stmt = (
+            select(func.min(AuthorizationGrant.expires_at))
+            .where(AuthorizationGrant.organization_id == self.organization_id)
+            .where(live_at(utcnow()))
+        )
+        return (await self._session.execute(stmt)).scalar_one_or_none()
+
     async def get_many(self, grant_ids: Sequence[UUID]) -> dict[UUID, AuthorizationGrant]:
         """The grants behind a page of targets, in one query.
 

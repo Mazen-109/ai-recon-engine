@@ -1,11 +1,13 @@
-# Operations runbook — Spec 001
+# Operations runbook — Specs 001 and 003
 
 What an operator needs at 3am. Written for someone who did not build this and is reading
 it under pressure, so each section leads with the decision, not the background.
 
-Scope is Spec 001: identity, projects, the dashboard, account settings, and the
-operational surface. There are no workers, no queue, and no scan tooling yet — if a
-symptom points at one of those, you are reading the wrong runbook for the wrong release.
+Scope is Spec 001 — identity, projects, the dashboard, account settings, and the
+operational surface — plus Spec 003's target management: targets, ownership verification,
+authorization grants and exclusions. There are no workers, no queue, and no scan tooling
+yet — if a symptom points at one of those, you are reading the wrong runbook for the wrong
+release.
 
 ---
 
@@ -107,6 +109,10 @@ line carries `event`, `level`, `timestamp`, and `logger`.
 | `organization_id` | authenticated requests | Tenant. Present once the principal resolves. |
 | `user_id` | authenticated requests | Actor. |
 | `method` · `path` · `status` · `duration_ms` | `request_completed` | `path` is the **route template**, not the URL — query strings are never logged. |
+| `action` · `outcome` · `resource_type` · `resource_id` · `meta_*` | `audit_recorded` | One per audited action — every state change to a target, challenge, grant or exclusion, and every auth event. `resource_id` is the target or grant id. `meta_*` is the audit entry's **allowlisted** metadata only, so the verification token, the observed evidence and a grant's evidence reference cannot appear. |
+
+**What changed a target**: grep its id. Every `audit_recorded` line for it carries the
+request that did it, and that request's `correlation_id` leads to the rest.
 
 **Tracing one request end to end**: take the `X-Request-ID` from the client's response
 headers and grep it. If the caller supplied a well-formed UUID in `X-Request-ID`, it is
@@ -115,7 +121,8 @@ propagated — accepting arbitrary caller text would be a log-injection vector.
 
 **Secrets are never logged.** A redaction processor runs last in the chain, so it sees the
 final event dict and cannot be bypassed by a call site. `tests/security/test_log_leakage.py`
-exercises every auth flow and asserts the actual secret values never appear. If you find a
+exercises every auth flow and `tests/security/test_target_log_context.py` the verification
+and grant flows, each asserting the actual secret values never appear. If you find a
 credential in a log, that is a P1 and a test gap, not a configuration problem.
 
 ---
@@ -137,6 +144,16 @@ concern and can wrap `snapshot()` without changing this code.
 | `tenant_authenticated_requests_total` | Per-tenant usage. Unlabelled in the registry on purpose — the tenant is on the log record, where cardinality is free. |
 | `audit_write_duration_ms` | Audit writes are on the request's critical path by design. This is how that stays an observed cost rather than an assumed one. |
 | `email_send_duration_ms` · `email_send_failures_total` | Email is synchronous until Spec 004 supplies a queue, so its latency is part of the request. |
+| `verification_attempts_total` | Labelled by `method` and `outcome`. A rise in `unreachable` across many tenants is the resolver or the network, not the users; a rise in `record_mismatch` is users publishing the wrong value. `refused_rate_limit` means no lookup was made. |
+| `eligibility_decisions_total` | Every answer the resolver gives, labelled `eligible` and `reason`. **`resolution_failed` is the one to alert on**: the resolver could not complete and refused by default, which is safe and is also an outage. |
+| `targets_by_status` | **Gauge, log-only** — see below. One record per status after each change to an organization's inventory; the latest record per organization is its size. |
+| `grant_expiry_horizon_seconds` | **Gauge, log-only.** Seconds until the organization's soonest live grant lapses (`state=live`), or `state=none_live`. Expiry is the only authorization change with no act behind it, so this is the warning before targets stop being scannable. It is emitted when grants change, not on a clock — compute the remaining time from the record's `timestamp`. |
+
+**Why two of these are not in `snapshot()`.** A level is true of one organization. Held in
+the registry it would need a key per tenant — unbounded — or would report whichever tenant
+wrote last as though it were the service. They are `metric_gauge` log records instead,
+carrying `organization_id`, which is the same argument as
+`tenant_authenticated_requests_total` applied to a value rather than a label.
 
 ---
 
@@ -250,4 +267,5 @@ curl -sS -o /dev/null -w '%{http_code}\n' localhost:8000/ready
 
 Full verification gates are listed in `PROJECT-LOG.md` under "Running it" — all six, not
 just the test run. Setup and the nine end-to-end scenarios are in
-`specs/001-project-foundation/quickstart.md`.
+`specs/001-project-foundation/quickstart.md`; Spec 003's are in
+`specs/003-target-management/quickstart.md`.

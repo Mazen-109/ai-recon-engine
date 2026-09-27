@@ -44,7 +44,7 @@ import axe from 'axe-core';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -213,6 +213,36 @@ const TARGET = {
   updated_at: '2026-08-11T10:00:00Z',
 };
 
+/** The detail the panel fetches for `target` — the list row plus what only detail carries. */
+function targetDetail<T extends { kind: string; value: string }>(target: T) {
+  return {
+    ...target,
+    raw_value: target.kind === 'domain' ? 'App.Example-Fixture.COM' : target.value,
+    note: null,
+    attestation: {
+      attested_by: { id: USER.id },
+      attested_at: '2026-08-11T10:00:00Z',
+      statement_text: 'I confirm that I am authorized to test this fixture target.',
+      statement_version: '2026-08-09',
+    },
+    verification: null,
+    exclusions: [],
+  };
+}
+
+/**
+ * T128 — a netblock, for the two things Phase 9 put on screen that no domain row has: the
+ * "Addresses" row and the sentence standing in for an ownership challenge (FR-026).
+ * `1.1.1.0/24` is routable for the reason `backend/tests/conftest.py` gives.
+ */
+const RANGE_TARGET = {
+  ...TARGET,
+  id: '77777777-8888-7777-7777-777777777777',
+  kind: 'range' as const,
+  value: '1.1.1.0/24',
+  address_count: 256,
+};
+
 /**
  * A live grant, so the attach control on the target detail panel renders its `<select>`
  * rather than the "you hold nothing in force" sentence. The empty case has no combobox in
@@ -255,19 +285,7 @@ beforeEach(() => {
     version: '2026-08-09',
   });
   mockedTargets.listTargets.mockResolvedValue({ items: [TARGET], next_cursor: 'next-page' });
-  mockedTargets.fetchTarget.mockResolvedValue({
-    ...TARGET,
-    raw_value: 'App.Example-Fixture.COM',
-    note: null,
-    attestation: {
-      attested_by: { id: USER.id },
-      attested_at: '2026-08-11T10:00:00Z',
-      statement_text: 'I confirm that I am authorized to test this fixture target.',
-      statement_version: '2026-08-09',
-    },
-    verification: null,
-    exclusions: [],
-  });
+  mockedTargets.fetchTarget.mockResolvedValue(targetDetail(TARGET));
   mockedTargets.issueChallenge.mockResolvedValue({
     id: '11111111-2222-3333-4444-555555555555',
     method: 'dns_txt',
@@ -378,6 +396,17 @@ function describeViolations(results: axe.AxeResults): string {
       return `${v.id} (${v.impact ?? 'unknown'}): ${v.help}\n      ${where}`;
     })
     .join('\n');
+}
+
+/** Into the target list and onto one row, the way a user reaches the detail panel. */
+async function openTargetDetail(value: string) {
+  const user = userEvent.setup();
+  const [open] = await screen.findAllByRole('button', { name: /add target/i });
+  if (open === undefined) throw new Error('no row offered an "Add target" button');
+  await user.click(open);
+  await user.click(await screen.findByText(value));
+  await screen.findByRole('heading', { name: value, level: 2 });
+  return user;
 }
 
 function at(path: string, element: React.JSX.Element) {
@@ -540,6 +569,63 @@ const SURFACES: { name: string; mount: () => { container: HTMLElement }; settle:
       const user = userEvent.setup();
       await user.click(await screen.findByText('Acme Public Bug Bounty'));
       return screen.findByRole('list', { name: 'Scope entries' });
+    },
+  },
+  /**
+   * T128 — the Phase 8 and Phase 9 compositions no surface above reaches.
+   *
+   * The edit form is on the target detail panel from the start, so the scan above already
+   * covers it. What it never opens is the delete dialog **inside** the panel — the
+   * standalone `ConfirmDelete` scan below is a project's, with no heading structure around
+   * it — nor a retired row, whose lifecycle block is different prose and a different
+   * control, nor a range, whose detail swaps the challenge for a sentence and adds a row.
+   */
+  {
+    name: 'Delete target',
+    mount: () => at('/projects', <ProjectsPage />),
+    settle: async () => {
+      const user = await openTargetDetail(TARGET.value);
+      await user.click(screen.getByRole('button', { name: /delete permanently/i }));
+      return screen.findByRole('dialog');
+    },
+  },
+  {
+    name: 'Retired target',
+    mount: () => {
+      const retired = { ...TARGET, status: 'retired' as const };
+      mockedTargets.listTargets.mockResolvedValue({ items: [retired], next_cursor: null });
+      mockedTargets.fetchTarget.mockResolvedValue(targetDetail(retired));
+      return at('/projects', <ProjectsPage />);
+    },
+    settle: async () => {
+      await openTargetDetail(TARGET.value);
+      return screen.findByRole('button', { name: /restore this target/i });
+    },
+  },
+  {
+    name: 'Range target',
+    mount: () => {
+      mockedTargets.listTargets.mockResolvedValue({ items: [RANGE_TARGET], next_cursor: null });
+      mockedTargets.fetchTarget.mockResolvedValue(targetDetail(RANGE_TARGET));
+      return at('/projects', <ProjectsPage />);
+    },
+    settle: async () => {
+      await openTargetDetail(RANGE_TARGET.value);
+      return screen.findByText('Addresses');
+    },
+  },
+  {
+    name: 'Add target (range)',
+    mount: () => at('/projects', <ProjectsPage />),
+    settle: async () => {
+      const user = userEvent.setup();
+      const [open] = await screen.findAllByRole('button', { name: /add target/i });
+      if (open === undefined) throw new Error('no row offered an "Add target" button');
+      await user.click(open);
+      // Scoped to the form's own group: the list's kind filter beside it has a `range` too.
+      const kind = await screen.findByRole('group', { name: 'Kind' });
+      await user.click(within(kind).getByRole('radio', { name: 'range' }));
+      return within(kind).findByRole('radio', { name: 'range', checked: true });
     },
   },
   {

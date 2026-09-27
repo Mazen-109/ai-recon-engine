@@ -43,7 +43,7 @@ pytestmark = [pytest.mark.security, pytest.mark.integration]
 def load_contract() -> dict[str, Any]:
     """The documented surface, across **every** contract this service serves.
 
-    Spec 003 adds twenty-two operations, and a leak sweep that only knew about Spec 001
+    Spec 003 adds twenty-three operations, and a leak sweep that only knew about Spec 001
     would have kept reporting a clean bill of health over a surface it had stopped
     covering — the quietest way for this test to stop being true.
     """

@@ -196,6 +196,62 @@ class TestCrossTenantIsolation:
         )
 
 
+# ── T123 — the matrix against the contract, not against itself ────────────────────────
+
+#: Spec 003's operations that address no resource by id. `GET`/`POST /authorization-grants`
+#: are organization-scoped collections and `GET /attestation-statement` is the same text
+#: for every tenant, so none has an identifier a foreign caller could substitute.
+#: Collection isolation for the grant list is `test_the_grant_list_contains_none_of_the_
+#: other_tenants_rows` below.
+SPEC_003_UNADDRESSED: frozenset[str] = frozenset(
+    {
+        "GET /attestation-statement",
+        "GET /authorization-grants",
+        "POST /authorization-grants",
+    }
+)
+
+
+def _spec_003_operations() -> list[str]:
+    from tests.contract.conftest import CONTRACT_PATHS, HTTP_METHODS, _load
+
+    document = _load(CONTRACT_PATHS[1])
+    return sorted(
+        f"{method.upper()} {path}"
+        for path, methods in document.get("paths", {}).items()
+        for method in methods
+        if method.lower() in HTTP_METHODS
+    )
+
+
+@pytest.mark.security
+class TestMatrixCoversSpec003Contract:
+    """The matrix is generated from the app; this asks the contract instead.
+
+    `discover_tenant_routes` and `test_contract_coverage.py` each read the application,
+    so "the matrix covers every documented operation" was true only because two
+    generators agreed with each other. Reading `contracts/openapi.yaml` directly makes it
+    a claim about the document the access rules are written in: an id-addressed operation
+    that the contract promises and the matrix does not reach is an untested IDOR.
+    """
+
+    def test_every_id_addressed_operation_is_in_the_matrix(self) -> None:
+        in_matrix = {f"{r.method} {r.path.removeprefix('/api/v1')}" for r in ROUTES}
+        addressed = [
+            op for op in _spec_003_operations() if _PATH_PARAM.search(op.partition(" ")[2])
+        ]
+
+        assert len(addressed) == 20, addressed
+        missing = sorted(set(addressed) - in_matrix)
+        assert not missing, f"documented, id-addressed and outside the matrix: {missing}"
+
+    def test_only_the_three_unaddressed_operations_are_left_out(self) -> None:
+        unaddressed = {
+            op for op in _spec_003_operations() if not _PATH_PARAM.search(op.partition(" ")[2])
+        }
+        assert unaddressed == SPEC_003_UNADDRESSED
+
+
 # ── T018 / T027 — the gate under the routes ───────────────────────────────────────────
 
 
