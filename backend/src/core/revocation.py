@@ -65,8 +65,8 @@ class RevocationCache:
     async def revoke_session(self, *, organization_id: UUID, session_id: UUID) -> None:
         """Individual sign-out or a user ending one session from the settings page."""
         ttl = get_settings().access_token_ttl_seconds
-        await self.redis.setex(
-            _session_key(organization_id=organization_id, session_id=session_id), ttl, "1"
+        await self.redis.set(
+            _session_key(organization_id=organization_id, session_id=session_id), "1", ex=ttl
         )
 
     async def revoke_user_before(
@@ -80,10 +80,10 @@ class RevocationCache:
         not.
         """
         ttl = get_settings().access_token_ttl_seconds
-        await self.redis.setex(
+        await self.redis.set(
             _user_cutoff_key(organization_id=organization_id, user_id=user_id),
-            ttl,
             str(issued_before),
+            ex=ttl,
         )
 
     async def is_revoked(

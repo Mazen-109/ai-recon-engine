@@ -33,9 +33,9 @@ class FakeRedis:
         self.values: dict[str, str] = {}
         self.ttls: dict[str, int] = {}
 
-    async def setex(self, key: str, ttl: int, value: str) -> None:
+    async def set(self, key: str, value: str, *, ex: int) -> None:
         self.values[key] = value
-        self.ttls[key] = ttl
+        self.ttls[key] = ex
 
     async def get(self, key: str) -> str | None:
         return self.values.get(key)

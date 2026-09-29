@@ -6284,6 +6284,33 @@ The dialog's were computed by hand on 2026-09-27 at 5.36:1 or better.
 
 ---
 
+## 2026-09-29 — Eleven warnings on every backend run, reduced to one that is deliberately kept
+
+Every `pytest` run printed the same eleven warnings, and a warning seen on every run is one
+nobody reads — which is how a deprecation becomes a breakage on the next upgrade. Ten are gone:
+
+- **`src/core/revocation.py` called redis-py's deprecated `setex`**, the one production-code
+  source. Now `set(key, value, ex=ttl)` — the same command semantics; the unit test's fake
+  implements `set` instead.
+- **`alembic.ini`** used `version_path_separator`; alembic now reads `path_separator` and warned
+  that it was falling back to legacy splitting of `prepend_sys_path`. Renamed; `alembic current`
+  and the round trip both confirm the configuration still resolves.
+- **testcontainers** is imported from `testcontainers.community.*`, the path its deprecation
+  names, in `conftest.py` and both fixtures in `test_migration_downgrade.py`.
+- **Six sync tests carried an `asyncio` mark** from a module-level `pytestmark`. `asyncio_mode =
+  "auto"` already runs the async tests, so the mark is dropped from both modules.
+
+**Kept: httpx's per-request `cookies=` deprecation**, 25+ call sites across five refresh-token
+test files. The obvious rewrite — an explicit `Cookie` header — is not equivalent: httpx also
+persists response cookies on the shared client, so a replay test could send two `refresh_token`
+values, and which one the server reads would decide whether the test still tests replay. That
+ambiguity is the deprecation's own stated reason. Doing it properly means a client per test
+where the jar matters, which is a change to how those tests are built, not a warning fix.
+
+1582 backend tests, 0 skipped; ruff, format and `mypy --strict` clean.
+
+---
+
 ## Open items
 
 Carried deliberately. **The npm advisories no longer hold CI red** — the scan job is green

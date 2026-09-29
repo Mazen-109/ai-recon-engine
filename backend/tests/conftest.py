@@ -103,7 +103,7 @@ def _require_docker() -> None:
 @pytest.fixture(scope="session")
 def postgres_container() -> Iterator[object]:
     _require_docker()
-    from testcontainers.postgres import PostgresContainer
+    from testcontainers.community.postgres import PostgresContainer
 
     with PostgresContainer("postgres:16-alpine", driver="asyncpg") as container:
         yield container
@@ -112,7 +112,7 @@ def postgres_container() -> Iterator[object]:
 @pytest.fixture(scope="session")
 def redis_container() -> Iterator[object]:
     _require_docker()
-    from testcontainers.redis import RedisContainer
+    from testcontainers.community.redis import RedisContainer
 
     with RedisContainer("redis:7-alpine") as container:
         yield container

@@ -112,7 +112,7 @@ SPEC_003_ENUMS = (
 def roundtrip_container() -> Iterator[object]:
     """A cluster of this test's own. See the module docstring."""
     _require_docker()
-    from testcontainers.postgres import PostgresContainer
+    from testcontainers.community.postgres import PostgresContainer
 
     with PostgresContainer("postgres:16-alpine") as container:
         yield container
@@ -157,7 +157,7 @@ def refusal_container() -> Iterator[object]:
     surface in the *other* test.
     """
     _require_docker()
-    from testcontainers.postgres import PostgresContainer
+    from testcontainers.community.postgres import PostgresContainer
 
     with PostgresContainer("postgres:16-alpine") as container:
         yield container

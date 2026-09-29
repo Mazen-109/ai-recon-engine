@@ -36,7 +36,9 @@ from src.repositories.base import OrganizationContext
 from src.repositories.target import TargetRepository, canonical_value
 from tests.integration.test_targets_schema import tenant  # noqa: F401  # fixture
 
-pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
+# No `asyncio` mark: `asyncio_mode = "auto"` runs the async tests, and a module-level mark
+# also lands on the sync ones, which pytest-asyncio warns about on every run.
+pytestmark = [pytest.mark.integration]
 
 
 async def _insert(
