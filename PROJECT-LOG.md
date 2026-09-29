@@ -6284,10 +6284,12 @@ The dialog's were computed by hand on 2026-09-27 at 5.36:1 or better.
 
 ---
 
-## 2026-09-29 — Eleven warnings on every backend run, reduced to one that is deliberately kept
+## 2026-09-29 — Thirteen warnings on every backend run, reduced to one that is deliberately kept
 
-Every `pytest` run printed the same eleven warnings, and a warning seen on every run is one
-nobody reads — which is how a deprecation becomes a breakage on the next upgrade. Ten are gone:
+Every `pytest` run printed the same thirteen warnings, and a warning seen on every run is one
+nobody reads — which is how a deprecation becomes a breakage on the next upgrade. Twelve are gone
+(commit `45b1ef3` says "ten of eleven"; it was counted before the third testcontainers import
+turned up, and this entry is the corrected count):
 
 - **`src/core/revocation.py` called redis-py's deprecated `setex`**, the one production-code
   source. Now `set(key, value, ex=ttl)` — the same command semantics; the unit test's fake
