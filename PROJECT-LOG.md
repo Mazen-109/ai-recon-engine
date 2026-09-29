@@ -55,14 +55,14 @@ developer machine. The distinction was not available before 2026-07-31; see
 
 | Check | Result | Verified by |
 |---|---|---|
-| Backend tests | **1496 passed, 0 failed** — 1475 before Phase 10's twenty-one (the Phase 9 figure), 1461 before T116–T120's fourteen, 1390 before T105–T115's seventy-one, 1335 before T095–T104's fifty-five, 1269 before T077–T094's sixty-six, 1216 before T062–T076's fifty-three, 1180 before T051–T056's thirty-six, 1115 before Phase 3's sixty-five, 1059 before T028–T030's fifty-six, 1045 before T026's fourteen, 1038 before T025's seven, 1032 before T020's six (603 before Spec 003) | CI ✅ |
+| Backend tests | **1497 passed, 0 failed, 0 skipped** — 1496 before the 2026-09-29 open-items pass (one plan test rewritten, one added), 1475 before Phase 10's twenty-one (the Phase 9 figure), 1461 before T116–T120's fourteen, 1390 before T105–T115's seventy-one, 1335 before T095–T104's fifty-five, 1269 before T077–T094's sixty-six, 1216 before T062–T076's fifty-three, 1180 before T051–T056's thirty-six, 1115 before Phase 3's sixty-five, 1059 before T028–T030's fifty-six, 1045 before T026's fourteen, 1038 before T025's seven, 1032 before T020's six (603 before Spec 003) | CI ✅ |
 | Frontend tests | **819 passed** in 32 files — 803 before Phase 10's sixteen (four new a11y surfaces among them), 794 before T121–T122's nine, 777 before T115's seventeen, 755 before T103–T104's twenty-two, 689 before T091–T093's sixty-six, 667 before T062–T076's twenty-two, 629 before T057–T061's thirty-eight, 597 before T046–T050's thirty-two, 565 before Spec 003 | CI ✅ |
 | Frontend coverage on `src/` | **94.85%** lines (floor 80%) — 95.79% at the T005 baseline; the 0.94-point drift is Spec 003's screens landing a shade below the mean, each with its service module tested separately. Measured from an **unpiped** `npm run test:coverage`; see the Phase 4 entry for why that matters | CI ✅ |
 | `ruff check` / `ruff format --check` | clean — 184 files | CI ✅ |
 | `mypy --strict` | clean (80 source files) | CI ✅ |
 | `eslint` / `tsc` | clean (0 errors, 8 pre-existing warnings) | CI ✅ |
 | Coverage gates | backend **96.06%** · frontend **94.85%** (floor 80%, both exit 0), as measured by run `36342557413`. **Local and CI now agree**: the nine-point gap was coverage.py's tracer losing lines run after an `await` through SQLAlchemy's greenlets, closed by `concurrency = ["greenlet", "thread"]` — see the Phase 10 entry. Before it, CI read 86.85% for `ed585aa`, which a Linux container reproduced to the hundredth | CI ✅ |
-| Migrations | `0001` → `0011`, applied from empty **and** round-tripped through `downgrade base` with data present, with all **fourteen** tenant tables coming back RLS-forced and `0009`'s resolver role, policies, grants and functions all removed. `0011` replaces one of those four functions in place — dropped and recreated through `0009`'s own create-then-hand-over sequence, so the ownership, the `REVOKE … FROM PUBLIC` and the single `GRANT EXECUTE` cannot drift | CI ✅ |
+| Migrations | `0001` → `0012`, applied from empty **and** round-tripped through `downgrade base` with data present, with all **fourteen** tenant tables coming back RLS-forced and `0009`'s resolver role, policies, grants and functions all removed. `0011` replaces one of those four functions in place — dropped and recreated through `0009`'s own create-then-hand-over sequence, so the ownership, the `REVOKE … FROM PUBLIC` and the single `GRANT EXECUTE` cannot drift | CI ✅ |
 | Cross-tenant / security suite | zero failures; matrix covers **26 of 26** id-addressed tenant routes — it discovers them from the OpenAPI schema, so T054, T056, the two verification routes, the five grant routes the six exclusion routes and now US6's four entered it without a test edit — the four needed one change, and it was to the *request* rather than to the assertion: a missing `If-Match` is judged before any tenant table is read, so every one of them answered `428` and the matrix stopped reaching the scoping it exists to measure. It now sends a plausible version, which drives them through to the 404. Widening the accepted status set would have fixed the test by deleting its subject. T063/T080/T105 add the cases the generator cannot produce (identifiers that are real and belong to somebody else — including a foreign *grant* named on a request whose project and target are the caller's own, which is the only shape that tests the grant lookup's scoping rather than the project's), and RLS is **enabled and forced on all 14 tenant tables** — verified by removing `FORCE` from each in turn and watching the startup assertion refuse | CI ✅ |
 | `npm audit` (production deps) | **no blocking advisories** — gate green, one dated exception | CI ✅ |
 | Quickstart scenarios 1–9 | **all pass** against a database created empty by `docker compose down -v` (Spec 001). Spec 003: Scenarios 1–4 and 6–9 **59 / 59** scripted against an empty database, Scenario 10 driven in a browser; Scenario 5's live DNS publish **not run** — no controlled zone | local |
@@ -6153,6 +6153,65 @@ the first time a fix is *not* available rather than before.
 
 ---
 
+## 2026-09-29 — Five open items closed overnight, and a plan test that asserted its own fix would fail it
+
+Unattended work after PR #1 merged, on the items this file had already written a fix for. Each
+was checked against the code or schema it describes, not against the item's own wording — which
+found two of the five wrong in small ways.
+
+### The list index, which the test was written to fail for
+
+`ix_targets_project_status_created` could not order the list (T052a). Migration **`0012`**
+adds `ix_targets_project_listing` on `(project_id, created_at DESC, id DESC)`, partial on
+`status <> 'retired'` — the list's `ORDER BY` itself, behind the equality every list query
+binds, and predicated on FR-031's default filter so the planner matches rather than re-checks
+it. The old index stays: it still reaches `?status=` filtered rows, and dropping an index is a
+decision about queries this change did not measure.
+
+`test_the_ordering_cannot_come_from_the_index_and_says_so` failed the moment the index existed,
+exactly as its docstring promised, and printed the new plan: `Index Scan using
+ix_targets_project_listing`, no Sort node, at 10,000 rows. It is replaced by two tests — the
+first page, then the cursor page and `order=asc` (an `Index Scan Backward`) — asserting **the
+absence of a Sort node**, not only the index name, since a plan can name an index for access and
+still sort.
+
+Rewriting it found the helper's docstring wrong: it said the plan was taken with
+`enable_seqscan = off`, copied from `test_targets_indexes.py`, and the code never set it. The
+result is therefore stronger than the docstring claimed — the planner *chooses* the index on
+real statistics with scans allowed — and the docstring now says so. It also claimed the index
+led with `organization_id`; neither list index does, and the tenant filter shows up in the plan
+as a `Filter` behind the `project_id` condition.
+
+### Python is pinned, because every other declaration already was
+
+`backend/.python-version` is `3.12`. The production image, ruff's `target-version`, mypy's
+`python_version` and the constitution all said 3.12 already; the interpreter `uv sync` picked
+was the one unpinned thing, and it had been 3.14 on the Windows venv since July. That
+difference is also why the coverage gap in the Phase 10 entry existed at all. **The local venv
+becomes 3.12 on its next `uv sync`.**
+
+### CI now fails instead of skipping when Docker is absent
+
+`_require_docker` skipped the database tiers when `docker info` failed, and a skip exits 0 —
+Saturday's first run here read 54.55% coverage that way. It now calls `pytest.fail` when `CI` is
+set and still skips on a developer machine. Checked both ways with a `docker` shim that exits 1:
+an error under `CI=true`, a skip without it.
+
+### Two task texts and a docstring, checked against what they describe
+
+- `auth.py`'s module docstring still said the unscoped auth paths were safe because "RLS still
+  matches nothing" — bug #1's disproved reasoning. It now says what the code does: all five
+  unscoped paths (the item named two) bind the tenant context before touching a row.
+- T016's text said `0001` grants `recon_auth` SELECT on six columns and `one_time_tokens`.
+  `0001` grants neither; `0003_identity` does, and it grants **SELECT and UPDATE** on
+  `one_time_tokens`, which the old text also understated.
+- T064 and T143 now state the 880–900 bound the tests assert instead of "≈ 900".
+
+Backend **1497 tests, 0 skipped**, coverage 96.06%, ruff, format and `mypy --strict` clean; the
+security suite passes on its own under `CI=true`.
+
+---
+
 ## Open items
 
 Carried deliberately. **The npm advisories no longer hold CI red** — the scan job is green
@@ -6164,7 +6223,7 @@ release gate, which had been true of a run that never executed.
 | Item | Note |
 |---|---|
 | ~~**Local backend coverage overstates CI's by ~9 points, and nobody knows why**~~ — **closed 2026-09-27** | It was the reverse: CI **under**-measured. coverage.py's 3.12 tracer loses every line run after an `await` through SQLAlchemy's greenlet bridge; the Windows venv is 3.14, where `sys.monitoring` sees them. `concurrency = ["greenlet", "thread"]` in `pyproject.toml` makes both runs measure the same set — 86.85% → 96.06% on one Linux checkout with nothing else changed. See the Phase 10 entry. |
-| **The target list index cannot order the target list** ⛔ | `ix_targets_project_status_created` is `(project_id, status, created_at DESC)` and `0008` introduces it as serving "the list view and its stable ordering (FR-016)". It cannot: the stable ordering is `(created_at DESC, id DESC)` and **`id` is not in the index**, so PostgreSQL will not read it in place of a sort — and the default filter is an inequality on the middle column (`status <> 'retired'`, FR-031), which disqualifies it a second time. Measured at T052a: every list page sorts, and at ten thousand rows the plan is a sequential scan of the project's targets feeding a top-N sort. SC-004's 500-target budget is met with room; the shape is what does not scale. **Fix**: a migration adding `(project_id, created_at DESC, id DESC)`, partial on `status <> 'retired'`, plus the model declaration, the index test's expectations, and a downgrade. Not folded into T052a — that task measures the query, and a schema change belongs in a task that also verifies its rollback, which is the lesson T019 records. `test_the_ordering_cannot_come_from_the_index_and_says_so` fails the day the index lands, so this cannot be closed silently. |
+| ~~**The target list index cannot order the target list**~~ — **closed 2026-09-29** | Migration `0012` adds `ix_targets_project_listing` on `(project_id, created_at DESC, id DESC)` partial on `status <> 'retired'`. At 10,000 rows on analyzed statistics, with sequential scans *allowed*, the first page, a cursor page and `order=asc` are all index reads with no Sort node. The pinned test failed on cue and was rewritten to assert the new plan. |
 | **`npm audit` is red: 11 advisories, 9 of them dev-only** ⛔ | The only two that reach production (`react-router` open redirect and constructor injection) are rated moderate and do **not** trip `--audit-level=high`; the nine that do trip it never ship. All eleven need major bumps — vitest 2→4, eslint 9→10, react-router 6→7. Needs a task of its own — Phase 8 came and went without one, and the item is carried forward rather than quietly re-dated — and the gate's threshold needs rethinking alongside it: a gate that fires on test tooling while ignoring an auth-relevant open redirect is miscalibrated, not strict. |
 | **D7 is ruled, and leaves one standing obligation** | Containment now goes through migration `0009`'s `SECURITY DEFINER` functions, which is a **trusted boundary**: `recon_resolver` reads four tables across every organization, and the only thing making that safe for a caller is the tenant-context check inside each function. Two rules follow and neither is enforceable by a test that does not yet exist. **New containment SQL goes in `repositories/resolution.py` or nowhere** — a copy written against `targets` is silently the scanning version again. **A new resolver function copies the guard verbatim**; one omitted line turns `EXECUTE` into a cross-tenant read. T101, T120 and T053a are the first callers. |
 | **Two migrations drop a contrib extension they may not have created** | `0001` and `0008` both pair `CREATE EXTENSION IF NOT EXISTS` with `DROP EXTENSION IF EXISTS` — `citext` and `btree_gist`. The create is silent about which of the two branches it took, so the drop cannot tell an extension this project installed from one that was already there, and removes it either way; where another schema's objects depend on it the un-CASCADEd drop is refused instead, which fails the rollback outright. Harmless on a database this project owns alone, which is every database it has today. **Fix**: either leave contrib extensions in place on downgrade and say so, or have the upgrade record whether it created one. Deliberately not fixed under T019 — it is `0001`'s pattern as much as `0008`'s, and a two-migration change does not belong inside a task about verifying a third. The misleading comment on `0008`'s line is corrected. |
@@ -6174,13 +6233,13 @@ release gate, which had been true of a run that never executed.
 | **No lint rule points new effects at `useOncePerKey`** | The hook exists and `ConfirmEmail` uses it, so the shape is no longer unowned — but nothing *stops* the next single-use mutation being written as a raw effect. A rule would have to recognise "this effect performs a single-use mutation", which is not statically decidable; the realistic substitute is review. Downgraded from the ⚠️ it carried, not closed. |
 | **Gates cover screens, and this spec ships primitives before screens** | Closed for axe on 2026-08-07 by adding `/_styleguide` as a tenth surface, after `ValueCard` carried an invalid `aria-selected` that no sweep could see. The *shape* is still open for every other gate: `contrast.test.ts`, the target-size sweep and the overflow check all walk production screens, and `Choice` and `ValueCard` were reviewed by hand on the styleguide instead. Point the rest at it too, or accept that a primitive is unmeasured until a caller arrives. |
 | **No test asks whether a route is reachable** | `/settings/sessions` had no link from anywhere and rendered perfectly when visited directly, so every test passed. Fixed 2026-08-06 by adding the link and asserting it. The general gap stands: route coverage proves a page renders, not that a user can get to it. |
-| **`auth.py` module docstring still carries the disproved pre-auth claim** | Lines 10–14 say the unscoped registration and reset paths are safe because "RLS still matches nothing, so these paths address rows by primary key only". That is bug #1's exact reasoning and it is wrong for writes — `WITH CHECK` refused the insert. The artifact reconciliation on 2026-07-30 fixed this claim in `data-model.md`, `plan.md` and `research.md` and missed this copy. Comment-only fix. |
-| **`Retry-After ≈ 900` in T064/T143 task text** | The implementation asserts `880–900`; the task text still says "≈". |
-| **T016 describes grants that migration 0001 cannot make** | The role is created in `0001`, granted in `0003`, and given row visibility in `0004`. Cosmetic, but it is a task marked complete against a description its migration never satisfied. |
+| ~~**`auth.py` module docstring still carries the disproved pre-auth claim**~~ — **closed 2026-09-29** | Rewritten against the code: all five unscoped paths bind the tenant context themselves before touching a row, and the docstring now says why that binding is load-bearing (bug #1). |
+| ~~**`Retry-After ≈ 900` in T064/T143 task text**~~ — **closed 2026-09-29** | Both now state the asserted bounds. |
+| ~~**T016 describes grants that migration 0001 cannot make**~~ — **closed 2026-09-29** | The task text now says where each grant is actually made — `0001`, `0003_identity`, `0004_preauth_policies` — checked against the migrations rather than the old wording. |
 | ~~**CI has not run green since 2026-08-04**~~ — **closed 2026-08-16** | Run `31952374710` is green on **all three jobs**, on a clean Linux checkout: *Backend* (1390 tests, lint, types, coverage), *Frontend* (777 tests, lint, types, coverage), *Dependency and secret scanning* (gitleaks, `pip-audit`, `npm audit`). The first fully green run since 2026-08-04, and the first ever to witness Spec 003's Phases 5–7. The preceding run `31951464397` failed the scan job on a Phase 5 test fixture — see the Phase 7 entry — which is what four days without CI costs and is the cheap version of it. Two cache-service warnings on the backend job (`Failed to save` / `Failed to restore: 400`) are GitHub-side and did not affect the result. |
 | **Revisiting a spent confirmation link still says "That link did not work"** | Not the original race — that one lied while confirming, and is fixed and browser-verified. This one is accurate and unhelpful: the token *is* spent, and the account behind it is already active. `useOncePerKey`'s map cannot reach it, because clicking an email link is a full document load and the map starts empty on every mount; the header says so in place. Closing it means either recognising an already-confirmed account on the failure path or persisting redemption outside React — and **persisting single-use tokens in web storage is a security decision, not a refactor.** Decide before Spec 003 adds a second token-redeeming screen. |
 | **MFA has no owning specification** | FR-035 keeps the door open and `auth_factors` ships, but the work is unscheduled across all twelve phases. Schedule before real customer data. |
-| **CI pins no Python version, and the local venv is 3.14.2** — *follow-up, deliberately not Phase 1* | The constitution says Python 3.12 and `pyproject.toml` says `>=3.12`; `ci.yml` has no `setup-python` step, so `uv sync` picks for itself on the runner while `backend/.venv` has been 3.14.2 since 2026-07-29. Every gate is green on both, so nothing is broken today — but the interpreter is the one dependency the lockfile cannot pin, and "runs identically in dev, CI, and production" is currently unenforced for exactly it. **Fix**: add a `.python-version` (or a `setup-python` step) and let CI and the venv agree. Scheduled as its own change rather than folded into a phase, because a reproducibility fix that arrives inside an unrelated diff is one nobody reviews as a reproducibility fix. |
+| ~~**CI pins no Python version, and the local venv is 3.14.2**~~ — **closed 2026-09-29** | `backend/.python-version` says `3.12`, which `uv` and `setup-uv` both read. The Dockerfile, ruff, mypy and the constitution already said 3.12; the interpreter was the one thing that did not. **The Windows venv moves from 3.14 to 3.12 on the next `uv sync`** — expected, and the point. |
 | **Quickstart Scenarios 3 and 4 not yet run by hand** — *Spec 001's* | US2 passes 399 automated tests; the manual walkthrough is a Phase 8 gate (T138). Qualified 2026-08-04 because Spec 002's quickstart now also has a scenario 3 and 4 — appearance and density — left to its own T049. Two different pairs, same numbers. |
 
 **Closed 2026-08-12 by T057–T061**: *`ValueCard` has no production caller* — it is the target

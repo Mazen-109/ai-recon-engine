@@ -83,10 +83,21 @@ def _baseline_env() -> Iterator[None]:
 
 
 def _require_docker() -> None:
+    """Skip on a developer machine without Docker; **fail** in CI.
+
+    A skip exits 0. A run with no daemon therefore passes with the whole integration and
+    security tiers unexecuted, and its coverage figure describes a different suite — the
+    2026-09-27 run in a fresh container read 54.55% that way before anyone counted skips.
+    Locally that is a convenience; in CI (GitHub sets `CI=true`) it is a green check that
+    tested nothing that touches a database.
+    """
     try:
         subprocess.run(["docker", "info"], capture_output=True, check=True, timeout=20)
     except (subprocess.CalledProcessError, FileNotFoundError, subprocess.TimeoutExpired):
-        pytest.skip("Docker is required for database-backed tests", allow_module_level=True)
+        reason = "Docker is required for database-backed tests"
+        if os.environ.get("CI"):
+            pytest.fail(f"{reason}, and CI must not skip them", pytrace=False)
+        pytest.skip(reason, allow_module_level=True)
 
 
 @pytest.fixture(scope="session")

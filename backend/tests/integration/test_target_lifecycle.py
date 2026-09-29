@@ -509,8 +509,9 @@ class TestFindingATargetAmongFiveHundred:
     alone says nothing about what the user waits for.
 
     The task text asked for a third assertion — that the plan "uses
-    `ix_targets_project_status_created` rather than a sequential scan". **It is not true,
-    and it is not flaky: it is false.** The second test says why, in full, and pins it.
+    `ix_targets_project_status_created` rather than a sequential scan". That was false:
+    the index could not order the list, and the plan sorted every page. Migration `0012`
+    added `ix_targets_project_listing` to fix it, and the plan tests below pin the result.
     """
 
     async def test_the_first_page_of_five_hundred_arrives_within_the_budget(
@@ -526,45 +527,25 @@ class TestFindingATargetAmongFiveHundred:
         assert len(page["items"]) == 50
         assert elapsed < 2.0, f"the first page took {elapsed:.2f}s"
 
-    async def test_the_ordering_cannot_come_from_the_index_and_says_so(
+    async def test_the_first_page_is_read_in_order_from_the_listing_index(
         self, api_client, signed_in
     ) -> None:
-        """A schema finding, pinned so it stays visible. Found writing T052a.
+        """The default list query is an ordered index read, not a sort. Closed by `0012`.
 
-        `ix_targets_project_status_created` is `(project_id, status, created_at DESC)`, and
-        `0008` introduces it as serving "the list view and its stable ordering (FR-016)".
-        It cannot serve the ordering, for two independent reasons:
+        Until then this test asserted the opposite, and said why at length: the stable
+        ordering is `(created_at DESC, id DESC)`, `ix_targets_project_status_created` does not
+        contain `id`, and the default filter `status <> 'retired'` (FR-031) is an inequality
+        on its middle column. Either one alone stops PostgreSQL reading an index in place of
+        a sort, so every page fetched every matching row. At 500 targets that cost nothing and
+        SC-004 was met; the shape is what did not scale.
 
-        1. **The stable ordering is `(created_at DESC, id DESC)` and `id` is not in the
-           index.** PostgreSQL will only read an index in place of a sort when the index's
-           order satisfies the whole `ORDER BY`; rows sharing a `created_at` would come out
-           in arbitrary order here, so the tiebreak FR-017's cursor depends on is exactly
-           what disqualifies the index from providing it.
-        2. **The default filter is an inequality on the middle column** (`status <>
-           'retired'`, FR-031). Even with `id` added, an ordered scan needs the columns
-           before the sort key to be equality-bound.
+        `ix_targets_project_listing` is the `ORDER BY` itself, behind the `project_id`
+        equality and partial on the default filter. The assertion is **the absence of a Sort
+        node**, not only the index name: a plan could name the index for access and still
+        sort, which is exactly what the old one would have done had it been chosen.
 
-        So every list page sorts, and because it must fetch every matching row to do it,
-        the planner correctly stops using an index for access as well: at ten thousand rows
-        the measured plan is a **sequential scan of the project's targets feeding a
-        top-N sort**, which is the cheapest way to answer the query as written. At 500
-        targets that costs nothing and SC-004 is met — the budget test above measures it.
-        At fifty thousand in one project it is the difference between reading 51 index
-        entries and reading all of them, which is what the index was supposed to prevent.
-
-        The access path is deliberately **not** asserted here. It follows the table's
-        statistics, which every other test in this session moves, and an assertion that
-        flips with the row counts of unrelated tests is one that gets deleted rather than
-        read. The two claims below hold at any volume.
-
-        **The fix is a migration**, not a line in this test: an index on `(project_id,
-        created_at DESC, id DESC)`, partial on `status <> 'retired'` to serve the default.
-        That is a schema decision with a write cost, and it does not belong inside the task
-        that measures the query. It is carried as an open item.
-
-        **This test fails when that index arrives.** That is the point: the day the plan
-        improves, the claim above has to be rewritten by someone who has read it, rather
-        than staying green and wrong.
+        Seeded to 10,000 rows and `ANALYZE`d through the owner, so the planner is choosing on
+        real statistics rather than a one-row estimate (see `_seed_targets`).
         """
         await _seed_targets(signed_in, count=PLAN_SEED)
 
@@ -574,14 +555,37 @@ class TestFindingATargetAmongFiveHundred:
             predicate="status <> 'retired'",
         )
 
-        assert "Sort Key: created_at DESC, id DESC" in plan, (
-            "the list no longer sorts — an ordering index has been added, so this test and "
-            f"the open item it records need updating to match:\n{plan}"
+        assert "ix_targets_project_listing" in plan, plan
+        assert "Sort" not in plan, f"the list sorts again:\n{plan}"
+
+    async def test_a_cursor_page_and_ascending_order_use_it_too(
+        self, api_client, signed_in
+    ) -> None:
+        """The two variants a user reaches by paging or flipping the order.
+
+        The keyset cursor is a row comparison, `(created_at, id) < (…)`, on the index's own
+        columns, so it must bound the scan rather than filter after it; `order=asc` is the
+        same index read backwards. Either one falling back to a sort would reintroduce the
+        cost on every page after the first, which is where a long list spends its time.
+        """
+        await _seed_targets(signed_in, count=PLAN_SEED)
+
+        after_cursor = await _list_plan(
+            signed_in["organization_id"],
+            signed_in["project_id"],
+            predicate="status <> 'retired' AND (created_at, id) < (now(), gen_random_uuid())",
         )
-        assert "ix_targets_project_status_created" not in plan, (
-            "the list index is now chosen for this query; re-read the reasoning above "
-            f"before deciding what this test should assert:\n{plan}"
+        ascending = await _list_plan(
+            signed_in["organization_id"],
+            signed_in["project_id"],
+            predicate="status <> 'retired'",
+            order="ASC",
         )
+
+        assert "ix_targets_project_listing" in after_cursor, after_cursor
+        assert "Sort" not in after_cursor, after_cursor
+        assert "Index Scan Backward using ix_targets_project_listing" in ascending, ascending
+        assert "Sort" not in ascending, ascending
 
 
 # ── T107 — the states retirement moves through, and the index that arbitrates ─────────
@@ -863,20 +867,23 @@ async def _seed_targets(signed_in: dict[str, Any], *, count: int) -> None:
         await engine.dispose()
 
 
-async def _list_plan(organization_id: UUID, project_id: str, *, predicate: str) -> str:
+async def _list_plan(
+    organization_id: UUID, project_id: str, *, predicate: str, order: str = "DESC"
+) -> str:
     """The plan the application role gets, with a tenant bound and RLS in the way.
 
     No `organization_id` predicate of its own: the only tenant filter is the one the policy
-    adds, which is the shape every real request has — and the index leads with that column
-    precisely so the filter every tenant query already carries is the one it is sorted by.
+    adds, which is the shape every real request has. It appears in the plan as a `Filter`
+    on the index scan; `project_id` is the index condition, and a project belongs to one
+    organization, so the filter removes nothing the condition admitted.
 
-    `enable_seqscan = off`, as in `test_targets_indexes.py`, and for the same reason: the
-    question is whether the index *can* serve this query, which is the property that
-    survives to production volume. Whether the planner prefers it over a scan of 500 rows
-    is a question about 500 rows, and the budget assertion above is what answers it.
+    **Sequential scans are left enabled**, unlike `test_targets_indexes.py`. This asks what
+    the planner *chooses* at `PLAN_SEED` rows on analyzed statistics, not only whether the
+    index can serve the query — a stronger claim, and the one the list actually depends on.
+    Until `0012` this docstring said `enable_seqscan = off` while the code never set it.
 
-    `predicate` is a fixed string from this module, never a parameter — it is a fragment of
-    SQL and there is no binding form for one.
+    `predicate` and `order` are fixed strings from this module, never parameters — they are
+    fragments of SQL and there is no binding form for one.
     """
     maker = get_sessionmaker()
     async with maker() as session, session.begin():
@@ -884,7 +891,7 @@ async def _list_plan(organization_id: UUID, project_id: str, *, predicate: str) 
         rows = await session.execute(
             text(
                 "EXPLAIN SELECT * FROM targets WHERE project_id = :project"  # noqa: S608
-                f" AND {predicate} ORDER BY created_at DESC, id DESC LIMIT 51"
+                f" AND {predicate} ORDER BY created_at {order}, id {order} LIMIT 51"
             ),
             {"project": project_id},
         )
