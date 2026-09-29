@@ -93,6 +93,9 @@ jobs:
     permissions:
       contents: read
       security-events: write
+      # gitleaks-action lists the PR's commits on pull_request events; without this the
+      # call is a 403 and the scan fails before scanning anything (first PR, run 36629228264).
+      pull-requests: read
     steps:
       - uses: actions/checkout@v4
         with:
