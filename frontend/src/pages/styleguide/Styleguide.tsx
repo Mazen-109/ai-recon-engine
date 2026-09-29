@@ -871,6 +871,10 @@ export function Styleguide(): JSX.Element {
               <article
                 className={styles.candidate}
                 key={candidate.id}
+                // Lets the live-DOM sweep tell a rejected candidate — shown failing contrast
+                // on purpose, as the record of why it lost — from a real regression.
+                data-candidate={candidate.id}
+                data-chosen={candidate.chosen === true ? '' : undefined}
                 // Re-points the accent for everything inside, so what is rendered below is
                 // a real Button in a real state, not a swatch pretending to be one.
                 style={{ '--action-primary': value } as CSSProperties}

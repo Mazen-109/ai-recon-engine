@@ -6247,6 +6247,43 @@ provider; the test passes, and the noise is React reporting a render error the t
 
 ---
 
+## 2026-09-29 — The live-DOM sweep becomes a script, and its first styleguide run finds a real overflow
+
+The target-size and overflow checks this file cites as gates were never code. Every sweep —
+2026-08-06's, and Saturday's for T128 — was run by hand in a browser, which is why the open item
+said they "walk production screens": they walked whatever a person opened. `/_styleguide`, where a
+primitive exists before any screen uses it, was never one.
+
+`frontend/scripts/sweep-live-dom.mjs` (`npm run sweep`) is Saturday's scratch sweep made
+permanent: overflow, SC 2.5.8's 24px floor (a radio or checkbox measured by its label, the inline
+link exception honoured), and axe `color-contrast`, at 1280 / 390 / 375 px × both appearances ×
+both densities. It always covers the styleguide, sign-in and register, and covers the Spec 003
+screens when `RECON_SWEEP_EMAIL` / `RECON_SWEEP_PASSWORD` name an account with a project and a
+target. It depends on `playwright-core` only — no browser download on `npm ci`; it drives the
+installed Chrome, or `RECON_SWEEP_CHROMIUM`. Exits 1 on any finding.
+
+**Its first run reported 34 findings, and 18 of them were the sweep being wrong.** The styleguide
+keeps appearance and density in its own React state and computes its accent candidates from it;
+the sweep had switched appearance by setting `data-appearance` directly, as `preferences.ts` does
+for the app, so the page drew light-appearance hexes on dark tokens — a combination no reviewer can
+reach — and axe duly failed them. The script now switches the styleguide through its own radios.
+
+What remained was real, and of two kinds:
+
+- **The token grid overflowed a 375px screen by 9px**, in all four combinations. `minmax(22rem,
+  1fr)` floors a column at 352px, and 352 plus two 16px gutters is exactly the 384px measured. Now
+  `minmax(min(22rem, 100%), 1fr)`.
+- **Two accent candidates fail contrast in dark** — violet-indigo and deep indigo, the two rejected
+  ones, whose own notes on the page record that failure as the reason they lost. That is the page
+  doing its job. Rejected candidates now carry `data-candidate` without `data-chosen`, and the
+  sweep excludes exactly those; the chosen blue is still checked, since it is the one that ships.
+
+Final run: **96 checks, 0 findings.** axe leaves nodes undecided on the delete dialog (the scrim)
+and the styleguide (overlapping specimens); those are printed as notes rather than passed silently.
+The dialog's were computed by hand on 2026-09-27 at 5.36:1 or better.
+
+---
+
 ## Open items
 
 Carried deliberately. **The npm advisories no longer hold CI red** — the scan job is green
@@ -6266,7 +6303,7 @@ release gate, which had been true of a run that never executed.
 | **Two stale labels** | The styleguide's `<h1>` reads "Specimen", naming the direction reversed on 2026-08-04; the Account nav lands on a page titled "Settings". Both are one-word changes and both were outside the 2026-08-06 ruling, which answered the other four decisions. **D5 in `DESIGN-REVIEW.md`** — the wording is the product owner's. |
 | **`ConfirmDelete` is a dialog primitive under another name** | The 2026-08-06 modal work put a correct focus trap, focus restore, scroll lock and Escape handler inside one component. Extract it when the second dialog arrives — **from the working one**, not by writing a second copy of the trap. |
 | **No lint rule points new effects at `useOncePerKey`** | The hook exists and `ConfirmEmail` uses it, so the shape is no longer unowned — but nothing *stops* the next single-use mutation being written as a raw effect. A rule would have to recognise "this effect performs a single-use mutation", which is not statically decidable; the realistic substitute is review. Downgraded from the ⚠️ it carried, not closed. |
-| **Gates cover screens, and this spec ships primitives before screens** | Closed for axe on 2026-08-07 by adding `/_styleguide` as a tenth surface, after `ValueCard` carried an invalid `aria-selected` that no sweep could see. The *shape* is still open for every other gate: `contrast.test.ts`, the target-size sweep and the overflow check all walk production screens, and `Choice` and `ValueCard` were reviewed by hand on the styleguide instead. Point the rest at it too, or accept that a primitive is unmeasured until a caller arrives. |
+| **Gates cover screens, and this spec ships primitives before screens** — *narrowed 2026-09-29* | Closed for axe on 2026-08-07 (`/_styleguide` as a tenth surface). Closed for the live-DOM checks on 2026-09-29: `npm run sweep` measures overflow, the 24px floor and axe `color-contrast` in a real browser over the styleguide, the public screens and — given credentials — the Spec 003 screens, at 3 widths × 2 appearances × 2 densities. Its first styleguide run found the token grid 9px wider than a 375px screen. **Still open: nothing runs it automatically.** It needs the full stack, and adding that to CI is a job with services, a seeded account and a browser — worth doing, and a decision about CI time for a person to make. `contrast.test.ts` still computes from tokens, which is the right tool for what it checks. |
 | **No test asks whether a route is reachable** | `/settings/sessions` had no link from anywhere and rendered perfectly when visited directly, so every test passed. Fixed 2026-08-06 by adding the link and asserting it. The general gap stands: route coverage proves a page renders, not that a user can get to it. |
 | ~~**`auth.py` module docstring still carries the disproved pre-auth claim**~~ — **closed 2026-09-29** | Rewritten against the code: all five unscoped paths bind the tenant context themselves before touching a row, and the docstring now says why that binding is load-bearing (bug #1). |
 | ~~**`Retry-After ≈ 900` in T064/T143 task text**~~ — **closed 2026-09-29** | Both now state the asserted bounds. |
@@ -6383,6 +6420,15 @@ cd frontend && npm run lint && npm run typecheck
 ```bash
 cd frontend && npm run test:coverage
 ```
+
+The live-DOM sweep is not one of the six and runs against the dev stack, not in CI:
+
+```bash
+cd frontend && npm run sweep
+```
+
+It covers the styleguide and public screens; set `RECON_SWEEP_EMAIL` and `RECON_SWEEP_PASSWORD`
+to a confirmed account with a project and a target to include the Spec 003 screens.
 
 Note `ruff check` and `ruff format --check` are **two** gates; CI runs both in one step and
 the first passing says nothing about the second. Both coverage commands enforce the 80% floor

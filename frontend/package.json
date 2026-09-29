@@ -13,7 +13,8 @@
     "lint": "eslint . && node scripts/check-direction.mjs",
     "check:direction": "node scripts/check-direction.mjs",
     "format": "prettier --write .",
-    "audit:ci": "node scripts/audit-ci.mjs"
+    "audit:ci": "node scripts/audit-ci.mjs",
+    "sweep": "node scripts/sweep-live-dom.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.9.1",
@@ -40,6 +41,7 @@
     "eslint-plugin-react-refresh": "^0.4.16",
     "globals": "^15.13.0",
     "jsdom": "^25.0.1",
+    "playwright-core": "^1.56.1",
     "prettier": "^3.4.2",
     "typescript": "^5.7.2",
     "typescript-eslint": "^8.18.0",

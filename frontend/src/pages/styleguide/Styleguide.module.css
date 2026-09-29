@@ -270,7 +270,9 @@
 
 .tokenList {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr));
+  /* `min(…, 100%)`: a bare 22rem floor is 352px, which with the 16px gutters is 384px on a
+   * 375px screen — the live-DOM sweep's first styleguide finding. */
+  grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr));
   gap: 0;
   margin: 0;
   padding: 0;
