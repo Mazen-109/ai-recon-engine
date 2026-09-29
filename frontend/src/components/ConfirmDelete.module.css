@@ -1,0 +1,132 @@
+/**
+ * T026 — the delete confirmation dialog.
+ *
+ * ## The project name is the loudest thing here
+ *
+ * T097's reasoning is that the real failure mode is not "didn't realise delete deletes" —
+ * it is deleting the *wrong project*, at 23:00, with three engagements open. So the
+ * subject is set in the technical register and given the weight, in both the sentence and
+ * the label: the one word the user must actually check is the one the eye lands on.
+ *
+ * ## No red panel
+ *
+ * The destructive tone is carried by the confirm button and by the words, not by a red
+ * wash across the dialog. A panel that is entirely alarming is a panel whose alarm carries
+ * no information — and this direction has no filled status surfaces at all (FR-005: colour
+ * reinforces, it never becomes the message).
+ */
+
+/* ------------------------------------------------------------------
+ * The scrim — added 2026-08-06, when the design review found this dialog declaring
+ * `aria-modal="true"` while rendering as a panel in normal flow at the foot of the page.
+ * Screen-reader users were given modality; sighted users got a panel that could be below
+ * the fold, with the list behind it fully interactive. The product owner's ruling was to
+ * make it a true modal rather than drop the claim.
+ *
+ * `--surface-scrim` was already declared in both palettes and consumed by nothing. The
+ * direction check's own header calls a token no stylesheet may use "a dead entry in a
+ * contract"; this is that entry, finally spent on the thing it was declared for.
+ *
+ * `z-index: 10` clears the sticky masthead at 2. Scrolling is owned here rather than by
+ * the dialog, so a dialog taller than the viewport scrolls with its own margins intact.
+ * ------------------------------------------------------------------ */
+.scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-6);
+  overflow-y: auto;
+
+  background-color: var(--surface-scrim);
+}
+
+/* The only surface in the product that is genuinely floating rather than laid out, so it is
+ * the one that carries `--shadow-lg`. The shadow is not decoration here: it is the cue that
+ * the page behind is inert, which is the thing a modal has to communicate before it can be
+ * trusted with an irreversible action. Restored 2026-08-04 with the rest of the depth
+ * scale; before that the dialog was distinguished by rule weight alone and read as a panel
+ * that happened to be on top. Since 2026-08-06 the scrim above carries that same message in
+ * the more direct way, and the shadow separates the two surfaces rather than doing the work
+ * alone. */
+.dialog {
+  inline-size: 100%;
+  max-width: 34rem;
+  /* Never taller than the viewport it floats over; the body scrolls inside instead. */
+  max-block-size: 100%;
+  overflow-y: auto;
+
+  padding: var(--space-7) var(--space-6);
+  border: var(--rule-medium) solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+  background-color: var(--surface-overlay);
+}
+
+.title {
+  color: var(--text-primary);
+  font-size: var(--size-xl);
+  font-weight: var(--weight-display);
+  letter-spacing: var(--tracking-display);
+  line-height: var(--leading-tight);
+}
+
+.body {
+  max-width: 60ch;
+  margin-block-start: var(--space-4);
+  color: var(--text-secondary);
+  line-height: var(--leading-relaxed);
+}
+
+/* The name under threat, in both places it appears. Technical register, because it is a
+ * value to be compared character by character rather than read as prose. */
+.subject {
+  color: var(--text-technical);
+  font-weight: var(--weight-semibold);
+  /* Long project names break rather than overflow the dialog: 64 characters is the
+   * permitted maximum and it does not fit one line at this measure. */
+  word-break: break-word;
+}
+
+.form {
+  margin-block-start: var(--space-7);
+  padding-block-start: var(--space-6);
+  border-block-start: var(--rule-hairline) solid var(--border-subtle);
+}
+
+.error {
+  margin-block-start: var(--space-5);
+}
+
+/* Cancel sits first in the DOM for tab order, and the destructive action is placed at the
+ * trailing edge where this interface puts every primary action. `row-reverse` would have
+ * inverted the reading order to match; instead the order is honest in both, and the
+ * destructive button simply comes last. */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--density-gap);
+  margin-block-start: var(--space-6);
+}
+
+@media (max-width: 640px) {
+  /* The gutter shrinks with everything else, so the dialog keeps its measure rather than
+   * losing it to the scrim's padding on a 390px screen. */
+  .scrim {
+    padding: var(--space-4);
+  }
+
+  .dialog {
+    max-width: none;
+    padding: var(--space-6) var(--space-4);
+  }
+
+  /* Full-width stacked actions: on a phone the two controls side by side are narrow enough
+   * that a mistap lands on the wrong one, and one of them is unrecoverable. */
+  .actions > * {
+    flex: 1 1 100%;
+  }
+}

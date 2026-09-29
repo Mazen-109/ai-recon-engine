@@ -1,0 +1,10 @@
+# The vendored Public Suffix List is a pinned snapshot, and its SHA-256 is recorded in
+# backend/src/services/targets/data/README.md as the way to prove which snapshot it is.
+#
+# Without this line, `core.autocrlf=true` (the Git for Windows default, and what this
+# repository is configured with) rewrites LF to CRLF on checkout: the file on a Windows
+# working copy would no longer hash to the documented value, while the same commit on
+# Linux CI would. A checksum that depends on which machine checked the file out is not a
+# pin, and the divergence would appear as "the PSL is fine in CI" — which is the failure
+# mode this file's own README argues a vendored snapshot exists to prevent.
+backend/src/services/targets/data/public_suffix_list.dat -text

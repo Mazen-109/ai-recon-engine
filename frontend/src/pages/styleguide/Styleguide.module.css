@@ -1,0 +1,550 @@
+/**
+ * T021 — the styleguide's own layout.
+ *
+ * Held to the same rules it exists to display: no rounding, no shadow, no gradient, no
+ * literal colour. A styleguide that exempted itself from the direction would be the first
+ * place the direction started to drift, and `check-direction` scans this file too.
+ */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+
+  max-width: 78rem;
+  margin-inline: auto;
+  padding: var(--space-8) var(--space-6) var(--space-12);
+}
+
+/* ------------------------------------------------------------------
+ * Masthead.
+ * ------------------------------------------------------------------ */
+
+.masthead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-6);
+  padding-block-end: var(--space-6);
+  border-block-end: var(--rule-heavy) solid var(--border-strong);
+}
+
+.title {
+  font-size: var(--size-display);
+  font-weight: var(--weight-display);
+  letter-spacing: var(--tracking-display);
+  line-height: var(--leading-tight);
+  text-transform: uppercase;
+}
+
+.lede {
+  max-width: 60ch;
+  color: var(--text-secondary);
+  font-size: var(--size-sm);
+  line-height: var(--leading-relaxed);
+}
+
+.note {
+  max-width: 68ch;
+  color: var(--text-muted);
+  font-size: var(--size-sm);
+  line-height: var(--leading-normal);
+}
+
+/* ------------------------------------------------------------------
+ * The dev-only appearance and density controls.
+ *
+ * Deliberately plain — see the note in `Styleguide.tsx`. T039 is the shipped instrument
+ * panel, and this must not be mistaken for a preview of it.
+ * ------------------------------------------------------------------ */
+
+.instruments {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-6);
+  padding: var(--density-pad-y) var(--density-pad-x);
+  border: var(--rule-hairline) solid var(--border-subtle);
+  background-color: var(--surface-raised);
+}
+
+/* A `ChoiceGroup` with its border put back — the bordered-box preview this page has always
+ * drawn. Everything about the control itself now comes from `Choice.module.css`; what is
+ * left here is the box around it, which is why the reset there is written through `:where()`.
+ *
+ * No flex overrides: they were written and then measured, and changed nothing to the pixel.
+ * See the note on `.filter` in `pages/workspace.module.css` for why a fieldset's legend
+ * ignores its container's flex direction. */
+.fieldset {
+  padding: var(--space-2) var(--space-3);
+  border: var(--rule-hairline) solid var(--border-subtle);
+}
+
+.fieldset legend {
+  padding-inline: var(--space-2);
+}
+
+/* ------------------------------------------------------------------
+ * Sections.
+ * ------------------------------------------------------------------ */
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.sectionTitle {
+  padding-block-end: var(--space-2);
+  border-block-end: var(--rule-medium) solid var(--border-default);
+
+  font-size: var(--size-xl);
+  font-weight: var(--weight-display);
+  letter-spacing: var(--tracking-display);
+  text-transform: uppercase;
+}
+
+.groupTitle {
+  margin-block: var(--space-5) var(--space-2);
+  color: var(--text-secondary);
+  font-size: var(--density-label-size);
+  font-weight: var(--weight-label);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+
+/* ------------------------------------------------------------------
+ * A single specimen: the state's name, then the thing itself.
+ * ------------------------------------------------------------------ */
+
+.matrix {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+
+/* ------------------------------------------------------------------
+ * The value-card matrix — one width for every state.
+ *
+ * `.matrix` is a wrapping flex row and `.specimenBody` is a flex container with
+ * `align-items: flex-start`, so every specimen is sized by its content. That is right for a
+ * button or a pill and wrong for a card, whose whole loading contract is *"skeletons occupy
+ * the final dimensions"*. Measured on this page before the fix: the default card rendered at
+ * 475px and the loading card at **107px**, because skeleton bars are narrower than a domain.
+ *
+ * A reviewer comparing those two boxes cannot tell whether the loading state reserves the
+ * layout — the one thing this section exists to let them check. The component is not at
+ * fault: dropped into a plain 600px block container, loaded and loading both measure exactly
+ * 600px. It was the specimen wrapper lying about how a real screen behaves, which is the
+ * failure the `.timestamp` note in `Styleguide.tsx` records for a different section.
+ *
+ * Equal grid tracks, and the body reverts to block so the card fills the one it is given.
+ * ------------------------------------------------------------------ */
+
+.cardMatrix {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.cardMatrix .specimenBody {
+  display: block;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.specimen {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  flex: 0 1 auto;
+
+  padding: var(--space-3);
+  border: var(--rule-hairline) solid var(--border-subtle);
+}
+
+.specimenLabel {
+  color: var(--text-secondary);
+  font-size: var(--size-xs);
+  font-weight: var(--weight-label);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+
+.specimenBody {
+  display: flex;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+/* ------------------------------------------------------------------
+ * Accent candidates.
+ * ------------------------------------------------------------------ */
+
+.candidates {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
+  gap: var(--space-6);
+}
+
+.candidate {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-5);
+  border: var(--rule-hairline) solid var(--border-subtle);
+  background-color: var(--surface-raised);
+}
+
+.candidateHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding-block-end: var(--space-2);
+  border-block-end: var(--rule-hairline) solid var(--border-subtle);
+}
+
+.candidateName {
+  font-size: var(--size-lg);
+  font-weight: var(--weight-medium);
+}
+
+/* Marked in words, not by a coloured border — the one section of this page where a colour
+ * cue would be actively misleading, since colour is the variable under review. */
+.chosen {
+  color: var(--text-secondary);
+  font-size: var(--density-label-size);
+  font-weight: var(--weight-label);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+
+.candidateRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+/* Shared by the accent measurements and the blueprint slot lists below: both are the same
+ * object — a label on the left, a value or a reserved position on the right, one hairline
+ * per row. Two rulesets that had to stay identical is how the last execution acquired a
+ * second spacing scale. */
+.measures {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  font-size: var(--size-sm);
+}
+
+.measures > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding-block: var(--space-1);
+  border-block-end: var(--rule-hairline) solid var(--border-subtle);
+}
+
+.measures dt {
+  color: var(--text-secondary);
+}
+
+.measures dd {
+  margin: 0;
+  color: var(--text-technical);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ------------------------------------------------------------------
+ * The token listing.
+ * ------------------------------------------------------------------ */
+
+.tokenList {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr));
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.token {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--density-row-height);
+  padding: var(--space-1) var(--space-2);
+  border-block-end: var(--rule-hairline) solid var(--border-subtle);
+  font-size: var(--size-sm);
+}
+
+/* The swatch carries a border of its own: a surface token whose value equals the page
+ * behind it would otherwise render as nothing at all, which reads as a missing token
+ * rather than as the correct one. */
+.swatch {
+  flex: none;
+  inline-size: var(--space-8);
+  block-size: var(--space-6);
+  border: var(--rule-hairline) solid var(--border-default);
+}
+
+.mono {
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-variation-settings: var(--font-axis-mono);
+}
+
+.tokenValue {
+  margin-inline-start: auto;
+  color: var(--text-technical);
+  font-family: var(--font-mono);
+  font-variation-settings: var(--font-axis-mono);
+  font-variant-numeric: tabular-nums;
+  word-break: break-all;
+}
+
+/* ------------------------------------------------------------------
+ * The type specimen.
+ * ------------------------------------------------------------------ */
+
+.display {
+  font-size: var(--size-display);
+  font-weight: var(--weight-display);
+  letter-spacing: var(--tracking-display);
+  line-height: var(--leading-tight);
+}
+
+.h1 {
+  font-size: var(--size-2xl);
+  font-weight: var(--weight-medium);
+  letter-spacing: var(--tracking-display);
+  line-height: var(--leading-tight);
+}
+
+.body {
+  max-width: 64ch;
+  font-size: var(--size-md);
+  line-height: var(--leading-normal);
+}
+
+.technical {
+  color: var(--text-technical);
+  font-size: var(--size-md);
+  font-variant-numeric: tabular-nums;
+  word-break: break-all;
+}
+
+.labelType {
+  color: var(--text-secondary);
+  font-size: var(--size-xs);
+  font-weight: var(--weight-label);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+
+/* The blueprint table's timestamp column, matching what `workspace.module.css` gives the
+ * real screens. `nowrap` is the load-bearing declaration: without it the cell's inherited
+ * `word-break: break-all` splits `2026-08-02 22:41` mid-digit, and this page then
+ * demonstrates a behaviour no shipping screen has. */
+.timestamp {
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-variation-settings: var(--font-axis-mono);
+  font-size: var(--size-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------
+ * The FR-009 blueprints (T041–T044).
+ *
+ * These four sections describe screens that **do not exist**, and the single most
+ * important thing this stylesheet does for them is make that impossible to miss in a
+ * screenshot. A blueprint cropped out of this page and pasted into a client thread must
+ * still say, on its own, that nothing here was measured.
+ *
+ * The separation is carried by the sunken ground and one heavy leading rule — not by the
+ * accent. The accent already has its three jobs (primary action, active state, tenant
+ * marker) and a fourth would dilute all three.
+ * ------------------------------------------------------------------ */
+
+.blueprint {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+
+  padding: var(--space-6);
+  border-inline-start: var(--rule-heavy) solid var(--border-strong);
+  background-color: var(--surface-sunken);
+}
+
+.blueprintHead {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+/* Text, not a coloured chip. A chip is the first thing lost to a greyscale print or a
+ * red-green deficiency, and this is the one label on the page that must survive both. */
+.designOnly {
+  align-self: flex-start;
+  padding: var(--space-1) var(--space-3);
+  border: var(--rule-medium) solid var(--border-strong);
+
+  color: var(--text-primary);
+  font-size: var(--size-xs);
+  font-weight: var(--weight-label);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+
+/* The blueprint's own frame, so a reader can tell where the imagined screen starts and the
+ * commentary around it stops. */
+.screen {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+
+  padding: var(--density-pad-y) var(--density-pad-x);
+  background-color: var(--surface-base);
+}
+
+.screenHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-4);
+
+  padding-block-end: var(--space-3);
+  border-block-end: var(--rule-medium) solid var(--border-default);
+}
+
+.screenTitle {
+  font-size: var(--size-2xl);
+  font-weight: var(--weight-medium);
+  letter-spacing: var(--tracking-display);
+  line-height: var(--leading-tight);
+}
+
+.region {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+/* A `<p>`, not a heading — matching `.specimenLabel`. These label regions of a drawing,
+ * and threading them into the document outline would put the styleguide's furniture in a
+ * screen reader's heading list alongside the real ones. */
+.regionLabel {
+  color: var(--text-secondary);
+  font-size: var(--size-xs);
+  font-weight: var(--weight-label);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+
+/* The FR-011 pair, side by side, because the rule is that they must look *different* and
+ * that is only reviewable when both are in one field of view. */
+.pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+  gap: var(--space-5);
+}
+
+.pairItem {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+/* Capped, unlike the accent measurements it shares a ruleset with. `.measures` was sized
+ * for a 20rem candidate card; at the blueprint's full width the label and its value end up
+ * most of a screen apart, which is the distance at which a reader starts pairing a label
+ * with the wrong line. */
+.slots {
+  max-width: 72ch;
+}
+
+/* Pills, not bars. A flex column stretches its children by default, and a status pill
+ * stretched to the container width stops looking like a mark and starts looking like a
+ * row — which is the one thing this section exists to demonstrate it is not. */
+.marks {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+/* A slot with no value yet. The word is deliberate: a dash or a skeleton bar in a
+ * blueprint reads as a value that failed to load, which is a different and worse lie than
+ * an empty position honestly named. */
+.reserved {
+  color: var(--text-muted);
+  font-size: var(--size-sm);
+  font-style: italic;
+}
+
+/* What a screenshot pasted into a client ticket amounts to. Renders the same pills with
+ * the hue removed so the claim "colour is reinforcement only" can be checked rather than
+ * taken on trust. */
+.greyscale {
+  filter: grayscale(1);
+}
+
+.priority {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: priority;
+}
+
+.priorityItem {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-4);
+  min-width: 0;
+
+  padding-block: var(--space-3);
+  border-block-end: var(--rule-hairline) solid var(--border-subtle);
+}
+
+.priorityItem::before {
+  counter-increment: priority;
+  content: counter(priority);
+
+  flex: none;
+  min-inline-size: var(--space-6);
+
+  color: var(--text-technical);
+  font-family: var(--font-mono);
+  font-variation-settings: var(--font-axis-mono);
+  font-size: var(--size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.priorityBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.priorityTitle {
+  font-size: var(--size-md);
+  font-weight: var(--weight-medium);
+}

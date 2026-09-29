@@ -1,5 +1,5 @@
 /**
- * T079 — password reset, both halves.
+ * T079 — password reset, both halves. Restyled at T030.
  *
  * With a `token` query parameter this sets a new password; without one it requests a
  * link. One route because it is one user journey, and the user arrives at the second
@@ -7,26 +7,39 @@
  *
  * The request half always reports success, matching the server. Saying "no such
  * account" would turn this into the account-enumeration oracle FR-006 closes.
+ *
+ * ## The rules list is shared with registration, not copied from it
+ *
+ * This file carried its own `RULES` array, identical to `Register.tsx`'s. Two
+ * hand-maintained copies of a password policy is a bug waiting for someone to tighten one
+ * of them, and the restyle is the moment it would have become a *visual* drift as well —
+ * these are the two screens a user is most likely to meet minutes apart. Both now render
+ * `PasswordRules`, which keeps the `data-met` hooks and the `aria-live` region unchanged.
+ *
+ * The "signs you out on every device" line becomes the frame's `intro` — still above the
+ * form, never beside the button. `reset-password.test.tsx` asserts it is present, and a
+ * user deciding whether to proceed needs it before they type, not after. The frame sets it
+ * in the sans register, which is the right one: it is a consequence stated in a sentence,
+ * not a value to be read.
  */
 
 import { useState } from 'react';
 import type { FormEvent, JSX } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 
+import { AuthScreen } from './AuthScreen';
+import { PasswordRules } from './PasswordRules';
+import { unmetRules } from './password-policy';
+import styles from './auth.module.css';
+import { Button } from '../../components/Button';
+import { Field } from '../../components/Field';
+import { Notice } from '../../components/Notice';
 import {
   confirmPasswordReset,
   describeProblem,
   problemCode,
   requestPasswordReset,
 } from '../../services/auth';
-
-const RULES: { label: string; test: (v: string) => boolean }[] = [
-  { label: 'At least 8 characters', test: (v) => v.length >= 8 },
-  { label: 'An uppercase letter', test: (v) => /[A-Z]/.test(v) },
-  { label: 'A lowercase letter', test: (v) => /[a-z]/.test(v) },
-  { label: 'A digit', test: (v) => /[0-9]/.test(v) },
-  { label: 'A symbol', test: (v) => /[^A-Za-z0-9]/.test(v) },
-];
 
 function RequestForm(): JSX.Element {
   const [email, setEmail] = useState('');
@@ -35,23 +48,19 @@ function RequestForm(): JSX.Element {
 
   if (sent) {
     return (
-      <main>
-        <h1>Check your inbox</h1>
-        <p>
+      <AuthScreen title="Check your inbox" footer={<Link to="/sign-in">Back to sign in</Link>}>
+        <p className={styles.prose}>
           If that address is eligible, we have sent a reset link to <b>{email}</b>. It works once
           and expires in 1 hour.
         </p>
-        <p>
-          <Link to="/sign-in">Back to sign in</Link>
-        </p>
-      </main>
+      </AuthScreen>
     );
   }
 
   return (
-    <main>
-      <h1>Reset your password</h1>
+    <AuthScreen title="Reset your password" footer={<Link to="/sign-in">Back to sign in</Link>}>
       <form
+        className={styles.stack}
         onSubmit={(e: FormEvent) => {
           e.preventDefault();
           setBusy(true);
@@ -70,23 +79,20 @@ function RequestForm(): JSX.Element {
             });
         }}
       >
-        <label htmlFor="email">Email address</label>
-        <input
+        <Field
           id="email"
+          label="Email address"
           type="email"
           autoComplete="email"
           value={email}
           onChange={(e) => { setEmail(e.target.value); }}
           required
         />
-        <button type="submit" disabled={busy}>
+        <Button type="submit" variant="primary" className={styles.submit} loading={busy}>
           {busy ? 'Sending…' : 'Send reset link'}
-        </button>
+        </Button>
       </form>
-      <p>
-        <Link to="/sign-in">Back to sign in</Link>
-      </p>
-    </main>
+    </AuthScreen>
   );
 }
 
@@ -97,7 +103,7 @@ function CompleteForm({ token }: { token: string }): JSX.Element {
   const [breached, setBreached] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const unmet = RULES.filter((r) => !r.test(password));
+  const unmet = unmetRules(password);
 
   async function onSubmit(event: FormEvent): Promise<void> {
     event.preventDefault();
@@ -119,41 +125,41 @@ function CompleteForm({ token }: { token: string }): JSX.Element {
   }
 
   return (
-    <main>
-      <h1>Choose a new password</h1>
-      <p>Setting a new password signs you out on every device.</p>
-      <form onSubmit={(e) => void onSubmit(e)} noValidate>
-        <label htmlFor="new-password">New password</label>
-        <input
+    <AuthScreen
+      title="Choose a new password"
+      intro="Setting a new password signs you out on every device."
+    >
+      <form onSubmit={(e) => void onSubmit(e)} noValidate className={styles.stack}>
+        <Field
           id="new-password"
+          label="New password"
           type="password"
           autoComplete="new-password"
           value={password}
           onChange={(e) => { setPassword(e.target.value); }}
           required
-          aria-describedby="reset-rules"
+          hint={<PasswordRules password={password} />}
         />
-        <ul id="reset-rules" aria-live="polite">
-          {RULES.map((rule) => (
-            <li key={rule.label} data-met={rule.test(password)}>
-              <span aria-hidden="true">{rule.test(password) ? '✓' : '·'}</span> {rule.label}
-            </li>
-          ))}
-        </ul>
 
         {error !== null && (
-          <p role="alert">
+          <Notice tone="error" alert>
             {breached
               ? 'That password meets every requirement but has appeared in a known data breach. Please choose a different one.'
               : error}
-          </p>
+          </Notice>
         )}
 
-        <button type="submit" disabled={busy || unmet.length > 0}>
+        <Button
+          type="submit"
+          variant="primary"
+          className={styles.submit}
+          loading={busy}
+          disabled={unmet.length > 0}
+        >
           {busy ? 'Saving…' : 'Set new password'}
-        </button>
+        </Button>
       </form>
-    </main>
+    </AuthScreen>
   );
 }
 

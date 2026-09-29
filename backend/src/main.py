@@ -190,6 +190,14 @@ def _include_v1_routers(app: FastAPI) -> None:
         ("src.api.v1.auth", "/api/v1/auth"),
         ("src.api.v1.account", "/api/v1"),
         ("src.api.v1.projects", "/api/v1/projects"),
+        # Mounted at the version root rather than under `/projects`: the module serves
+        # `/attestation-statement` as well, which belongs to targets by subject and to no
+        # project by URL (Spec 003 T038, T041).
+        ("src.api.v1.targets", "/api/v1"),
+        # Also at the version root, and for a stronger reason: a grant is
+        # organization-scoped, because one program's scope covers targets in several
+        # projects (Spec 003 T086).
+        ("src.api.v1.grants", "/api/v1"),
         ("src.api.v1.dashboard", "/api/v1/dashboard"),
     ):
         try:

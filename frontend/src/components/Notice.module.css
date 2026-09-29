@@ -1,0 +1,84 @@
+/**
+ * T015 — Notice.
+ *
+ * A ruled band, not a tinted card: a heavy rule on the leading edge in the tone's colour,
+ * a hairline elsewhere, and the page's own raised surface behind. No fill, because a
+ * tinted background is the pair `contrast.test.ts` does not measure — every `--status-*`
+ * value is asserted as text on the three surfaces, and text on a tinted variant of itself
+ * would be a colour relationship nothing checks.
+ *
+ * The glyph does the distinguishing. Body copy stays `--text-primary` in every tone, so a
+ * notice is legible before a reader has registered its colour at all.
+ */
+
+.notice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--density-gap);
+
+  padding: var(--density-pad-y) var(--density-pad-x);
+
+  /* T052: the three neutral sides are gone; only the tone-carrying leading rule remains.
+   * The raised ground already separates the notice from the page, so those sides were
+   * drawing an edge value had marked — and worse, they were competing with the one rule
+   * here that means something. A notice is now a raised band with a single coloured edge,
+   * which is what the header above already claimed it was. */
+  border-inline-start: var(--rule-heavy) solid var(--border-subtle);
+  background-color: var(--surface-raised);
+  color: var(--text-primary);
+  font-size: var(--size-sm);
+  line-height: var(--leading-normal);
+}
+
+/* The glyph inherits the tone colour; the copy beside it does not. */
+.notice > svg {
+  flex: none;
+  margin-block-start: 0.15em;
+  font-size: var(--size-md);
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.title {
+  font-size: var(--density-label-size);
+  font-weight: var(--weight-label);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+
+.info {
+  border-inline-start-color: var(--status-pending);
+}
+
+.info > svg {
+  color: var(--status-pending);
+}
+
+.success {
+  border-inline-start-color: var(--status-verified);
+}
+
+.success > svg {
+  color: var(--status-verified);
+}
+
+.warning {
+  border-inline-start-color: var(--status-warning);
+}
+
+.warning > svg {
+  color: var(--status-warning);
+}
+
+.error {
+  border-inline-start-color: var(--status-danger);
+}
+
+.error > svg {
+  color: var(--status-danger);
+}

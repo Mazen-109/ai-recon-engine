@@ -148,11 +148,25 @@ trip produced `auth.throttled`.
 Also confirm the throttle **expires on its own** rather than requiring support contact,
 and that a successful sign-in clears the account counter.
 
-⚠️ Note while testing: the source tier uses the same 5-failure threshold, so running this
-scenario twice from one machine against two different accounts will trip the *source*
-throttle and block both. That is the intended clarified behavior, and it is also the
-shared-office-IP risk recorded in R6 — if it bites during development, it will bite a
-customer behind a corporate proxy.
+⚠️ **Run this scenario last, or flush Redis afterwards.** The source tier uses the same
+5-failure threshold and counts *your machine*, so once this scenario trips it every
+subsequent sign-in from the same host returns `429` — including the ones Scenarios 3–8
+need. Walking the guide in printed order therefore fails from Scenario 3 onward, for a
+reason that has nothing to do with what those scenarios test.
+
+```bash
+docker compose exec redis redis-cli FLUSHDB   # clears both throttle tiers
+```
+
+This is the same shared-office-IP risk recorded in R6, met early: if it bites a developer
+following the guide, it will bite a customer behind a corporate proxy. It is intended
+behaviour, not a defect — but it is worth meeting deliberately rather than as a puzzling
+`429` three scenarios later.
+
+Note also that a **source**-tier trip is audited with `scope: "source"` and an account-tier
+trip with `scope: "account"`. Check the scope, not just the presence of the entry: the
+source tier is the one that fires under credential stuffing, where an attacker spreads a
+few guesses across many accounts and no single account counter ever reaches five.
 
 ---
 
@@ -258,8 +272,8 @@ Expected shape:
 {
   "projects": { "state": "available", "total": 2, "active": 1, "archived": 1, "recent": [...] },
   "recent_activity": [...],
-  "scans":    { "state": "unavailable", "reason": "not_yet_implemented", "available_in": "spec-003" },
-  "findings": { "state": "unavailable", "reason": "not_yet_implemented", "available_in": "spec-005" }
+  "scans":    { "state": "unavailable", "reason": "not_yet_implemented", "available_in": "spec-004" },
+  "findings": { "state": "unavailable", "reason": "not_yet_implemented", "available_in": "spec-006" }
 }
 ```
 
@@ -296,7 +310,7 @@ directly and confirm the refresh is refused:
 
 ```bash
 # Push last_active_at back 31 minutes for the signed-in session
-docker compose exec -T postgres psql -U recon -d recon -c \
+docker compose exec -T postgres psql -U postgres -d recon -c \
   "UPDATE sessions SET last_active_at = now() - interval '31 minutes',
                        expires_at     = now() - interval '1 minute'
    WHERE revoked_at IS NULL;"
@@ -341,15 +355,39 @@ curl -s -D - -o /dev/null $API/me -H "$AUTH" -H 'x-request-id: 11111111-1111-411
 # → the same value comes back
 ```
 
-Then the leak check:
+Then the leak check.
+
+⚠️ **The API is not a compose service.** Step 5 of First Run starts it on the host with
+`uv run uvicorn`, and `docker-compose.yml` defines only `postgres`, `redis`, and `mailpit` —
+so `docker compose logs api` answers `no such service: api`. Capture the API's own output
+instead:
 
 ```bash
-docker compose logs api > /tmp/api.log
-grep -Ei 'password|refresh_token|authorization:|bearer [A-Za-z0-9._-]{20,}|secret' /tmp/api.log
-# → must produce nothing (FR-032, SC-008)
+# Start the API with its output redirected (replaces step 5 for this scenario)
+uv run uvicorn src.main:app --port 8000 > /tmp/api.log 2>&1 &
 ```
 
-Run this *after* exercising every scenario above, so the log contains real credential traffic.
+Run every scenario above, so the log contains real credential traffic, then check for
+credential material by **value** rather than by keyword:
+
+```bash
+# The tokens you actually hold, from the earlier scenarios
+grep -c 'Recon!Engine7'                 /tmp/api.log   # the plaintext password  → 0
+grep -cE 'authorization: *bearer'       /tmp/api.log   # any Authorization header → 0
+grep -c "$(cut -d. -f2- <<< "$REFRESH")" /tmp/api.log  # refresh-token secret     → 0
+grep -c "$RESET_TOKEN"                  /tmp/api.log   # a live reset link        → 0
+```
+
+**Do not use a bare keyword grep** such as `grep -Ei 'password|secret'`. On a perfectly
+clean run it matches the HIBP hostname `api.pwnedpasswords.com`, the `Reset your password`
+mail subject, and the `/password-reset/request` path — none of which is a credential. A
+check that cries wolf on a healthy system is a check people stop reading, which is the
+opposite of what SC-008 needs.
+
+The refresh token is shaped `<organization_id>.<secret>` (research R1), so search for the
+part **after** the dot. The organization id half appears in the logs on purpose — Principle
+VI requires `organization_id` on every record — and grepping the whole token reports a leak
+that is not one.
 
 ---
 
@@ -359,12 +397,24 @@ Run this *after* exercising every scenario above, so the log contains real crede
 docker compose exec postgres psql -U postgres -d recon -c \
   "UPDATE alembic_version SET version_num = 'deadbeef';"
 
-# Restart the API
-curl -s -o /dev/null -w "%{http_code}\n" localhost:8000/ready   # → 503
+# No restart needed — readiness re-checks the revision on every probe
+curl -s -o /dev/null -w "%{http_code}\n" localhost:8000/ready    # → 503
+curl -s -o /dev/null -w "%{http_code}\n" localhost:8000/health   # → 200, still alive
 ```
 
 The service must report not-ready rather than serving traffic against a schema it does not
-understand. Restore with `alembic upgrade head`.
+understand, while `/health` keeps answering `200` — liveness is deliberately independent of
+dependency state, because restarting a container does not repair a database (T039).
+
+Restore by putting the revision back:
+
+```bash
+docker compose exec postgres psql -U postgres -d recon -c \
+  "UPDATE alembic_version SET version_num = '0007_maintenance_role';"
+```
+
+`alembic upgrade head` will **not** fix this: with an unrecognised revision recorded,
+Alembic cannot locate its place in the history and has nothing to upgrade from.
 
 **Validates**: FR-033, SC-010.
 
@@ -393,19 +443,38 @@ until the route is correctly scoped.
 
 ## Definition of done
 
-Spec 001 is complete when all of the following hold:
+Spec 001 is complete when all of the following hold. **Verified 2026-08-01 (T138, T139)**
+against a database created empty by `docker compose down -v` — every box below was checked
+by running the thing it describes, not by reading the code.
 
-- [ ] Scenarios 1–9 pass by hand against a clean environment
-- [ ] All four automated suites pass; coverage ≥ 80% on **both** `backend/src` and `frontend/src`
-      — the frontend holds the in-memory token store and the refresh interceptor, so gating the
-      backend alone leaves security-relevant code unmeasured (plan.md Technical Context, T049, T131,
-      and the `frontend` job in `.github/workflows/ci.yml` all already require both; this line was
-      the last place that said otherwise)
-- [ ] `tests/security` reports zero failures (SC-005 — no exceptions permitted)
-- [ ] The log-leak grep in Scenario 8 returns nothing (SC-008)
-- [ ] Every action in the CR-Audit list produces an audit entry (SC-006)
-- [ ] `recon_app` cannot `UPDATE` or `DELETE` `audit_entries` (R5)
-- [ ] Every tenant table reports `relrowsecurity = t` **and** `relforcerowsecurity = t`
-- [ ] A pooled connection carries no residual `app.current_org_id` between requests (R2 risk)
-- [ ] A new engineer reaches a signed-in dashboard by following this guide alone, with no
+- [X] Scenarios 1–9 pass by hand against a clean environment
+      — the run surfaced three defects in *this guide* (`docker compose logs api` names a
+      service that does not exist; the Scenario 8 leak grep false-positives on the HIBP
+      hostname; Scenario 2 locks the source tier and blocks Scenarios 3–8) and one in the
+      **code**: a source-tier throttle trip wrote no `auth.throttled` audit entry. All four
+      are fixed
+- [X] All four automated suites pass; coverage ≥ 80% on **both** `backend/src` and `frontend/src`
+      — backend 94.4%, frontend 94.5%. The frontend holds the in-memory token store and the
+      refresh interceptor, so gating the backend alone leaves security-relevant code
+      unmeasured (plan.md Technical Context, T049, T131, and the `frontend` job in
+      `.github/workflows/ci.yml` all already require both; this line was the last place that
+      said otherwise)
+- [X] `tests/security` reports zero failures (SC-005 — no exceptions permitted)
+      — including the generated matrix over all 6 id-addressed tenant routes
+- [X] The log-leak grep in Scenario 8 returns nothing (SC-008)
+      — checked by *value*: no plaintext password, access token, refresh-token secret, reset
+      link, or `Authorization` header appears in the log
+- [X] Every action in the CR-Audit list produces an audit entry (SC-006)
+      — `test_audit_completeness.py`, asserted against the table parsed out of `spec.md`
+- [X] `recon_app` cannot `UPDATE` or `DELETE` `audit_entries` (R5)
+      — confirmed live: `permission denied for table audit_entries`
+- [X] Every tenant table reports `relrowsecurity = t` **and** `relforcerowsecurity = t`
+      — all six, and `test_migration_downgrade.py` now proves it survives a full
+      `downgrade base` → `upgrade head` round trip
+- [X] A pooled connection carries no residual `app.current_org_id` between requests (R2 risk)
+      — `test_connection_isolation.py`
+- [X] A new engineer reaches a signed-in dashboard by following this guide alone, with no
       undocumented step (SC-010)
+      — true *after* the three fixes recorded in the first item. It was not true before
+      them, which is the argument for running this by hand rather than trusting a green
+      test suite: every one of those defects sat in a guide nobody had executed end to end

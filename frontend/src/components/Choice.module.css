@@ -1,0 +1,222 @@
+/**
+ * Choice — the checkbox / radio pattern.
+ *
+ * Consolidated from the three hand-rolled copies this component replaced. Where they
+ * disagreed, the reasoning that survives is recorded beside the rule rather than in a commit
+ * message: `.stop` in `InstrumentPanel.module.css`, `.filterOption` in
+ * `workspace.module.css`, and `.choice` in `Styleguide.module.css`.
+ *
+ * ## The two scales
+ *
+ * `[data-scale='density']` sizes from `--density-*` like every other control in the system.
+ * `[data-scale='fixed']` pins the micro register for the one control that *changes* the
+ * density preference — see `Choice.tsx` for why that control must not resize as it is
+ * operated. The attribute sits on the `<label>` and on the `<fieldset>`, so a group states
+ * the decision once and every stop inside inherits it.
+ *
+ * ## What callers may target, and how the specificity is kept out of their way
+ *
+ * Layout belonging to the *surround* rather than to the pattern stays with the caller: the
+ * AccountMenu sheet's one-stop-per-line at mobile widths, the projects filter's capitalized
+ * lifecycle words. Two hooks are published for it, and both are part of this component's
+ * contract:
+ *
+ *   - `[data-choice-stops]` — the row of stops, for a media query that restacks it.
+ *   - descendant `label` and `input` — for surround-specific type and target sizing.
+ *
+ * Every scale variant below is written through `:where()`, which contributes **zero**
+ * specificity. That is deliberate and it is the thing that makes the hooks above work: a
+ * caller's `.panel [data-choice-stops] input` would otherwise lose to a two-class rule in
+ * this file, and the caller would answer by escalating — which is how a stylesheet acquires
+ * `!important` and stops being readable. The variants are defaults and say so in the
+ * selector.
+ *
+ * Not published: the hashed class names themselves. A caller reaching for `.option` is
+ * writing a fourth copy of this pattern in a different file, which is the thing being fixed.
+ */
+
+/* Legend, stops, message, in that order. Written through `:where()` for the same reason as
+ * the reset below — a caller restyling the container should win on one class rather than by
+ * escalating. An equal-specificity fight would be settled by bundler import order, which is
+ * not a decision anybody made.
+ *
+ * A fieldset's `<legend>` is rendered out of this flex flow by every browser, so the
+ * direction here orders the stops and the message and nothing else. Two callers tried to
+ * override it to put the legend back on the stops' line; both were measured and both changed
+ * nothing, and neither rule survived. */
+:where(.choice, .group) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+/* A fieldset carries a default border, padding and margin in every browser. They are cleared
+ * here rather than in each caller, which is where two of the three copies cleared them and
+ * the third did not.
+ *
+ * Zero specificity again, and this one matters: `/_styleguide` draws its preview controls as
+ * bordered boxes, which is a caller putting the border *back*. A user-agent rule loses to any
+ * author rule whatever its specificity, so the reset still does its job. */
+:where(.group) {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* The tracked uppercase label register, the same one `Field` uses for its label. */
+.legend {
+  padding: 0;
+
+  color: var(--text-secondary);
+  font-size: var(--density-label-size);
+  font-weight: var(--weight-label);
+  letter-spacing: var(--tracking-label);
+  line-height: var(--leading-tight);
+  text-transform: uppercase;
+}
+
+/* Fixed rather than `--density-label-size` for the reason in the header. 10px is the micro
+ * register, and `contrast.test.ts` holds the colours it is set in to the 4.5:1 body floor
+ * rather than the large-text allowance because of it. */
+:where(.group[data-scale='fixed']) .legend {
+  font-size: 0.625rem;
+}
+
+/* Zero-specificity for the same reason as the root: `[data-choice-stops]` is published as a
+ * caller hook, and a hook that ties with the rule it exists to override is not a hook. */
+:where(.stops) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--density-gap);
+  min-width: 0;
+}
+
+:where(.group[data-scale='fixed']) .stops {
+  gap: var(--space-2) var(--space-4);
+  margin-block-start: var(--space-1);
+}
+
+.option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+
+  /* WCAG 2.2 SC 2.5.8 (AA) asks for a 24×24 CSS px target. Wrapping the input in the label
+   * extends the hit area across the word horizontally; without this the height is the line
+   * box — 13px or 16px — and the control fails on the vertical axis while looking fine.
+   * That is the bug the interactive review found on 2026-08-06, fixed then in two of the
+   * three copies and never in the third. It cannot recur in only one place now. */
+  min-block-size: 1.5rem;
+
+  color: var(--text-primary);
+  font-size: var(--size-sm);
+  line-height: var(--leading-tight);
+  cursor: pointer;
+}
+
+.option:where([data-scale='fixed']) {
+  gap: var(--space-1);
+
+  color: var(--text-secondary);
+  font-size: var(--size-xs);
+  white-space: nowrap;
+}
+
+/* Hover is never the sole signal — everything it says here is also said by the checked mark
+ * and by the focus ring. Paired with the demo hook so `/_styleguide` renders the real rule
+ * rather than a second set of example styles; see `lib/ui.ts`. */
+.option:hover:not(:has(input:disabled)),
+.option[data-demo-state='hover'] {
+  color: var(--text-primary);
+}
+
+/* Selected. The non-colour carrier is the native control's own mark, which is why the mark
+ * is never hidden; this weight and colour shift is reinforcement. Weight moves by one step
+ * only — a heavier jump reflows the row under the pointer that just set it. */
+.option:has(input:checked),
+.option[data-demo-state='selected'] {
+  color: var(--text-primary);
+  font-weight: var(--weight-medium);
+}
+
+/* Disabled stays discoverable: a user must be able to tell the control exists and is
+ * unavailable. Invisible-when-disabled loses the affordance entirely. */
+.option:has(input:disabled) {
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+.input {
+  flex: none;
+  margin: 0;
+
+  accent-color: var(--action-primary);
+  cursor: pointer;
+}
+
+.option:where([data-scale='fixed']) .input {
+  /* Smaller than the browser default, which is sized for a form field rather than for an
+   * instrument. Still a 12px mark inside a label that carries the hit area across the whole
+   * word and holds the 24px floor above. */
+  inline-size: 0.75rem;
+  block-size: 0.75rem;
+}
+
+.input:disabled {
+  cursor: not-allowed;
+}
+
+/* Invalid marks the control, and the sentence below carries the message. This tint alone
+ * would communicate nothing to a red-green deficiency or in greyscale, which is why the
+ * message is not optional. */
+.input[data-invalid] {
+  accent-color: var(--action-destructive);
+  outline: var(--rule-hairline) solid var(--action-destructive);
+  outline-offset: 2px;
+}
+
+/* Declared here rather than inherited from `global.css`: `contracts/component-states.md`
+ * requires every focusable pattern to own its ring, so a change to this control is made by
+ * someone looking at the rule that has to stay 3:1 against the surface behind it.
+ *
+ * On the control, not on the label around it. Ringing the whole label was tried and reverted:
+ * it needs `outline: none` on the input to avoid drawing two nested rings, and
+ * `a11y.test.tsx` fails any rule that removes an outline without drawing a replacement in the
+ * same block. The gate is right — that suppression is indistinguishable, in a diff, from the
+ * one that silently deletes a focus ring — and all three copies this component replaced put
+ * the ring on the control anyway.
+ *
+ * Last of the equal-specificity rules, so a focused invalid control shows the focus ring
+ * rather than the destructive one, and the destructive outline returns when focus leaves. */
+.input:focus-visible,
+.option[data-demo-state='focus'] .input {
+  outline: var(--rule-medium) solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+.hint {
+  color: var(--text-secondary);
+  font-size: var(--size-sm);
+  line-height: var(--leading-normal);
+}
+
+.error {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+
+  color: var(--action-destructive);
+  font-size: var(--size-sm);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-normal);
+}
+
+/* Holds the glyph on the first line's baseline as the message wraps, which a ~40% longer
+ * localized string routinely does. Same rule as `Field.module.css`. */
+.error > svg {
+  flex: none;
+  margin-block-start: 0.2em;
+}

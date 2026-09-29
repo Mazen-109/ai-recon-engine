@@ -1,0 +1,210 @@
+/**
+ * T011 — Button.
+ *
+ * The three variants are separated by fill *and* by rule weight, so a screenshot in
+ * greyscale still says which one is destructive — `--rule-medium` on the destructive edge
+ * against `--rule-hairline` on the other two. Colour is the reinforcement, not the
+ * distinction (FR-005).
+ *
+ * Rounded at `--radius-sm` since 2026-08-04. The square corner was the specimen
+ * direction's, and on a control it read as unfinished rather than as severe — which is one
+ * of the two grounds the product owner rejected that direction on. Small enough that the
+ * button is still a made object and not a consumer-app pill; the pill is `StatusPill`, and
+ * it means something else.
+ *
+ * Every size here rides the density axis: `--density-row-height`, `--density-pad-y`, and
+ * `--density-label-size` are re-pointed by one root attribute, so compact recomposes the
+ * whole control set in a single style recalculation with no prop and no re-render (R10).
+ */
+
+.button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+
+  min-height: var(--density-row-height);
+  padding: var(--density-pad-y) var(--space-5);
+
+  border: var(--rule-hairline) solid transparent;
+  border-radius: var(--radius-sm);
+  background-color: transparent;
+
+  /* The label register: 11px tracked uppercase, dropping to 10px in compact. R10 holds
+   * every pair it is set in to the 4.5:1 body floor because of that drop.
+   *
+   * Sans since 2026-08-04. An action's label is a verb, not a value — mono bought nothing
+   * here and cost width, which at 10px tracked uppercase is the register that can least
+   * afford it. */
+  font-family: var(--font-ui);
+  font-variation-settings: var(--font-axis-sans);
+  font-size: var(--density-label-size);
+  font-weight: var(--weight-label);
+  letter-spacing: var(--tracking-label);
+  line-height: var(--leading-tight);
+  text-align: center;
+  text-transform: uppercase;
+  text-decoration: none;
+
+  cursor: pointer;
+
+  /* Clips the busy rule to the control's edges. */
+  overflow: hidden;
+
+  transition:
+    background-color var(--motion-fast) ease-out,
+    border-color var(--motion-fast) ease-out,
+    color var(--motion-fast) ease-out;
+}
+
+/* Label text wraps rather than overflowing: `design-brief.md` §5 requires every label
+ * region to tolerate a string ~40% longer than its English form, and a German or Finnish
+ * label is exactly where a fixed-height button loses its second line. */
+.label {
+  overflow-wrap: break-word;
+}
+
+/* ------------------------------------------------------------------
+ * Focus. Declared here rather than inherited from the `:focus-visible` rule in
+ * `global.css`: `contracts/component-states.md` requires every focusable pattern to define
+ * its own ring, so that a future change to a button's fill is made by someone looking at
+ * the rule that has to stay 3:1 against it.
+ * ------------------------------------------------------------------ */
+
+.button:focus-visible,
+.button[data-demo-state='focus'] {
+  outline: var(--rule-medium) solid var(--border-focus);
+  /* The offset guarantees the ring sits against the *surface* on both edges — the pair
+   * `contrast.test.ts` actually measures. Tight against a filled button its inner edge
+   * would meet the fill instead, which nothing has measured. */
+  outline-offset: 2px;
+}
+
+/* ------------------------------------------------------------------
+ * Primary — the one intentional action per view, in the accent.
+ * ------------------------------------------------------------------ */
+
+.primary {
+  background-color: var(--action-primary);
+  border-color: var(--action-primary);
+  color: var(--text-inverse);
+}
+
+.primary:hover:not(:disabled),
+.primary[data-demo-state='hover'] {
+  background-color: var(--action-primary-hover);
+  border-color: var(--action-primary-hover);
+}
+
+.primary:active:not(:disabled),
+.primary[data-demo-state='pressed'] {
+  background-color: var(--action-primary-active);
+  border-color: var(--action-primary-active);
+}
+
+/* ------------------------------------------------------------------
+ * Secondary — a quiet ruled surface, not a saturated fill.
+ * ------------------------------------------------------------------ */
+
+.secondary {
+  background-color: var(--action-secondary);
+  border-color: var(--border-default);
+  color: var(--text-primary);
+}
+
+.secondary:hover:not(:disabled),
+.secondary[data-demo-state='hover'] {
+  background-color: var(--action-secondary-hover);
+  border-color: var(--border-strong);
+}
+
+.secondary:active:not(:disabled),
+.secondary[data-demo-state='pressed'] {
+  background-color: var(--action-secondary-active);
+  border-color: var(--border-strong);
+}
+
+/* ------------------------------------------------------------------
+ * Destructive.
+ *
+ * The heavier edge is the non-colour half of the signal. `component-states.md` requires a
+ * destructive action to carry the colour **and** a word naming the consequence; the rule
+ * weight is what makes the pair distinguishable when the screenshot is greyscale and the
+ * word is the only other cue.
+ * ------------------------------------------------------------------ */
+
+.destructive {
+  background-color: var(--action-destructive);
+  border: var(--rule-medium) solid var(--action-destructive);
+  color: var(--text-inverse);
+}
+
+.destructive:hover:not(:disabled),
+.destructive[data-demo-state='hover'] {
+  background-color: var(--action-destructive-hover);
+  border-color: var(--action-destructive-hover);
+}
+
+.destructive:active:not(:disabled),
+.destructive[data-demo-state='pressed'] {
+  background-color: var(--action-destructive-active);
+  border-color: var(--action-destructive-active);
+}
+
+/* ------------------------------------------------------------------
+ * Disabled.
+ *
+ * `--border-default` rather than a faded edge: `component-states.md` requires a disabled
+ * control to keep a 3:1 boundary and stay discoverable. Invisible-when-disabled loses the
+ * affordance entirely, and a user who cannot see that a control exists cannot work out
+ * what would make it available.
+ *
+ * Higher specificity than the variant rules above, so it wins wherever it is written.
+ * ------------------------------------------------------------------ */
+
+.button:disabled {
+  background-color: var(--action-disabled);
+  border-color: var(--border-default);
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+/* ------------------------------------------------------------------
+ * Loading.
+ *
+ * A rule along the bottom edge rather than a spinner: this direction has exactly one
+ * orchestrated behaviour and it is the density axis.
+ *
+ * The static full-width bar is the **base** state and the sweep is added only under
+ * `prefers-reduced-motion: no-preference`. Written the other way round — animation in the
+ * base rule, cancelled by the global `reduce` block — the bar would come to rest at its
+ * final keyframe, which is off the end of the control, and a reduced-motion user would see
+ * no busy signal at all.
+ * ------------------------------------------------------------------ */
+
+.busy {
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block-end: 0;
+  inline-size: 100%;
+  block-size: var(--rule-medium);
+  background-color: currentColor;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .busy {
+    inline-size: 30%;
+    animation: sweep 1100ms ease-in-out infinite alternate;
+  }
+}
+
+@keyframes sweep {
+  from {
+    transform: translateX(0%);
+  }
+
+  to {
+    transform: translateX(233%);
+  }
+}

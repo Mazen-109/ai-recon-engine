@@ -23,7 +23,7 @@ export async function fetchDashboardSummary(): Promise<DashboardSummary> {
 
 /*
  * Note on `available_in`: the contract defines it and the server populates it
- * (`spec-003` for scans, `spec-005` for findings), but the dashboard deliberately does
+ * (`spec-004` for scans, `spec-006` for findings), but the dashboard deliberately does
  * **not** render it. Formatting it as "Arrives in Spec 3" would put a digit inside a
  * panel whose entire purpose is to avoid showing a number a user could read as a count —
  * "Scans · 3" and "Scans · arrives in Spec 3" are one careless glance apart. The field

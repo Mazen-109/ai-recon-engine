@@ -1,0 +1,107 @@
+/**
+ * T012 — Field.
+ *
+ * The input is a ruled well: a hairline on three edges and a heavier rule underneath, which
+ * is where the writing line belongs. Focus and error both change that bottom rule's weight
+ * *and* its colour, so neither state depends on hue alone.
+ *
+ * The 2026-08-04 direction softens the corners to `--radius-sm` — the same value the button
+ * takes, because a form row where the field and its submit disagree about their corners is
+ * the specific kind of small wrongness nobody can point at. The writing line survives it:
+ * at 3px the heavier bottom rule still reads as a rule rather than as a border.
+ */
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+/* The tracked uppercase label register. `--density-label-size` drops it to 10px in
+ * compact, which is why R10 holds every colour it is set in to the 4.5:1 body floor
+ * rather than the large-text allowance. */
+.label {
+  color: var(--text-secondary);
+  font-size: var(--density-label-size);
+  font-weight: var(--weight-label);
+  letter-spacing: var(--tracking-label);
+  line-height: var(--leading-tight);
+  text-transform: uppercase;
+}
+
+.input {
+  min-height: var(--density-row-height);
+  padding: var(--density-pad-y) var(--density-pad-x);
+  width: 100%;
+
+  border: var(--rule-hairline) solid var(--border-default);
+  border-block-end-width: var(--rule-medium);
+  border-radius: var(--radius-sm);
+  background-color: var(--surface-raised);
+  color: var(--text-technical);
+
+  /* Typed values here are domains, addresses and hashes — the mono register is the
+   * default for the same reason it is the display face. */
+  font-family: var(--font-mono);
+  font-variation-settings: var(--font-axis-mono);
+  font-size: var(--size-md);
+  line-height: var(--leading-normal);
+
+  transition:
+    border-color var(--motion-fast) ease-out,
+    background-color var(--motion-fast) ease-out;
+}
+
+.input::placeholder {
+  color: var(--text-muted);
+}
+
+/* Declared here rather than inherited from `global.css` — `component-states.md` requires
+ * every focusable pattern to own its ring. */
+.input:focus-visible,
+.input[data-demo-state='focus'] {
+  outline: var(--rule-medium) solid var(--border-focus);
+  outline-offset: 2px;
+  border-block-end-color: var(--border-focus);
+}
+
+/* Invalid: the writing line goes heavy and destructive, but it is the glyph and the
+ * sentence below that carry the message. This rule alone would communicate nothing. */
+.input[data-invalid] {
+  border-color: var(--action-destructive);
+  border-block-end-width: var(--rule-heavy);
+}
+
+/* Disabled keeps a 3:1 boundary and stays discoverable. A user must be able to see that
+ * the control exists and is unavailable. */
+.input:disabled {
+  background-color: var(--action-disabled);
+  border-color: var(--border-default);
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+.hint {
+  color: var(--text-secondary);
+  font-size: var(--size-sm);
+  line-height: var(--leading-normal);
+}
+
+.error {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+
+  color: var(--action-destructive);
+  font-size: var(--size-sm);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-normal);
+}
+
+/* Holds the glyph on the first line's baseline as the message wraps to two or three
+ * lines, which a ~40% longer localized string routinely does. */
+.error > svg {
+  flex: none;
+  margin-block-start: 0.2em;
+}

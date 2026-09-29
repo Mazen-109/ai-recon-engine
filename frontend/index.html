@@ -5,6 +5,58 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="referrer" content="strict-origin-when-cross-origin" />
     <title>AI Recon Engine</title>
+
+    <!--
+      T038 — the pre-paint preference script (FR-017, FR-018, research.md R3).
+
+      This is the one part of the appearance and density flow that must not be a React
+      component. If the attributes are set after hydration, a user who chose dark sees a
+      white flash on every load and a user who chose compact sees the layout reflow under
+      their cursor — on a tool someone opens forty times a day.
+
+      It runs in <head>, before <body> exists, so it writes to documentElement directly.
+
+      ## It duplicates src/services/preferences.ts, and that is not an oversight
+
+      Nothing from the module system is available this early — no import, no bundle, no
+      type checking. So the keys, the value lists and the defaults are written twice, and
+      the copies must stay in sync. What makes that safe rather than merely necessary:
+      main.tsx calls applyPreferences() the moment the module loads, so this script governs
+      only the frame before that, and the tested implementation wins immediately after.
+      A drift here costs one frame, not a wrong interface.
+
+      ## It cannot throw
+
+      localStorage is user-writable and merely touching it throws under some privacy
+      settings. An exception here happens before anything is rendered, leaving a blank page
+      — so every read is wrapped and every unrecognised value falls back to its default.
+      One bad key never prevents the other from being applied.
+
+      Note for whoever adds a Content-Security-Policy: this inline script needs a hash or a
+      nonce in script-src, or it is silently dropped and the flash comes back.
+    -->
+    <script>
+      (function () {
+        function pick(key, allowed, fallback) {
+          try {
+            var stored = window.localStorage.getItem(key);
+            return allowed.indexOf(stored) === -1 ? fallback : stored;
+          } catch (error) {
+            return fallback;
+          }
+        }
+
+        var root = document.documentElement;
+        root.setAttribute(
+          'data-appearance',
+          pick('recon.appearance', ['light', 'dark', 'system'], 'system'),
+        );
+        root.setAttribute(
+          'data-density',
+          pick('recon.density', ['comfortable', 'compact'], 'comfortable'),
+        );
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

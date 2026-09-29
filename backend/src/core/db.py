@@ -35,13 +35,31 @@ log = structlog.get_logger(__name__)
 
 #: Every table owned by an organization. The startup assertion below refuses to serve
 #: traffic unless each of these has RLS *enabled and forced*.
+#:
+#: **This list fails open, so it is checked against the schema rather than trusted.**
+#: ``assert_row_level_security()`` inspects only the tables named here: one that is
+#: missing produces no problem to report, which at startup is indistinguishable from one
+#: that is protected. ``tests/security/test_cross_tenant.py`` therefore derives the
+#: expected set from ``pg_attribute`` — every table carrying an ``organization_id`` must
+#: appear below — so the next tenant table is covered whether or not anyone remembers to
+#: edit this tuple.
 TENANT_TABLES: Final[tuple[str, ...]] = (
+    # Spec 001 — foundation
     "organizations",
     "users",
     "projects",
     "sessions",
     "one_time_tokens",
     "audit_entries",
+    # Spec 003 — target management (migration 0008, T018)
+    "targets",
+    "target_attestations",
+    "authorization_grants",
+    "grant_scope_entries",
+    "target_exclusions",
+    "verification_challenges",
+    "verification_attempts",
+    "derived_targets",
 )
 
 #: Transaction-local GUC compared against ``organization_id`` by every RLS policy.

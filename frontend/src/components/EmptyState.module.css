@@ -1,0 +1,141 @@
+/**
+ * T025 — first-run empty state, and the unavailable panel.
+ *
+ * FR-011 requires these two to be **visually distinct**, and this stylesheet is where that
+ * requirement is actually met — the components' copy has always differed, but a reader
+ * scanning a dashboard reads the shape before the sentence.
+ *
+ * The distinction is carried three ways, none of them colour alone:
+ *
+ * | | First-run | Unavailable |
+ * |---|---|---|
+ * | Boundary | solid hairline | **dashed** |
+ * | Ground | `--surface-raised` — a panel that is part of the instrument | `--surface-sunken` — a well |
+ * | Register | body prose with an action | tracked uppercase label, no action |
+ *
+ * Empty means *you have not used this yet* and gets an invitation. Unavailable means *this
+ * is not instrumented* and gets no action, because there is none to offer.
+ *
+ * ## The hatch that is not here
+ *
+ * `design/design-brief.md` §3 describes the unavailable field as *hatched*. Hatching in CSS
+ * is `repeating-linear-gradient`, and `check-direction`'s `no-gradient` rule fails any
+ * `gradient(` — correctly, since that rule is what keeps the direction from drifting back to
+ * washes and glows. Adding an exception to the check for a texture would spend a
+ * non-negotiable on decoration, so the meaning is carried by the direction's own vocabulary
+ * instead: a dashed boundary and a sunken ground say *not instrumented* without inventing a
+ * new visual mechanic. Recorded because the brief's word and the shipped stylesheet
+ * deliberately differ.
+ */
+
+/* ------------------------------------------------------------------
+ * First run — the capability exists, and there is something to do.
+ * ------------------------------------------------------------------ */
+
+/* T052: the box is gone, the raised ground stays. Note what this does *not* touch — the
+ * `.unavailable` block below keeps its dashed `--border-strong` rule. That border is not
+ * separating two areas, it is the visual difference between "you have not used this yet"
+ * and "this cannot be measured yet" (FR-011), and it is the one thing about these two
+ * states that must never become a matter of degree. A pass that removes lines has to know
+ * which line is carrying meaning. */
+.firstRun {
+  padding: var(--space-8) var(--space-6);
+  background-color: var(--surface-raised);
+  text-align: start;
+}
+
+.firstRunTitle {
+  color: var(--text-primary);
+  font-size: var(--size-xl);
+  font-weight: var(--weight-display);
+  letter-spacing: var(--tracking-display);
+  line-height: var(--leading-tight);
+}
+
+.firstRunMessage {
+  max-width: 60ch;
+  margin-block-start: var(--space-3);
+  color: var(--text-secondary);
+  line-height: var(--leading-relaxed);
+}
+
+/* The call to action. A link styled as the primary affordance without becoming a button —
+ * the role stays `link` because it navigates, and the suite finds it that way. */
+.firstRunAction {
+  margin-block-start: var(--space-6);
+}
+
+/* `action` is optional on the component. Collapsing the empty wrapper here rather than
+ * branching in the JSX keeps the margin from opening a gap under a state with nothing to
+ * click, and keeps a path no caller exercises out of the component. */
+.firstRunAction:empty {
+  display: none;
+}
+
+.firstRunAction a {
+  display: inline-block;
+  padding: var(--space-3) var(--space-5);
+
+  border: var(--rule-hairline) solid var(--action-primary);
+  background-color: var(--action-primary);
+
+  color: var(--text-inverse);
+  font-size: var(--density-label-size);
+  font-weight: var(--weight-label);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+  /* Replaced by the fill, which is a stronger affordance than the underline global.css
+   * gives an inline link. */
+  text-decoration: none;
+
+  transition: background-color var(--motion-fast) ease-out;
+}
+
+.firstRunAction a:hover {
+  background-color: var(--action-primary-hover);
+  border-color: var(--action-primary-hover);
+  text-decoration: none;
+}
+
+.firstRunAction a:active {
+  background-color: var(--action-primary-active);
+  border-color: var(--action-primary-active);
+}
+
+/* ------------------------------------------------------------------
+ * Unavailable — the capability does not exist. No action, and no number.
+ * ------------------------------------------------------------------ */
+
+.unavailable {
+  padding: var(--space-6);
+  /* Dashed, not solid: the boundary itself says the field is not instrumented. */
+  border: var(--rule-hairline) dashed var(--border-strong);
+  background-color: var(--surface-sunken);
+}
+
+.unavailableTitle {
+  color: var(--text-secondary);
+  font-size: var(--density-label-size);
+  font-weight: var(--weight-label);
+  letter-spacing: var(--tracking-label);
+  line-height: var(--leading-tight);
+  text-transform: uppercase;
+}
+
+/* The status line. `--status-unavailable` is not a severity — it is the tone reserved for
+ * "does not exist yet", and it is used here as text on a surface, never as a fill. */
+.unavailableState {
+  margin-block-start: var(--space-4);
+  color: var(--status-unavailable);
+  font-size: var(--size-lg);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-tight);
+}
+
+.unavailableReason {
+  max-width: 60ch;
+  margin-block-start: var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--size-sm);
+  line-height: var(--leading-relaxed);
+}

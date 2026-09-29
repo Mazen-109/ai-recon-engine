@@ -9,7 +9,7 @@ records *what happened and what we learned* — especially decisions that were r
 assumptions that turned out wrong, and bugs that only surfaced under real infrastructure.
 Those are the things a task list cannot carry and the next person most needs.
 
-**Last updated**: 2026-07-31 · **Spec**: 001 Project Foundation
+**Last updated**: 2026-09-29 · **Spec**: 003 Target Management — **complete at 142 of 142 tasks, CI green on a clean Linux checkout — Phases 1 through 10 complete, all seven user stories delivered, both authorization bases work, scope can be narrowed as precisely as it can be granted, and a netblock is one target whose addresses actually resolve**, on branch `003-target-management`. It carries Principle II and separates the authorization *attestation* (a claim, gates creation) from ownership *verification* (a proof, gates traffic). The plan gate failed Gate II on ruling D2 and Complexity Tracking was deliberately left **empty** rather than laundering a non-negotiable violation into a justification — and the failure then turned out to indict **Principle II itself**, which required *ownership* where `PRODUCT.md` had always said *authorized to test*. **Principle II is now v1.1.0**, distinguishing ownership verification from a scoped, evidenced, expiring authorization grant; the amendment is stricter than what it replaced. Research also measured four things that contradict the obvious implementation — `is_private` misses CGNAT, `is_global` accepts multicast, network flags miss partial reserved overlap, and the IPv6 cap excluded every real netblock. `/speckit-tasks` then produced **139 task lines** (T001–T132 plus seven lettered inserts) and `/speckit-analyze` cleared them — zero critical, zero constitution violations, eighteen findings all reconciled. **Phase 1 landed 2026-08-09**: the three new dependencies, the pinned Public Suffix List, the target policy settings, the routable-by-default test factories, and the pre-change baseline — **backend 603 tests / 94.39%, frontend 565 tests / 95.79%**, both local. It also found that the IDN example used in four artifacts, `münchen.example`, is a name FR-003 requires refusing — **ruled the same day as D6**: the example moved to `münchen-fixture.com`, the reserved-use rule stands, and the old value is now a refusal fixture. **D5** fixed the attestation wording verbatim in the spec, pinned by a deliberately brittle test. **Phase 2's validation core then landed (T006–T013)** — `denylist.py` and `validation.py`, 100% covered, tests first, and the tests caught two real defects before either module shipped. **Phase 2's schema then landed across T014–T019 and T027** — migration `0008`'s six enums, eight tables, containment indexes and forced RLS, plus `0009`'s resolver boundary. Four of those tasks found something the schema could not have told anyone by being read: a state machine and a lifecycle constraint that contradicted each other (`retired_from_status` was ruled in), an evidence check that trimmed less than it read as, a start-up RLS assertion that **failed open** because it only checked the tables it was told about, and containment indexes the owner could use and the application role could not — which became **D7**. **T019** then found that the rollback had been passing without asking anything: its fixture seeded four of fourteen tables, and no assertion covered the cluster-wide role D7 introduced. **T020–T024** mapped the eight tables and found a third instance of the same shape — the model registry `migrations/env.py` depends on had imported one model module since Spec 001, so `Base.metadata` described one table in six; it is now complete and gated by a parity test rather than by a comment. The task count moved from 139 to 140: **T024a** records that repair. **T025** then found the same shape twice more — `audit_action` is a PostgreSQL enum, so fourteen new members is a schema change no unit test could catch (migration `0010`, and a new enum-label gate), and `PROJECT_ACTIONS` was a subtraction that would have silently adopted all fourteen. **T025a** records the migration; the count is now 141. **T026** then landed the org-scoped repository, whose one hard question — does `find_duplicate` see what the partial unique index sees — is answered by comparing against the database's verdict rather than a second Python opinion. **T028–T030 then closed Phase 2** with the fail-closed resolver skeleton, and implementing the contract's own "any error resolves ineligible" guarantee found that the contract had no vocabulary for it: thirteen reasons, every one a claim about the tenant's data, and none for *the resolver could not complete*. `contracts/eligibility.md` gained `resolution_failed`, and the resolver's refusal constructor gained no parameter for a basis, which makes FR-046's failure mode unreachable rather than merely untested. **Phase 3 (US1) then landed the MVP**: a target cannot be created without an affirmed authorization statement, every refusal names its own category, and a created target is *matched and refused* by the resolver rather than merely unknown — which is what made US1 touch `eligibility.py` at all. Building the form found a second contract gap (`GET /attestation-statement`), and registering the first Spec 003 route found three test harnesses that had quietly become single-contract. **Phase 4 (US2) then made the inventory a screen** — filtered, sorted, paged and openable — and decided this product's first breakpoint in JavaScript rather than in a media query, because two element trees cannot be one DOM. **Phase 5 (US3) landed the first `eligible: true` the product can produce**: a published DNS or HTTP challenge is checked, and a verified domain becomes scan-eligible with `basis: "ownership"`, inherited by every host beneath it (ruling D1). Building it found that the eligibility contract names one fact twice, that deciding on the *nearest* match would have made entering a host reduce what you can scan, and that `ck_targets_verified_at_consistent` — not a design meeting — decides both how verification expires and that an ownership proof supersedes a grant. The HTTP file method is an SSRF sink by construction and each of research R6's five mitigations has its own assertion, with the test seam at the transport rather than at the client so no hardening flag can be faked along with the socket. **Phase 6 (US4) then landed the second basis, which is the one constitution v1.1.0 was amended for**: a bug bounty hunter records a program with a scope, an artifact and an expiry, attaches the targets it covers, and reaches full eligibility **without controlling DNS for any of it**. Building it found that scope containment has to be re-asked at resolve time rather than read off `authorization_grant_id` — narrowing a scope changes no target row, so a resolver reading the column would keep authorizing every host the old scope used to cover — and that `ck_targets_verified_at_consistent` decides the precedence between the two bases for the third time in this spec. Revocation is an event that can be acted on and expiry is time passing that cannot, which is why one of them writes the status column back and the other is a documented, asserted lag. **Phase 7 (US5) then landed the first rule that can overrule a yes**: an exclusion, at the target and at the grant, absolute and evaluated organization-wide (FR-013, FR-043). Writing its docstring found that migration `0009` had given all four resolver functions the same containment operator — right for the three that authorize, and wrong for the one that denies, because a range candidate merely *overlapping* a carve-out matched nothing and resolved eligible. **Migration `0011`** changes that one function to `&&`; the answer is identical for every address candidate, which is why no existing test moved. **T101a** records it, and the count is now 142. The phase also fixed the direction a narrowing must never move on its own: a retired target's or a revoked grant's exclusion still denies, because an exclusion that lapsed with its owner would widen scope by the passage of time with no act to audit. Two of the suite's own guards failed on cue — the stale-exemption list and the function-body probe — which is what they are for. **Phase 8 (US6) then landed the maintenance surface** — edit, retire, restore, delete, each conditional on the version the client read (FR-034) — and found that the resolver had been **authorizing retired targets since Phase 5**: `contracts/eligibility.md`'s step 5 was scheduled for this phase, `find_by_value` returns retired rows deliberately so they can answer `target_retired` rather than `no_matching_target`, and step 4 returned on the first basis it found before anything looked at the status. Every surface a user can see was correct — the row said `retired`, the list hid it, `scan_eligible` said false — and only the resolver, the one Spec 004 will consult, disagreed. Implementing it also showed the contract's numbered order is about **precedence, not sequence**: written literally the rule never fires, so suspended rows leave the match set before the basis is asked. The phase also found **T111's premise backwards** — `ON DELETE RESTRICT` protects the grant from the target, not the reverse, as `repositories/target.py` recorded at T026 — and honoured the deferral T087 wrote down, so all six documented target mutations enforce `If-Match` rather than four. `NOT_YET_IMPLEMENTED` is now an **empty** frozenset: every operation the contract documents is served. **Phase 9 (US7) then completed all seven user stories** — a netblock is one target, and the addresses inside it now resolve. Most of the phase was already built at T012; what had never shipped was containment, so a stored `1.1.1.0/24` left `1.1.1.1` answering `no_matching_target` while every visible surface said otherwise — **the second time this spec found a rule whose only reader was the resolver**, after Phase 8's retired targets. Containment *replaced* the exact-match lookup rather than joining it (`>>=` is equality for a host address), so `find_by_value` is deleted rather than left as a second way to decide what a match is; the match set is ordered by prefix length in Python because "nearest" is otherwise whichever row the planner returned. T119's "storing the address count" is not stored — it is a total function of the CIDR — and is **null for IPv6**, because R8's cap is by prefix for the same reason a `/48` has no count worth printing. The phase also found that **the add-target form suggested three values the validator refuses** — TEST-NET-2, the RFC 2544 benchmarking block, and both `range_malformed` messages recommending the latter by name — which is research R9's predicted trap, acted on for fixtures two phases ago and left sitting in the shipped UI. There is no literal that fixes it, so the placeholders now describe a shape. **Phase 10 then closed the spec** (T123–T132): the release gates ran in a Linux container that reproduces CI to the hundredth, which found that the nine-point coverage gap carried since July was coverage.py losing lines to SQLAlchemy's greenlets — CI under-measured, the local number was right — and that T125's own audit log line had turned CI red through a security test that checked values where it meant keys. The live-DOM sweep found one control under the 24px floor across 96 checks, and running the quickstart's SQL rather than reading it found three commands that could not work. **PR #1 then ran the workflow under `pull_request` for the first time**, which found the scan job lacking a permission no push had needed and, behind it, a pyjwt CVE published after the last green run — upgraded, not allowlisted. See the last eighteen timeline entries. · **Spec 002** UI Design Foundation — **closed at 52 / 52**, all five open design decisions ruled and SC-001 carried out by the product owner. Post-close work since: the masthead's settings moved behind an `AccountMenu` disclosure, and **all three items gated on Spec 003 are done** — the checkbox/radio primitive (retiring three hand-rolled copies), the value card's standalone half, and the StrictMode double-fire extracted to `useOncePerKey`. The first two were the defects Spec 002 identified in its own delivery. A review of that work then found two defects in it and one hole in the gates; all three are closed, and the review's own severity call was wrong in a way worth reading. See the last five timeline entries.
 
 ---
 
@@ -27,16 +27,25 @@ Those are the things a task list cannot carry and the next person most needs.
 | 5 — US3 See the state of the workspace | 13/13 | ✅ complete |
 | 6 — US4 Manage profile and settings | 14/14 | ✅ complete |
 | 7 — US5 Operate and monitor the service | 7/7 | ✅ complete |
-| 8 — Polish & release gates | 0/11 | ⬅ next |
+| 8 — Polish & release gates | 11/11 | ✅ complete |
+| 8V — Verification repairs (Polish) | 1/1 | ✅ complete |
 | 9 — Convergence | 6/6 | ✅ complete |
 
-**166 / 177 tasks complete (94%).** All five user stories are done; only Phase 8 remains.
+**178 / 178 tasks complete (100%).** All five user stories and every gate are done.
+Spec 001 is complete pending a CI run on a clean Linux checkout.
 
 > **A note on the word "phase".** These are implementation phases *inside* Spec 001. The
-> twelve-phase list in the root `plan.md` is the product roadmap, where one phase means one
-> whole specification — roadmap Phase 1 **is** Spec 001, all of the above. `specs/` holds
-> only `001-project-foundation` because nothing else has been specified yet, and
-> Principle I forbids starting Spec 002 before this one is deployable.
+> thirteen-phase list in the root `plan.md` is the product roadmap, where one phase means
+> one whole specification — roadmap Phase 1 **is** Spec 001, all of the above.
+>
+> `specs/` also holds `002-ui-design-foundation`, **complete at 52 / 52 since 2026-08-06**. T049
+> closed with the interactive review in `DESIGN-REVIEW.md` — the first to drive the signed-in
+> screens against a real session — and **SC-001, the five-user review, was carried out by the
+> product owner**, which was the one gate that could not be self-certified. All five open design
+> decisions were ruled the same day. The roadmap was renumbered when it was inserted, so every spec
+> after it shifted by one: targets moved from 002 to **003**, the scan engine from 003 to
+> **004**, results from 005 to **006**. References written before that insertion name the
+> old numbers and are wrong.
 
 ### Verification state
 
@@ -46,24 +55,26 @@ developer machine. The distinction was not available before 2026-07-31; see
 
 | Check | Result | Verified by |
 |---|---|---|
-| Backend tests | **567 passed, 0 skipped, 0 failed** | CI ✅ |
-| Frontend tests | **160 passed** in 14 files | CI ✅ |
-| `ruff check` / `ruff format --check` | clean — **101 files formatted**, CI's Lint step passes end to end | CI ✅ |
-| `mypy --strict` | clean (49 source files) | CI ✅ |
-| `eslint` / `tsc` | clean (0 errors) | CI ✅ |
-| Coverage gates | backend **87.10%** · frontend **94.47%** (floor 80%, both exit 0) | CI ✅ |
-| Migrations | `0001` → `0006`, applied and exercised | CI ✅ |
-| Cross-tenant / security suite | **52 passed** against a real Linux Postgres | CI ✅ |
-| `pip-audit` | **no known vulnerabilities** | CI ✅ |
-| `npm audit --audit-level=high` | **11 vulnerabilities — gate red** | CI ❌ |
-| `/ready` on a healthy service | **200 `ready`** — returned 503 in every environment until US5 | local |
-| API operations | **24 of 24 documented operations implemented** | local |
+| Backend tests | **1496 passed, 0 failed** — 1475 before Phase 10's twenty-one (the Phase 9 figure), 1461 before T116–T120's fourteen, 1390 before T105–T115's seventy-one, 1335 before T095–T104's fifty-five, 1269 before T077–T094's sixty-six, 1216 before T062–T076's fifty-three, 1180 before T051–T056's thirty-six, 1115 before Phase 3's sixty-five, 1059 before T028–T030's fifty-six, 1045 before T026's fourteen, 1038 before T025's seven, 1032 before T020's six (603 before Spec 003) | CI ✅ |
+| Frontend tests | **819 passed** in 32 files — 803 before Phase 10's sixteen (four new a11y surfaces among them), 794 before T121–T122's nine, 777 before T115's seventeen, 755 before T103–T104's twenty-two, 689 before T091–T093's sixty-six, 667 before T062–T076's twenty-two, 629 before T057–T061's thirty-eight, 597 before T046–T050's thirty-two, 565 before Spec 003 | CI ✅ |
+| Frontend coverage on `src/` | **94.85%** lines (floor 80%) — 95.79% at the T005 baseline; the 0.94-point drift is Spec 003's screens landing a shade below the mean, each with its service module tested separately. Measured from an **unpiped** `npm run test:coverage`; see the Phase 4 entry for why that matters | CI ✅ |
+| `ruff check` / `ruff format --check` | clean — 184 files | CI ✅ |
+| `mypy --strict` | clean (80 source files) | CI ✅ |
+| `eslint` / `tsc` | clean (0 errors, 8 pre-existing warnings) | CI ✅ |
+| Coverage gates | backend **96.06%** · frontend **94.85%** (floor 80%, both exit 0), as measured by run `36342557413`. **Local and CI now agree**: the nine-point gap was coverage.py's tracer losing lines run after an `await` through SQLAlchemy's greenlets, closed by `concurrency = ["greenlet", "thread"]` — see the Phase 10 entry. Before it, CI read 86.85% for `ed585aa`, which a Linux container reproduced to the hundredth | CI ✅ |
+| Migrations | `0001` → `0011`, applied from empty **and** round-tripped through `downgrade base` with data present, with all **fourteen** tenant tables coming back RLS-forced and `0009`'s resolver role, policies, grants and functions all removed. `0011` replaces one of those four functions in place — dropped and recreated through `0009`'s own create-then-hand-over sequence, so the ownership, the `REVOKE … FROM PUBLIC` and the single `GRANT EXECUTE` cannot drift | CI ✅ |
+| Cross-tenant / security suite | zero failures; matrix covers **26 of 26** id-addressed tenant routes — it discovers them from the OpenAPI schema, so T054, T056, the two verification routes, the five grant routes the six exclusion routes and now US6's four entered it without a test edit — the four needed one change, and it was to the *request* rather than to the assertion: a missing `If-Match` is judged before any tenant table is read, so every one of them answered `428` and the matrix stopped reaching the scoping it exists to measure. It now sends a plausible version, which drives them through to the 404. Widening the accepted status set would have fixed the test by deleting its subject. T063/T080/T105 add the cases the generator cannot produce (identifiers that are real and belong to somebody else — including a foreign *grant* named on a request whose project and target are the caller's own, which is the only shape that tests the grant lookup's scoping rather than the project's), and RLS is **enabled and forced on all 14 tenant tables** — verified by removing `FORCE` from each in turn and watching the startup assertion refuse | CI ✅ |
+| `npm audit` (production deps) | **no blocking advisories** — gate green, one dated exception | CI ✅ |
+| Quickstart scenarios 1–9 | **all pass** against a database created empty by `docker compose down -v` (Spec 001). Spec 003: Scenarios 1–4 and 6–9 **59 / 59** scripted against an empty database, Scenario 10 driven in a browser; Scenario 5's live DNS publish **not run** — no controlled zone | local |
+| Definition of Done | **9 of 9** checked by execution | local |
+| Production image | builds, runs as uid 10001 under `--read-only`, serves 24/24 operations | local |
+| API operations | Spec 001: **24 of 24**. Spec 003: **23 of 23** — the attestation statement, the four target routes, the two verification routes, the five grant routes, the two attach/detach routes, the six exclusion routes and US6's four. US7 added no operation: a range was always creatable through `POST /targets`, and what Phase 9 changed was the resolver and one derived response field (`address_count`), which is now in the contract rather than waiting for T127. `NOT_YET_IMPLEMENTED` is an **empty** frozenset, kept rather than deleted because the reconciliation test reads it and an empty one is the strongest form of that assertion. (T127's task text says 22 operations; the contract holds 23. The list is right and the sentence is off by one — reconciling it is T127's job and it is noted here so the discrepancy is not discovered as a surprise.) | local ⚠️ |
 
-**Backend coverage was recorded here as 94.27% and is actually 87.10%** — a seven-point
-overstatement that stood unchallenged because nothing independent had ever measured it. Both
-figures clear the 80% floor, so no gate was ever wrong; the dashboard was. Frontend's 94.47%
-was accurate to the decimal. This is the failure mode this file warns about in its own closing
-section, found in this file.
+**The coverage row above corrects two earlier ones.** This table once said 94.27% when CI
+measured 87.10%, and later 95.78% against 86.87%; both times the local figure was recorded as the
+overstatement. It was the other way round — CI's tracer was losing lines run inside SQLAlchemy's
+greenlets (see the 2026-09-27 entry) — and the two now agree. Every gate cleared the 80% floor
+throughout, so no verdict was ever wrong; only the reading of the dashboard was.
 
 **Both skips are now gone.** The contract reconciliation test cleared itself when US4 landed the
 last six operations — all 24 are implemented. The other was the cross-tenant matrix reporting "no
@@ -86,6 +97,35 @@ as "nothing found" rather than "not built".
 Three independently deployable increments, and the tenant boundary is now verified by a generated
 matrix that actually runs.
 
+**Since 2026-08-11 a project can also hold targets.** A user adds a domain, an address or a CIDR
+range, and cannot add any of them without affirming an authorization statement that is stored
+verbatim beside the row, with their name and the moment on it. Reserved, private, documentation,
+carrier-grade-NAT and multicast space is refused **by name** — as is a range that merely reaches
+into reserved space while looking routable — and any casing, trailing-dot or internationalized
+spelling of a name already in the project is refused as the duplicate it is.
+
+**Nothing added this way is scannable, and the product says so on the row.** Creation records a
+claim, and a claim is not an authorization (FR-046): the eligibility resolver matches the target
+and refuses it for want of a basis.
+
+**Both bases now exist.** A user who controls DNS publishes a TXT record or an HTTP file and the
+domain becomes scan-eligible on *ownership*, inherited by every host beneath it. A bug bounty
+hunter who controls nothing records the program's scope, evidence and expiry, attaches the targets
+it covers, and reaches the same eligibility on a *grant* — which is the case constitution v1.1.0
+was amended for. Either way an exclusion overrules the answer, absolutely and organization-wide,
+and a target can be corrected, retired, restored and deleted, each conditional on the version the
+client read.
+
+**Since 2026-08-17 a netblock is one target that actually covers its contents.** Adding
+`1.1.1.0/24` makes every address inside it resolve against that row, with the most specific stored
+block deciding; excluding a `/28` splits the eligible set without splitting the target. An IPv6
+range is accepted by prefix length and answered by containment — it is never enumerated, and the
+detail screen says so rather than printing a number nobody can use.
+
+All seven user stories are delivered. What remains for Spec 003 is Phase 10: logging, metrics, the
+contract reconciliation, the accessibility sweep, the quickstart by hand, and a CI run to witness
+the figures above.
+
 ---
 
 ## Stack
@@ -105,7 +145,7 @@ Fixed by the constitution; deviations require a Complexity Tracking entry in `pl
 
 Celery and the worker fleet are **not** introduced in Spec 001. Email sends
 synchronously on the request path. Spec 001 has no background work, and standing up a
-broker to send three kinds of email would be rewritten the moment Spec 003 lands. The
+broker to send three kinds of email would be rewritten the moment Spec 004 lands. The
 `EmailSender` port keeps the swap to a queued adapter a one-file change. Recorded in
 `plan.md` Complexity Tracking with its trigger.
 
@@ -513,7 +553,7 @@ whether to wire it or delete it is a real choice, and it belongs with US5's sess
 **Scoping is per-user, not per-tenant, and only one layer enforces that.** RLS confines
 `sessions` and `audit_entries` to the organization and stops there. Spec 001 puts one user in each
 organization, so a dropped `user_id` predicate changes nothing observable *today* and becomes every
-colleague reading each other's sign-in history the moment Spec 009 adds team members. Both security
+colleague reading each other's sign-in history the moment Spec 010 adds team members. Both security
 tests therefore assert against a second user inserted directly into the caller's organization,
 because the public API cannot yet produce one. They test the predicate rather than the outcome, on
 purpose.
@@ -759,6 +799,175 @@ time pressure is how a green pipeline starts lying again.
 
 ---
 
+### 2026-08-01 — Phase 8, and the bug that two passing tests were hiding
+
+Phase 8 closed T130–T140 plus one repair the phase itself uncovered. The mechanical work
+is in `tasks.md`; three things earned an entry here.
+
+**A source-tier throttle trip was never audited.** `AuthenticationService._record_failure`
+decided whether to write `auth.throttled` by consulting `check_account` only. An
+**account**-tier lockout was recorded correctly; a **source**-tier lockout produced nothing
+at all.
+
+This matters more than a missing row. CR-Audit item 6 is one of two bolded in `spec.md`,
+on the stated grounds that "a throttle trip is the signature of a credential-stuffing
+attempt" — and credential stuffing is precisely the attack that trips the *source* tier,
+because the attacker spreads a few guesses over many accounts and no single account counter
+ever reaches five. The audit trail covered the tier that fires when one user forgets their
+password, and not the tier that fires when the platform is under attack.
+
+**Two tests covered the two halves and neither covered the case.** `test_audit_auth.py`
+and `test_audit_completeness.py` hammer one account — the account tier, always audited.
+`TestUnknownAddresses` uses the right attack shape but *unregistered* addresses, which
+resolve to no user and therefore no organization, so nothing is audited on that path by
+design. Each was correct. Both passed. Together they asserted nothing about the real case:
+the stuffing shape against *known* accounts.
+
+SC-006 was therefore reported as satisfied by a test measuring the other tier — which is
+the same failure this file recorded in July for coverage, arriving by a different route.
+The generalisation worth keeping is that **a test suite cannot detect this class of gap
+about itself.** No coverage number moves, no assertion weakens, nothing goes red. It took
+running the product.
+
+**Which is what found it.** Not a new test, not review — walking quickstart Scenario 2
+against a live service and noticing `auth.throttled` had zero rows while a 429 was plainly
+being returned. T138 exists for this and had never been executed; it also turned up three
+defects in the guide itself, including a `docker compose logs api` step naming a service
+that does not exist and a leak-check grep that false-positives on `api.pwnedpasswords.com`.
+A guide nobody runs decays exactly like a test nobody reads.
+
+**The npm audit gate is green, and narrower than before.** Nine of its eleven findings were
+dev-only tooling. `npm audit` offers no way to accept one assessed advisory — only to lower
+the threshold, which silently stops reporting real ones — so the step now runs
+`frontend/scripts/audit-ci.mjs`: production dependencies, gate still at `high`, exceptions
+as dated entries that expire. One is recorded, for the react-router RSC advisory, which is
+unreachable from a pure SPA. The trade is explicit: dev-tooling advisories are no longer
+gated. A red gate everyone learned to ignore was buying nothing.
+
+---
+
+### 2026-08-01 — graphify removed
+
+The graphify knowledge-graph integration is gone: `CLAUDE.md`, `AGENTS.md`, the two
+`PreToolUse` hooks in `.claude/settings.json` and `.codex/hooks.json`, the `.gitignore`
+entry, and the ~19 MB generated `graphify-out/` tree. The skill, its two binaries, and the
+global `~/.claude/CLAUDE.md` pointer were uninstalled outside the repo as well.
+
+**Both instruction files were deleted rather than emptied.** Neither `CLAUDE.md` nor
+`AGENTS.md` contained a single line that was not about graphify — they existed only to tell
+agents to query the graph first. An empty instruction file is worse than none: it reads as a
+place where project rules live, so the next person adds to it instead of asking whether the
+convention still holds. Both are recoverable from git history if that judgement was wrong.
+
+**The two JSON hook files were kept as `{}`.** Asymmetric with the above on purpose. They are
+config *anchors* — the conventional location a future hook or permission goes — and their path
+carries meaning that their content does not. Deleting them would mean the next person has to
+know that `.codex/hooks.json` is the right filename.
+
+**The hooks were the load-bearing part, not the data.** They shelled out to a local
+`graphify.EXE` on every `Bash`, `Grep`, `Read`, and `Glob` call to inject a "MANDATORY: run
+graphify first" reminder. That ordering matters for anyone repeating this: the hooks had to go
+*before* the binary, or every tool call in every session would have failed on a missing
+executable. Uninstalling a tool that has installed itself into the agent's control flow is not
+the same shape of task as uninstalling a library.
+
+**The historical reference on line ~722 was deliberately left in place.** It records why
+`graphify-out/` was untracked — 240 regenerated files and 21 false-positive `generic-api-key`
+hits in the secret scanner. Removing the tool is not a reason to rewrite the account of a past
+decision, and that particular finding is about the secret scanner's behaviour, which outlives
+graphify. Deleting history to make the present look tidy is how a log stops being trustworthy.
+
+**One trace was knowingly left behind**: `skillUsage.graphify` in `~/.claude.json`, a dead
+telemetry counter. Hand-editing a 44 KB live config that Claude Code rewrites continuously
+risked more than the stale counter costs.
+
+The work was delegated to OpenCode (`opencode-go/kimi-k2.7-code`, $0.06) and verified here
+before landing. The verification that mattered was not the tool's self-report but a `git status`
+snapshot taken *before* dispatch and diffed after: the tree had 56 uncommitted files at the
+time, so "did it touch anything it should not have" was not answerable by eye. It came back
+exactly five entries. For a deletion against a dirty tree, that snapshot is the gate — the test
+suites were skipped on purpose, since no application code was involved and a green `pytest`
+would have proven nothing about a docs-and-config removal.
+
+---
+
+### 2026-08-12 — Phase 6: US4, the basis the constitution was amended for
+
+T077–T094. A tenant records an external authorization — a bug bounty program, a pentest
+engagement, a customer's written permission — with a declared scope, a retained artifact and an
+expiry, attaches the targets it covers, and reaches full eligibility **without controlling DNS
+for any of it**. That is the persona `PRODUCT.md` names and Principle II v1.0.0 could not
+serve: a hunter cannot publish a TXT record for a domain they do not own, so under the old
+constitution a bounty *domain* could not be added at all.
+
+Backend 1335 tests / 95.95%, frontend 755 in 31 files / 95.77%. Six things the work found.
+
+**Scope containment has to be asked at resolve time, not read off the column.** The obvious
+implementation of the grant rule is "the matched target has an `authorization_grant_id` and
+that grant is live" — and it is wrong in a way that only shows up after an amendment. Narrowing
+a scope changes **no target row**: the attachment survives on purpose, because it is the record
+of what authorized the traffic already sent. A resolver reading the column and stopping would
+therefore keep authorizing every host the *old* scope used to cover, indefinitely, with the UI
+correctly showing the narrowed scope beside it. So step 4 asks two questions — is a live grant's
+scope covering *this candidate*, and is the matched target attached to one of those grants —
+and the attachment decides which grant may answer rather than whether one may. `outside_grant_scope`
+exists as a resolver reason precisely for the rows this leaves behind.
+
+**`ck_targets_verified_at_consistent` decided a third design.** It ties `verified_at IS NOT NULL`
+to `status = 'verified'`, so a verified target **cannot be written as `authorized`** — attaching
+a grant to one records the basis beside the proof and leaves the status alone. That is the
+correct precedence (an ownership proof is the stronger claim and does not end when somebody
+else's engagement does), and it was not chosen in a design discussion; the schema refused the
+alternative. This constraint has now settled how verification expires, that an ownership proof
+supersedes a grant, and what `_demote` may write on detach.
+
+**Revocation and expiry are not symmetric, and pretending they were would have been the bug.**
+Revocation is an event this service observes, so it writes one timestamp *and* moves every
+attached target off `authorized` in the same transaction — the invariant "no `authorized` row
+stands on a withdrawn grant" then holds strictly, and T094 asserts it by query. Expiry is time
+passing with nothing to observe it, so the column lags exactly as `status = 'verified'` lags a
+spent proof. The temptation was to close that gap with a half-measure on the read path; instead
+the lag is **asserted** — one test checks that the status still reads `authorized` while
+`scan_eligible` and `authorization_basis` both read the clock and say no. A documented gap with
+a test on it cannot quietly become a defect. Closing it properly is a maintenance sweep that
+rewrites both bases' status columns, and it belongs with the one `verification.py` already
+describes rather than as a second partial fix.
+
+**The scope entry's kind is inferred here and demanded at `POST /targets`, and the asymmetry is
+deliberate.** A target's kind decides the column, the CHECK constraint and the uniqueness
+scope, so guessing it there would let one value land in two different columns depending on what
+it happened to look like. A scope is *pasted* out of a published program page, forty lines at a
+time, and a form demanding a kind per line is a form people transcribe badly. Both paths still
+go through the same `validate_target`, which is what makes `grant_scope_entry_in_reserved_space`
+a real refusal: **a published scope cannot unlock the loopback**, because the denylist is a
+property of the address and not of the basis.
+
+**A cross-tenant case the generated matrix cannot produce.** The matrix sends a random UUID to
+every id-addressed route, which proves an identifier existing nowhere is not found — a property
+a broken endpoint also has. The interesting shape here is a request whose project and target are
+the caller's **own** and whose `grant_id` belongs to somebody else: a 404 there cannot be
+arrived at by the ordinary project-scoping check, so it is specifically the grant lookup being
+tenant-scoped. Getting it wrong would not leak an identifier; it would make one organization's
+target scan-eligible on the strength of another organization's engagement, with every dispatched
+scan carrying a `basis_grant_id` its own tenant never recorded.
+
+**One frontend binding was written and then deleted.** `PATCH /authorization-grants/{id}` is
+implemented and tested on the server — it is the operation that produces `orphaned_target_ids` —
+but no screen in this phase narrows a scope, so `amendGrant` would have sat in
+`services/grants.ts` with nothing calling it and nothing measuring whether its response shape is
+right. That is the failure `repositories/target.py` records about `count_by_status`, and the
+same answer applies: it ships with the screen that needs it, which has to be designed around the
+orphan list rather than around the form. A control that quietly costs a user four attachments is
+worse than no control.
+
+The live-preview verification was **not** run: port 8000 is held by an unrelated Docker Desktop
+process and freeing it is the user's call. The evidence in its place is stronger than a
+screenshot would have been — sixty-six new backend tests driving the real HTTP surface against a
+real Postgres, and an axe sweep over the two new screens in both appearances and both densities.
+The end-to-end quickstart against an empty database is T129's, and it is still owed.
+
+---
+
 ## First real test run
 
 Six genuine bugs, four of them in code marked complete. None was visible to `mypy`,
@@ -974,20 +1183,5038 @@ report, or the first customer behind a corporate proxy.**
 
 ---
 
+## Spec 002 Phases 1–2 — the token layer, and making contrast measurable
+
+`0c306d9`, 2026-08-01. The application shipped with **no CSS whatsoever** — no stylesheet, no
+styling dependency, no `className` beyond one line in `App.tsx`. Every screen rendered in
+user-agent defaults. This phase lands the token layer that every later screen is written
+against.
+
+### The spec would never have produced CSS
+
+Worth recording because it nearly shipped that way. Spec 002's Out of Scope originally
+excluded *"implementing styles, changing application code"*, making its entire deliverable a
+set of documents. Principle I requires each specification to produce a working increment a
+user can exercise end to end, and a handoff nobody can open in a browser is not one. The
+amendment (`6d7f85f`) pulled implementation into scope and added FR-016 and FR-017. Without
+it the phase would have closed "complete" with the sign-in page still unstyled.
+
+A second contradiction surfaced during planning: `spec.md` forbade touching "routing" while
+FR-007 required discoverable global navigation the app does not have. Read literally, both
+could not hold — the navigation has to render somewhere. Clarified in `258a6a1` to mean
+paths, the auth guard, and redirects, not composing unchanged routes inside a layout. Caught
+before implementation rather than during it, which is the only reason T025 is not now blocked.
+
+### The contrast test is the actual deliverable
+
+`a11y.test.tsx` has been titled "WCAG 2.1 AA" since Spec 001 while being structurally
+incapable of measuring contrast: jsdom implements no layout or paint, so axe's
+`color-contrast` rule short-circuits to "incomplete". Its own header note said so honestly and
+disabled the rule rather than letting it short-circuit silently — good practice that
+nonetheless left contrast unverified for the whole of Spec 001.
+
+`contrast.test.ts` closes that. It **parses the shipped `tokens.css`** and computes WCAG 2.1
+relative luminance from the declarations it finds. The rejected alternative was re-declaring
+the palette in TypeScript, which is easier and worthless: a test holding its own copy of the
+values only ever proves the copy agrees with itself, and it would still pass the day someone
+edits the CSS and forgets the test.
+
+**The gate was verified by mutation, not by watching it pass.** Degrading `--text-muted` made
+it fail naming the token and the ratio (1.71:1 against three surfaces); deleting one dark
+token made it fail naming that token as one-sided; both also tripped the byte-identity and
+light-drift checks. Restored afterwards. A contrast test that cannot fail is worse than none,
+because it gets trusted — the same false-assurance failure mode FR-023 exists to prevent on
+the dashboard.
+
+### One deliberate exemption
+
+`--border-subtle` sits at 2.1–2.8:1, under the 3:1 boundary floor. This is not an oversight
+and not a rounding. Its role is a divider between rows *already separated by spacing* — never
+a sole boundary, which is the exact condition `contracts/design-tokens.md` attaches to it.
+Forcing it to 3:1 makes it visually identical to `--border-default` and collapses two distinct
+roles into one, leaving later specs no way to express "quiet divider". The exemption is
+asserted in the test at a visibility floor, so it lives in code rather than in a reviewer's
+memory.
+
+### Numbers
+
+194 pre-existing frontend tests still pass with **no assertion weakened**; 226 total with the
+new gate's 32. Backend untouched at 603. Typecheck and lint clean. No new dependency — CSS
+custom properties and CSS Modules are native to Vite.
+
+T008 narrowed the old contrast test rather than deleting it: its original assertion, that no
+authored stylesheet exists, recorded *why* contrast was unmeasurable, and half that reason is
+now obsolete. The surviving half is what it pins now.
+
+---
+
+## Spec 002 restarted — a design can satisfy every requirement and still be wrong
+
+2026-08-03. The work logged in the section above is being deleted and redone. It is worth
+recording precisely, because nothing in it was defective by the standards it was built to.
+
+### What actually failed
+
+The token layer met FR-004 exactly: deep ink/navy structure, warm clay action accent, muted teal
+verified state, restrained neutrals. Contrast was computed and passing in both appearances. No
+requirement was violated. And the result read as an unstyled application wearing a coat of paint
+— the product owner's description was "looks unfinished".
+
+The diagnosis is that **the direction was derived rather than chosen**. FR-004 named a palette,
+the implementation rendered that palette faithfully, and at no point did anyone make a design
+decision. A requirements document can say what to avoid; it cannot supply a point of view. The
+failure mode is specific and worth naming for later specs: *a phase whose acceptance criteria are
+all satisfiable by construction will be satisfied by construction, and will produce whatever the
+default is.*
+
+### How the replacement was chosen differently
+
+Through the impeccable new-work flow rather than from the spec text. Seven visual worlds were
+derived from the audience's own world — forensic chain-of-custody documentation, IETF plaintext
+standards, as-built survey drafting, Swiss timetable signage, aeronautical sectional charts,
+sky-survey plates, strip-chart recorder logs — ordered by resonance, spanning seven material
+families. A seeded roll (`f4b1f87e`) assigned candidate 7 so the pick could not just be the
+top-ranked one, and dealt catalog challengers against it. The product owner chose a challenger,
+the **interactive type specimen**, over the assignment.
+
+The fusion that makes it a system rather than a costume: a specimen exists to show every instance
+of a thing at every size and state so a professional can judge it, which is what an attack-surface
+inventory is — and *this product's specimen subject is technical values, not letterforms*. So the
+monospace becomes the display face and the glyph grid becomes the asset grid. Recorded in full,
+with its guardrails, in `specs/002-ui-design-foundation/design/design-brief.md`.
+
+`PRODUCT.md` was written at the repository root in the same pass — the durable product record
+(users, positioning, binding anti-patterns, the fact that zero scans have ever run) that the first
+attempt had no equivalent of.
+
+### Two research decisions reversed, and why that is not churn
+
+**R5, the handoff medium.** The original plan built nine static HTML screens under `design/` *and*
+the same nine in React. Its reasoning about the medium was right — a browser page beats images and
+prose. It was wrong about the *source*: a byte-equality test guarded the token file while nothing
+guarded the component layer, which is where a design actually lives. Replaced by a **dev-only
+styleguide route** built from the real components. Nothing can drift from itself.
+
+**R6, typography.** The original rejected a self-hosted face as "~100 KB for a difference most
+users cannot name". Correct answer, different question. Under the new direction the monospace *is*
+the display face, so a system stack would render the product's most prominent typographic element
+differently on every operating system — that is not an unnameable difference, it is the absence of
+an identity. Now Recursive Variable, self-hosted, one file for both registers, with the original
+objections addressed individually rather than waved off.
+
+### The lesson encoded as checks, not as prose
+
+The first execution's failure was invisible to every gate it had, so `research.md` R12 converts
+the new direction's non-negotiables into greps that run beside lint: no `border-radius`,
+`box-shadow`, gradient or glass in any component stylesheet; no literal colours outside the token
+layer; none of the banned terminal motifs. "Calm and precise" is unfalsifiable. "No rounded cards"
+is not.
+
+Explicitly *not* claimed: that a green check means the result is good. That is what the styleguide
+review gate and the SC-001 five-user review are for. Treating the checks as approval would repeat
+the original mistake wearing new clothes.
+
+### Scope changes
+
+FR-004 rewritten to the specimen world. FR-018 added — density as a second persisted client-only
+preference, sharing one mechanism with appearance and resolving entirely in CSS. The handoff is
+app-first: nine duplicate static screens dropped, the running app is the artifact.
+
+Phase A of the new plan reverts the previous execution's 18-file frontend footprint to `258a6a1`
+and **re-measures** the baseline. The 194-test reference in the section above is superseded; Spec
+001's remediation is older than that commit and is untouched.
+
+---
+
+## Spec 002 (redo) Phase 2 — the token layer, and two gates verified by breaking them
+
+2026-08-03, T005–T010. The specimen direction's vocabulary, and the two mechanical checks
+that exist because the first execution had no gate capable of noticing it had gone wrong.
+Frontend **194 → 333 tests** (16 files), coverage held at **94.47%**, lint and typecheck
+clean, production build green. No backend file touched.
+
+### `--border-subtle`'s exemption is gone, and that is a direction change not a fix
+
+The first execution shipped `--border-subtle` at 2.1–2.8:1 under a documented exemption:
+its role was a divider between rows *already separated by spacing*, so it was never the
+sole boundary, and forcing it to 3:1 would have made it identical to `--border-default`.
+That reasoning was correct for that direction.
+
+It is wrong for this one. The specimen is **flat, ruled, butted** — panels meet edge to
+edge and a hairline *is* the boundary, which is precisely the condition
+`contracts/design-tokens.md` attaches the 3:1 floor to. So the exemption is not carried
+forward and every border token is measured at the full floor, in both appearances, against
+all three surfaces it is drawn on.
+
+Worth naming because it is the same token and the same contract clause producing opposite
+answers: **the exemption was never about the colour, it was about the layout around it.**
+A visual direction can change what a contrast requirement demands without changing a word
+of the requirement.
+
+### The contrast gate was verified by mutation, not by watching it pass
+
+139 computed assertions over 30 colour tokens. The gate was checked by breaking it three
+ways and confirming each failure names the thing that broke:
+
+| Mutation | What it reported |
+|---|---|
+| `--text-muted` degraded in dark | six failures naming the token, both hex values, the measured ratio (1.76:1) and the floor it missed |
+| `--status-warning` deleted from both dark blocks | `declared for light but not dark: --status-warning`, plus every pair that consumed it |
+| One of the two dark blocks edited alone | `dark blocks disagree — edit both or neither: --action-primary: #7d63ff vs #6247e8` |
+
+A contrast test that cannot fail is worse than none, because it gets trusted — the same
+false-assurance failure mode FR-023 exists to prevent on the dashboard.
+
+**Three things about how it reads the file** cost more than expected and are worth
+recording, because each would have produced a *passing* test that measured nothing:
+
+- `import … from '…tokens.css?raw'` is the idiomatic way to read a stylesheet in a Vite
+  project and returns **an empty string** under vitest, which runs with `css: false`. It
+  does not throw. It would have parsed zero tokens and passed every assertion.
+- `new URL('../src/styles/tokens.css', import.meta.url)` resolves against the **document**
+  base under the jsdom environment, yielding `http://localhost:3000/src/styles/tokens.css`
+  — jsdom replaces the global `URL`. The path is built with `node:path` instead.
+- Node then rejects a jsdom `URL` object outright: *"The URL must be of scheme file"*.
+
+The `found both palettes and a plausible number of colour tokens` test exists for exactly
+the first of those. It is the same guard as `test_metrics_emission.py`'s "assert at least
+nine constants parsed": **a parser that silently returns nothing makes every case below it
+vacuously green**, and this project has now been bitten by that shape three times.
+
+### The dark palette is written twice, on purpose
+
+Vanilla CSS cannot share one declaration list between a media query and an attribute
+selector, and the appearance contract needs an explicit choice to beat the OS preference
+in **both** directions — a user picking light on a dark-mode machine is the half that is
+usually wrong. So the dark values appear in both blocks and the test asserts they are
+identical.
+
+`light-dark()` would have collapsed the duplication into one declaration per token and is
+Baseline-available. It was rejected here for a process reason rather than a technical one:
+T005 names the three-selector structure explicitly, and quietly substituting a different
+mechanism for a written instruction is how a plan stops describing what shipped. The
+duplication is guarded by a test; that is a smaller cost than an unrecorded deviation.
+
+### `check-direction` — and why the grep bans things a grep barely catches
+
+`frontend/scripts/check-direction.mjs`, wired into `npm run lint`, so **it runs in CI
+without a workflow edit**. Seven rules over every stylesheet under `src/`: no corner
+rounding (only the pill token), no `box-shadow` *or* `text-shadow`, no gradient, no
+backdrop-filter or blur, no literal colour outside `tokens.css`, no `blink`/`steps()`, no
+prompt glyphs or ASCII box drawing in `content:`.
+
+It was mutation-checked the same way — all seven fire, with true line numbers, while a
+commented-out `border-radius` and a legitimate `var(--radius-full)` correctly do not.
+
+`text-shadow` is an addition to R12's list, on the grounds that CRT glow is a text-shadow
+and the no-elevation and no-terminal rules were otherwise both missing it.
+
+The script refuses to report success on fewer than two stylesheets. `tokens.css` and
+`global.css` always exist, so an empty result means the directory walk broke — the third
+instance of the same guard in this entry, and it is beginning to look like a house rule
+rather than a precaution.
+
+**What this script explicitly does not claim** is stated in its own header: a green exit
+is not approval. It prevents one observed regression — the direction reverting to the
+category default — and treating it as a quality verdict would repeat the original mistake
+wearing a new coat.
+
+### Type: one file, two registers, and a footgun
+
+Recursive's `MONO` axis (0 = sans, 1 = mono) is why one 81 KB file serves both registers,
+and CSS has **no way to pin a variation axis inside `@font-face`**. So a family token used
+without its axis token silently renders the wrong register. Rather than publish that trap,
+`global.css` sets the mono pair on the document — mono is the product default here, since
+the direction promotes it from label face to display face — and exposes the sans register
+through one `[data-register='sans']` hook. Two tokens added, `--font-axis-mono` and
+`--font-axis-sans`, recorded in the contract.
+
+The fallback faces are **derived, not guessed**: the shipped woff2 was read with
+`fontTools` (`unitsPerEm` 1000, ascent 950, descent −250, advance 0.6em) and each
+`local()` fallback restates those metrics in its own units. Consolas is nine percent narrow
+at 0.5498em and gets `size-adjust: 109.13%`; Menlo/DejaVu need 99.66%. `size-adjust`
+matches **advance width, not x-height** — deliberate, because this product's columns are
+domains and hashes and tabular alignment is worth a fallback that renders slightly large.
+
+### Two facts handed forward rather than resolved
+
+Both are written into T047's text so the task that owns them meets them as evidence rather
+than as a discovery:
+
+- `tokens.css` is **11,560 bytes as authored, 5,605 comment-free**. The 10 KB budget is
+  comfortably met by what ships and exceeded by the source. Which one the budget meant is a
+  judgement, and silently picking the flattering reading is how a budget stops meaning
+  anything.
+- `package.json`'s `scripts` changed; `dependencies` did not. The zero-dependency
+  constraint holds. T047's "package.json unchanged" wording does not.
+
+### Still open
+
+The **accent hue** (R11). Violet-indigo ships as the working value and blocks nothing; the
+choice is made at the Phase C gate on `/_styleguide`, against the real grounds at the real
+component scales with computed contrast beside each candidate — not from a hex value in a
+document, which is how the replaced palette was arrived at.
+
+---
+
+## Spec 002 (redo) Phase 2 complete — the primitives, and a styleguide that cannot lie
+
+2026-08-03, T011–T021. Every FR-006 pattern, plus the review surface the accent decision
+gets made on. Frontend **333 → 388 tests** (18 files), coverage **94.47% → 95.15%**, lint,
+typecheck, `check-direction` and the production build all clean. No backend file touched,
+and no existing frontend test edited — the eleven new components changed no markup any
+existing test queries, which is the expected result at this point and the thing worth
+checking rather than assuming.
+
+### The states had to be reviewable, or the contract was decorative
+
+`contracts/component-states.md` requires each pattern to ship every state it lists. A state
+behind `:hover` or `:active` cannot be reviewed: seeing all of them at once would mean
+holding a mouse button on each of forty controls. The obvious fix — a second set of
+"example" styles on the styleguide — is how a styleguide starts lying, because the copy
+drifts from the real rule and nothing notices.
+
+So every stylesheet pairs the real pseudo-class with a demo attribute **in the same
+declaration block**:
+
+```css
+.button:hover:not(:disabled),
+.button[data-demo-state='hover'] { … }
+```
+
+Drift is now impossible by construction rather than by discipline: there is one set of
+declarations, and the styleguide renders the same one a user meets. The attribute is inert
+in the application — nothing outside `/_styleguide` sets it.
+
+This is the same shape of decision as R12's grep checks. The first execution's failure was
+not that someone violated a rule; it was that the rules in force were unfalsifiable. A
+review surface that *could* diverge from the product would be another one of those.
+
+### The table restates ARIA roles, and that is not belt-and-braces
+
+Below 640px the table lays its rows out as cards, which needs `display: block` on the
+table, rows and cells. That has a cost the technique's popularity tends to bury: **changing
+a `<table>`'s display removes its table semantics from the accessibility tree.** The
+sighted user gains a readable card; the screen-reader user silently loses the
+header-to-value association at exactly the same breakpoint.
+
+So `Table.tsx` writes `role="table" | "rowgroup" | "row" | "columnheader" | "cell"`
+explicitly. They are redundant at desktop and load-bearing at mobile, and `primitives.test.tsx`
+asserts them — the header text in the card comes from `content: attr(data-header)`, a second
+copy for the eye, while the association assistive technology follows is still the real
+`<th scope="col">`.
+
+### Reduced motion is written inside-out, on purpose
+
+`global.css` collapses every animation to 1ms under `prefers-reduced-motion: reduce`. Two
+patterns here — the button's busy rule and the skeleton's sweep — would be *broken* by that
+if written the usual way: the bar would come to rest at its final keyframe, which is off the
+end of the element, and a reduced-motion user would see no busy signal at all.
+
+So the **static** bar is the base state and the sweep is added only under
+`prefers-reduced-motion: no-preference`. The reduced-motion user gets a still indicator that
+still says "busy"; everyone else gets the movement. Worth recording because the natural
+reading of a global `reduce` block is "it removes motion", and what it actually does is
+freeze motion wherever it happens to be.
+
+### A test file the task list did not ask for
+
+Phase 2 lists no test task. The plan's reasoning is that the primitives are proved when
+Phase 3's nine screens adopt them under the existing suite's queries — which is true of the
+*styling* and false of the behaviour. A roving tabindex, an `aria-describedby` assembled
+from three sources, and the restated table roles above are things no page-level test would
+notice breaking.
+
+The measurement settled it: shipping eleven components unmeasured took coverage on `src/`
+from 94.47% to **41%**, far under the constitution's 80% floor, at a checkpoint whose text
+is "existing suites still green". A green `vitest` alongside a red `test:coverage` is the
+same false signal this log has recorded three times now.
+
+`tests/primitives.test.tsx` is 51 behaviour assertions — roles, names, keyboard, aria
+wiring. **No assertion reads a class name or a colour**, because jsdom implements no layout
+or paint and one that did would be measuring nothing. Visual truth stays where it already
+lives: computed ratios in `contrast.test.ts`, mechanical rules in `check-direction.mjs`, and
+human judgement at the `/_styleguide` gate.
+
+### The styleguide is excluded from coverage and tested anyway
+
+It is dev-only — mounted behind `import.meta.env.DEV`, which Vite replaces with `false`, so
+Rollup drops the module rather than emitting a chunk nothing loads. Verified, not assumed:
+the production bundle contains none of its strings and gained no chunk. Measuring a surface
+no user can reach would buy a number rather than a guarantee, so it joins `main.tsx` in the
+coverage exclusions.
+
+"Excluded from coverage" is not "unverified", and the distinction matters more here than
+usual: **this page is the Phase C gate.** A styleguide that throws on mount does not fail
+loudly — it fails at the moment someone sits down to choose the accent, and then the choice
+gets made from a document instead, which is exactly how the replaced palette was arrived at.
+`tests/styleguide.test.tsx` asserts the four things that would silently disable the gate: it
+mounts, every section renders, the accent candidates are real `<button>`s rather than colour
+chips, and it restores the root attributes it borrows.
+
+### Two limitations stated rather than worked around
+
+**The appearance × density matrix is reviewed by switching, not side by side.** The token
+layer is `:root`-scoped by contract, so a light panel inside a dark page would need a second
+copy of the palette living outside `tokens.css` — the one thing that file exists to prevent.
+Four combinations, four clicks. The tidier-looking alternative would have cost the property
+that makes the palette checkable at all.
+
+**The accent candidates are literal hexes in TSX.** They are the *subject* of the R11
+decision, not part of the palette, and they stop existing the moment the choice is made.
+`check-direction` scans stylesheets, so no rule is being dodged — and the rule's purpose,
+one home for the palette, is intact, because none of them can reach a component without
+going through `tokens.css` first.
+
+### Handed forward to the accent gate
+
+Using `--action-primary` as a **rule** — the active tab's marker, the selected row's leading
+edge — puts the accent against `--surface-base` and `--surface-raised` as a boundary, and
+`contrast.test.ts` measures no such pair: it measures the accent as a *fill* carrying
+`--text-inverse`. The working violet-indigo computes at **6.84:1** on the light page ground
+and **7.51:1** on light raised, against **3.38:1** and **3.16:1** on their dark peers — it
+clears the 3:1 non-text floor in dark with almost nothing to spare.
+The state is never carried by that rule alone — weight and a second boundary carry it first —
+but a candidate that failed there would be a bad choice made invisibly. So the styleguide
+prints that measurement beside each candidate, and it is the number to look at hardest.
+
+---
+
+## Spec 002 — the accent is decided: deep indigo
+
+2026-08-03, same day. The R11 deferral closed the way it was designed to: at the gate, from
+rendered evidence, in one file.
+
+The product owner chose **deep indigo** over the working violet-indigo after reviewing
+`/_styleguide`, where four candidates rendered as real primary and destructive buttons on
+the real grounds with their computed contrast beneath.
+
+| | Light | Dark |
+|---|---|---|
+| `--action-primary` | `#3730c7` | `#5b57e0` |
+| `--action-primary-hover` | `#2f29ab` | `#6864e2` |
+| `--action-primary-active` | `#26228b` | `#4c49bc` |
+| `--border-focus` | `#3730c7` | `#9d9aec` |
+
+**`--border-focus` moved with it**, and that was not a detail. The brief gives focus to *the
+accent*; leaving the ring violet while the actions turned indigo would have shipped two
+accents under a rule that says one. Light takes the accent value itself, as it already did.
+Dark takes a lighter tint of the same hue, because the accent at full strength does not
+clear 3:1 against `--surface-overlay` — which is why the dark ring was already a tint rather
+than the accent, and the reason survives the hue change.
+
+### The measurement that mattered was one no test makes
+
+`contrast.test.ts` measures the accent as a **fill** carrying `--text-inverse`. It does not
+measure the accent as a **rule** — the active tab's marker, the selected row's leading edge
+— against the grounds, because that pair is a boundary rather than text. The Phase 2 entry
+above handed that gap forward to this gate deliberately, and it is what the numbers said:
+
+| Accent as a rule | Violet-indigo | Deep indigo |
+|---|---|---|
+| On `--surface-base`, dark | 3.38:1 | **3.66:1** |
+| On `--surface-raised`, dark | 3.16:1 | **3.43:1** |
+
+Both pass the 3:1 non-text floor. Deep indigo passes it with room, in the appearance that
+leads. Every pair the test *does* measure stayed green — 139 assertions, first run after the
+swap, no value touched but the seven.
+
+Worth naming as a pattern rather than a one-off: **an unmeasured pair does not become
+measured by being noticed.** It became decidable because the gate was built to print it, and
+the note in the previous entry existed so the person at the gate met it as evidence instead
+of discovering it. A warning nobody is assigned to act on stays a warning — the same lesson
+SC-001 taught this log three entries running.
+
+### The risk that was checked and not found
+
+Deep indigo sits nearer the enterprise blue the brief steers away from, and nearer
+`--status-pending`. Not a collision in practice: the accent is only ever a fill or a rule,
+a status colour is only ever text on a surface, and the two never carry the same kind of
+mark — the contract already forbids the filled status pill that would put them side by side.
+Recorded because it is the thing to re-examine if a later spec ever wants to break that rule.
+
+### The rejected candidates stay on the page
+
+`/_styleguide` still renders all four, with the chosen one marked in words rather than in
+colour — the one section where a colour cue would be actively misleading, since colour is
+the variable under review. A decision with its alternatives deleted is indistinguishable
+from a default nobody examined.
+
+---
+
+## Spec 002 — the two frames (T022–T024)
+
+2026-08-03. Phase 3 opens. The primitives from Phase 2 now have something to sit inside:
+`WorkspaceShell` around every protected route, `AuthScreen` around the four signed-out
+screens, and `visual-language.md` stating the rules both speak.
+
+Frontend **388 → 403 passed**, coverage **94.47% → 95.30%**.
+
+### The route table is composed at the element, not restructured
+
+T023 says the shell wraps the protected routes "without changing any path, guard, or
+redirect". The idiomatic react-router v6 spelling is a layout route with `<Outlet />`, and
+it was rejected: it turns four sibling routes into a nested tree, and *"the table is shaped
+differently but every path, guard and redirect still behaves identically"* is a claim that
+needs proving rather than asserting. A `Protected` helper composing `RequireAuth` with the
+shell leaves every `path` character-for-character what it was, and `RequireAuth` itself
+untouched.
+
+The order inside that helper is load-bearing: the guard runs first, then the frame. The
+shell reads `/me`, so mounting it outside the guard would fire an authenticated request for
+a visitor who is about to be redirected to sign-in.
+
+**The shell renders no `<main>`.** Each page already has one and two nested `main`
+elements is a landmark error axe reports — and `a11y.test.tsx` runs axe over these screens.
+So the shell contributes banner, nav, and the readout's region, and T031–T034 do not have
+to strip anything.
+
+### The readout says what it does not know
+
+Two decisions that look like omissions and are not.
+
+**A failed `/me` shows "Unavailable", never a remembered name.** Organizations are a hard
+tenant boundary and this strip is the interface's answer to CR-Tenancy. The dangerous
+failure is not an empty strip — it is a *stale* one, because the consultant with three
+engagements open acts on what it says.
+
+**The project slot is empty on purpose.** There is no current-project concept in this
+product: `/projects/*` renders one list page, there is no detail route, no route parameter,
+and nothing in `currentUserSchema` carries a selection. Defaulting to the first project or
+to the last one visited would put an invented value in the one place the design forbids
+ambiguity. It says "None selected", which is what `ReadoutItem.placeholder` exists for.
+
+### An assumption that was wrong, caught by trying to break it
+
+The nav's root entry carries `end: true`, and the comment beside it said `/` matches every
+path as a prefix so only it needs the exact-match rule. **That is false.** Removing the flag
+left every active-link test green: react-router's prefix test already requires the next
+character to be a segment boundary, and `/settings` fails that against `/`.
+
+The mutation is the only reason this was found. The tests passed on their first run, which
+this project treats as a reason to check a guard can fail rather than as a result — and the
+guard could not. The flag is kept, with a comment that now says what is true and why it is
+retained (legible intent; load-bearing the moment that entry points at a real prefix), and
+the test's comment says it asserts the behaviour rather than the prop, so nobody deletes it
+alongside the flag.
+
+Worth keeping as a pattern: **a comment that explains why code is necessary is a claim, and
+the cheapest way to check it is to delete the code and watch.** Four of this log's entries
+are documents describing mechanisms that did not exist; this is the same defect caught
+before it shipped instead of four phases later.
+
+### A test file Phase 3 does not ask for, for the third time
+
+Phase 3 lists no test task, on the reasoning that the restyle is presentation over markup
+the existing suite already queries. True of the styling, false of two new components with
+real behaviour — and the measurement settled it: `WorkspaceShell` at **88.23%** with its
+entire sign-out path uncovered, `AuthScreen` at **0%**.
+
+Sign-out is the specific gap. It is the control a user reaches for on a shared machine, it
+had **no test anywhere in the suite**, and there is no sign-out control in the product today
+at all — `signOut` has lived in the auth context since T080 exercised only by a synthetic
+component in `auth-service.test.tsx`. That is the same shape as `ResetPassword.tsx` shipping
+at 0%, and as `check_fixed_window` with zero callers.
+
+`tests/frames.test.tsx` is 15 behaviour assertions. Following `primitives.test.tsx`, **none
+reads a class name or a colour** — jsdom implements no layout or paint. One of them asserts
+a failed sign-out is announced and leaves the button usable, because a silent failure tells
+the user they are signed out when they are not.
+
+### Two test files gained a mock, and no assertion changed
+
+`shell.test.tsx` and `dashboard-route.test.tsx` render authenticated routes, so they now
+render the shell, which reads `/me`. Both gained a `services/account` mock for exactly the
+reason `shell.test.tsx` already carries a dashboard mock ("the dashboard is now a real page
+behind `/`, so rendering the router authenticated would otherwise reach the network") — one
+component further out. This is T035-class work landing early: no assertion was weakened,
+none was skipped, no matcher was loosened.
+
+Residual `act()` warnings remain where those suites assert synchronously against an async
+settle. They are the same class as the pre-existing `AuthProvider` warnings in the baseline
+output, not something this change introduced.
+
+### T022 was delegated, and verified rather than accepted
+
+`visual-language.md` was written by OpenCode (`opencode-go/kimi-k3`) against a brief naming
+the source artifacts, the five required sections, and a ban on copying hex values into prose
+— the palette has exactly one home, and a second copy is the drift source R5 already deleted
+once.
+
+Three of its "enforced in code" claims were checked against the tree rather than taken from
+the report: `StatusPill`'s `label` is a required prop with no colour-only form,
+`UnavailableCapability` accepts no count prop, and `PRODUCT.md` has the "Evidence on Hand"
+section it cites. One imprecision was corrected — T036–T039 is the appearance-and-density
+story, not the workspace-shell phase.
+
+The document's most useful contribution is the table stating **which anti-patterns are
+mechanically enforced and which rest on review**, including the boundary nobody had written
+down: `check-direction` scans stylesheets, so a prompt glyph typed into JSX passes every
+gate and must be caught by a reader.
+
+It also surfaced four artifact drifts. **The two that were load-bearing were fixed
+immediately**; the two cosmetic ones are in Open items.
+
+### The two that were fixed, and why the fix was not a fresher word
+
+**`contracts/design-tokens.md` described the accent as "warm clay"** — a value from the
+mineral palette that §3 superseded, still standing in the **published contract Specs 003–013
+are told to depend on**. Someone starting Spec 003 would have picked a colour from a palette
+that does not exist, out of the one document whose whole job is to not drift.
+
+The fix is not "deep indigo". That word would drift the same way on the next re-tune. The
+contract's own header says it fixes **names, roles and rules** and that values are set
+elsewhere — so a hue in the role column is a value wearing a role's clothes, and that is the
+defect. Both hue mentions are gone: the accent's because it was wrong, and
+`--status-verified`'s *"muted teal"* because it was **right** and still did not belong. That
+second removal is the one worth noting — the pattern is what recurs, not the instance, and
+this log has now recorded four separate documents that described a superseded mechanism.
+What replaced them is the rule that survives a re-tune: the accent is far from the
+destructive hue by design, every status token has a required non-colour partner, and the
+values are read from `tokens.css`.
+
+**`global.css` claimed `a11y.test.tsx` asserts a visible focus style per pattern.** It does
+not — that file contains no focus-style assertion at all, and `check-direction` has no rule
+for it either. The comment sat directly above the `:focus-visible` rule telling the next
+reader the property was tested, so the no-`outline: none` guarantee rested on review while
+reading as enforced. Same shape as the pre-auth claim in `data-model.md`, which was read,
+believed, built against, and only the database disagreed. The comment now states the gap and
+names T040 as the task that closes it.
+
+Neither was found by a gate. Both came out of a delegate being asked to verify every claim
+it made against the tree, and then those claims being checked here rather than accepted —
+which is the only reason the report's four findings were three real ones and a nit.
+
+---
+
+## Spec 002 — the two states that mean opposite things (T025, T026)
+
+2026-08-03. `EmptyState` and `ConfirmDelete` restyled. **403 tests still pass, and not one
+test was edited** — which is the result these two tasks predicted ("presentation only",
+"preserve exactly") and therefore the only acceptable one. Coverage 95.30% → **95.35%**.
+
+### The hatch that is not in the stylesheet
+
+`design-brief.md` §3 describes the unavailable field as **hatched** — an inventory row that
+was never instrumented. Hatching in CSS is `repeating-linear-gradient`, and
+`check-direction`'s `no-gradient` rule fails any `gradient(`.
+
+That rule is not incidental: it is one of the non-negotiables that exists because the first
+execution of this spec drifted back to the category default while violating no requirement.
+Adding an exception to the check for a *texture* would spend a non-negotiable on decoration,
+and the check's own header says an exception belongs in that file as a visible edit rather
+than hidden in a stylesheet. So the meaning is carried by the direction's existing
+vocabulary instead — **dashed boundary, sunken ground, tracked-label register, no action** —
+against the first-run state's solid boundary on a raised ground with a filled call to
+action.
+
+Recorded because the brief's word and the shipped stylesheet deliberately differ, and the
+next person to read §3 will otherwise think the hatch was forgotten. FR-011's requirement is
+that the two are *visually distinct*; it does not name the mechanism.
+
+### The failure message is a Notice, not a field error
+
+`Field` has an `error` slot and `ConfirmDelete` deliberately does not use it. A failed delete
+is a statement about the **operation**, not about what was typed — the name may have matched
+perfectly and the request still failed. Routing it through the field would claim the input
+was invalid and would fold the message into the input's `aria-describedby`, where a screen
+reader meets it as standing guidance about the control rather than as the thing that just
+went wrong. `Notice` with `alert` keeps `role="alert"` exactly where the tests expect it.
+
+### One id moved, and that was safe for a reason worth naming
+
+The hint's id went from `confirm-delete-hint` to `confirm-name-hint`, generated by `Field`
+from the input's id. Nothing broke, because `a11y.test.tsx` reads `aria-describedby` off the
+input and follows it rather than hard-coding the id:
+
+```js
+const hintId = field.getAttribute('aria-describedby');
+const hint = document.getElementById(hintId);
+```
+
+That is the difference between a test that asserts *the description is wired* and one that
+asserts *the description has this name*. The first survives a refactor; the second would have
+turned a correct change into a red build and invited someone to "fix" it by pinning the id.
+Worth copying when the remaining screens adopt `Field` in T027–T034.
+
+### A branch removed rather than tested
+
+Wrapping the optional `action` in a styled div introduced `action != null ? … : null` — a
+branch **no caller exercises**, since every call site passes an action, and coverage
+immediately showed it at 60%. It is now rendered unconditionally with `:empty` collapsing
+the wrapper in CSS.
+
+The instinct to reach for a test here was the wrong one. This codebase's recurring defect is
+paths nobody runs — `check_fixed_window`, four metrics, `clear_user`, `PasswordPolicy.validate`
+— and the fix for a speculative branch is to not write it, not to write a test that makes it
+look exercised.
+
+---
+
+## Spec 002 — the four signed-out screens (T027–T030)
+
+2026-08-03. `SignIn`, `Register`, `ConfirmEmail` and `ResetPassword` now sit on the
+`AuthScreen` frame and are built from `Field`, `Button` and `Notice`. **403 tests still pass
+and not one test was edited** — the third consecutive task group where that is the result,
+and the outcome T035 predicts for a page whose queries still match. Coverage 95.35% →
+**95.32%**, above the 94.47% T003 baseline.
+
+### The 0.03pp coverage dip is two new files, not a lost test
+
+Nothing became less covered. `password-policy.ts` and `PasswordRules.tsx` are new modules
+whose only uncovered line is the module docstring v8 counts as a statement, and two small
+files with large headers move a 95% average by a hundredth. Recorded because a coverage
+number that goes *down* on a green run is exactly the shape someone reads as a regression,
+and this log has twice been wrong about a coverage figure it did not interrogate.
+
+### A duplicated password policy, found by the restyle rather than by review
+
+`Register.tsx` and `ResetPassword.tsx` each carried their own copy of the five composition
+rules — same labels, same regexes, maintained by hand in two places. That survived review
+while both were unstyled `<ul>`s. It would not have survived the restyle: these are the two
+screens a user is most likely to meet minutes apart, and the moment the list acquired a
+glyph set and a met colour, a drift between them would have read as two different products
+or, worse, two different policies.
+
+Both now render `PasswordRules`, over `PASSWORD_RULES` in `password-policy.ts`. The split
+between the two files is not ceremony — `react-refresh/only-export-components` warns on a
+module exporting both a component and a constant, and the eight existing warnings in
+`services/auth.tsx` are enough of that.
+
+Worth naming that this is the *client's* copy of a rule the server enforces. It exists so a
+user is told what is required before they submit rather than after; if the two ever
+disagree, the server wins and this file is what is stale.
+
+### The tick is a glyph swap, not a colour swap
+
+The rules list distinguishes met from unmet by **shape** — `IconCheck` against `IconDot` —
+with `--status-verified` reinforcing it. Colour alone would leave a user with a red-green
+deficiency unable to see which requirement they still owe, on the one control where that is
+the entire purpose of the list (FR-005). The `✓`/`·` characters it replaces were already
+`aria-hidden`, and every `icons.tsx` glyph is too, so each label is still announced once.
+
+### What the frame took, and the one thing it must never take
+
+The four pages dropped their own `<main>` and `<h1>` to `AuthScreen`. Two nested `<main>`
+elements is a landmark error axe reports, and `a11y.test.tsx` runs axe over all four
+screens, so keeping both would have been caught — but only after the styling looked right,
+which is the expensive order to find it in.
+
+The heading *string* stays the page's, because the existing suite finds every one of these
+screens by it. `AuthScreen` owns the element; the page owns the words.
+
+The constraint worth carrying forward is the tab order. `a11y.test.tsx` walks
+email → password → submit on the sign-in screen and asserts exactly that sequence. The error
+notice and the unconfirmed notice both sit in that gap, and the resend button inside the
+second one is reachable only in a state the test does not enter. A future "show password"
+toggle placed after the password field would break that assertion, and the failure would
+read as a test problem rather than as the accessibility regression it is. It is now written
+in `SignIn.tsx` where someone adding that toggle will see it.
+
+### Two small judgements
+
+**The submit button spans the frame.** `design-brief.md` §3 gives the accent to one
+intentional action per view, and on these four screens there genuinely is only one — so it
+is drawn at the width that says so rather than being one more content-width control the eye
+has to locate.
+
+**The waiting state of `ConfirmEmail` reserves the space the answer will fill.** All three
+of its states are one screen swapping under the same heading, and the failure state is the
+tallest — a sentence plus a form. A bare heading meant the frame grew under the user at the
+moment the outcome arrived. `Skeleton` exists for exactly that and adds no copy, which
+matters on a screen whose every string is deliberately vague about *why* a link failed.
+
+---
+
+## Spec 002 — Phase 3 closed: the four signed-in screens (T031–T035)
+
+2026-08-04. `Dashboard`, `Projects`, `Settings` and `Sessions` restyled. **All nine FR-008
+screens are now on the design system**, which closes Phase 3. Frontend **403 → 405 tests**,
+coverage 95.32% → **95.50%**.
+
+### One test was edited, and it is the one T035 was written for
+
+`settings.test.tsx` did `entry.closest('li')` to find the row containing a failed security
+event. That collection is a `Table` now, so the row is a `<tr>`. The edit changes the
+element name and nothing else — same query, same `within(row).getByText(/failed/i)`, same
+strength. Every other assertion across nine screens still matched unedited.
+
+That ratio is the useful number: **one selector moved out of the whole suite**, because the
+existing tests query by role, label and text rather than by structure. The one that broke is
+the one that reached for a tag name.
+
+### The activity log was hiding its most important row
+
+The old markup rendered a bare "Failed" span for a failed event and **nothing at all** for a
+successful one — so success was carried by an *absence*. On a security product's activity
+log that is the wrong way round: the row a user is scanning for is the one that did not
+succeed, and an absence is not something you can scan for. Every row now states its outcome
+as a `StatusPill`, glyph first.
+
+The dashboard's activity panel had it worse — it dropped `outcome` entirely, so a failed
+login and a successful one rendered identically. The field was in `DashboardSummary` and on
+the wire the whole time. T031 asked for a `StatusPill` there, and a pill needs the field it
+reports on.
+
+### A shared vocabulary, because the restyle made drift visible
+
+`formatWhen` and `describeAction` were defined twice, identically, in `Dashboard.tsx` and
+`Sessions.tsx`. Both screens render the same audit entries, and the moment an outcome became
+a pill the word inside it became a visible contract — "Failed" on one screen and "Failure"
+on the other is drift no test greps for. They are now in `lib/format.ts` with one set of
+words. This is the second time in two days that a restyle surfaced a duplication that had
+been survivable only while both copies were unstyled; the first was the password policy.
+
+### A branch deleted rather than tested, again
+
+`describeAuditOutcome` was first written taking a `string` with a neutral fallback for
+anything unrecognised. Coverage showed that branch at zero — and it is **unreachable**, not
+merely untested: `outcome` is `z.enum(['success', 'failure'])`, so a third value fails the
+response parse and never arrives. It now takes the union, and a new outcome becomes a type
+error, which is where that failure belongs rather than shipping as a grey pill nobody
+notices. Same lesson as the `EmptyState` action wrapper two entries ago.
+
+### Two primitives grew, both to keep something that already existed
+
+- **`Table.rowData`.** Three collections carried a domain attribute on their `<li>` —
+  `data-status`, `data-current`, `data-outcome` — and T032/T034 required them to survive the
+  move to `Table`. Narrowly typed: values only, every key `data-` prefixed, spread before
+  the row's own attributes so a caller cannot draw a `data-selected` the selection model
+  does not have. Two new assertions in `primitives.test.tsx` cover both, because without
+  them `rowData` could be dropped in a refactor and every suite would stay green.
+- **`Notice.status`.** The settings screen has three messages that must be announced
+  *politely* — a restored draft, a saved profile, a changed password — and `Notice` had a
+  `success` tone with no way to announce a success without interrupting. `alert` was kept
+  rather than renamed to a mode, so no existing caller churned.
+
+### No stat cards, enforced by there being no rule to write one
+
+FR-010 forbids metric cards displacing evidence, and the dashboard's three project counts
+are exactly the shape that becomes three tiles. They are one ruled readout line in the
+tenant strip's register instead. `workspace.module.css` — the signed-in peer of
+`auth.module.css` — contains no `.card` rule at all, which is the enforceable form of that
+decision rather than a note asking someone not to.
+
+### `Filter` exists and this screen deliberately does not use it
+
+The projects status filter stays a `<fieldset>` of radios. `Filter`'s facets are
+`<button aria-pressed>` toggles, which are right for *independent* facets and wrong for
+three mutually exclusive views — a user shows active **or** archived **or** all. Recorded
+because "there is a primitive for that" is the argument that would have made the swap, and
+`projects.test.tsx`'s `getByRole('radio', { name: 'archived' })` is what would have caught
+it afterwards.
+
+---
+
+## Spec 002 — Phase 4 closed: appearance and density (T036–T040)
+
+2026-08-04. `preferences.ts` is the only new logic in Spec 002 and the only state this
+product persists on the device: two preferences, each stored under its own key, validated on
+read, applied as its own attribute on `<html>`. Everything downstream is the cascade.
+Frontend **405 → 467 tests** across 19 → 20 files; `check-direction` clean over 19
+stylesheets. Both P1 stories are now delivered.
+
+T036 was written first and watched fail, as the task required. Nothing else in this feature
+had non-trivial logic to gate that way.
+
+### The pre-paint script duplicates the module it is tested against, on purpose
+
+`index.html` re-implements the keys, the value lists and the defaults inline. Nothing from
+the module system exists that early — no import, no bundle, no type checking — and the
+alternative is a white flash for anyone who chose dark and a reflow under the cursor for
+anyone who chose compact, on a tool opened forty times a day.
+
+What makes the duplication safe rather than merely necessary is that `main.tsx` calls
+`applyPreferences()` the moment the module loads, before `createRoot`. The inline copy
+governs exactly one frame; the tested implementation is the authority from then on, so a
+drift between the two costs a frame rather than a wrong interface.
+
+**One thing this hands forward:** the inline script needs a hash or a nonce in `script-src`
+the day a Content-Security-Policy lands, or it is silently dropped and the flash returns —
+silently, because nothing else would fail. That note is in the HTML beside the script rather
+than only here.
+
+### A comment that had been a warning for two entries is now a guarantee
+
+`global.css` had claimed a focus style was asserted per pattern, which was false; the
+correction left an honest warning in its place saying the property rested on review. T040
+closed it. `a11y.test.tsx` now parses every authored stylesheet under `src/` and asserts
+three things: every `:focus-visible` selector draws its ring with `var(--border-focus)`; no
+rule suppresses an outline without drawing a replacement; and `--border-focus` is declared
+in all three palette blocks, so the ring cannot resolve to nothing in whichever one the
+reader lands in.
+
+Asserted over the **authored CSS rather than through the DOM**, because jsdom resolves no
+styles and `getComputedStyle` on a focused button has nothing to report. That constraint
+produced the stronger test: it covers every rule in the codebase instead of the handful a
+test remembered to focus.
+
+### The matrix does not test colours, and saying so is the point
+
+Four presentations — light and dark × comfortable and compact — now run axe, the keyboard
+walk and the accessible-name sweep. It would be easy to read that as verifying both
+palettes. It does not: jsdom applies no stylesheet, CSS modules resolve to empty objects,
+and re-running axe over identical DOM four times returns four identical results.
+
+The assertion carrying the signal is **presentation invariance** — the markup must be
+byte-identical across all four. That is the direct enforcement of R10: the way "no component
+branches on density in JavaScript" gets broken is a well-meaning
+`density === 'compact' ? <TightRow/> : <Row/>`, which passes every test that only ever
+renders the default and changes the markup here. The colours stay in `contrast.test.ts`,
+which measures both palettes arithmetically. Recorded because a matrix that looks like it
+tests appearance, and does not, is worse than no matrix — it is something to be trusted.
+
+The same instinct put a `expect(ALL_RULES.length).toBeGreaterThan(100)` in front of the
+stylesheet walk. A walk that found nothing would report every rule clean over zero rules,
+which is the vacuously-green shape this file has recorded before.
+
+### A test that was wrong before it was right
+
+The focus-ring check first grouped declarations **per rule** and reported `Readout` as
+missing a ring. It is not: `Readout` legitimately splits its focused state across two rules,
+expanding a clipped value in one and drawing the ring in the next. Grouping by *selector*
+fixed it. The property being asserted is "this selector gets a ring somewhere", not "in this
+block" — and the first version would have forced a real component to be restructured to
+satisfy a test's idea of where a declaration belongs.
+
+### The task allowed a slider; it is radios
+
+T039's text permits `<input type="range">` **or** a radio group, and the binding rule is
+*never an unlabelled drag target*. Radios clear that by not being a drag target at all.
+With two stops a slider is also simply a worse control — harder to hit, ambiguous about
+which end is which, and unreadable to a screen reader without an `aria-valuetext` that
+restates what two radio labels say for free. A `<fieldset>` of radios says "exactly one of
+these" in the platform's own vocabulary and arrives with arrow-key navigation working.
+
+Two consequences worth keeping:
+
+- **The panel does not ride the density axis.** Every other control in the system sizes
+  itself from `--density-*`. This one is the control that *changes* those properties, and a
+  panel that resized itself the instant it was operated would move the stop out from under
+  the pointer that just clicked it and shift the element holding focus. Fixed micro-scale
+  instead, so the axis stays still while the workspace behind it recomposes.
+- **Changing either axis must not move focus**, and that is now asserted by arrow key rather
+  than by click — a pointer user can look at the screen and click again, a keyboard user has
+  lost their place. The failure it guards is the obvious implementation: keying a wrapper on
+  the appearance so React discards and recreates it.
+
+### `watchAppearance` is not what makes system mode work
+
+Easy to assume and wrong. `data-appearance="system"` matches neither attribute block, so
+`tokens.css` falls through to its `prefers-color-scheme` query and re-resolves on its own
+with no JavaScript involved. The subscription exists for one reason: so the **control** can
+say which appearance "System" is currently resolving to. Without it, a user who picked
+System and then changed their OS reads a stale word on the one control whose entire purpose
+is following something else.
+
+Recorded because it is the shape of code that gets deleted as dead, or expanded as though it
+were load-bearing. It is neither — it labels a caption, and only `system` subscribes, because
+only `system` can change without the user acting.
+
+### A test that only failed in the gate CI actually runs
+
+Phase 4 did not touch the projects screen, and it broke a projects test anyway.
+`projects.test.tsx > renaming > disables save for an over-long name` timed out at 5,000 ms
+under `npm run test:coverage` while passing under a bare `vitest run`. The mechanism:
+`user.type(field, 'a'.repeat(65))` is sixty-five sequential keystrokes, each a full render,
+and v8 instrumentation makes every render slower. Phase 4 took the suite from 405 tests to
+467; the extra load tipped a case that had been sitting on the edge.
+
+**There were three of these, and only one tripped.** The two boundary cases on the create
+form — 65 characters rejected, 64 accepted — are the same sixty-five-render shape and were
+equally exposed. All three now paste.
+
+Three things worth keeping:
+
+- **The fix is pasting, not a longer timeout.** Raising the budget keeps the race and hides
+  it behind a number that has to be raised again. Pasting is still a real user action
+  through the same `change` handler, and what all three assert is a property of the
+  resulting *value* — never of the act of typing. The one case that genuinely depends on
+  per-character behaviour, the live `4 / 64` counter, keeps its `user.type`.
+- **Each now asserts the field holds what was pasted.** Two of the three assert a *disabled*
+  button, and an empty field produces that too — so a paste that silently did nothing would
+  have passed. Making a test faster is exactly when it can quietly become vacuous, which is
+  the same failure the `expect(ALL_RULES.length).toBeGreaterThan(100)` guard above exists
+  for.
+- **It took two runs to see, because the first was piped.** `npm run test:coverage | tail`
+  returns `tail`'s exit status and prints the coverage table after the failure summary, so a
+  red run reads as a green one. CI invokes the script directly and would have caught it —
+  this is a local-invocation hazard, and the same family as the green `pytest` that was once
+  mistaken for a green pipeline. **Do not pipe the gates when what you want is the verdict.**
+
+---
+
+## Spec 002 — the direction reversed after it shipped, and what that cost
+
+2026-08-04, later the same day Phase 4 closed. The *specimen* direction — monospace promoted
+from label face to the product's voice, zero corner rounding, zero shadow — was built through
+forty tasks and then rejected by the product owner **on the built article**, on two named
+grounds: mono as the voice, and a flatness that read as unfinished rather than as severe.
+
+The replacement is *operator tooling*: the density of the consoles this audience already
+trusts, at the finish of a made product. Sans leads and mono is reserved for values with no
+word boundaries; the surface ladder is re-spaced in perceptual lightness so grouping can be
+carried by ground; the spacing scale is modular instead of twelve flat 4px steps; rounding
+and elevation are restored; `--weight-display` goes 300 → 600 so the largest type is no
+longer the lightest.
+
+### The reversal cost one file, and that is the whole argument for the token contract
+
+**Nine stylesheets of font-axis changes and one rewritten `tokens.css` — values only. Every
+token name published to Specs 003–013 still resolves, no test was weakened, and the full
+suite stayed at 467.** A direction change at this scale is normally a migration; here it was
+a diff, because the contract's rule — adding a token is compatible, renaming or removing one
+is breaking — was held to when it was inconvenient rather than only when it was free.
+
+The three P1 findings from the `/impeccable` critique (28/40) were the input, and two are
+answered in the values: surfaces now step by ΔL* 3.3–5.8 in dark where they stepped 1.4–1.9,
+and the accent is balanced across appearances instead of scraping the floor in the leading
+one. **The third is not answered**, and that is recorded below rather than implied away.
+
+### The tokens were restored into a gate that forbade them
+
+Landing the retune surfaced something the retune itself had not noticed. `check-direction.mjs`
+still carried `no-corner-rounding` and `no-elevation` from the previous direction — an outright
+ban on `border-radius` and `box-shadow` in any stylesheet. The restored tokens passed the
+check only because *declaring* `--radius-sm: 3px` does not match a rule looking for the
+property `border-radius`. **Declaring the token passed; using it failed.** Grep confirmed the
+consequence: not one `border-radius` or `box-shadow` existed anywhere in `src/`. Depth was
+real in the token file and absent from every screen, and the file's own header said "depth is
+real again."
+
+A token no stylesheet may consume is a dead entry in a published contract. The two rules are
+now scale rules rather than bans — rounding must come from `var(--radius-*)`, elevation from
+`var(--shadow-*)`, and `text-shadow` stays banned outright because CRT glow is a text-shadow.
+That keeps the property that was actually load-bearing: the thing that made the old interface
+read as the category default was *arbitrary values chosen per component*, not the existence of
+a corner. And because the two palettes cast shadow differently — paper casts down, a
+near-black ground lifts a surface over a darker well — a hand-written shadow is wrong in one
+appearance by construction.
+
+Verified the way this project verifies gates: by breaking it. A throwaway stylesheet with a
+literal radius, a literal shadow, a tokenised pair, and a `text-shadow` produced exactly three
+violations and passed the tokenised line.
+
+**The general lesson, which is the expensive one**: a mechanical check derived from a
+direction has to be revisited when the direction moves, or it quietly goes on enforcing the
+previous one. That is the standing price of having these checks, and it is still worth paying —
+they are why no literal colour, no gradient and no terminal motif ever shipped.
+
+### The accent crossed a line the brief drew, and that was confirmed rather than inherited
+
+`--action-primary` went from deep indigo to blue. The problem was real: indigo measured
+**3.43:1 against `--surface-raised` in dark and 8.71:1 in light**, so the primary action was
+more than twice as prominent in the appearance the product treats as secondary, and the
+brief's "light and dark are peers" claim did not survive contact with its own accent. Blue
+balances it — 5.91:1 dark, 5.82:1 light.
+
+But `design-brief.md` §3 said the accent was "deliberately not the enterprise blue", and §7
+recorded indigo as a decision **the product owner made on screen** at the Phase C gate, which
+a builder must not reopen. So it was put back to the product owner rather than ratified
+quietly, and confirmed: the blue stands, §3's guardrail is amended, and §7 decision 3 is
+superseded rather than overwritten.
+
+What the brief now says, and what is worth keeping: **the distinctiveness that sentence was
+protecting does not live in the hue.** It lives in what the accent is spent on — the primary
+action, the active navigation rule, and the current-tenant marker, and nothing else. A
+category-default blue used on three deliberate things reads as deliberate; a distinctive
+indigo sprayed across a template does not.
+
+One regression is recorded as a regression: **indigo was chosen from rendered candidates on
+the real grounds, and blue was chosen from computed ratios.** That is the weaker method. It is
+flagged in the brief, in R11, and in the quickstart for on-screen confirmation at T049.
+
+### Reconciling nine artifacts, and the line between history and a live claim
+
+`tasks.md` tracks what to do and this file tracks what happened, but the *contracts* have to
+describe what is true now. Nine were reconciled: the brief, `contracts/design-tokens.md`,
+`contracts/component-states.md`, `visual-language.md`, `handoff-note.md`, `research.md`,
+`quickstart.md`, `spec.md`, `plan.md`.
+
+The rule applied throughout, because it decides most of the edits: **a record of what was
+decided on a date stays; a present-tense claim about how the product looks gets fixed.** So
+T005's description still says `--shadow-*` resolve to `none` — that is what T005 did, and
+rewriting it would be falsifying the record — while `spec.md`'s identity assumption, which
+said "the monospace is the display face" in the present tense, is amended. `tasks.md` gains a
+note saying that where a completed task and the current brief disagree, the brief wins.
+
+Two live-claim fixes worth naming because they were both being *read* by people:
+
+- **`visual-language.md` opens by claiming "every mechanism cited below exists at the path
+  linked."** After the retune that was false in ten places, in the document whose entire
+  audience is the designer joining Spec 003.
+- **`quickstart.md` scenario 1 required "no rounded corners, no drop shadows"** and scenario
+  11 grepped for them expecting nothing. The T049 walkthrough would have failed the interface
+  for doing the right thing.
+
+Two items carried in **Open items** for several entries also closed as a side effect: the §3
+guardrail that still said "a violet accent", and `handoff-note.md`'s header asserting
+completion at a T046 that has not run.
+
+### What is honestly not done
+
+The critique's largest finding was that structure was carried entirely by lines, and the fix
+has two halves. **The token half landed; the usage half did not.** The working tree still
+declares roughly two borders for every background, and only the delete dialog is elevated —
+so "ground first, then line" currently describes the token layer's intent rather than what a
+screen looks like. The current-tenant marker is in the same state: decided in the brief,
+absent from the Readout strip.
+
+Both are now **T051 and T052** rather than notes here, which is this log's own repeated
+lesson applied to itself: a warning nobody is assigned to act on stays a warning. T052 is
+marked as needing the browser connected, because the critique that identified it was
+explicitly degraded by having no browser inspection and a second pass from the stylesheets
+alone would inherit the same blind spot.
+
+### The review gate returned a correct answer to a question that was too narrow
+
+The Phase C checkpoint put a human in front of `/_styleguide` and asked *which of these four
+accents*. It got a good answer. The direction underneath the four candidates — the thing that
+would be rejected a day later — was never in scope for the question, and Phase 4 then closed
+green on it.
+
+This is the same shape as the failure that caused Spec 002 to be restarted in the first
+place: every acceptance criterion satisfiable by construction, so satisfied by construction,
+and a phase closing green on an interface the product owner called unfinished. **A gate that
+offers four options cannot return "none of them, and here is why."** The accent question
+should have sat inside a question about the screen, not replaced it.
+
+---
+
+## Spec 002 T052 — the surface-over-line pass, run with the browser attached
+
+2026-08-04. The half of the retune that shows on screen. Done against the rendered app in
+Chrome, in both appearances, which is the condition the task carried — the critique that
+identified this finding had no browser and said so.
+
+### What actually changed, and the one measurement that matters
+
+Declaration counts moved from **78 borders / 39 backgrounds to 71 / 40** in the product
+stylesheets. That understates it, and the honest number is the rendered one: `.row` carried a
+hairline along its bottom edge, so a forty-row collection drew **forty lines** from that single
+declaration. Removing it removes forty. The masthead's rule was one declaration on every
+signed-in screen.
+
+Six removals, each of the same shape — a border drawn along an edge a ground step had already
+marked:
+
+| Surface | Was | Is |
+|---|---|---|
+| Table rows | hairline per row | banded by `--surface-sunken` on even rows |
+| Masthead | full-width rule under the mark | raised ground + `--shadow-md` |
+| Counts readout | boxed | raised ground; the dividers *between* readings stay |
+| Notice | box + tone rule on the leading edge | raised ground + the tone rule alone |
+| First-run empty state | boxed | raised ground |
+| Skeleton bar | outlined | sunken well |
+| Signed-out frame | outlined rectangle | raised ground + `--radius-md` + `--shadow-sm` |
+
+### The banding step had to be `sunken`, and that was decided by the states
+
+The obvious way to band a table is to lift alternate rows to `--surface-raised`. That would
+have been wrong here: **hover and selected both already live on `raised`**, so banding there
+erases two states to fix a line. Banding *down* to `sunken` leaves `raised` free, and hover
+then reads as a row lifting out of the field rather than joining half of it.
+
+The specificity is load-bearing and is commented as such: `.row:nth-child(even)` ties with
+`.row:hover` and `.row[data-selected]` at (0,2,0) and loses on source order, which is the
+required outcome. The first attempt wrote `.body .row:nth-child(even)` — which would have
+outranked both and killed hover on every even row, except that it also matched nothing,
+because `.body` is not a class this component has. Verified in the browser rather than
+reasoned about: hovering an even row returns `rgb(26, 31, 39)`.
+
+### A shadow ladder that means something, fixed by looking at it in dark
+
+The masthead is `sticky`; rows scroll underneath it. A ground step states an edge but cannot
+say *which surface is in front*, which is the one thing a reader needs when content is sliding
+under a bar — so it takes elevation, not a rule and not nothing.
+
+`--shadow-sm` was the first choice and it was visibly wrong in dark: a 1px offset at 40% black
+over a near-black ground is invisible. Not a token bug — `-sm` is correct for what it is — so
+the fix was to say what each step *means* rather than treat them as three sizes:
+
+**`-sm` rests · `-md` floats over moving content · `-lg` is modal.**
+
+That is now in the contract and in `visual-language.md`, because the next person will
+otherwise pick by weight and get the same invisible result.
+
+### What was deliberately left alone
+
+- **`.unavailable`'s dashed rule.** A pass whose job is removing lines is exactly the pass that
+  will remove a line carrying meaning. This one is the visual difference between *you have not
+  used this yet* and *this cannot be measured yet* (FR-011), and it stays.
+- **Control boundaries** — inputs, filter facets, the outlined status pill. The brief forbids a
+  filled pill, and a border is genuinely a control's only edge. The critique said this too; the
+  target was never "fewer borders" but "no border doing a surface's job".
+- **Dividers within a shared surface** — between the three counts, between readout pairs, under
+  the filter bar. Nothing else marks those, which is the case `--border-subtle` exists for.
+
+### Verified on screen, and where it was not
+
+The styleguide, the sign-in screen, and both appearances were looked at directly. **The
+signed-in screens were not**: the access token lives in module memory rather than in storage by
+design (`services/auth.tsx`), so a session cannot be faked from the console, there is no backend
+running, and signing in is not something to do on the user's behalf. The masthead and counts
+changes were verified through a harness built from the real tokens and through the token math.
+**T049 is where they get looked at**, and that is now the second thing on its list after the
+accent hue.
+
+Gates: `check-direction` clean over 19 stylesheets against 7 rules, lint and typecheck clean,
+**467 tests passing, coverage 95.49%** — unchanged, because nothing here touched behaviour.
+
+---
+
+## Spec 002 T051 — the accent points at the tenant, and a test that measures the right thing
+
+2026-08-04. The last piece of the retune. The Readout strip already solved the hardest recall
+problem this audience has — *which client am I in* — by holding a fixed position and never
+scrolling away. What it did not do was **look** like the answer: it was drawn in the same
+muted register as the page above it, so the one value that must never be ambiguous carried the
+same weight as everything that may be.
+
+The tenant item now takes a `--rule-heavy` leading edge in `--action-primary`, and its value
+takes `--text-primary` at medium weight. That completes the accent's three jobs — primary
+action, active navigation, tenant boundary — and there is no fourth.
+
+### Marked by a flag, not by position
+
+`ReadoutItem` gained `tenant?: boolean`, and the shell sets it on the organization. The
+tempting version was `.item:first-child`, since organization is first at the only call site.
+
+That would have been a decision **invisible at the call site**. A later caller reordering the
+strip — adding a region, putting project first on a project page — moves the tenant marker off
+the tenant without touching anything that looks like a design decision, and the failure mode is
+the interface confidently marking the wrong thing as the client boundary. On this product that
+is the failure `PRODUCT.md` says ends an engagement.
+
+The specificity is commented because it is load-bearing: `.item.tenant` at (0,2,0) has to
+outrank the `.item:first-child` reset at (0,1,1), which suppresses the leading rule so the
+strip does not open with a divider against its own edge. Written as `.tenant` alone it loses
+that cascade and the marker vanishes **in exactly the position it will normally occupy** —
+green tests, correct-looking CSS, no mark.
+
+### Greyscale checked, not asserted
+
+FR-005 says colour never carries meaning alone. The claim here is that weight states the mark
+and colour raises it, so the strip was rendered and put through a `grayscale(1)` filter in the
+browser. The heavy edge is still the only thick rule among hairline dividers and the tenant
+value is still the brightest text in the strip. That is a claim worth *looking* at, because it
+is the kind that is easy to write and easy to be wrong about.
+
+### The test that should have existed before the accent shipped
+
+`contrast.test.ts` now measures the accent **as a mark** against three surfaces. It never had:
+every prior assertion sees `--action-primary` as a button fill carrying `--text-inverse`, which
+says nothing about whether a 3px rule of it is visible on the surface it is drawn on. That was
+the number the Phase C gate printed by hand and left in a document.
+
+More importantly, a second assertion holds the accent's prominence in light and dark **within
+2× of each other**, and this is the one that expresses what actually went wrong in the
+reversal. The old indigo measured 8.71:1 in light and 3.43:1 in dark. *Both cleared every
+floor.* A threshold test cannot fail on that, because the defect was not a floor breach — it
+was that the two appearances were not peers, which is a property of the **relationship between
+the palettes** and therefore needs an assertion shaped like one.
+
+Verified by mutation: restoring the indigo pair fails the balance guard at 2.85× with a message
+naming both numbers, and passes the 3:1 floor while doing it — which is the whole point.
+
+**475 tests** (contrast 139 → 147), coverage 95.5%, `check-direction` clean, lint and typecheck
+clean.
+
+### Phase 5R closes
+
+T051 and T052 are done and the 2026-08-04 direction reversal is fully applied: the token layer,
+the mechanical gate, nine artifacts, the stylesheets, and now the accent. What remains of Spec
+002 is what remained before the reversal — Phase 5's blueprints and inventory, then Phase 6.
+
+One thing is carried forward rather than closed: **the signed-in screens still have not been
+looked at** since any of this. Everything signed-out was checked in the browser in both
+appearances; the masthead, the counts readout, and now the tenant marker in its real context
+were verified through the styleguide, a token-built harness, and the maths. T049 owns that.
+
+---
+
+## Spec 002 T041–T044 — four blueprints for screens that do not exist
+
+2026-08-04. FR-009 asks for design-only blueprints of targets, scan history, findings and reports
+so later phases inherit a system instead of inventing one under deadline. The whole difficulty is
+in the second half of that sentence: this product has **run zero scans**, and a blueprint is a
+picture of a screen that would only exist if it had. A drawing of a findings table is one crop away
+from being a claim that findings were found.
+
+So the design problem was not *what do these screens look like* — the primitives already answer
+that — but **how does a drawing keep saying it is a drawing** once it leaves the page it was drawn
+on.
+
+### The label is in the accessible name, not on top of it
+
+Each blueprint is a `<section>` labelled by **two** ids: the badge and the heading, in that order.
+Its accessible name is therefore "Design-only · not built — Targets", and a screen-reader user
+learns the screen is imaginary at the moment they enter it rather than never.
+
+The badge is text in a bordered box, not a coloured chip, for the reason the status pills are:
+a chip is the first thing lost to a greyscale print or a red-green deficiency, and this is the one
+label on the page that must survive both. The separation from the real sections is carried by the
+sunken ground and one heavy leading rule — deliberately **not** the accent, which has three jobs
+and would have four.
+
+That property is now the one test Phase 5 has. The task list asks for none — "verification is the
+quickstart design review" — and this is the fourth time in Spec 002 that a test file arrived
+unasked. The justification is the same each time: a badge that silently disappears leaves four
+sections that look like product screenshots, and nothing else in the pipeline would notice.
+
+### `Slots` names positions, never plausible values
+
+The run-detail view is the sharpest case. A detail screen wants a window, a dispatcher, a duration
+— and every one of those, written plausibly, is a screenshot of a scan this product has never
+performed. `design-brief.md` §2 makes never implying one a condition of the work.
+
+So `Slots` renders a label and a **description of what will go there**: "Reserved — start and end,
+in the timestamp register". The word is deliberate. An em-dash or a skeleton bar would read as a
+value that failed to load, which is a different and worse lie than an empty position honestly
+named — and `UnavailableCapability` already refuses the placeholder dash for exactly this reason.
+
+The findings register follows the same rule harder: it renders its column headers with **no rows
+at all**. Filling it would have invented identifiers twice over, once as findings and once as CVEs.
+
+### T043 asked for two things that look contradictory
+
+"Severity as glyph + text label with colour as reinforcement only" **and** "no invented
+severities". Showing the rule seems to require showing severities.
+
+It does not, once the two are separated. The severity *taxonomy* — which levels exist, what they
+are called — is a product decision belonging to the spec that builds findings. The *rendering rule*
+is this spec's, and it can be demonstrated against the marks that already exist. So the section
+shows the four existing tones and says in as many words that these are the marks and not a
+severity scale, and that the later spec inherits them and adds none.
+
+That turned out better than a fabricated scale would have been, because it let the section prove
+the rule instead of asserting it: the same markup is rendered twice, once normally and once under
+`grayscale(1)`. R7 has been a sentence in the component contract since it was written. It is now
+something a reviewer can check in one glance — every mark still reads, because the glyph and the
+word were never doing decorative work.
+
+### What the browser caught that the stylesheet could not
+
+T052 recorded that a design pass reviewed only from CSS is degraded. Applied here, the rendered
+page produced three corrections no reading of the source would have surfaced:
+
+- The severity pills **stretched into full-width bars**. A flex column stretches its children, and
+  a pill at container width stops looking like a mark and starts looking like a row — undoing the
+  exact distinction the section exists to demonstrate.
+- The slot ledger ran the **full 78rem**, leaving each label about a screen away from its value.
+  It shares a ruleset with the accent measurements, which were sized for a 20rem card; the shared
+  ruleset was right and the width was not, so the cap is a second class rather than a fork.
+- A note claimed the empty state "has a count". It does not render one — the contract says a zero
+  *would be* honest there. Copy that describes the rule as though it described the instance.
+
+One false alarm is worth recording too, because it cost a detour: a screenshot appeared to show
+content overflowing the viewport horizontally. Measuring rather than believing it —
+`scrollWidth === clientWidth`, no element past the right edge — showed the frame was a stale
+capture taken after a CDP timeout. The screenshot was the unreliable instrument, not the layout.
+
+### Numbers
+
+**476 tests** (475 → 476, the blueprint-label assertion), coverage **95.53%** — unchanged, since
+`pages/styleguide/**` is excluded by contract. `check-direction` clean over 19 stylesheets, lint
+and typecheck clean. Reviewed on screen in both appearances.
+
+Zero new dependencies, and no existing path, guard, component or stylesheet outside the styleguide
+was touched.
+
+---
+
+## Spec 002 T045–T048, T050 — the handoff, and what writing it down found
+
+2026-08-05. Five tasks, all of them documentation or measurement, and between them they found
+**three defects that four phases of implementation did not**. That is the entry's whole point: the
+artifacts at the end of a spec are not a formality that follows the work, they are a distinct
+instrument that catches a distinct class of error.
+
+### The scenario 12 walkthrough is a real test, and it failed twice
+
+`quickstart.md` scenario 12 asks whether a second designer could sketch a target-list screen and a
+finding-detail screen from the contracts, the component inventory and the styleguide alone. It has
+been sitting in the quickstart since the spec was written, and the obvious way to close T046 was to
+assert that it passes.
+
+Run properly — on paper, against the four sources — it produced six unanswered questions, and **two
+of them are defects in this spec's own delivery rather than deferrals**:
+
+- `contracts/component-states.md` carries a full required-state row for **checkbox / radio**, and no
+  primitive was ever built. Radios are hand-rolled in three places: `InstrumentPanel.tsx`,
+  `Projects.tsx`, `Styleguide.tsx`. Three independent implementations of one pattern is the exact
+  drift this specification exists to prevent, shipped inside the specification that prevents it.
+- The **value card** is contracted as "the table's collapse target **and** the standalone unit for a
+  single asset". Only the collapse target was built; it exists solely inside a `≤639.98px` media
+  query. Half a component, measured against its own contract.
+
+The other four — no sort affordance, no pattern for a collection larger than one screen, no
+detail-page layout or return path, no mapping from six `--status-*` tones onto a severity scale —
+are legitimate deferrals. But they are deferrals a second designer meets on their **first** screen,
+which is a different thing from a deferral nobody trips over.
+
+Recorded in the handoff note rather than fixed. The scenario says a question the four sources cannot
+answer *is a defect to record before Spec 003 begins*, and recording is the artifact that obligation
+asks for. Building two primitives is a scoping decision, not a documentation task.
+
+**Why this is worth an entry**: nothing in Phases 2–5 could have caught either one. The contract was
+satisfied task by task, every task was individually complete, and the gap only appears when someone
+tries to *use* the set as a set. A checklist verifies the parts; the walkthrough verifies the whole,
+and it is the only thing here that does.
+
+### T047 asked for a ruling and the facts had moved underneath it
+
+The task text was unusually careful: it recorded two facts — `tokens.css` at "11,560 bytes as
+authored and 5,605 comment-free" — and told this task to **rule on them rather than discover them**,
+precisely so the budget question got decided instead of re-measured.
+
+Both had moved. The file is now **16,858 authored / 6,130 comment-free**; the 2026-08-04 direction
+rewrite added the reasoning for the L\* ladder, the border argument and the twice-written dark
+palette. The verdict is unchanged — it was already over 10 KB as authored when the task was
+written — but a task that says *do not discover this* still has to check that what it is ruling on
+is true. A fact written into a task text is a snapshot with no mechanism to stay current.
+
+**The ruling**: the budget is on the shipped payload, **5,430 bytes** in the built stylesheet. It
+sits under *Performance Goals* beside "no regression in bundle size" and "font ≤ 100 KB subsetted",
+and every neighbouring number counts bytes a browser downloads. Read against the source it would be
+a documentation budget wearing a performance budget's clothes — and it would penalise exactly the
+commenting this project treats as load-bearing.
+
+### The bundle baseline was built, not remembered
+
+"No regression beyond the stylesheet and the font" is unfalsifiable without a number to compare
+against, and no build of the pre-spec tree had ever been measured. So `258a6a1` was checked out into
+a worktree and built. The lockfile is byte-identical between the two trees, so the baseline could
+share `node_modules` and the comparison is genuinely like-for-like.
+
+| | `258a6a1` | Now |
+|---|---|---|
+| `query.js` · `forms.js` | 32.56 · 53.04 kB | **identical** |
+| `react.js` | 173.19 kB | 173.20 kB |
+| `index.js` | 30.03 kB | 48.26 kB |
+| CSS | *none* | 34.26 kB · gzip 6.03 |
+| Build | 2.81 s · 113 modules | 3.05 s · 146 modules |
+
+The vendor chunks coming out byte-identical is the check that actually matters: **no dependency crept
+in under cover of a design change.** But `index.js` grew 18.23 kB for fifteen new components, and
+that is not "the stylesheet and the font". The budget's wording assumed a design foundation ships as
+CSS; this one ships as CSS *and* a component library, which is what FR-006 asked for. Recorded as a
+**wording defect rather than smoothed over**, because the next spec adds components too and deserves
+to know which number it is measured against.
+
+### T048: eleven of sixteen test files untouched, which is the result to want
+
+The R9 review reads the test diff separately from the styling diff, on the theory that a weakening
+hides best next to a large legitimate change. Sixteen frontend test files existed at `258a6a1`;
+**eleven were never touched**, which is the expected outcome for a page whose queries still match.
+All 34 deleted lines across the other five are accounted for, and two of the changes made the suite
+*stronger*:
+
+- `projects.test.tsx` swaps `user.type` for `paste` on three boundary-length cases. Typing a
+  65-character name one keystroke at a time passed under bare `vitest run` and **timed out under
+  `test:coverage`** — a test that fails only in the gate CI actually runs. Each case gained a
+  `toHaveValue` assertion, which closes the hole the swap opens: two of the three assert a *disabled*
+  button, and an empty field satisfies that too. Without the addition, the speed fix would have
+  bought a test that passes for the wrong reason.
+- `a11y.test.tsx`'s accessible-names check was extracted to a helper so it runs across the
+  **appearance × density matrix** as well as per surface.
+
+The one deletion worth naming: T009 dropped the assertion that *no authored stylesheet exists*. That
+assertion was written with a comment predicting its own obsolescence — "the day a stylesheet lands
+this fails and forces the contrast question to be reopened rather than inherited". It did exactly
+that, and the question was reopened into `contrast.test.ts`, where colour is computed instead of
+claimed. **A test designed to fail on a foreseen change, firing on that change, is the mechanism
+working — not a regression.**
+
+Frontend **476 / 20 files at 95.53%**; backend **603 / 61 at 94.39%**, untouched to the test — the
+expected negative control for a frontend spec.
+
+### T050 caught an error T045 introduced, which is the argument for writing it last
+
+`DESIGN.md` is specified to be written **from the built system, not from intention**. Verifying it
+line by line against source turned up a claim that navigation has "five flat destinations". It has
+three — Dashboard, Projects, Account.
+
+The instructive part is the provenance. The source comment in `WorkspaceShell.module.css` says
+*three* and always did. The error was introduced while writing `component-inventory.md` at T045, from
+memory rather than from the file, and by the time it was caught it had propagated into **three
+documents**. Nothing in the build could have caught it: prose does not typecheck.
+
+Which is precisely why T050 is scheduled at the end. A document written from intention defends the
+intention; a document written from the artifact has to agree with it, and the disagreements are the
+findings.
+
+### Where this leaves Spec 002
+
+**51 of 52 tasks.** Only **T049** remains — the end-to-end quickstart walkthrough, at both widths, in
+both appearances and both densities. It needs a live session, and it is the gate that finally puts
+eyes on the **signed-in screens**, which have not been seen since the 2026-08-04 retune because the
+access token lives in module memory by design and there is no session to borrow. It also carries the
+two things that cannot be self-certified: the SC-001 five-user review, and the **accent confirmation**
+— blue supersedes the product owner's deep indigo on computed contrast alone, which is a weaker
+method than the on-screen choice it overrode. Both candidates still render in the styleguide, and the
+product owner has asked to see them side by side before that closes.
+
+---
+
+## Spec 002 T049 closed, and the first interactive review of the signed-in screens
+
+2026-08-06. The application was started — infrastructure, API, Vite — and driven in a real Chrome
+over CDP: register, confirm through Mailpit, sign in, create a project, open the delete dialog. Every
+screen at two widths, both appearances, both densities. `DESIGN-REVIEW.md` holds the full report;
+this entry records what the exercise *taught*, which is mostly about instruments.
+
+**Sixteen issues, eleven fixed, five left for the product owner.** But the number that matters is
+that **the four most serious findings were all invisible to every gate this project owns**, and three
+of them were invisible to source reading too.
+
+### The gates that hold, and the space between them
+
+Three sweeps ran against the live DOM. Two came back perfect on the first attempt, before any fix:
+
+- **Contrast: zero failures** on every screen, both appearances, both densities, computing each text
+  node against its composited background at the correct floor for its size and weight. `contrast.test.ts`
+  is not a formality — it is load-bearing and it works.
+- **Horizontal overflow at 390px: zero elements.** FR-012 holds.
+
+The third found **eight controls under the WCAG 2.5.8 target-size floor** — the five appearance and
+density stops at 13px tall, the three status filters at 16px, the wordmark and the Readout values at
+23px. The instructive part is the stylesheet comment sitting directly above the failing rule:
+
+> Still a 12px target inside a label that extends the hit area across the whole word.
+
+That is true, and it is about the horizontal axis. The label was 44px wide and 13px tall. **A
+correct sentence about one axis reads as a claim about both**, and no test measured the boxes, so it
+stood for four phases. Contrast had a computing gate; target size had a comment.
+
+### Two screens the product could not reach
+
+`/settings/sessions` had **no link from anywhere**. Enumerating every anchor on every signed-in
+screen returned four destinations — wordmark, Dashboard, Projects, Account — and none was this one.
+It holds the paginated audit history and the only control that ends a session someone else is
+holding. Session revocation was reachable by typing a URL.
+
+The provenance is worth keeping, because nobody was careless. `5f7eef9`'s own docstring describes the
+split precisely — *"Sessions keeps the paginated log for the full history; this is the recent extract
+you meet on arrival"* — and that commit was written to fix an earlier move that had deleted the
+section instead of relocating it. The intent was correct and recorded. **The half of it that needed
+a link was never built, and no test asks whether a route is reachable**, only whether it renders when
+you go there. Both the earlier bug and this one are the same shape: a move verified at the departure
+and not at the arrival.
+
+### The confirmation link that told the truth about half the time
+
+Opening a fresh confirmation link showed *"That link did not work"* while the account it named was
+being successfully confirmed. Verified three ways: the page, the backend log — one 200 and one 400
+per confirmation, with `one_time_token_rejected` between them — and the database, where
+`email_confirmed_at` was set on the account being told to request a new link.
+
+The cause is StrictMode's deliberate double-mount racing two redemptions for a single-use token. It
+is development-only, which caps the severity, but it is **not** development-only as a *pattern*: the
+same shape produced 39 failed `/refresh` calls against 156 successes, because refresh tokens rotate.
+Any effect that performs a single-use or rotating-token mutation has this bug latent in it.
+
+The fix is the part worth recording. The obvious guard — a ref saying "already ran" — is wrong, and
+the new test proved it before it shipped: skipping the second run leaves the only live request owned
+by the first mount, whose cleanup has already set `cancelled`, so the answer arrives and is discarded
+and the page waits on a skeleton forever. **The ref has to hold the promise, not a boolean**, so the
+request is made once while every mount attaches its own handlers.
+
+### Measurement is not evidence, and neither are pixels
+
+Two mistakes were made during the review, in opposite directions, and they belong together.
+
+The T049 note recorded that Projects renders `CREATE PROJECT` as the quiet variant while `DELETE` is
+a filled red. Reading `getComputedStyle` on the enabled button returned `#1b2027` and `--text-muted`
+— the exact disabled treatment — while `button.disabled` was `false` and the engine's own
+`CSS.getMatchedStylesForNode` said `.primary` won with `var(--action-primary)`. Four measurements
+agreeing on an impossibility. **The screenshot settled it: the button is accent blue.** The reads
+were stale against a React-replaced node.
+
+The previous entry records the mirror of this — a screenshot that appeared to show overflow, which
+measurement disproved as a stale capture after a CDP timeout. So: *the screenshot was the unreliable
+instrument last time, and the measurement was this time.* The rule is not "trust pixels" or "trust
+numbers". It is that **a surprising result from one instrument is a reason to reach for a second
+one**, and the disagreement is the finding.
+
+The second mistake was mine and it shipped a regression, briefly. Fixing the two-line "Sign out"
+label by refusing to let the account cluster shrink produced **67px of horizontal overflow at 390px**
+— breaking the FR-012 property the same review had just certified. Caught by re-running the
+measurement rather than by assuming the fix worked. A fix is a change, and a change is exactly what
+the gates exist for; running them *after* the fix is not optional.
+
+### One test was widened, and why that is not a weakening
+
+The hidden `autocomplete="username"` field the password form now carries for credential managers
+tripped `a11y.test.tsx`'s accessible-name sweep. The helper already skipped `type="hidden"` for
+precisely this reason; it now also skips `[hidden]` and `[aria-hidden="true"]`. A control outside the
+accessibility tree cannot carry an accessible name and does not need one — **every control that is
+exposed is still held to the identical requirement.** R9 is about not lowering a bar; this widens the
+net the bar is applied through. Recorded here rather than buried in the diff because "I changed a
+test because my code failed it" deserves to be said out loud and checked.
+
+### Numbers
+
+**494 tests** (487 → 494, seven added for the behaviours fixed), coverage **95.61%** — above the
+95.53% baseline, because the new tests cover more than the new lines. Backend **603 at 94.39%**,
+untouched, the expected negative control for a frontend change. `check-direction` clean over 19
+stylesheets; typecheck and lint clean; production build succeeds. Console clean, no failed requests.
+
+Vendor chunks byte-identical to the `258a6a1` baseline — no dependency crept in. `index.js`
+48.26 → 49.12 kB, CSS 34.26 → 34.79 kB.
+
+### What this does not close
+
+**SC-001, the five-user review, remains unscheduled and is not substituted by this.** A single
+operator driving a browser is not five users, and the accent decision (D1) is still the product
+owner's — both candidates render live at `/_styleguide` with every ratio computed from the shipped
+tokens. T049's walkthrough is now complete; the two things it could never self-certify are unchanged.
+
+---
+
+## Spec 002 complete — the five decisions ruled, and the modal built
+
+2026-08-06, later the same day. The product owner answered every open decision from
+`DESIGN-REVIEW.md`, and **SC-001 was carried out on their side**. Spec 002 is closed at **52 / 52**.
+
+### The rulings
+
+| Decision | Ruling |
+|---|---|
+| The accent | **Blue, final** |
+| `DELETE` as the loudest element on Projects | **No change** — hierarchy approved |
+| The confirmation dialog's modality | **Make it a true modal** |
+| The mobile masthead at 21% of the viewport | **No change** |
+| The two stale labels | *Not addressed* — carried forward |
+
+Three of the five are "leave it", and that is worth recording rather than skipping past. Two of
+those three were findings this review argued for at some length. **A design review's output is a
+list of things worth deciding, not a list of things owed a change** — and a reviewer who treats "no
+change" as a failed finding will start trimming the list to the ones likely to be accepted, which is
+how the awkward items stop being raised.
+
+### R11 closes on the ground it was reopened on
+
+The accent question had been *reopened*, not merely left. The objection was never that blue looked
+wrong: it was that blue superseded an on-screen choice **by computation alone**, a weaker method than
+the one it overrode. That is a procedural objection, and it is spent the moment the call is made the
+way the first one was. Blue would have been the likely outcome either way — 7.11:1 against indigo's
+3.68:1 for inverse text on the fill — but *"the measurements favoured it"* and *"it was chosen"* are
+different sentences, and only the second one closes R11.
+
+### The token that had been waiting for this
+
+Making the dialog a real modal needed a scrim, and `--surface-scrim` was **already declared in both
+palettes and consumed by nothing**. `check-direction`'s own header calls a token no stylesheet may
+use "a dead entry in a contract". `--shadow-lg` was likewise already documented as the modal step of
+the elevation ladder, and `ConfirmDelete.module.css` already carried a comment claiming the shadow
+was "the cue that the page behind is inert".
+
+So the design system had described this modal in three places before anything rendered one. **The
+gap was never a missing decision — it was a decision recorded in tokens and comments and never
+spent.** That is a more comfortable failure than the alternative, but it is still one an interactive
+review found and no gate did: a declared-and-unused token passes every check in the repository.
+
+### What "true modal" had to mean
+
+The ruling asked for focus trapping, initial focus, keyboard navigation, Escape and modal behaviour
+to best practice. Implemented, and each part is asserted:
+
+- **The trap reads the focusable set on every Tab rather than caching it.** This is the detail that
+  matters: `:not([disabled])` is what keeps "Delete permanently" out of the cycle until the typed
+  name matches, and that unreachability is the T097 safety property. A cached list would reintroduce
+  the hard delete as a tab stop the instant it was built.
+- **Focus returns to the opener**, not to `<body>`. Dropping focus on dismissal sends the next Tab
+  to the top of the document — for a user deleting the fortieth project, the whole page again.
+- **The scrim is not click-to-dismiss.** Every other part of this flow refuses reflexes; the typed
+  name exists for exactly that reason. A click-outside would be the single reflex-sized exit in it.
+- Scroll lock behind, released on close.
+
+Verified in the browser, not only in jsdom: focusing DELETE and pressing Enter opens it, focus lands
+on the field, Tab cycles field → Cancel → field with the destructive button excluded, Escape closes
+and focus returns to the DELETE button. Contrast and target sweeps clean over the modal in both
+appearances; no overflow at 390px.
+
+### Numbers
+
+**499 tests** (494 → 499), coverage **95.56%** — above the 95.53% baseline. Backend **603 at 94.39%**,
+untouched. typecheck, lint and `check-direction` clean; build succeeds. Vendor chunks still
+byte-identical; `index.js` 49.12 → 49.89 kB and CSS 34.79 → 35.07 kB. **No dialog library was
+added** — the modal is hand-rolled against tokens that already existed.
+
+### What Spec 002 leaves for Spec 003
+
+The two contract gaps found by the T046 walkthrough are still open and are now the largest items:
+**no checkbox/radio primitive** against a contract that specifies one, and **the value card built
+only as the table's collapse target**. Both were deferred deliberately; both get more expensive as
+soon as another spec consumes the component set.
+
+One new piece of debt was created by this work, and it is worth naming while it is fresh:
+`ConfirmDelete` now contains a correct focus trap, focus restore, scroll lock and Escape handler.
+**That is a dialog primitive wearing one component's name.** Extract it when the second dialog
+arrives — from the working one, rather than writing a second copy of the trap.
+
+---
+
+## The masthead collapses into an account menu, and a breakpoint that was never reached
+
+2026-08-06, after Spec 002 closed. Product-owner request: move **appearance, density and sign
+out** into a hamburger menu, responsive across desktop (≥1024), tablet (768–1023) and mobile
+(≤767). New `AccountMenu` component; the shell's account cluster is gone.
+
+### This reverses a decision that was argued, not defaulted into
+
+`InstrumentPanel`'s header refused exactly this: *"A popover would need focus management, an
+escape key, an outside-click, and a decision about where focus lands when it closes — new
+behaviour nothing scheduled, in service of hiding two controls that are the direction's own
+motif."*
+
+Every one of those costs is real and all four are now paid. What changed is the other side of the
+ledger, which that note never priced: **six controls were living permanently in the masthead** —
+three appearance stops, two density stops, a sign-out button — and below 640px they took a whole
+second row of a band that also carries the mark, three destinations, and the tenant Readout
+beneath it. Settings changed once a week were renting the most expensive strip on every signed-in
+screen, permanently.
+
+The old reasoning is **quoted in place rather than deleted**, in both the component and the new
+test file, because "we considered a popover and declined" and "we never thought about it" are
+different states and only one of them is worth inheriting.
+
+The navigation did **not** move. Three destinations behind a disclosure costs a tap and hides
+where you are, and the Readout may not disappear at any width — a shell that hid its own
+navigation while pinning the tenant strip would have its priorities backwards. That half of the
+original argument survives intact and is now written into the media query that keeps it.
+
+### What running it found, which reading it would not have
+
+The breakpoint pair was written `max-width: 767px` for the sheet against the base rules for the
+dropdown. At a nominal 767px viewport the browser reported a media-query width of **767.1844px** —
+viewport widths are fractional whenever a device pixel ratio or a zoom level does not divide
+evenly, which is the common case and not the exotic one. So `max-width: 767px` misses **every
+width in the open interval (767, 768)**, and a device sitting there got the dropdown on a screen
+the design intends to be a sheet.
+
+It fails *safe* — the base rules are the dropdown, so the gap degrades rather than breaking — and
+that is precisely why no gate and no reading would ever have caught it. Fixed with the standard
+`767.98px`, in all three places the number appears: both stylesheets and the `matchMedia` guard
+behind the swipe gesture. The guard is the one that would have hurt: a gesture that thought it was
+on a sheet while the cascade drew a dropdown.
+
+Two other observations from the same session are environment, not product, and are recorded so the
+next person does not chase them:
+
+- The browser pane was not compositing (`visibilityState: "hidden"`), which **freezes CSS
+  animations at keyframe zero** and serves **stale used-values after a resize**. The sheet measured
+  532px below the viewport bottom; with the animation removed it sat on the edge exactly. Fresh
+  nodes carrying the same class resolve correctly, and that is the probe to use — `getComputedStyle`
+  on an existing element is not trustworthy in that state.
+- A light-appearance panel measured near-white text on white at **1.19:1** and was not a cascade
+  failure: the custom property resolved to `#11151b` on the same element while the used value was
+  stale. A fresh probe node read `rgb(17,21,27)`. **The alarming number was the instrument, not the
+  interface** — worth stating plainly, because the honest response to a 1.19:1 reading is to check
+  the instrument before rewriting the palette.
+
+### Decisions inside the component
+
+- **A disclosure, not a `role="menu"` and not a modal.** `menu` requires `menuitem` children,
+  which would mean rebuilding two radio groups as `menuitemradio` and re-implementing the
+  arrow-key behaviour the platform gives for free — against T039's binding constraint that
+  operating these controls must not disturb focus. `aria-expanded` + `aria-controls` is the whole
+  contract. And no `aria-modal` in either presentation: `ConfirmDelete`'s note is the precedent —
+  a claim of modality the keyboard does not honour is worse than no claim. Tab walks in and out,
+  and leaving closes it.
+- **It does not close when a setting is chosen.** The request allowed "close on selection **or**
+  on tapping outside"; the second was taken. Closing on selection makes changing both axes a
+  two-open job and unmounts the radio group the user is arrowing through, which is the one place
+  the focus guarantee would actually be lost. Outside click, Escape, Tab-out, the sheet's close
+  button and a swipe down all dismiss it.
+- **Sign-out moved here whole, including its failure.** The Notice used to be a full-bleed band
+  under the masthead; below 768px this panel is a sheet over a scrim, so that band is *behind* the
+  thing the user is looking at. Being told nothing after pressing sign out on a shared machine is
+  the exact failure `frames.test.tsx` exists for. The menu now stays open to hold the message.
+- **The request arrives as a prop, the busy and failed states stay in the component.** Not
+  ceremony: it is what lets `/_styleguide` render the real thing. A `useAuth()` call inside would
+  have made the control that is now the entire masthead cluster the only one absent from the
+  review surface every other pattern appears on — and that page mounts outside any provider.
+- **`closing` is a real phase, not a CSS class on a permanently mounted panel.** Leaving it
+  mounted and hiding it would keep five radios and a sign-out button in the tab order and the
+  accessibility tree of every signed-in screen — a closed menu that is still fully operable.
+  Unmounting is driven by `animationend` with a 600ms backstop, so `--motion-base` can be retuned
+  in `tokens.css` without anyone remembering this file. The backstop is not theoretical: it is
+  what closed the menu in the frozen-animation environment above.
+- **One focus case worth naming.** An outside click does not restore focus — correct, the user is
+  aiming elsewhere — but `pointerdown` fires *before* the browser moves focus, so at that instant
+  the active element is still a radio in a panel with 600ms to live. Left alone it lands on
+  `<body>` and the next Tab starts from the top of the document. The unmount checks and hands
+  focus back to the trigger only when the panel still holds it.
+
+### Numbers
+
+**520 tests** (499 → 520, +21: a new `account-menu.test.tsx` at 19, plus a shell wiring test and an
+axe scan of the menu open and closed). Coverage **95.65%**, above the 95.56% baseline; `AccountMenu`
+itself at 97.45%. typecheck, lint and `check-direction` clean. Backend untouched.
+
+Build: `index.js` 49.89 → **53.08 kB**, CSS 35.07 → **39.27 kB**. The CSS is the honest cost of a
+component with two full presentations and four keyframe pairs; comments are stripped, so that is
+all rules. Vendor chunks unchanged. No menu, popover or dialog library was added.
+
+Measured in a real browser at 1280, 768, 767, 400 and 375: right-aligned 280px dropdown that stays
+in the viewport, full-width sheet on the bottom edge with a scrim covering the viewport, every
+target at or above 44px in the sheet and 24px in the dropdown, no child overflowing the panel. A
+DOM probe confirmed the shell's `position: sticky` masthead does **not** establish a containing
+block for the fixed sheet — the one structural assumption the styleguide could not exercise.
+
+### What this leaves open
+
+The interactive walkthrough was done against `/_styleguide`, **not against the signed-in shell**,
+because reaching the shell needs a password and that is not something this session could type. The
+component was measured in a real browser and the shell's containing-block behaviour was probed
+directly, but the assembled masthead at 375px — mark, three destinations and the trigger, wrapping
+to two lines — has not been seen. That is the one claim here resting on reading rather than on
+running.
+
+`AccountMenu` also now carries an outside-click handler, an Escape handler, a focus-out close and a
+mount/close phase. Paired with the focus trap `ConfirmDelete` grew on the same day, **there are now
+two hand-rolled overlay components and no overlay primitive.** Extract when the third arrives, from
+the working two.
+
+---
+
+## The checkbox/radio primitive, built before Spec 003 made it a fourth copy
+
+The contract gave "Checkbox / radio" a full required-state row — default, hover, focus-visible,
+selected, disabled, error — and nothing was ever built. Three screens hand-rolled it instead:
+`InstrumentPanel.tsx`, `Projects.tsx` and `Styleguide.tsx`. This has been carried as an open item
+since the T046 walkthrough found it, with the note **"build it before Spec 003 makes it four"**.
+Spec 003 is target management, and a target form wants a record-type radio group on its first
+screen. So it was built now.
+
+### The stylesheets had already written the case for it
+
+`workspace.module.css` carried this, in a comment, above the projects filter:
+
+> Same correction as `.stop` in InstrumentPanel.module.css — these are the same control doing the
+> same job, and the header there explains why they stay visually identical.
+
+That comment was added while fixing the WCAG 2.2 SC 2.5.8 target-size bug in the *second* of the
+three copies. The third never got the fix. **A comment asking two files to stay in step is a
+missing component with extra steps** — and the copy nobody wrote the comment in is the one that
+stayed broken. This is the same lesson as the unreachable route and the seven-point coverage
+overstatement: a note is not a mechanism.
+
+### The one real variant, and the one that was invented
+
+`scale="fixed"` is real. `InstrumentPanel` must not ride the density axis because it is the control
+that *changes* density, and a panel that resized itself as it was operated would move the stop out
+from under the pointer that just clicked it. That was a documented decision in one file; it is now
+a prop the rest of the system can find.
+
+The AccountMenu sheet's 44px-row treatment below 768px stayed with the caller, because **768px is
+AccountMenu's breakpoint** — new in this codebase, where everything else collapses at 640px. A
+general pattern must not inherit one surround's breakpoint. Making that override work without a
+specificity war is why every scale variant in `Choice.module.css` is written through `:where()`:
+the primitive's rules contribute zero specificity and say so in the selector, so a caller's single
+class wins outright instead of escalating toward `!important`.
+
+### Two things running it corrected
+
+**The focus ring.** The first version drew the ring around the whole label — mark plus word, the
+thing the user actually operates — which needs `outline: none` on the input to avoid two nested
+rings. `a11y.test.tsx` failed it: *"never removes an outline without drawing a replacement"*. The
+gate is right. That suppression is indistinguishable, in a diff, from the one that silently deletes
+a focus ring, and all three copies put the ring on the control anyway. Reverted to ring-on-control.
+**A gate refusing a change that is arguably an improvement is the gate working**, not an obstacle:
+the rule it enforces cannot tell good intentions from bad ones, which is the entire point of it.
+
+**Two dead rules, and a comment that justified them with a falsehood.** Both the projects filter
+and the styleguide preview got a `flex-direction: row` override "to keep the legend beside its
+stops, as it looked before the extraction". Measured in Chrome at 1280px against the stacked
+default: **pixel-identical, to one decimal, in both callers.** A `<legend>` is rendered out of a
+fieldset's flex flow whatever the container declares, and with the stops in a single child there is
+no second item for a direction to order. The pre-extraction markup laid out identically for exactly
+the same reason — so the rules were never restoring anything.
+
+Worth recording because of *how* it was found. Both rules type-check, lint clean, pass every test,
+and read as obviously correct. Nothing but measuring the rendered box could have caught them, and
+the comment attached to them was more wrong than the code — it asserted a visual consequence that
+does not exist. **A plausible explanation beside a no-op is worse than the no-op alone**, because
+the next reader inherits the false belief and preserves the rule.
+
+### Numbers
+
+**538 tests** (518 → 538, +20 on `Choice` and `ChoiceGroup` in `primitives.test.tsx`). Coverage
+**95.78%**, above the 95.53% baseline; `Choice.tsx` at 99.17%. typecheck clean, eslint 0 errors and
+the same 8 pre-existing warnings, `check-direction` clean over 21 stylesheets.
+
+Measured in a real browser against a real session — registered, confirmed through Mailpit, signed
+in — at 1280px and 375px, both scales. Every label is a **24px** target on both axes at the density
+scale and at the fixed scale, which is the floor all three copies had failed on the vertical axis
+at one time or another. The AccountMenu sheet still restacks to 44px rows with 16px marks below
+768px, confirming the `:where()` hooks carry the override. Selected renders at weight 500 against
+400, so the state is not carried by colour alone even before the native mark is counted.
+
+### What this does not close
+
+`Choice` covers checkbox and radio and `ChoiceGroup` covers a radio group. **A multi-select
+checkbox group was deliberately not built** — it is a different control (`role="group"`, no
+arrow-key roving, an array value) and no screen wants one today. When one does it gets built from
+`Choice`, not by adding a mode to `ChoiceGroup`.
+
+The other item gated on Spec 003 — the **StrictMode double-fire pattern** — is untouched and still
+open. The value card is closed by the entry below.
+
+---
+
+## The value card gets its other half, and a placeholder that cannot lie
+
+`contracts/component-states.md` contracts this pattern as two things: the table's collapse target
+below 640px, **and** the standalone unit for a single asset. Only the first was built, inside
+`Table.module.css`'s `≤639.98px` media query. `design/handoff-note.md` item 4 is blunt about what
+that is — not a deferral but *"a defect in this spec's own delivery"*, alongside the checkbox row
+above. Both of Spec 002's self-identified defects are now closed; items 2, 3, 5 and 6 in that table
+remain legitimate deferrals for Spec 003 to answer.
+
+### The design is one line of the API
+
+`ValueCard` takes **the same `Column<Row>[]` array `Table` takes**. Not the same shape — the same
+array, passed to both. Field set, order, header text, which column is monumental, which is
+technical: one object.
+
+The contract's requirement is that the card carries *"the same fields as its table row, in the
+FR-010 priority order"*. Written as a second list of fields it is a promise somebody keeps; written
+as a shared array it is a property that cannot be false. That is the same move as the checkbox
+extraction and it is the lesson this file keeps re-learning: **the fix for two things that must
+agree is one thing, not a comment.**
+
+The markup deliberately differs — `<dl>` here, re-displayed `<tr>` there. `Table`'s card must
+restate every ARIA role because `display: block` strips table semantics; none of that applies to a
+single asset, where `<dt>`/`<dd>` gives real header-to-value association instead of the
+`attr(data-header)` copy that exists for the eye only.
+
+### Running it found the styleguide lying, not the component
+
+The state matrix rendered the default card at **475px** and the loading card at **107px**. The
+obvious reading is that the loading state fails the contract's *"skeletons occupy the final
+dimensions"*.
+
+The obvious reading was wrong. Dropped into a plain 600px block container, loaded and loading both
+measure **exactly 600px**. The specimen wrapper — a flex row with `align-items: flex-start` — was
+content-sizing every card, and skeleton bars are narrower than a domain. Right for a button, wrong
+for a card, and it made the one property that section exists to let a reviewer check unreviewable.
+
+**A styleguide that misrepresents how the real screens behave is worse than no styleguide**, which
+this file already recorded once for a timestamp breaking mid-digit in a blueprint. Same failure,
+different section. The card matrix is now an equal-track grid.
+
+### The placeholder was then wrong, and the fix has a stated limit
+
+With the widths equal, the loading card was genuinely 23.7px short: a default-height bar under a
+`--size-xl` subject. Placeholder heights are now derived from the same tokens the values are set in
+— `calc(var(--size-xl) * var(--leading-tight))` for the subject — rather than pixel constants, so
+retuning the type scale moves them with it.
+
+Measured after: in a 700px container **four of five fields match to 0.0px** and the card is 3px
+short, the residual being a `StatusPill` at 22.5px against a 19.5px text line. At 358px the same
+card is 30px short because that domain wraps to two lines there and one line at 700px.
+
+That gap is not closeable and the component says so rather than leaving it to be rediscovered as a
+bug: **a placeholder can reserve a line box; it cannot reserve a line count.** `Table` has the same
+limit for the same reason. The intermediate measurement — where the fix looked like it made things
+*worse*, 23.7px → 30.6px — was the wrap, not the change, and checking at a second width is what
+distinguished them. One measurement would have reverted a correct fix.
+
+### Numbers
+
+**550 tests** (538 → 550, +12 on `ValueCard`). Coverage **95.85%**; `ValueCard.tsx` at 98.68%.
+typecheck clean, eslint 0 errors and the same 8 pre-existing warnings, `check-direction` clean over
+22 stylesheets.
+
+### What this does not close
+
+**No production screen consumes it yet.** The contract requires the pattern and the styleguide
+reviews all five of its states, but the finding-detail and target-detail screens that want a
+standalone card belong to Specs 003 and 006. This is a contracted primitive delivered ahead of its
+caller, which is the same position `Choice` was in until three screens adopted it in the same
+session — the difference is that those three already existed.
+
+One incident worth keeping: the styleguide threw `ReferenceError: ValueCard is not defined` on a
+hot update while every test and the typecheck passed. A full reload cleared it. Stale Vite HMR
+state, not a defect — but it is indistinguishable from a real import bug for the ten seconds before
+you reload, and it is worth knowing that this page's size makes it a repeat visitor.
+
+---
+
+## The StrictMode double-fire becomes a hook, and the guard is verified by breaking it
+
+The third and last item gated on Spec 003. The confirm-email race was fixed on 2026-08-06 in the
+one screen it was found on; what stayed open was the *shape*. Any effect performing a single-use or
+rotating-token mutation carries it latent, and Spec 003 adds screens, which add effects.
+
+`useOncePerKey` in `src/lib/` now owns the guarantee, and `ConfirmEmail.tsx` is its first caller —
+that screen dropped from ~45 lines of effect and three `useState`s to one hook call and a status
+mapping.
+
+### The name the open item suggested would have been the wrong one
+
+The item said *"worth a shared `useOnce` or a lint rule"*, and `useOnce` is precisely the mental
+model that produces the worse bug. The same entry says so two paragraphs earlier: a boolean "have I
+already run" guard strands the only live request on the first, unmounted run — whose cleanup has
+already set its cancelled flag — so the answer arrives, is discarded, and the page waits on a
+skeleton **forever**. That is not an intermittent wrong message; it never finishes.
+
+So the hook is keyed on the token and holds the **promise**, not a boolean, and it is named for the
+guarantee it actually makes. A note suggesting a name is not a design, and this is the second time
+in this session that acting on a carried item meant partly disagreeing with how it was written down.
+
+### What was deliberately *not* unified
+
+`api.ts` already has `refreshInFlight`, which looks like the same thing and is not. `refresh()`
+clears its in-flight promise in a `finally`, so it deduplicates *concurrent* callers and allows a
+later refresh to run again — the access token has to be renewable more than once. The hook never
+clears its entry: a consumed token must not be redeemed later at any distance.
+
+**Single-flight and once-per-key are different guarantees.** Merging them behind a mode flag would
+produce a helper that is a lie in one of its two modes, so they stay separate and the hook's header
+says why — because "these two look identical, unify them" is exactly the plausible-looking change
+someone makes next.
+
+### Verified by mutation, not by watching it go green
+
+The eight new tests were checked by replacing the keyed promise with the boolean guard. Two fail —
+`requests once across the StrictMode double mount` and `reports the result even though the first run
+was cancelled` — and both fail by **hanging on `working`** rather than by reporting a wrong value,
+which is the exact signature of the regression. A guard that cannot be shown to fail is worse than
+none, because it gets trusted; this file has recorded that twice before, for the contrast gate and
+the metrics-emission guard.
+
+Note what a call-count-only suite would have done here: the boolean guard *does* make exactly one
+request. It would have passed, and shipped a page that never finishes loading.
+
+### Verified in a browser, on a real single-use token
+
+Registered `once-per-key@example.com`, took the token from Mailpit, opened the link in the dev
+build — which runs under `<StrictMode>`, so the race is live. The screen showed **"Email confirmed.
+Your account is active."** The network panel shows **one** `POST /api/v1/auth/confirm-email → 200`,
+where the bug produced two, a 200 and a 400. The server log shows the matching single 200 and **no
+`one_time_token_rejected`**, which is the line that sat between them in the original diagnosis.
+
+### Numbers
+
+**558 tests** in 23 files (550 → 558, +8 in a new `use-once-per-key.test.tsx`). Coverage **95.85%**;
+`useOncePerKey.ts` at 97.14%. typecheck clean, eslint 0 errors and the same 8 pre-existing warnings,
+`check-direction` clean over 22 stylesheets.
+
+The screen-level test in `auth.test.tsx` stays. It is the one that caught the bug, it still passes
+unchanged through the refactor, and it proves the wiring the hook's own tests cannot see.
+
+---
+
+## The review of the three gated items, and a severity call that was wrong
+
+The work above was committed and then read back against the clean-code guard. Three findings
+survived, all three are fixed, and the most interesting outcome is that **the finding rated
+Critical was not Critical** — which took driving a real browser to establish, and is the same
+lesson this file has recorded twice before from the other direction.
+
+### `useOncePerKey` did not hold the guarantee in its own name
+
+The docstring said *"Runs `request(key)` at most once for each distinct key"*. The ref was one
+`{ key, result }` slot, evicted whenever the key changed, so leaving a key and returning to it
+requested it again — once per *current* key. Measured: three calls for two keys.
+
+Fixed with a `Map`, which is what "per key" needs to be expressible at all. The map is
+per-hook-instance and never cleared. Module-level was considered and rejected: a global cache
+keyed on a bare string lets two unrelated callers sharing a key — `"1"`, a page number, an id —
+silently receive each other's answer, which is a quieter bug than the one being closed.
+
+### The part the review got wrong, and how it was caught
+
+The review rated this **Critical** on a reproduction: a synthetic navigator driving
+`ConfirmEmail` from token A to token B and back re-redeemed A and rendered *"That link did not
+work"* over an account confirmed seconds earlier. The reproduction is real. The severity was not.
+
+Driving it in Chrome against the live API showed why. A user reaches a confirmation link by
+clicking it in an email client — a **full document load**, not a client-side route change. So
+the app remounts, the map starts empty, and pressing Back re-requests regardless of this fix.
+The server log for the walkthrough is `200`, `200`, `400`: two clean confirmations and one spent
+token on the way back. The map changes nothing about that path, because the path never had a
+mounted component to remember anything.
+
+What the fix actually buys is the hook's *stated contract* for callers that navigate in-app —
+which the single caller does not do today and which Spec 003's detail screens, keyed on an id
+the user moves between and returns to, will. That is worth having and is not what the review
+said it was.
+
+Two things worth separating, because the review ran them together. The original bug **lied**: it
+reported failure on a link's first use, while the account was being confirmed, and the log
+carried a 200 and a 400 for one action. The Back case **tells the truth** — that token is spent —
+just unhelpfully, since the account behind it is already active. A screen that recognised "you
+have already confirmed this" would be an improvement, and it is a different piece of work from
+the race that started all this.
+
+**A reproduction proves reachability in the harness it ran in, not in the product.** The
+harness here was a component written to make the navigation happen. That is the mirror image of
+the entry above about a browser walkthrough finding four defects no gate could see: the browser
+is what settles this in both directions, and this time it settled it *against* the finding.
+
+### The value card announced its selection to nobody
+
+`aria-selected` on an `<article>` — valid on `Table`'s `role="row"`, which is where it was
+copied from, and not allowed on `article`. axe reports `aria-allowed-attr (critical)`. It is now
+`aria-current`, and the visual treatment never moved: it hangs off `data-selected`, which is why
+correcting the ARIA attribute changed no rule.
+
+The gate hole is the real finding. `a11y.test.tsx` scanned nine **production screens**, and this
+card has no production caller — the finding-detail screen is Spec 006. A primitive built ahead of
+its caller sat outside the sweep entirely, and stayed outside for exactly as long as it went
+unused, which is precisely when nobody is looking at it. `/_styleguide` is the tenth surface now.
+It passes clean in all four presentations, and restoring `aria-selected` fails it — the check is
+real, not merely present.
+
+This spec is *obliged* to build primitives ahead of callers; the contract names them. So "gates
+only cover shipped pages" was never a small gap here, and it would have swallowed the next one
+the same way.
+
+### Verified by breaking it, in both directions
+
+Neither fix was accepted on a green run. The single-slot behaviour was restored precisely — a map
+holding at most one entry — and it fails **exactly three** tests: the two returned-to-key tests
+in `use-once-per-key.test.tsx` and `does not redeem a token again when Back returns to it` in
+`auth.test.tsx`. The other nineteen pass. That number is the finding: the suite that shipped
+covered the mount lifecycle thoroughly and the key lifecycle barely, **because the bug it was
+extracted from was a mount bug**. A suite shaped by one incident tests the incident, not the
+contract.
+
+A first mutation attempt was thrown away for being too strong — clearing the map on every effect
+run also broke StrictMode dedup, so it failed six tests and would have "proved" the new ones
+caught something they do not. A mutation that breaks more than the bug did is not a
+demonstration.
+
+### Also fixed
+
+The render-phase `latestRequest.current = request` moved into an effect. React forbids mutating a
+ref while rendering, and it was the only such write in the codebase — the other four are all in
+handlers or effects. Nil impact today, in the one module whose whole purpose is correctness under
+StrictMode.
+
+`resendConfirmation` had no `.catch`, so a 429 or a transport failure was an unhandled rejection
+and the button appeared to do nothing. Pre-existing, not from this work. It now matches
+`ResetPassword`'s form, which had already met the same problem and written down why swallowing is
+the deliberate half of refusing to be an enumeration oracle.
+
+### Numbers
+
+**565 tests** in 23 files (558 → 565: +2 on the hook, +1 screen-level, +4 from the styleguide
+joining the a11y matrix). Coverage **95.79%**, down 0.06 from 95.85% and above the 95.53%
+baseline. `useOncePerKey.ts` 97.43%, `ValueCard.tsx` 98.63%, `Choice.tsx` 99.17%. typecheck
+clean, eslint 0 errors and the same 8 pre-existing warnings, `check-direction` clean over 22
+stylesheets. Backend untouched.
+
+Driven in Chrome against the live API and Mailpit: two accounts registered, both confirmed from
+real single-use tokens, **one `POST /confirm-email → 200` each** and no
+`one_time_token_rejected` — the original StrictMode race does not reproduce.
+
+---
+
+## Spec 003 opens: the specification that carries Principle II
+
+`specs/003-target-management/spec.md` is written, on branch `003-target-management`. Five user
+stories, 27 functional requirements, ten success criteria, and — deliberately — three open
+questions that are *not* answered in it.
+
+### What this spec actually is
+
+`plan.md` describes Phase 3 as seven CRUD-shaped features: add domain, add IP, add range, edit,
+delete, validation, metadata. Read that way it is a form and a table.
+
+It is not. This is the first specification in which a tenant tells the platform what it intends to
+attack, which makes it the one that carries **Principle II (Authorized-Use Reconnaissance)** — the
+constitution's only NON-NEGOTIABLE principle besides test-first for auth. The deliverable is a
+defensible record of who claimed the right to scan what, on what evidence, and the validation that
+makes a target safe to hand to the Spec 004 engine.
+
+### The distinction the whole spec hangs on
+
+**An attestation is a claim; a verification is a proof.** They are separated everywhere in the
+document, including in a table in the overview, because collapsing them produces the exact failure
+Principle II exists to prevent: a checkbox authorizing live traffic against infrastructure the
+tenant does not control. Attestation gates *creation* (FR-002). Verification gates *traffic*
+(FR-014 to FR-019). One is user-supplied, one is not.
+
+Spec 002's handoff already assigned both steps here by name — "Targets | Where the authorization
+attestation and ownership-verification steps will live (CR-Scanning) | Spec 003" — so verification
+ships in this spec rather than in the scan engine that needs it. Spec 004 inherits a gate instead
+of building one.
+
+### The denylist is specified here and enforced somewhere else, on purpose
+
+The constitution puts the reserved/critical-infrastructure denylist "at the scan-dispatch layer"
+and makes it non-overridable. This spec applies it at creation too — but CR-Scanning states
+explicitly that creation-time validation is **not** the enforcement point, and that Spec 004 must
+re-apply it. Two reasons, both written into the spec so the next reader cannot mistake convenience
+for control: a name that validates today can resolve into reserved space tomorrow, and a
+non-overridable control cannot live only in the layer the user is talking to.
+
+`internal.example.com` resolving to `10.0.0.5` is in the edge-case list for exactly this reason. It
+passes every name check this spec can perform.
+
+### Three questions left open rather than defaulted, and ruled the same day
+
+The template allows informed guesses and caps clarifications at three. These three got no guess,
+because each had multiple defensible readings whose implications diverge sharply. All three were
+ruled by the product owner on 2026-08-07.
+
+**D1 — a verified apex authorizes its subdomains, and discovered hosts become derived targets.**
+Spec 005's pipeline opens with `subfinder`, whose entire job is producing hostnames nobody added.
+Verifying each host individually is the strictest reading of Principle II and unworkable at volume;
+the ruling keeps one proof per zone but records a per-host audit trail, so "what was scanned and
+under whose authorization" is answerable per host.
+
+**D3 — exclusions are built now.** Ruled together with D1 and for D1's sake: a verified apex now
+authorizes hosts nobody has seen, so without exclusions that authorization could not be narrowed at
+all. The first host Spec 005 discovered under a partially-authorized domain would be scannable with
+no way to say no. Real authorizations are written as inclusions *and* exclusions.
+
+**D2 — IP and range targets are scannable on attestation alone, and this is a recorded exception to
+Principle II.** DNS TXT and HTTP file challenges do not exist for a bare netblock. Three
+alternatives were offered — RDAP/WHOIS abuse-contact challenge, reverse-DNS PTR challenge, manual
+operator review — and set aside. The spec does not dress this as a design choice: Principle II
+requires verification to gate traffic-generating scans, it is NON-NEGOTIABLE, and the constitution
+says such principles "are resolved, not justified" and admit no Complexity Tracking exception.
+
+So the specification states plainly that it is **knowingly non-compliant on that point**, lists the
+compensating controls that remain (attestation record, creation-time rejection of non-routable
+space, the range size cap, the non-overridable denylist re-applied at dispatch, worker rate limits,
+exclusions, audit attribution), and says explicitly that those reduce blast radius and are not proof
+of control. Closing it needs an amendment PR to the constitution or a later ruling supplying an
+equivalent proof. It is carried as a **blocking item on the checklist**, not as a note.
+
+Writing a known violation down as a violation is the point. The alternative — describing
+attestation-only as "risk-tiered" or "pragmatic" — is how a non-negotiable principle quietly stops
+being one, and this file already records two occasions where a gate nobody could see fail got
+trusted anyway.
+
+### What the two compatible rulings did to the eligibility answer
+
+D1 and D3 together reshaped the thing Spec 004 actually consults. It began as a per-target flag:
+*is this target scannable?* It is now FR-027 to FR-029 — **resolve an arbitrary candidate host
+against the organization's stored scope**, combining inclusions, inheritance from a verified parent,
+and exclusions, and state the reason when the answer is no.
+
+That is a better shape and neither ruling asked for it directly. It falls out of the two together:
+once a host can be authorized without being stored (D1) and denied without being stored (D3), a
+lookup keyed on a target row cannot answer the question. Spec 005's discovery output can now be
+evaluated without creating rows first, which is SC-008.
+
+The reason field matters for the same argument the denylist entry makes: a dispatcher that records
+only *that* it refused, and not *why*, produces an audit trail that cannot be reviewed.
+
+### Two inherited design gaps, named before they get invented
+
+Spec 002's handoff deferred three component gaps with the note that a target list would need them.
+One — the checkbox/radio primitive — was closed 2026-08-06. The other two are still open and are
+now due: **`Table` has no sort affordance** (FR-009 needs one) and **no pattern exists for a
+collection larger than one screen** (FR-010 needs one). Both are recorded in the spec's Assumptions
+and in the checklist notes, with the instruction that they be contracted at the plan gate rather
+than invented during implementation.
+
+This is the deferral working as intended. Spec 002 wrote down what its own shipped screens were too
+small to force, and named the spec that would force it. That note is what makes these two gaps a
+scheduled decision now instead of an ad-hoc invention in three weeks.
+
+`ValueCard` — carried in the open items below as a primitive with no production caller — gets its
+first one here (FR-013).
+
+### Status
+
+Specification only. No plan, no tasks, no code. Six user stories, **37 functional requirements**
+(27 before the rulings), twelve success criteria. The quality checklist passes all sixteen items and
+four of five constitution-alignment rows; **the fifth is the D2 exception, carried as a blocking
+item**. Next is `/speckit-plan`, which must not wave that item through.
+
+---
+
+## The plan gate fails, on purpose, and four things the interpreter said that memory would not have
+
+`/speckit-plan` ran for Spec 003. Five artifacts: `plan.md`, `research.md`, `data-model.md`,
+`contracts/` (three files), `quickstart.md`. **Constitution Check: 5 PASS, 2 N/A, 1 FAIL.**
+
+### The empty Complexity Tracking table is the entry
+
+Gate II fails on D2. The obvious move — and the one the template invites — is a Complexity Tracking
+row: *violation, why needed, simpler alternative rejected because*. The plan leaves that table
+**empty** and says why in the space where the row would have gone.
+
+A NON-NEGOTIABLE principle that appears in Complexity Tracking has been converted from a blocker
+into a justification. It reads as handled. Every later reviewer sees a table entry, which is what a
+resolved thing looks like, and the gate has been laundered rather than failed. The constitution
+anticipates exactly this — "resolved, not justified" — and the only way to honour that in an
+artifact whose main affordance is a justification table is to refuse to use it.
+
+### The failure is narrower than the spec, which is worth knowing before panicking
+
+Enumerating what Gate II actually blocks turned up: almost nothing. Domain targets end to end,
+exclusions, the list, lifecycle, audit, and the resolver itself are all unblocked, because none of
+them depends on D2. **Only "an address target reports scan-eligible" is blocked.**
+
+So the plan builds that path returning `address_target_unverifiable`, behind one branch in
+`eligibility.py`, with a test on each side. Closing the gate becomes a reviewable one-line change
+instead of an archaeology exercise. The whole spec stays buildable while the violation stays a
+violation — which is a better outcome than either shipping it or stopping.
+
+### R7 found the exception could be smaller than the ruling assumed
+
+Designing the domain verification model made the challenge/attempt tables **method-agnostic**:
+a method, an expected value, an expiry, an outcome, an evidence field. Three of the four D2
+alternatives reuse that almost entirely, and the reverse-DNS PTR proof is nearly free once the DNS
+checker exists in Phase E.
+
+That opens an option D2 did not have when it was ruled: **PTR where the provider delegates reverse
+DNS, attestation-only where it does not** — shrinking the constitutional exception from *all*
+address targets to *those whose provider withholds it*. The estimate changed because the design
+happened, which is the argument for planning before amending governance.
+
+### Four things measured, three of which contradict the obvious code
+
+Run in the project's own venv rather than recalled, and each one is a defect the plan now prevents:
+
+| Measured | The trap |
+|---|---|
+| `100.64.0.1` has `is_private=False` | `if addr.is_private: reject` lets **carrier-grade NAT** through |
+| `224.0.0.1` and `ff02::1` have `is_global=True` | `if not addr.is_global: reject` **accepts multicast** — a target that makes a scanner spray a segment |
+| `203.0.112.0/23` has `is_global=True` and contains all of TEST-NET-3 | Network flags describe the network's **own address, not its contents**. FR-005 requires refusing partial overlap, and the flag check passes precisely the partial case |
+| 1,024 IPv6 addresses is a `/118` | The spec's IPv6 cap, read literally, **excluded every real netblock** |
+
+The third is the one worth remembering. It is invisible to a test suite that tries a fully-reserved
+range and a fully-public range, which is the suite anyone would write. The fix is `overlaps()`
+against an explicit table; the gate is that a **straddling** range is a named test.
+
+The first two are the reason `validation.py` holds an ordered category table rather than a boolean.
+One flag cannot both decide and explain, and FR-007 requires the explanation.
+
+### Two spec corrections, applied rather than raised
+
+Both were demonstrable errors, so the careful-colleague reading is to fix them and say so:
+
+**User Story 6's example was `203.0.113.0/24`** — TEST-NET-3, which this feature is required to
+refuse. The spec's own example failed the spec's own rule. Neither half was wrong in isolation: the
+range is what documentation ranges are for, and refusing it is what the validator is for. Every
+RFC 5737 / RFC 3849 range is non-routable, so **a valid-target example cannot be written with a
+documentation range at all** — the story now carries no literal and a note explaining why. The
+implementation consequence is real: the obvious happy-path fixture is the one everybody reaches
+for, and it fails, and the tempting repair is to weaken the validator.
+
+**The IPv6 cap** now caps by prefix length and states that IPv6 ranges are containment tests, never
+enumerations. The cap exists to bound scan volume; volume comes from enumeration; IPv6 `/64` cannot
+be enumerated by anybody. An address-count cap was answering a question IPv6 does not pose.
+
+### The pattern that got decided by the backend
+
+`contracts/component-states.md` settles the two gaps Spec 002 deferred and named this spec for.
+Sortable columns went as expected — a `<button>` inside the `<th>`, `aria-sort` on the `<th>`
+because that is the only element it is valid on, checked by the axe sweep rather than by inspection,
+since `ValueCard` already shipped one invalid ARIA attribute copied from a context where it was
+legal.
+
+The large-collection pattern was decided somewhere unexpected: `pagination.py` exposes `next_cursor`
+and nothing else, deliberately, because offset pagination lets a concurrent insert shift every later
+row. **Numbered pages are therefore not implementable without giving up FR-017's no-repeat
+guarantee.** So the component is "Load more" — not as a style preference but because the contract
+forecloses the alternative. Worth recording as the direction that argument ran: the component
+followed the contract instead of the contract bending toward a familiar component.
+
+### Status
+
+Design artifacts only. No tasks, no code. Next is `/speckit-tasks` — and the D2 item travels with
+it. The quickstart's Definition of Done makes that explicit at item 15: if Gate II is still open at
+the close of this spec, the honest outcome is that it is **recorded as open**, not that the
+checklist quietly completes. A blocking item that vanishes without a resolution is the failure this
+file already recorded once for a skipped test nobody re-read.
+
+---
+
+## The gate was right about the wrong thing: Principle II is amended
+
+Gate II failed. The failure was correct, it was carried honestly rather than laundered, and then it
+was examined — at which point it turned out to be **a product assumption inside the constitution**,
+not a defect in Spec 003. Principle II is now **v1.1.0**.
+
+### What the product had said all along
+
+`PRODUCT.md` defines both primary users as *"offensive-security practitioners working **outward** at
+infrastructure they have been **authorized to test**"*, and states the purpose as registering
+"targets they are **authorized to test**". The word *own* appears nowhere in it. The success
+criterion is even scope-shaped: "from *here is a scope* to defensible evidence".
+
+Principle II v1.0.0 required **ownership** verification. That contradicted the document defining who
+the product is for, and nobody noticed for nine days because nothing had yet tried to satisfy it.
+
+### Why the ownership rule was actively harmful, not merely strict
+
+A bug bounty program publishes a scope. The hunter is authorized by that program and is
+**structurally incapable** of completing any ownership challenge — DNS, PTR, RDAP, HTTP file — because
+they are not the owner. No amount of engineering fixes that; it is a category error.
+
+Two consequences, one of which nobody had seen:
+
+- The known one: address targets had no route to eligibility, which is what ruling D2 exempted.
+- **The unseen one: a bug bounty *domain* could not be added at all.** D2 exempted addresses and
+  left domains requiring DNS control. Every revision of this spec made the primary persona's most
+  common target unusable, and the whole D2 debate missed it because the debate was framed around IP
+  ranges.
+
+A non-negotiable rule that the primary personas cannot satisfy does not get met. It gets worked
+around. That is the failure mode this amendment prevents.
+
+### The amendment makes the control stricter
+
+The obvious risk in broadening a security principle is that "authorization verification" quietly
+becomes attestation with extra steps — D2 wearing better clothes, and worse than D2 because D2 was
+at least visibly an exception. Four clauses v1.0.0 did not have close that:
+
+| Clause | What it prevents |
+|---|---|
+| **An attestation is never a basis** (FR-046) | The rename this amendment could have been |
+| A grant authorizes only targets inside its **declared scope** | A grant that authorizes everything |
+| Every basis **expires** and is revocable | An engagement that authorizes traffic forever |
+| The denylist applies **regardless of basis** | A published scope unlocking reserved space |
+
+The last one matters specifically here: third-party assets inside published bug bounty scopes —
+shadow IT, shared hosting, SaaS subdomains — are a documented way to reach infrastructure whose
+owner agreed to nothing. A program listing a shared range does not make it safe.
+
+The minimum for a grant was ruled at **named scope + retained artifact**, plus the expiry the
+principle now requires. `expires_at` is `NOT NULL` in the schema and `evidence_ref` is enforced by a
+`CHECK` rather than a Pydantic validator — a validator can be bypassed by a future service path, a
+constraint cannot.
+
+### The process point, which is the part worth keeping
+
+**Complexity Tracking stayed empty the whole way through.** The violation was never converted into a
+justification row; it was carried as a failure until the assumption underneath it was fixed. Had it
+been entered in that table at the plan gate — the template's most natural affordance — it would have
+read as handled, a reviewer would have waved it through, and the product assumption would still be
+sitting in the constitution today.
+
+The gate did not catch a bug. It caught a wrong requirement, which is the more valuable thing and
+only possible because the failure was left visible.
+
+The amendment followed the constitution's own procedure: principle changed, rationale, migration
+plan, maintainer approval, Sync Impact Report updated, and the two dependent templates
+(`plan-template.md`, `spec-template.md`) realigned in the same change — the governance section
+requires that last part and it is easy to skip.
+
+**MINOR, not MAJOR**: no compliant code is invalidated. The set of things satisfying Principle II is
+enlarged, not redefined; an ownership proof remains fully compliant, and no scan-dispatch code
+exists yet.
+
+### What it cost the spec
+
+Seven user stories (was six), **46 functional requirements** (was 37), fifteen success criteria (was
+twelve), eight tables (was six), 19 API operations (was 12 — and 22 after the cross-artifact analysis
+below found the grant-exclusion routes missing). New: `authorization_grants`,
+`grant_scope_entries`, and a nullable `authorization_grant_id` on `targets` with `ON DELETE
+RESTRICT` — nulling it would leave a target that looks attested and is authorized by nothing, which
+is the exact state FR-046 exists to make impossible.
+
+The `attested` status is gone, replaced by `authorized`, and it is reachable by **any** target kind
+— a program's scope names domains as often as ranges.
+
+Three of the eight tables — `targets`, `grant_scope_entries`, `target_exclusions` — deliberately
+share one column shape and one operator set, so the resolver's containment and ancestry logic is
+written once and pointed at all three. That is what keeps the grant model from becoming a second
+scope system running beside the first.
+
+### The eligibility answer took its final shape
+
+D1 and D3 had already made it a resolution rather than a lookup. D4 added the last piece: a
+candidate's *authority* can come from a scope rather than a row, so **step 3 (is it in scope?) and
+step 4 (is it authorized?) are separate steps on purpose**. Collapsing them is precisely how an
+attestation quietly becomes a basis.
+
+The `Decision` now carries `basis` and `basis_grant_id`, because v1.1.0 requires that *what
+authorized this traffic* be answerable per dispatch rather than per tenant.
+
+---
+
+## The cross-artifact analysis, and what an amendment leaves behind
+
+`/speckit-analyze` ran over spec, plan, tasks, data model, contracts, research and the checklist
+before implementation began. **Zero critical issues, zero constitution violations** — the axis this
+spec spent three entries getting right is the axis it is clean on. Eighteen findings, four of them
+HIGH, and the interesting thing is that three of the four share one cause.
+
+### D4 landed in the prose and not in the tables
+
+The amendment was written into every artifact's *argument* and into none of their *inventories*.
+`plan.md` still described `contracts/targets-api.md`, a file that no longer exists under that name;
+annotated `spec.md` as "Six stories, 37 FRs, rulings D1–D3"; listed five model files with
+`authorization_grant.py` and `derived_target.py` missing; said "nine audit actions" where the data
+model says fourteen; and gated Phase B on "RLS forced on all **five**" tables when there are eight.
+Its Complexity Tracking note still called Gate II "an open blocking item" three sections below the
+gate it marks PASS.
+
+None of that would have failed a test. All of it would have been read by whoever implements this as
+the current shape of the work. **A stale cross-reference that still resolves is worse than a broken
+one** — the checklist's Notes cited FR-009, FR-010 and FR-013 for the sort affordance, the pagination
+pattern and `ValueCard`, which were the right numbers before D1/D3/D4 renumbered the requirements and
+now point at inheritance, derived targets and exclusion precedence instead. A reader following them
+lands somewhere plausible and wrong.
+
+### Labels were an entity in four documents and a column in none
+
+The spec named **Label** a key entity, CR-Tenancy asserted label rows carry `organization_id`, SC-010
+put labels in the cross-tenant matrix, and `openapi.yaml` accepted them on create, on patch, as a
+filter and in the response. `data-model.md` has eight tables and not one of them stores a label.
+`targets` carries `note` and stopped there. No task created the storage; T051 tested a filter over
+data that had nowhere to live.
+
+Resolved as a **column, not a ninth table**, which is the answer the data model's own test gives: a
+label has no lifetime of its own and is queried by equality, where `target_exclusions` earns its
+table by being queried by containment. `varchar(32)[]` with `cardinality(labels) <= 16` — and the
+per-element bound is carried by the column type rather than a CHECK, so T017a inserts a
+33-character label and expects the write to fail. FR-036 says the bounds live "at the storage layer";
+that is only true once something has watched the storage layer refuse.
+
+The honest consequence is written into the spec rather than papered over: labels are **not** rows, so
+their tenant scoping is *inherited* from the target rather than declared, and FR-037 now says exactly
+that instead of "scoped to the organization", which had implied a registry this spec never builds.
+
+### One parameter, two meanings
+
+`GET /targets?status=` enumerated `[active, retired, all]`. `Target.status` enumerates
+`[unverified, verified, verification_failed, authorized, retired]`. Same name, different vocabulary,
+and the collision made User Story 2's opening sentence — "filter to unverified domains" —
+inexpressible against the contract that was supposed to serve it. It is now the five-value enum,
+repeatable, with absent meaning *everything but retired*: FR-031's default exclusion falls out of
+the filter rather than needing a second parameter to compete with it.
+
+The spec had its own half of this: US2's acceptance scenario listed four statuses and omitted
+`authorized` — the status D4 had just made the primary personas' normal case.
+
+### The endpoints nobody wrote down
+
+FR-043 gives a grant its own exclusions, so a bug bounty program's published out-of-scope list is one
+edit rather than a transcription onto every target. It had a test (T098), an implementation task
+(T100), a UI task (T103), a quickstart step, and a `GrantDetail.exclusions` array in the response —
+and **no route to create or delete one**. Three operations added, 19 → 22.
+
+FR-008 had the mirror-image gap: a test task for stripping schemes, ports, paths, credentials and
+query strings, and no implementation task. Test-first would have caught that one loudly, which is
+the system working; it is still a task that had to exist.
+
+### What was left alone, deliberately
+
+Two findings were not "fixed". The FR numbers run 001–026, then 038–046, then 027–037 — an artifact
+of grants being added late — and renumbering 46 requirements across eight files to tidy the sequence
+would invalidate every cross-reference in the repository for zero functional gain. That is precisely
+the churn that produced the stale-reference finding above. And the D4 rationale genuinely is restated
+in four places; the duplication is deliberate, and the entries above are what it costs. The fix for
+that is not deleting three copies, it is knowing that four copies drift.
+
+### Numbers
+
+Seven tasks added (T011a, T017a, T052a, T053a, T073a, T092a, T109a), taking 132 → 139, all suffixed
+rather than renumbered so no existing reference moved. Three API operations added, 19 → 22, of which
+20 are id-addressed and therefore owed a cross-tenant test. Three new `ValidationProblem` rules —
+`exclusion_outside_grant_scope`, `label_count_exceeded`, `label_too_long` — bringing the enum to 33,
+every one of which T127 now checks is reachable from *some* endpoint, because a rule defined and
+reachable from nowhere is an error message no user can ever be shown. **Requirement coverage 45/46 →
+46/46.** Nothing was implemented; every change is to a specification artifact, and the code this
+describes still does not exist.
+
+---
+
+## Spec 003 Phase 1: the baseline, and the example that cannot be used
+
+T001–T005. Dependencies, configuration, a pinned Public Suffix List, the test factories, and the
+number Phase 10 will be measured against. **First code of Spec 003** — though "code" overstates it:
+one empty package, one data file, seven settings and a block of fixtures. No behaviour yet.
+
+### The baseline, measured before the edits rather than after
+
+T005 asks for a pre-change number, so both suites were run before anything was touched. Both green,
+both unpiped — `npm run test:coverage | tail` returns `tail`'s status, which is how a red run once
+read as a green one here.
+
+| | Tests | Coverage | Exit |
+|---|---|---|---|
+| Backend | **603 passed**, 0 failed, 0 skipped | **94.39%** (2,423 statements, 107 missed) | 0 |
+| Frontend | **565 passed** in 23 files | **95.79%** lines · 89.17% branch · 92.27% functions | 0 |
+
+Two honest footnotes. First, `src/services/targets/__init__.py` was created while the backend run
+was in flight and appears in its coverage table; it holds zero statements, so the 94.39% is
+unaffected, but the file is not strictly pre-change. Second, **94.39% is the local figure and CI
+last measured 87.10%** — the seven-point gap this file already documents. The Phase 10 delta has to
+be read on one instrument or the other, never one against the other, and the CI number is the one
+that counts.
+
+### `münchen.example` is a name FR-003 requires refusing
+
+The IDN round-trip is illustrated with `münchen.example` ≡ `xn--mnchen-3ya.example` in four places:
+quickstart Scenario 3, research R1, the spec's Edge Cases, and T006 itself. FR-003 refuses
+reserved-use names and lists **`.example`** among them — in the same sentence T006 quotes.
+
+So the canonical example of a name that must round-trip is a name that must be refused, and T006 is
+written to assert both. This is R9's trap one layer up: there, the obvious fixture for "a valid
+CIDR" was a documentation range the validator has to reject; here, the obvious fixture for "a valid
+IDN" is a reserved-use name the validator has to reject. Both are cases where *the examples are
+reserved for being examples*, which is exactly what makes them non-examples for a validator.
+
+Measured, not assumed — the pinned list answers `publicsuffix('xn--mnchen-3ya.example') = 'example'`
+via the PSL's wildcard default rule, so it is not the public-suffix check that would catch it; it is
+the reserved-use check, and only if that check is written to the spec.
+
+**Flagged, not fixed.** R8 and R9 set the precedent: a correction to an example in the specification
+is the product owner's edit, not the implementer's. `tests/conftest.py` carries a routable pair
+instead — `münchen-fixture.com` ≡ `xn--mnchen-fixture-gsb.com`, verified through `idna` UTS-46 — and
+a comment saying which constant to change if the ruling goes the other way. Added to Open items.
+
+### The PSL is vendored byte-identical, and the header lives beside it
+
+T003 asked for a snapshot "with a header recording its date and the refresh procedure". The header
+is in `data/README.md` rather than prepended to the file, which is the one place this departs from
+the task's literal wording. The reason: a pin is only checkable if the bytes are the upstream bytes.
+With the file untouched, `sha256sum` settles what it is — `084a5674…`, upstream VERSION
+`2026-07-25_14-20-03_UTC`, COMMIT `e1b8015c` — and with a local preamble it would settle nothing.
+Upstream carries its own `// VERSION:` line in the first ten lines anyway, so the date is recorded
+inside the snapshot as well as beside it.
+
+The bundled copy inside `publicsuffixlist` is deliberately *not* the one used. That copy moves
+whenever the dependency is upgraded, which would make a validation boundary shift as a side effect
+of an unrelated version bump. The library is the parser; the vendored file is the data. Both were
+proved to work together before the phase closed — the list loads from disk and answers
+`is_public('co.uk') = True`, `is_public('example.com') = False`.
+
+The wheel was built and inspected to confirm `public_suffix_list.dat` actually ships inside it.
+A data file that exists in the repository and not in the image is the same outage as a runtime
+fetch that fails, arriving at the same moment.
+
+**And the pin nearly failed at the version-control layer**, which is where it was caught — at
+`git add`, not at design time. This repository has `core.autocrlf=true`, so Git would have rewritten
+the snapshot to CRLF on every Windows checkout: the same commit would hash to the documented
+`084a5674…` on Linux CI and to something else on a developer machine. The README would have been
+correct in exactly one environment, which is the failure this whole vendoring exercise exists to
+avoid. A `.gitattributes` marking the file `-text` closes it, and `git check-attr` confirms the
+attribute lands. It is the first entry in that file — the repository had none.
+
+### The attestation wording now exists, and it is a product decision
+
+FR-002 stores the statement verbatim, so something had to *be* the statement. It is in `Settings`
+(deployment-visible, not buried in a template) at version `2026-08-09`, and it names both bases the
+amended Principle II recognises — ownership *or* a named engagement or published program scope —
+because a wording that only mentions ownership would contradict the constitution this spec spent
+three entries amending. **The text is a first draft and the product owner's to rule on.** A
+`field_validator` refuses an empty one at startup, since an empty statement fails nowhere else:
+creation still succeeds and every target from then on carries an attestation that says nothing.
+
+**Phase 1 grew one test file that no task asked for**, and the reason is worth recording because it
+is this file's own argument turned on the work being done. The first post-change run came back at
+94.31% against a 94.39% baseline, and the missing lines were the guard just added — the validator
+that refuses an empty attestation statement had never been watched refuse anything, which is the
+exact standard T017a sets for the label bound. `tests/unit/test_target_policy_settings.py` closes
+it: the empty statement, the out-of-range IPv6 prefix, the zero cap, and the defaults themselves.
+Eleven tests, no container. Writing the guard and leaving it unexercised in the same commit that
+quotes the principle would have been the more expensive kind of inconsistency.
+
+Two settings carry a research finding in their defaults rather than in a comment nobody reads:
+`target_ipv6_min_prefix_length` (/32, because R8 measured that the address-count cap admits only
+/118 and narrower — excluding every real allocation) and `target_ipv4_range_max_addresses` (1,024,
+where the count is doing real work because IPv4 ranges are swept and IPv6 ranges are not).
+
+### The local interpreter is not the constitution's interpreter
+
+Noticed while running the fixtures: `backend/.venv` is **Python 3.14.2**, created 2026-07-29. The
+constitution says Python 3.12, `pyproject.toml` says `>=3.12`, and `ci.yml` pins **no Python version
+at all** — it has no `setup-python` step, so `uv sync` on the runner resolves whatever it likes
+inside that floor. Nothing is broken and every gate is green on both, but "runs identically in dev,
+CI, and production" is currently unenforced for the interpreter itself, which is the one dependency
+the lockfile cannot pin. Carried to Open items rather than fixed here — it is a CI change, and
+Phase 1 is not where it belongs.
+
+### Gates after the change
+
+**614 backend tests pass, 0 failed, coverage 94.42%** — above the 94.39% baseline, which is the
+eleven new tests paying back the two lines the new guard added and a little more. `ruff check` clean
+(134 files) · `ruff format --check` clean · `mypy --strict` clean (57 source files) ·
+`pip-audit --strict` on the exported lockfile: **no known vulnerabilities**. Three
+dependencies added and pinned — `idna` 3.18, `publicsuffixlist` 1.0.2.20260726, `dnspython` 2.8.0.
+`idna` and `dnspython` were already resolvable transitively — through `httpx` and `email-validator`
+respectively — so only `publicsuffixlist` is a genuinely new package. Declaring the other two
+directly is the difference between using a library and relying on someone else's use of it: a
+transitive dependency can vanish in a minor bump of the thing that pulled it in, and the import
+that breaks would be ours.
+
+**Phase 1 is 5/5. Phase 2 has not started** — validation core first, then schema, deliberately in
+that order so a normalization decision is not discovered after a column already holds the other form.
+
+---
+
+## D5 and D6: the wording is fixed, and the example that could never pass
+
+Both were ruled by the product owner on **2026-08-09**, the day the Phase 1 entry above flagged
+them. Neither changes a requirement — D5 fixes wording the requirements had always assumed existed,
+and D6 corrects an example that contradicted a rule. `spec.md`'s Resolved Decisions section now
+carries both, so the reasoning survives the artifacts that prompted it.
+
+### D6 — the example moved, the rule did not
+
+The ruling on `münchen.example` was the narrow one, and the narrow one is right: **change the
+example, keep the reserved-use rule.** `.example` stays on FR-003's refusal list; the IDN round-trip
+is now illustrated with `münchen-fixture.com` ≡ `xn--mnchen-fixture-gsb.com` in all four places that
+carried the contradiction — spec Edge Cases, quickstart Scenario 3, research R1, and T006 — plus
+`spec.md` now records D6 with the reasoning, so the next reader does not have to re-derive why the
+obvious example is the wrong one.
+
+The old value did not simply disappear. It is now a **refusal fixture**: `münchen.example` and
+`xn--mnchen-3ya.example` are both parametrized cases in the reserved-use test, which is the only
+place the previous confusion can be permanently settled. An example that was wrong and was deleted
+teaches nothing; an example that was wrong and is now asserted to be refused cannot come back.
+
+### D5 — the attestation wording is a spec artifact now, and a test holds it there
+
+The wording drafted in Phase 1 is ruled as-is and reproduced verbatim in `spec.md` under D5, with
+`data-model.md` and `config.py` both pointing at it as the authority rather than each restating it.
+FR-002 gained one sentence saying the wording is fixed by ruling.
+
+The interesting part is the test. `test_the_attestation_statement_is_ruling_d5_verbatim` pins the
+**entire string**, not a substring — deliberately the most brittle assertion in the backend. D5 says
+the version must move whenever the text does, and nothing in the schema can enforce that: change the
+text alone and every stored row stays accurate while every label on it silently becomes wrong. A
+brittle test is the only place that failure can surface, so a wording change is *meant* to land here
+and be updated on purpose. A second, non-brittle test asserts the property that survives rewording —
+that the statement names both authorization bases — so a future rewrite still has to satisfy the
+constitution and not merely match a string.
+
+### Gates
+
+Backend **615 tests pass, 0 failed**, coverage **94.42%** · `ruff check` and `ruff format --check`
+clean (134 files) · `mypy --strict` clean (57 source files) · `pip-audit --strict` on the exported
+lockfile reports no known vulnerabilities. Verified on this commit's tree with Phase 2's modules
+moved aside, so the claim that these two commits are independently reviewable is measured rather
+than asserted.
+
+---
+
+## The validation core the tests wrote twice
+
+Phase 2, T006–T013: `denylist.py`, `validation.py`, and the two test modules that came before them.
+Tests first was not a formality here — they were run, watched fail on `ModuleNotFoundError`, and
+then caught two defects in the implementation that followed.
+
+### The tests found two defects in the implementation, which is the whole reason for the order
+
+Written first, run first, red for the right reason (`ModuleNotFoundError`), then implemented. Two
+cases went red against the finished implementation, and neither was a test bug:
+
+**A CIDR prefix is not a path.** `sanitize_value` refused `1.1.1.0/24` as
+`value_carries_scheme_or_path` — the slash after the host looked exactly like `/admin`. The fix is
+that the **caller's chosen kind decides what a slash means**, not the text: a range keeps its
+prefix, and `example.com/24` submitted as a domain is still a path and still says so. Inferring it
+from the shape of the value would have made a typed path plausible enough to store.
+
+**`1.1.1.1` was accepted as a domain.** Digits are perfectly legal DNS labels, so an all-numeric
+dotted quad satisfies every IDNA rule, is not a single label, is not a public suffix, and is not
+reserved — it passed cleanly. Without an explicit check, the same value lands in
+`normalized_value` or in `address` depending only on which kind the user picked, and FR-006's
+duplicate detection can never see the two as related. **This one also changed a test**: it had
+asserted `domain_single_label`, which was a guess made while writing the test and is a description
+of neither problem. It now asserts `domain_malformed`, whose message can say *"add it as an address
+target instead"*. The property under test never changed — the kind you choose is the kind that gets
+validated — only the name of the reason.
+
+### Containment and overlap are different answers, and both are needed
+
+The denylist exposes three questions, not one. `203.0.113.0/24` **is** TEST-NET-3 and is refused as
+`address_documentation`; `203.0.112.0/23` merely reaches into it and is refused as
+`range_overlaps_reserved`. Quickstart Scenario 4 expects exactly that pair of rules, and collapsing
+them to a single overlap answer would have made the first refusal true but unhelpful.
+
+**The denylist runs before the size cap**, which is a decision that looks like ordering and is
+really about which of two controls is speaking. `192.168.0.0/16` holds 65,536 addresses and is
+private; reported by size first, the message tells a user to submit a smaller private block. The cap
+is a capacity control and the denylist is a safety one, and the safety one has to answer first.
+
+`.localhost` was added to the reserved-use suffixes beyond FR-003's literal list. FR-003 names
+`localhost`, and a bare `localhost` is caught one rule earlier as a single label — which is what
+quickstart Scenario 2 expects — so the suffix form is the same intent, and RFC 6761 agrees.
+
+### T013: four mutations, each caught by a test named in the assertion
+
+The mutation check is executable rather than a procedure in a comment. Each of the obvious wrong
+implementations — `is_private` alone, `is_global` alone, network flags instead of `overlaps()`, and
+the stdlib IDNA2003 codec instead of UTS-46 — is patched over the name the test module imported, and
+the specific test that must catch it is invoked and asserted to go red.
+
+Two details make it a real check rather than a ceremony. It patches the **test module's** binding,
+not `validation`'s: the suite imported those names directly, so rebinding the source module would
+leave every test calling the real implementation and every mutation would look survivable. And a
+control case runs all four named tests **unmutated**, because a renamed or gutted test raises
+`AttributeError`, which is also red — without the control, "the mutation was caught" and "the case
+no longer exists" are the same result.
+
+### Two conventions followed rather than bent
+
+`TargetRefused` became `TargetRefusedError`: every exception in this codebase ends in `Error` and
+there are no `N818` suppressions anywhere, so the lint was right and the name was wrong. It
+deliberately does **not** derive from `api/errors.py`'s `AppError` — that module imports FastAPI and
+Starlette, and the whole point of these two modules is that Spec 004's dispatcher can import them
+with no web framework in scope. The mapping from `rule` to a problem response belongs at the API
+boundary in Phase 3.
+
+Two lint findings were suppressed at the line with a reason rather than by widening the `tests/**`
+ignore list — `S104` for `"0.0.0.0"` as a refusal fixture and `RUF001` for a U+2010 hyphen where the
+ambiguity *is* the case under test. Widening the ignore would have silenced a `# noqa: S104` already
+carrying its own explanation in `test_error_leakage.py`, which is how a suppression stops being a
+decision and becomes a default.
+
+### A coverage number that was wrong, and how it was caught
+
+The first full run after the validation core reported **93.27%**, down more than a point, with
+`denylist.py` at an implausible 24% — the shape of a module imported but never called, which
+contradicted `validation.py` sitting at 95% while calling into it on every path.
+
+The cause was mine: the docstring of `denylist.py` was edited **while the suite was running**, so
+coverage mapped line numbers recorded against the old file onto the new one and reported nonsense.
+Re-run against a stable tree, the same suite gave **94.40%** and `denylist.py` **92%**. Worth
+recording because the artifact was entirely plausible — a real regression looks exactly like that,
+and the instinct to explain it away as "probably the edit" is right here and would be wrong most
+other times. The check was to re-measure, not to reason.
+
+The two genuinely uncovered lines it then exposed were the **backstops** — the flag check under the
+table, which no test had ever fired because every non-global value in the suite was already in the
+table. A backstop nobody has watched fire is the same thing T017a says about a bound nobody has
+watched reject. They are now covered by 6to4, benchmarking and ORCHID space (`2002::1`,
+`2001:2::1`, `2001:10::1`, `2002::/16`) — reserved, non-global, and deliberately absent from the
+table, which is exactly the case the floor exists for.
+
+### Gates
+
+**748 backend tests pass, 0 failed, coverage 94.87%** — up from the 94.42% that closed Phase 1, and
+**100% statement and branch coverage on both new modules**, measured on the unit tier alone.
+`ruff check` clean (138 files) · `ruff format --check` clean · `mypy --strict` clean (59 source
+files). 134 of those tests are new: **128** in the validation suite, **5** in the mutation check,
+and one from splitting the attestation assertion into its brittle half and its durable half.
+
+**Phase 2's validation core is 9/9 (T006–T013). The schema half — T014–T027 — and the resolver
+skeleton — T028–T030 — have not been started**, so Phase 2 is 9 of 25 and no user story can open yet.
+
+---
+
+## The timing test was measuring the wrong two things
+
+Assert the mechanism, not a proxy for it.
+
+### The enumeration timing test compared a known address with a known address
+
+`test_unknown_address_is_not_measurably_faster` failed once during the commit-1 verification, under
+load, at a moment when nothing it covers had changed. The obvious repair — widen the tolerance until
+it stops — weakens the guard until it catches nothing, so the property was moved to where it is
+actually decided: **the unknown-address path performs a real Argon2 verification, against a hash
+whose cost parameters equal a real user's.** That is deterministic, immune to load, and closes a
+hole a call-count alone would leave, since keeping the call and making the hash cheap would pass one.
+
+Writing that assertion immediately found something the clock never could. **The "unknown" address
+was registered.** The file used one shared constant, `nobody-here@example.com`, and its own first
+test *registers* that address — so every later test in the file, including the timing test whose
+entire subject is the unknown-address path, was comparing a known address against another known
+address. It had passed throughout, because the two paths it accidentally compared really are
+identical. A wall-clock comparison of two identical paths cannot tell you that you are comparing two
+identical paths. Each test now mints its own never-registered address.
+
+**Then the mutation check said something worse about the old test.** Deleting the `verify_dummy`
+call outright: the new mechanism test failed, and **the timing test passed**. At the suite's Argon2
+parameters (`t=1`, `m=8 MiB`) the hash is small next to the database and audit work in the same
+request, so removing it does not move the ratio. The test that existed to catch that regression
+could not catch it. It is kept as end-to-end corroboration at production cost — interleaved sampling
+so neither address is measured in a busier window, reduced by minimum because contention only ever
+makes a sample slower — and it now **abstains** rather than failing when the machine is too noisy to
+measure. In practice it runs when the file runs alone and abstains during a full-suite run on this
+machine, which is the honest trade: it is no longer the guard, so a skip costs nothing.
+
+**The mechanism test has no skip path of its own** and must never grow one — it is the enforcement.
+The one way it can be skipped is the module-level Docker guard that skips every database-backed test
+in the suite, which is a statement about the machine rather than about this assertion.
+
+**749 backend tests pass, 0 failed** (was 748), coverage **94.87%**, `ruff` and `ruff format` clean
+on 138 files, `mypy --strict` clean on 59.
+
+---
+
+## T014: the constraint that could not be true
+
+The first attempt at `0008_targets` stopped before a line was written, because `data-model.md`
+contradicted itself. The state machine promised *"retirement preserves the prior state so restore
+returns a verified target to verified"*, while `ck_targets_verified_at_consistent` was an equality
+that forced `verified_at` to NULL the moment status became `retired` — destroying the proof the
+sentence above it promised to keep, with no column anywhere holding the interrupted state.
+
+Ruled: add `retired_from_status`, keep `verified_at` and `authorization_grant_id` intact through
+retirement, and make restore **conditional** — back to the previous state only while that basis is
+still live, otherwise `unverified`. The downgrade is the safe direction and the reason the amendment
+is not merely bookkeeping: a target must never return from retirement more trusted than time has
+left it, which is what FR-024 and FR-041 mean by an expiring basis.
+
+`ck_targets_authorized_has_grant` became an **implication rather than an equality** in the same
+pass. An expired or revoked grant stays attached — it is the record of what authorized the traffic
+already sent — so `unverified` with a grant attached is a legal row, and the constraint forbids only
+the reverse: an `authorized` target with nothing backing it.
+
+**Every comparison against the new nullable column is NULL-safe, and one test is the whole reason.**
+A CHECK admits a row when it evaluates to UNKNOWN, so `retired_from_status <> 'verified'` on a live
+target — where that column is NULL — passes the exact rows it was written to reject, and looks
+identical to a constraint that worked. `test_an_unverified_target_may_not_carry_a_verification_
+timestamp` is the discriminator: under `=`/`<>` it is admitted, under `IS DISTINCT FROM` it is
+refused. The spelling is not style.
+
+30 schema tests, written before the migration and watched fail against a database with no `targets`
+table. Two of the early failures were the fixture's fault rather than the migration's —
+`organizations` needs a `slug`, and its `owner_user_id` and `users.organization_id` reference each
+other, so the owner id is minted before either row exists.
+
+**T015 owns two things this revision could not**: `authorization_grant_id` and its CHECK, which
+cannot exist before `authorization_grants` does. **T018 must also extend `TENANT_TABLES` in
+`core/db.py`** — it is an explicit six-tuple, which is why adding `targets` without RLS does not
+trip the startup assertion today, and exactly why it would go unnoticed.
+
+**779 backend tests pass, 0 failed, 0 skipped** - the timing check measured cleanly on this run rather than abstaining - coverage **94.87%**, `ruff` and
+`ruff format` clean on 140 files, `mypy --strict` clean on 59. Phase 2 is 10 of 25.
+
+---
+
+## T015: the second basis, and a constraint that trimmed less than it read as
+
+`authorization_grants`, `grant_scope_entries`, `targets.authorization_grant_id` and
+`ck_targets_authorized_has_grant` land in the same `0008_targets.py`. This is the schema half of
+constitution v1.1.0 — the basis that lets a bug bounty hunter reach eligibility for a domain whose
+DNS they will never control.
+
+24 tests were written first and watched fail against a database with no `authorization_grants`
+table. Adding `authorization_grant_id` to the shared target-insert helper made the *existing* 30 fail
+too, which is the correct noise: the helper describes the post-T015 schema, and a fixture that still
+described the old one would have hidden the column being missing.
+
+### `btrim` trims spaces, and only spaces
+
+`data-model.md` specified `ck_grants_evidence_present` as `length(btrim(evidence_ref)) > 0`.
+Single-argument `btrim` removes **spaces** — not tabs, not newlines. So the constraint written to
+enforce FR-040's "a grant without a retained artifact is not recordable" accepted `"\t"` as a
+retained artifact.
+
+`test_whitespace_is_not_evidence` was the only red test after the migration was written, and it was
+red because the spec was wrong rather than because the migration was. The rule now names its
+character set — `btrim(evidence_ref, E' \t\r\n')` — and `data-model.md` carries the correction and
+the reason, because the next person to read that line will otherwise reintroduce the shorter
+spelling as a tidy-up.
+
+The general shape is the one this file keeps finding: a default that means less than it reads as. A
+required field satisfiable by an invisible character is not a stricter validator away from being
+correct — it is a bypass, and it was in the schema, where the argument for putting it there is
+precisely that a schema holds for callers that never met a validator.
+
+### A constraint the tables section did not list
+
+`grant_scope_entries` was specified with three indexes and no CHECK. Its uniqueness index is
+`(grant_id, kind, COALESCE(normalized_value, text(network)))`, and a row with *neither* value
+COALESCEs to NULL — NULLs are distinct, so any number of valueless rows fit. They would sit in the
+table looking like declared scope while authorizing nothing, and T077's `grant_scope_empty` refusal
+would be defeated by scope that is present and empty rather than absent.
+
+`ck_grant_scope_kind_value_consistent` is therefore added, mirroring `ck_targets_kind_value_
+consistent` with the address folded into `network` — which is what `target_exclusions` was already
+specified to do, under a line saying all three tables share one shape deliberately. The data model
+asked for the shape and omitted one of its constraints; the tests asked for the row and found the
+gap.
+
+### The test that tells an implication from an equality
+
+`ck_targets_authorized_has_grant` is one-directional: `authorized` requires a grant, but a target
+whose grant has lapsed returns to `unverified` **with the grant still attached**, because that row is
+the record of what authorized the traffic already sent. Written as an equality the constraint reads
+almost the same and is wrong in the direction that erases history at the moment history becomes
+interesting.
+
+`test_a_lapsed_basis_keeps_its_grant_attached` is the discriminator — under an equality it fails,
+under the implication it passes — and `test_retiring_an_authorized_target_cannot_launder_away_the_
+grant` covers the other half, where `status` becomes `retired` and the authority moves into
+`retired_from_status` where a constraint written only against `status` would never look.
+
+### Still open, and now two tables larger
+
+**T018 remains the gate.** `authorization_grants` and `grant_scope_entries` ship with **no
+row-level security**, exactly as `targets` and `target_attestations` did from T014, and the startup
+assertion says nothing about it because `TENANT_TABLES` in `core/db.py` is an explicit six-tuple.
+That assertion fails *open* for anything it was not told about: a tenant table missing from the
+tuple reports no problems, which is indistinguishable from a tenant table that is protected.
+
+T018's task text now says so — applying `enable_tenant_rls` in the migration is half the task, and
+the other half is the tuple. `tests/integration/test_migration_downgrade.py` keeps a second
+hardcoded copy of the same six names, so the round-trip test would otherwise go on proving FORCE
+survives for six tables while eight exist. Both copies move together or neither means anything.
+
+**803 backend tests pass, 0 failed, 0 skipped**, coverage **94.87%** (unchanged — the migration adds
+no `src/` lines), `ruff check` and `ruff format` clean on 140 files, `mypy --strict` clean on 59,
+and `0008` round-trips through `downgrade base` with data present. Frontend gates were not run:
+nothing under `frontend/` changed. Phase 2 is 11 of 25.
+
+---
+
+## T016: the index that cannot say what it means, and a test that passed on an empty answer
+
+`target_exclusions`, `verification_challenges`, `verification_attempts` and `derived_targets` — the
+last four of Spec 003's eight tables. 35 tests written first and watched fail against tables that
+did not exist.
+
+### The one-live-challenge index enforces less than its name
+
+`data-model.md` specifies `ux_challenges_one_live` as `UNIQUE (target_id) WHERE consumed_at IS NULL
+AND expires_at > now()`, and records — correctly — that this is **not creatable**, because `now()`
+is not immutable and an index predicate must be. What is creatable drops the expiry half.
+
+The consequence is not neutral, and it is the kind that surfaces in production rather than in
+review: an **expired but unconsumed** challenge holds its target's slot indefinitely. A user whose
+challenge timed out asks for a new one and the issuance fails with a duplicate-key error, which
+reads like a bug in the button they just pressed. `test_an_expired_challenge_still_occupies_the_
+slot` asserts exactly that behaviour, so the requirement it places on T068 — retire the stale row
+before issuing — is written down as a passing test rather than as a hope that someone rereads the
+data model.
+
+Naming the index after the rule it *cannot* fully enforce is a hazard on its own. It stays, because
+renaming it to match the weaker predicate would lose the link to the rule; the comment at the index
+and the test carry the difference instead.
+
+### Absence is the enforcement, and the first way of asserting it was empty
+
+Two of these tables are defined by what they do not have. `verification_attempts` has no column a
+token could be written to — the audit sanitizer and the log config enforce the same rule at call
+sites, and only the missing column cannot be forgotten. `derived_targets` has no attestation
+column, because a nullable one would eventually be filled in and inheritance would quietly stop
+being the rule (FR-010).
+
+Both assertions were first written against `information_schema.columns` on the application
+connection, and both failed with *"table does not exist"* — because `information_schema` is
+**filtered by privilege**. It shows a role only the columns it holds a grant on, and `recon_app`
+holds none on these tables until T018. The failure was luck: the tests carried an `assert columns`
+guard, so an empty column list failed loudly. Without that guard, `"token" not in columns` is
+trivially true of the empty set, and both tests would have passed while asserting nothing — and
+would have gone on passing after T018 granted privileges, for a different reason.
+
+They now read `pg_attribute` on the owner connection. The general shape is worth keeping: **a
+negative assertion is only as good as the proof that its source was non-empty.**
+
+### Two more gaps in the tables, same class as T015's
+
+`ux_exclusions_target_value` is specified over `target_id` alone, which leaves grant-level
+exclusions unconstrained — a grant-level row carries NULL there, NULLs are distinct, and a
+program's published out-of-scope list could be entered twice. FR-015 shows an exclusion count in
+the list, so the duplicate reaches the user as a wrong number. `ux_exclusions_grant_value` is the
+symmetric index.
+
+`target_exclusions.created_by_user_id` was specified with no foreign key, while every other
+`*_by_user_id` column in this schema references `users` with `RESTRICT`. Added. Both corrections
+are in `data-model.md`.
+
+### What CASCADE says about what a row is for
+
+Exclusions cascade from both owners; a target's grant attachment is `RESTRICT`. That is not
+inconsistency: an exclusion is a *narrowing* of something, meaningless once that something is gone,
+while an attachment is the record of the authority a target still stands on and must not vanish
+silently. Verification attempts survive their challenge (`SET NULL`) for the same reason — the
+attempt is the evidence a rate limit fired or a proof failed, and cleaning up spent challenges must
+not delete the history of what was tried against them.
+
+### T018 is now the only thing between these tables and tenant isolation
+
+All eight tables exist. **None of them has row-level security**, and `TENANT_TABLES` still names
+six. That is the next task and it is a security gate, not bookkeeping: `assert_row_level_security()`
+fails *open* for any table it was not told about, so a tenant table missing from that tuple is
+indistinguishable at startup from one that is protected.
+
+**838 backend tests pass, 0 failed, 0 skipped**, coverage **94.87%** (unchanged — no `src/` lines
+added), `ruff` and `ruff format` clean on 140 files, `mypy --strict` clean on 59, and `0008`
+round-trips through `downgrade base` with data present. Frontend untouched. Phase 2 is 12 of 25.
+
+---
+
+## T018 and T027: a gate that fails open, and the three lists that had already drifted
+
+Row-level security now applies to all eight target-management tables, `TENANT_TABLES` names all
+fourteen, and the startup assertion has been watched refuse each one of them.
+
+### The shape of the bug this task existed to prevent
+
+`assert_row_level_security()` reads `TENANT_TABLES`, queries `pg_class` for those names, and raises
+if any is not `(enabled, forced)`. It is a good check with one property that undoes it: **it
+inspects only what it is told about.** A tenant table missing from that tuple produces no row to
+inspect, therefore no problem to report, therefore a green startup. The failure mode is not "the
+check is wrong" — it is "the check is silent", and silence is what a passing gate looks like.
+
+Between T014 and now, eight tenant tables existed with no RLS and the assertion said nothing, four
+times over, across three commits. That was expected and sequenced. What would not have been
+noticed is the ninth.
+
+So the fix is not only "append eight names". `test_every_table_with_a_tenant_column_is_a_tenant_
+table` derives the expected set from `pg_attribute` — every table in `public` carrying an
+`organization_id` must appear in `TENANT_TABLES` — and fails with the missing names. The list is
+still hand-written; it is simply no longer *trusted*. The next tenant table is covered whether or
+not anyone remembers the tuple exists.
+
+### Three copies of the same list, and only one was ever updated
+
+- `src/core/db.py` — the real one, six names.
+- `tests/integration/test_migration_downgrade.py` — its own six-name copy, which meant the round
+  trip went on proving `FORCE` survives for six tables while eight more existed. Now **imported**.
+- `tests/security/test_auth_role_scope.py::FORBIDDEN_TABLES` — the tables `recon_auth` must not be
+  able to read. It never included the target tables, so nothing asserted that the pre-authentication
+  role cannot read `verification_challenges`, which holds live proof-of-ownership tokens. Extended
+  to all eight.
+
+That last file had a second, quieter problem: its guard was `assert checked`, where `checked` is
+the forbidden tables that actually exist. One surviving name kept it true, so a renamed or
+misspelled table would have dropped out of the loop silently — and **a forbidden table nobody
+probed reads exactly like one that refused the probe.** It now asserts every name was reached.
+
+### The mutation is performed for real, on all fourteen tables
+
+`test_the_gate_fails_when_force_is_removed` executes `ALTER TABLE … NO FORCE ROW LEVEL SECURITY`,
+commits, asserts `assert_row_level_security()` raises naming that table, restores in a `finally`,
+and then re-runs the check to prove the restore took. Doing this against the shared container is
+safe for a reason worth stating, because it is also the reason `FORCE` matters: **`recon_app` is
+not the owner of these tables, so removing `FORCE` changes nothing about what the application can
+see.** It changes only what an owner connection sees — migrations, and anything that ever runs as
+owner — which is precisely the hole the flag closes.
+
+The complementary test matters as much: `test_the_gate_passes_against_the_real_schema` asserts the
+check stays *quiet* when nothing is wrong. A guard that always fires is indistinguishable from a
+guard that works, which is the argument `test_schema_guard.py` already makes about its own.
+
+### Flags set is not rows filtered
+
+`relrowsecurity` being true proves a flag, not that a policy compares the right column. So two
+organizations are seeded with one row in each of the eight tables, and each is read back through
+the **application role with a tenant context bound** — the path production uses. Each tenant sees
+exactly its own row, an unscoped session sees zero rows *with both tenants' rows present*, and an
+insert stamped with the other organization's id is refused by `WITH CHECK` rather than merely
+hidden by `USING`. A `USING`-only policy hides other tenants on read and happily writes rows into
+their organization, which is worse than a leak: the row is invisible to whoever created it and real
+to whoever did not.
+
+### Numbers
+
+**885 backend tests pass, 0 failed, 0 skipped** (838 before; 47 new), coverage **95.00%**, up from
+94.87% — the rise is the failure branch of `assert_row_level_security()`, which until now had never
+been executed by anything. `ruff check`, `ruff format` clean on 140 files, `mypy --strict` clean on
+59, `0008` round-trips through `downgrade base` with data present and all fourteen tables come back
+forced. Frontend untouched. Phase 2 is 14 of 25.
+
+---
+
+## T017: the indexes are right, and the application cannot use half of them
+
+Eight indexes across the three containment tables, plus `btree_gist`. The tests that were supposed
+to confirm them found something else.
+
+### An assertion that passed on the wrong plan
+
+The first version asserted that each index's **name** appeared in the query plan. Every one of these
+indexes leads with `organization_id`, so it can be chosen to satisfy the *tenant* predicate alone
+while the operator it was built for is applied afterwards by scanning — a plan that names the index
+and does none of the work it exists for. Two of the five specialised indexes passed on exactly that
+plan.
+
+They stopped passing when the seed grew from 601 rows to ~10,000, because at 10,000 rows a different
+index was the cheaper way to satisfy the tenant predicate. That is the tell: **an assertion whose
+result depends on table size was never testing what it claimed.** The fix was to assert on the
+`Index Cond` line, which is the only line that says the index answered the operator.
+
+### What that then exposed: `>>=` and `@>` are not leakproof
+
+With the assertion sharpened, five containment tests failed against the application role and none
+failed against the owner. The plans are unambiguous:
+
+```text
+owner      Index Scan using gix_targets_network   (cost=0.28..8.29)
+             Index Cond: (organization_id = … AND (network)::inet >>= '45.1.7.9')
+recon_app  Bitmap Heap Scan on targets            (cost=203.31..569.32)
+             Filter: ((network)::inet >>= '45.1.7.9')
+             ->  Bitmap Index Scan on ix_targets_org_normalized
+```
+
+A row-security policy contributes a *security* qual, and PostgreSQL will not evaluate a
+non-leakproof expression ahead of one — a non-leakproof function could reveal a row the policy was
+about to hide, through an error message or a side channel. An index condition is evaluated inside
+the access method, ahead of everything, so a non-leakproof operator cannot become one while a policy
+is in force. `pg_proc` settles it: `network_supeq` (`>>=`) and `arraycontains` (`@>`) are
+`proleakproof = false`; `texteq` is **true**.
+
+That last fact is why this was invisible. The three btree lookups — ancestry, grant scope, exclusion
+by name — all use `=` on text, index perfectly under RLS, and look like proof the whole scheme
+works. The half that does not work is the half FR-037 and the resolver's containment steps depend
+on.
+
+**So the indexes are correct and the application currently cannot use them for containment.** The
+resolver's exclusion step (T101), range containment (T120) and the label filter (T053a) would each
+scan every row in the organization. Three ways out, none of which belong inside an index task:
+mark the two operators `LEAKPROOF` — one statement, and they genuinely raise nothing, but it is
+superuser-only and cluster-wide, which makes it a security ruling; route containment through a
+`SECURITY DEFINER` function taking the organization id explicitly, which restores the index and
+reintroduces exactly one trusted code path that RLS exists to make unnecessary; or accept the scan
+while organizations stay small, and measure. Recorded as **D7** in `tasks.md`, to be decided before
+those three tasks.
+
+The behaviour is pinned by `TestContainmentIsFilteredUnderRowLevelSecurity`, which asserts the
+operators are not leakproof, that `texteq` is, and that the plans are filters. **If those tests
+start failing, the limitation is gone** and the class says so in its own failure message.
+
+### `btree_gist` is required, not preferred
+
+Every GiST index here is multicolumn and leads with `organization_id`. Core PostgreSQL has no GiST
+operator class for `uuid`, so without the extension the `CREATE INDEX` statements fail outright. It
+is trusted from PostgreSQL 13 — a database owner can install it without superuser — and `0001`
+already creates `citext`, so contrib was an established dependency rather than a new one.
+
+### T017a, asserted on the connection that matters
+
+The label bounds already had tests from T014, on the **owner** connection. T017a now runs the same
+two writes through the application role with a tenant context bound, which is the connection a
+request travels on and the one a future service path would use to route around a Pydantic
+validator. A bound that held only for the superuser would satisfy the letter of "enforced in the
+database, not only in the form" and none of its purpose.
+
+### Numbers
+
+**921 backend tests pass, 0 failed, 0 skipped** (885 before; 36 new), coverage **95.00%**,
+unchanged — the migration adds no `src/` lines. `ruff check` and `ruff format` clean on 141 files,
+`mypy --strict` clean on 59, and `0008` round-trips through `downgrade base` with data present,
+dropping and recreating the extension with it. T018's RLS suite is untouched and green. Frontend
+untouched. **Phase 2 is 16 of 25.** The schema is finished; what remains of Foundational is the ORM
+models (T020–T024), the audit actions and sanitizer allowlist (T025), the org-scoped repository
+(T026) and the fail-closed resolver skeleton (T028–T030). T019 is satisfied in substance — the
+`downgrade()` path exists and the round trip has been run against a seeded database on every one of
+the last four tasks — and is left unticked until someone confirms that is what it asked for.
+
+---
+
+## D7 ruled: the index comes back because the *policy* is constant, not because the role is privileged
+
+T017 left a decision rather than a fix. This is the fix: migration `0009_resolver_functions`, four
+`SECURITY DEFINER` functions, and a new role that cannot log in.
+
+### The mechanism was measured before anything was written
+
+The obvious reading of D7 is "SECURITY DEFINER bypasses RLS". It does not. RLS is evaluated against
+the *current user*, which inside a definer function is the function's owner — and if that owner is
+the table owner, `FORCE ROW LEVEL SECURITY` (which T018 asserts on all fourteen tables) applies to
+it anyway. A definer function owned by the wrong role changes nothing at all.
+
+Three plans, on the same 10,000-row fixture, settled it:
+
+```text
+A  role with a permissive `USING (true)` policy
+     Index Scan using gix_targets_network   cost 8.29
+       Index Cond: (organization_id = … AND network >>= …)
+B  the *same role* with a tenant-shaped policy
+     Bitmap Heap Scan                       cost 569.32
+       Filter: (network >>= …)
+D  recon_app today
+     Seq Scan on targets, Rows Removed by Filter: 10000
+```
+
+A and B differ only in the policy's qual, so the index recovery comes from the qual being the
+constant `true` — the planner folds it away, and with no security qual left there is nothing for a
+non-leakproof operator to be ordered behind. **It is not a privilege effect.** That distinction is
+what made it possible to solve this without `BYPASSRLS`, without touching `FORCE`, and without
+marking a built-in function `LEAKPROOF` cluster-wide.
+
+### What the decision actually costs, stated rather than buried
+
+`recon_resolver` can read every row of four tables in every organization. That is real, and it is
+the price. Four things confine it, and each is a test rather than a sentence:
+
+- **`NOLOGIN`.** Nothing connects as it. It exists to own functions.
+- **`SELECT` only, on four tables.** Not attestations, challenges, attempts or derived hosts — a
+  challenge row holds a live proof-of-ownership token.
+- **Four fixed `LANGUAGE sql` functions.** A SQL-language body *cannot* execute dynamic SQL; the
+  feature does not exist in the language. `plpgsql` would have made this a code-review promise.
+- **The caller cannot choose the tenant.** Each function takes an `organization_id` and returns
+  nothing unless it equals the context bound on the connection. Without that line, `EXECUTE` would
+  be a complete cross-tenant read — the function runs with rights over every organization and the
+  caller supplies the organization.
+
+`recon_app` gains exactly four `EXECUTE` grants and nothing else. Asserted, along with `FORCE` still
+being set on all fourteen tables and the permissive policies naming `recon_resolver` and no one
+else — a `USING (true)` policy that named `recon_app` would be ORed with the tenant policy and end
+tenancy entirely, while every flag test stayed green.
+
+### One privilege is taken and given back
+
+`ALTER FUNCTION … OWNER TO` requires the incoming owner to hold `CREATE` on the function's schema.
+So `0009` grants `CREATE ON SCHEMA public` to `recon_resolver`, creates and re-owns the four
+functions, and revokes it — and a test asserts it did not survive, because a forgotten revoke leaves
+the one role whose objects run with rights over every organization able to add objects to `public`.
+
+### Two fixture bugs the tests caught, both mine
+
+The address-containment test failed returning two rows. Correctly: the bulk `/24`s seeded for the
+scan comparison span roughly `46.1–46.16`, and the address fixture sat at `46.2.0.7` — inside one of
+them. The function was right and the fixture was asking a question with two true answers. Moved to
+`46.40.0.7`.
+
+The security fixture bound one parameter to both a `text` and a `cidr` column; asyncpg deduces a
+type per placeholder and refused the ambiguity outright. Worth keeping in mind: it is a driver-level
+error with no server-side equivalent, so it appears only in code that binds rather than interpolates.
+
+### Numbers
+
+**1037 backend tests pass, 0 failed, 0 skipped** (921 before; 116 new), coverage **95.33%**, up from
+95.00% — `repositories/resolution.py` is at 100%. `ruff check` and `ruff format` clean on 145 files,
+`mypy --strict` clean on 60, the security suite green at 205, and `0009` round-trips through
+`downgrade base` with data present: the functions, policies, grants and role are all removed, which
+`DROP ROLE` proves by refusing if anything still depends on it.
+
+Measured on the 4,000-row fixture, through the real application role:
+
+| path | rows discarded | execution |
+|---|---|---|
+| RLS, direct | 4,013 | 3.116 ms |
+| D7 resolver | 0 | 1.136 ms |
+
+The time is the less interesting half. The rows are the point: the direct path reads the tenant's
+whole inventory and throws it away, so its cost is the organization's size; the resolver path seeks.
+
+---
+
+## The launcher that announced instead of checking, and the port that proved why
+
+`scripts/dev.ps1` existed to start the stack: compose up, wait for postgres and redis,
+migrate, launch uvicorn and vite in their own windows, print three URLs. It was rewritten to
+**verify** each of those instead of announcing them. Five defects came out of that, and only
+the first was visible by reading. The other four each needed a different branch to be taken —
+which is the entry's real subject.
+
+**It could not survive the case it was written for.** The readiness loop probed with
+`docker compose exec ... 2>$null` inside a 30-attempt retry. Under Windows PowerShell 5.1 with
+`$ErrorActionPreference = "Stop"`, stderr from a native command is wrapped in an ErrorRecord and
+becomes a *terminating* error — so the first probe, the expected "service is not running" one,
+threw and killed the run rather than retrying. The loop's whole purpose was to tolerate that
+reading. Confirmed by executing it, not by inspection:
+
+```
+THREW: RemoteException: service "postgres" is not running
+```
+
+**It exited 0 whether or not anything came up.** `Start-Process` returns as soon as the child
+is spawned; the script printed "Development environment is starting" and stopped. That is the
+green-`pytest`-mistaken-for-a-green-pipeline mistake in launcher form, and it is worse here,
+because the developer reads success and then debugs the *application* instead of the launcher.
+Every stage now has a verdict and a stage that cannot prove itself fails the run.
+
+**Then the environment supplied the reason it matters.** Port 8000 was already held — by
+`alhuda-app`, an unrelated project's container, publishing `0.0.0.0:8000` and `[::]:8000`.
+A published container port binds the IPv6 wildcard in dual-stack mode, so it answers
+`127.0.0.1` too: `GET http://127.0.0.1:8000/health` returned a stranger's **404**. The old
+script would have started uvicorn, printed `http://localhost:8000`, and exited 0.
+
+This is not a new hazard. It is written down, in a comment, in `frontend/vite.config.ts:23` —
+*"any other process holding IPv6 :8000 — a WSL port relay is the usual one — silently answers
+the proxy instead of uvicorn, and the auth calls fail against a stranger's 404 rather than our
+API."* The comment was right and had been right for weeks. Nothing acted on it, because a
+comment is not a check. **A warning nobody owns stays a warning** — the same lesson SC-001 and
+the missing pipeline each taught, arriving a third time in a new place.
+
+So the check is now in the launcher, and it is deliberately not "is the port free". A free port
+is not the requirement; *our service answering* is. Both HTTP probes assert the response
+**body** — `/health` must return this service's payload — because "something replied" is exactly
+the reading that made the 404 look like a working backend.
+
+**Running it found the third defect, which reading it could not.** With `Set-StrictMode`,
+`Get-PortHolders` returning an empty array is unrolled by PowerShell into `$null`, and
+`$null.Count` is an error rather than a zero. The first run never reached that line: port 8000
+was occupied, so it took the holder branch. The bug lived only on the free-port path — the
+normal one. A script exercised once, on one branch, is not an exercised script.
+
+**The fourth defect was in the verification itself, and it accused a working server.** With
+8000 freed, the API verified and vite was started — and the UI check timed out after 120
+seconds on *"not listening yet"*. Vite was serving the whole time. It had bound **`::1:5173`
+and no IPv4 address at all**, because its default host is `localhost` and Windows resolves that
+to IPv6 first; the probe was hard-coded to `127.0.0.1`, which cannot reach an IPv6-only
+listener. A browser opening `http://localhost:5173` would have worked perfectly.
+
+That is the same IPv4/IPv6 loopback split as the port-8000 hazard, arriving from the opposite
+direction — and it is the more instructive failure of the two, because **a check that is wrong
+about a working system is worse than no check**: it sends you to debug the wrong thing, with a
+confident red result in hand. The frontend probes now try both loopback families and take the
+first that answers. The API is still probed on `127.0.0.1` specifically, and that asymmetry is
+deliberate: the API check must confirm the literal address the vite proxy targets, while the UI
+check asks the different question of whether a browser can reach the page at all.
+
+**The fifth surfaced only when restarting.** `Get-PortHolders` reported listeners whose owning
+process had already exited — a socket still draining reads as a holder — so the script would
+refuse to start over a port that was in fact free. That happens on every restart, because
+restarting means killing the previous server first. Listeners with a dead owner are now skipped.
+
+One incidental repair: the file is UTF-8 **with BOM**. PS 5.1 parses a BOM-less file as ANSI,
+which mangled every em-dash and box-drawing character in the comments into syntax errors.
+
+Verified end state — a clean `./scripts/dev.ps1` from nothing, exit 0, then re-probed
+independently of the script's own opinion:
+
+| stage | verdict |
+|---|---|
+| postgres, redis | `healthy`, via the healthchecks `docker-compose.yml` already declares |
+| schema | `0009_resolver_functions (head)` |
+| `/health`, `/ready` | 200 — `database`, `cache`, `schema_version` all ok |
+| UI | app shell served on :5173 |
+| UI → API | `/ready` **through the vite proxy** returns the same dependency report |
+
+That last row is a check nothing else in the repo has. Everything above it can be green while
+the browser still fails, because the browser reaches the API through that proxy and no other
+gate uses it.
+
+**What it cost to get there**: port 8000 had to be freed, which meant stopping an unrelated
+project's container. The proxy target is still hard-coded — see the open item below — so the
+full stack still requires 8000 to be free on the machine. That is the remaining defect, and it
+is in `vite.config.ts`, not in the launcher.
+
+---
+
+## T019: the rollback was green because nobody had asked it anything
+
+T019 reads "write the `downgrade()` path and verify it". The writing was already done —
+`0008` and `0009` have had downgrade bodies since the revisions that introduced them, and
+`test_migration_downgrade.py` has been running `downgrade base` then `upgrade head` and
+passing throughout. The D7 entry above says so in as many words: *"T019 is satisfied in
+substance — the `downgrade()` path exists and the round trip has been run against a seeded
+database on every one of the last four tasks — and is left unticked until someone confirms
+that is what it asked for."*
+
+**Someone confirmed, and it was not.** The round trip had indeed been run against a seeded
+database on every one of those four tasks. The seed contained no row of anything any of
+those four tasks built. **It was the verification half that had quietly stopped being worth
+anything**, in three separate ways — and the reason the claim above reads as true is that
+each half of it *is* true, which is how a compound claim survives being checked in pieces.
+The commit messages for T015, T016 and T017 each carry the same sentence in the same good
+faith.
+
+**The fixture had drifted out from under its own argument.** That module's docstring
+explains at length why the database is seeded before the rollback: *"An empty schema drops
+cleanly almost by definition. The failure this test exists to catch is the one that only
+appears with rows present."* Its `seed()` wrote into `organizations`, `users`, `projects`
+and `audit_entries` — the four tables Spec 001 shipped. `0008` then added eight more, and
+the seed was not extended, so every run since T014 proved of the new schema precisely what
+the docstring says proves nothing. The seed now writes a row into all eight, shaped for the
+drop order rather than for realism: the grant is written first and the target carries it as
+`authorized`, because `fk_targets_authorization_grant` is `ON DELETE RESTRICT` and a target
+may not hold that status without one.
+
+Worth stating the limit honestly, because this file is read for calibration: `0008`'s
+downgrade is `DROP TABLE` throughout, and a dependent foreign key refuses a drop with or
+without rows. **Seeding those eight buys less today than the docstring's paragraph implies.**
+What it buys is that the fixture means what it says again, and that the next edit to a
+downgrade body — the first one that deletes rather than drops — meets data on the first run
+instead of in production.
+
+**The second gap was a security object nothing was watching.** `existing_roles()` asked
+PostgreSQL for two role names, spelled as literals in the query: `recon_app` and
+`recon_auth`. D7 then added a third. `recon_resolver` owns four `SECURITY DEFINER`
+functions and holds `SELECT` on four tables **in every organization** — and a role is not a
+schema object. It is cluster-wide; it survives `DROP DATABASE`. A downgrade that leaves it
+behind leaves that standing cross-organization read on a machine an operator believes they
+rolled back, and the next `upgrade head` takes the `IF NOT EXISTS` branch and never mentions
+it.
+
+Proved rather than argued, by removing the `DROP ROLE` from `0009`'s downgrade and running
+it: **the rollback still exited 0**, `0001` still dropped both of its roles, every existing
+assertion still passed, and the role was still there. That is the whole point — nothing
+downstream fails when this goes wrong, which is why it needed an assertion of its own rather
+than a reader. The round trip now asserts all three roles are gone at base, and that the
+four functions come back **owned by `recon_resolver`**. Ownership is the assertion that
+matters: a `SECURITY DEFINER` function restored under the migration superuser answers every
+query identically and does it with none of the four things D7 costed the decision against.
+
+**The third was subtler and would have shown up as a wrong answer much later.** `0008`
+creates six enum types and its downgrade drops them with `IF EXISTS`; the re-upgrade creates
+them with SQLAlchemy's `checkfirst=True`. A type that survives a downgrade is therefore
+*adopted* by the next upgrade rather than rebuilt — carrying whatever labels the old one had
+into a schema that expects the new ones. A rollback that appears to have worked and did not.
+Asserted at base, which is the only moment a survivor is visible.
+
+**One comment was wrong about what it was doing.** The downgrade's
+`DROP EXTENSION IF EXISTS btree_gist` carried the note *"`IF EXISTS` because a downgrade
+must not fail on a database where an operator installed it first for something else"*.
+`IF EXISTS` does the opposite: it guards the *absent* case, and an extension someone else
+installed is exactly the one that exists, so it gets dropped — or, if their objects depend
+on it, the un-CASCADEd drop is refused and the rollback will not run at all. `0001` carries
+the same shape for `citext`, which makes this a repo-wide pattern rather than a T019 defect;
+the comment is corrected to describe the real behaviour and the pattern is now an open item
+rather than a silent rewrite of two migrations under a task about a third.
+
+Verified end state — `tests/integration/test_migration_downgrade.py`, 2 passed, against a
+dedicated container: `upgrade head` from empty, seed fourteen tables, `downgrade base`,
+`upgrade head` again. Every tenant table returns with RLS **enabled and forced**, all three
+roles return, and the four resolver functions return owned by `recon_resolver`.
+
+---
+
+## T020–T024: the models, and a registry that had described one table in six
+
+Five model modules for the eight tables `0008` created. The work itself was mechanical —
+the schema was already settled, and mapping it is transcription. Two things were not.
+
+**One table had no owner.** T020 through T024 name a module for seven of the eight tables;
+`target_attestations` appears in none of them. It is not a large omission and it would have
+surfaced the first time anything tried to read an attestation, but the shape of it is worth
+recording: the task list was written from the *design* document, where the attestation is
+described inside the `targets` section, and a table that lives in a subsection of another
+table's chapter is exactly the one a per-table task list misses. `TargetAttestation` is in
+`models/target.py`, which is where it belongs on the merits too — created in the same
+request, cascaded by the same delete.
+
+**The model registry had not done its job since Spec 001.** `migrations/env.py` imports
+`src.models` under the comment *"Import every model module so `Base.metadata` is
+complete"*, and `src/models/__init__.py` imported `audit_entry` and nothing else. Metadata
+therefore described one of the six tables Spec 001 ships. Nothing broke, and nothing was
+ever going to: every migration in this project is written by hand and nothing calls
+`create_all()`, so the only consumer of complete metadata was an autogenerate path nobody
+uses. **A guarantee with no consumer is one nobody notices losing** — which is the same
+shape as T019's unseeded fixture and T018's three copies of `TENANT_TABLES`, three
+instances now in as many tasks.
+
+It stopped being harmless here specifically. These five modules declare eight tables'
+worth of CHECK constraints and indexes, mirroring how `project.py` declares its own — and a
+constraint written into a model is read, by anyone opening that model, as a rule the
+database enforces. Declaring eight tables of them into a registry nothing compares would
+have been eight more unverified copies, in a file whose last three entries are about
+exactly that failure.
+
+So the registry now imports every model module, and
+`tests/integration/test_model_metadata.py` compares the two descriptions: column names in
+**both** directions, nullability per column, and the existence of every CHECK and every
+index a model names. Both directions matter and they fail differently — a column in the
+migration and not the model is invisible to the application, a column in the model and not
+the migration is a query that fails at runtime, and it is the first that gets shipped.
+
+**`alembic check` was tried first, and rejected for a reason worth writing down.** It
+compares precisely these two things in one line. It cannot pass here, and not for anything
+fixable: four unique indexes are over `COALESCE(normalized_value, host(address),
+text(network))`, and alembic compares a textual index expression as unconditionally
+different, so those four would report a difference on every run forever. Five
+`server_default` values on Spec 001 columns render differently from PostgreSQL's own
+normalisation of them, which is formatting rather than schema. **A gate that cannot go
+green is a gate that gets ignored**, and one whose output must be read past is worse than
+one that does less and means it. The hand-written test asserts what can be compared exactly
+and states in its docstring what it does not cover.
+
+`alembic check` was still worth running once, as a probe rather than a gate: it reported
+**no column, type or constraint difference on any of the eight new tables**. Everything it
+flagged was one of the two categories above. That is the strongest single piece of evidence
+that the transcription is right, and it is recorded here because the run is not repeatable
+as a test.
+
+Two smaller decisions, both places where the obvious choice is wrong:
+
+* **`version` is a plain integer, not `version_id_col`.** SQLAlchemy's mechanism would
+  increment it on flush and raise `StaleDataError` on a mismatch, which reads like exactly
+  what R10 asked for. R10's precondition arrives as an `If-Match` header and fails as a 409
+  carrying `version_conflict` (T106, T109). Wiring both would give one requirement two
+  mechanisms at different layers, and the ORM one fires on writes that carried no
+  precondition at all.
+* **`TargetKind`'s SQLAlchemy type object is shared, not repeated.** Three tables name the
+  same PostgreSQL type deliberately, so that the resolver's containment logic is written
+  once; three equivalent type objects would be three chances to disagree about its labels.
+
+Verified: the parity gate was checked by breaking it — a column added to `Target` and a
+nullability flipped, each caught by its own assertion — and reverted. **1038 backend tests
+pass, 0 failed, 0 skipped**; `ruff check`, `ruff format --check` and strict `mypy src`
+clean on 139 and 65 files.
+
+**And counting them found the dashboard five tests out.** 1038 is 1032 plus this entry's
+six, and 1032 is what the tree *already* collected — while the status table above and the
+D7 commit message both said 1037. The first suspicion was the alarming one, that five tests
+had gone missing under T019 or this work, so it was checked rather than assumed: a
+throwaway worktree at D7 collects **1032**, exactly what the tree collects today minus the
+new file. Nothing was lost; the 1037 was never right. It is a small error and it was
+propagated by being quoted rather than re-measured, which is the failure mode this file
+warns about in its own closing section — *a stale dashboard is worse than none, because it
+gets trusted*. Corrected above.
+
+Worth keeping the method rather than only the number: the first worktree run reported 971
+and two collection errors, because a fresh checkout has no `.env` and two modules failed to
+import. **971 was not a smaller count, it was an interrupted one** — and taken at face
+value it would have "confirmed" a 61-test loss that never happened. A count from a run that
+did not finish is not a smaller measurement of the same thing.
+
+---
+
+## T025: two lines of task text, and the three things that made them work
+
+T025 asks for two edits: fourteen members on `AuditAction`, and fourteen entries in the
+`sanitize_metadata` allowlist. Both are Python, both are ten minutes. Neither of them is
+what took the time, and the pattern is now familiar enough to name: **the task text
+describes the change, and the codebase decides what the change requires.**
+
+**`audit_action` is a PostgreSQL enum, so fourteen members is a schema change.** `0002`
+created the type with sixteen labels and `audit_entries.action` is that type. A Python
+member with no matching label does not fail at import, at startup, under `mypy`, or in any
+unit test — it fails on the first `INSERT` that uses it. For `target.created` that is the
+first time a user adds a target, which is the first user-facing action Spec 003 has. So
+migration `0010` exists, and it was not in the task list at all.
+
+The interesting part is what makes that class of mistake invisible, because "remember to
+write a migration" is not a control. Nothing in the repository compared a mapped enum to
+its type — `test_model_metadata.py` was two days old and compared columns, nullability,
+constraints and indexes, and would have watched this ship. It now compares enum labels in
+both directions, and only one direction is urgent: **a label in the code and not the
+database is the runtime failure**; a label in the database and not the code is merely a
+value nothing can name. Verified by adding a member with no migration and watching the
+gate fail.
+
+**`PROJECT_ACTIONS` was a subtraction, and subtractions adopt.** It read
+`frozenset(AuditAction) - IDENTITY_ACTIONS`, which is exactly right for an enum with two
+groups and silently wrong the moment there is a third: all fourteen target and grant
+actions would have become "project actions", and `test_audit_projects.py` asserts every
+member of that set is written by driving the project endpoints — so it would have demanded
+nine target actions from a flow that creates no targets.
+
+That much would have been loud. **The direction worth guarding is the other one**: a group
+defined by exclusion silently claims whatever is added elsewhere, so a future action
+belonging to no group would be absorbed without any test noticing. All four groups are now
+written out, and `test_audit_grouping.py` asserts they partition the enum exactly —
+covering it, without overlap. A subtraction cannot distinguish "not identity" from
+"project"; it only looked like it could because there was nothing else to be.
+
+**The completeness test was right, and failing it correctly was the point.**
+`test_audit_completeness.py` exists because every other audit test compares the code
+against itself — it reads the *documents* and asserts the enum agrees. Adding fourteen
+members broke it, exactly as designed: they appear in no Spec 001 document. The temptation
+is to relax the assertion; the fix is a second authority. It now parses Spec 003's
+`## Audit actions` block as well, and the union is what a member must appear in. A third
+assertion guards the new parser itself, because a parser that silently returns an empty set
+makes two assertions above weaker without failing either — which is the same failure this
+file has recorded four times now under different names.
+
+**On the sanitizer, three keys are absent and the absences are the rule.** `token` is
+caught loudly by the credential-shaped fragment check, because a call site naming it is a
+mistake worth a stack trace. `expected_record` and `observed_evidence` are dropped quietly
+by the allowlist, and they are the ones worth writing down: the first renders as
+`recon-verify=<token>` — **an instruction that carries the credential** — and the second is
+whatever was found at the far end, which on every successful attempt *is* the token. Both
+read like innocuous diagnostic fields. Neither is.
+
+Also absent: `evidence_ref` from `grant.recorded`. FR-040 requires the artifact retained
+and the grant row retains it; copying a storage key into an append-only table creates a
+second, uneditable copy of a reference that may later need withdrawing. And
+`grant.target_attached` carries `grant_id` rather than the column's own name
+`authorization_grant_id`, which the fragment check would reject on the substring
+"authorization" — worth knowing before someone reaches for the obvious spelling.
+
+**One rollback is now meant to fail, and that is asserted rather than described.**
+PostgreSQL cannot remove an enum label, so reversing `0010` rebuilds the sixteen-label type
+and moves the column onto it — and no row holding one of the fourteen can make that move.
+The choice at that moment is discard the rows or refuse the rollback. `audit_entries` is
+append-only: no `UPDATE`, no `DELETE`, a trigger and a revoked privilege behind it. **A
+downgrade that quietly dropped what it could not represent would perform the one operation
+the table exists to prevent, from inside the tooling.** So the cast is left to fail, and a
+test with its own container watches it fail — after first proving the rollback *succeeds*
+while nothing has used the new labels, so a merely broken migration cannot pass itself off
+as a principled refusal. That container is its own because proving the point means writing
+a row that an append-only table offers no way to clean up.
+
+**1045 backend tests pass, 0 failed, 0 skipped** — 1038 plus exactly the seven added.
+`ruff check`, `ruff format --check` clean on 153 files, strict `mypy src` clean on 65.
+
+---
+
+## T026: the repository has one hard question, and it is not a Python question
+
+`TargetRepository` mirrors `ProjectRepository`, which makes most of it transcription. One
+method is not. `find_duplicate` has to see exactly what `ux_targets_project_value` sees,
+and that index is over `COALESCE(normalized_value, host(address), text(network))`
+restricted to non-retired rows — three value columns, one per kind, and a partial
+predicate.
+
+`ProjectRepository.normalize_name` already carries the warning: its comparison must stay
+identical to `lower(btrim(name))` in its migration, or the application accepts a value the
+database then refuses. Targets inherit that hazard with a much larger expression, and with
+a worse failure: the user is told the create succeeded, the insert reaches the index, and
+they get a 500 naming a duplicate they were just offered.
+
+**So the test file never asks a second Python opinion.** Every assertion compares the
+repository's answer against *the database's own verdict* — the second insert either trips
+the unique index or it does not, and `find_duplicate` either returns a row or it does not,
+and the two have to agree. A test that reimplemented the COALESCE in Python would agree
+with the repository forever and with PostgreSQL only by luck, which is the failure mode of
+every check that compares code to code.
+
+Mutation-checked, and the shape of the result is the useful part: swapping `host` for
+`text` — which renders `203.0.113.7/32` where the index renders `203.0.113.7`, so every
+address duplicate is missed — and separately dropping the retired filter produced
+**exactly two failures, each the test written for it**. No collateral. Two independent
+mutations hitting two independent tests is what says the tests are pinning distinct
+behaviours rather than overlapping on one.
+
+**A method was written and then removed, which is worth more than the method.**
+`count_by_status` came across from `ProjectRepository` in the first draft. Its sibling has
+a caller — the dashboard summary — and this one would have had none until T053 builds the
+list view it feeds. Mirroring a module is a good way to find the *shape* of a class and a
+bad way to decide its contents: an unexercised method reads to the next caller as a
+supported operation, and nothing measures whether it is right until something depends on
+it. This file already carries `ValueCard has no production caller` as an open item for the
+same reason, so adding a second instance knowingly would have been the wrong direction.
+The reasoning is left in the module docstring so it is not re-added reflexively.
+
+**Two gaps came from measuring instead of assuming, and one of them mattered.** The full
+run reports coverage with `skip-covered`, and the new file did not appear in a grep — read
+as "it is at 100%". It was at 84%: the grep pattern used a forward slash and the output
+uses backslashes. Measured properly, the misses were `canonical_value`'s refusal branch
+and — the one that counts — **`exclude_id`, which had no test at all**. That parameter is
+what stops an edit reporting a target as a duplicate of *itself*: without it the first
+save of an unchanged value 409s on a label change (T109 depends on this). Both closed, and
+the new test asserts the other half too — that `exclude_id` still finds a *different* row
+holding the value, so it cannot become a way to switch the check off.
+
+One repeat worth noting because it is now twice: the insert fixture reused a single bind
+parameter as both `text` and `target_status`, and **asyncpg deduces one type per
+placeholder**. The D7 fixtures hit the identical error with a value used as `text` and
+`cidr`. Derived in Python instead, and written down at the helper this time.
+
+**And the `exclude_id` test was wrong twice over, in a way worth keeping.** Its first
+draft proved the parameter cannot switch the check off by creating a second live row
+holding the same value — a state `ux_targets_project_value` exists to forbid, so the test
+failed on the very constraint it was written to respect. The construction that works is
+the one the edit path actually takes: the row being edited holds one value, another row
+holds a different one, and moving the first onto the second's value is still refused.
+
+The way that surfaced is the part to remember. It was reported as passing on the strength
+of a coverage table — the file reached 100% and the run's `grep` pattern did not include
+the summary line, so **a test that executed every branch and then failed looked exactly
+like a test that passed.** Coverage says code ran; it never says an assertion held. The
+figure was believed because it was precise. It took a full-suite exit code to say
+otherwise, and the correction is procedural rather than clever: read the pass count, not
+the artefact next to it.
+
+**1059 backend tests pass, 0 failed**, coverage **95.39%** on `src/` with
+`repositories/target.py` at 100%. `ruff check`, `ruff format --check` clean on 155 files,
+strict `mypy src` clean on 66.
+
+---
+
+## T028–T030: writing the fail-closed resolver found a gap in its own contract
+
+Phase 2 closes with the piece the plan calls load-bearing — `eligibility.py`, the answer
+Spec 004's dispatcher and Spec 005's discovery consume. Almost none of it decides anything
+yet. Every rule that could return `eligible: true` is stubbed to "nothing matched", and
+each user story enables exactly one: T073 the verified domains and their D1 inheritance,
+T089 the grants, T101 the exclusions, T113 project archival, T120 range containment. What
+landed is the shape, the order, and the default.
+
+**Stubbing to deny is what makes the stories independent, and it is not a placeholder.**
+The alternative — enable inclusion now, tighten it as each story arrives — ships a window
+in which the resolver answers yes for reasons no story has tested. A rule that has not
+shipped makes its own path unreachable, never wrong.
+
+**Implementing "any error resolves ineligible" found that the contract had no way to say
+it.** `contracts/eligibility.md` guarantees that any error, ambiguity or unreadable state
+resolves to ineligible, and it enumerates thirteen reasons — every one of them a statement
+about the *tenant's* data. There was no reason for "the resolver could not complete". The
+nearest fit, `no_matching_target`, means *this organization's scope covers nothing here*,
+which is a claim about their configuration; recording it because a database was unreadable
+writes a false tenant fact into the trail FR-029 exists to make reviewable, and it is false
+in the direction that gets believed — the operator reads "they authorized nothing" and
+looks at the tenant instead of at the outage. So the contract gained a fourteenth reason,
+`resolution_failed`, at the task that implemented the guarantee rather than at the task
+that wrote it down. **This is the argument for writing a contract before its callers
+working in the other direction**: the document was right about the guarantee and silent
+about the vocabulary the guarantee needs, and only an implementation asks that question.
+
+The same paragraph gained a second sentence while it was open: the resolver **never
+raises**. A caller that has to remember a `try` around an authorization check is a caller
+that will eventually forget one, and that omission fails open in whichever direction the
+caller's own error handling happens to point.
+
+**`Decision.deny` has no parameter for a basis.** FR-046 — an attestation is never a basis
+— is the single most important line in the contract, and the shape of its failure is a
+refusal that travels carrying an authorization anyway. The two constructors are the whole
+defence: `allow` requires the matched target and the basis and refuses a refusal reason,
+`deny` cannot express a basis at all. The rule is then unreachable rather than merely
+tested, which is a different quality of guarantee than a test that says nobody has done it
+yet. The ✅/❌ column of the contract's table is `ELIGIBLE_REASONS` in code, and
+`test_eligibility_contract.py` reads the markdown table and fails if the document and the
+enum disagree **in either direction** — a reason implemented but undocumented is one a
+dispatcher can receive and nobody can look up.
+
+**"Before any tenant data is read" is asserted as an absence of statements.** The contract
+puts the denylist at step 1 so the answer for `127.0.0.1` cannot depend on what a tenant
+stored, and ordering is exactly the property a later refactor breaks without noticing. The
+test attaches a `before_cursor_execute` listener to the engine the session runs on, calls
+`resolve`, and asserts nothing executed. That assertion has an obvious way to pass for the
+wrong reason — a listener wired to the wrong engine sees nothing either — so a companion
+test issues a `SELECT 1` through the same session with the same listener and asserts it
+*was* seen. Two tests, because the first one alone cannot tell silence from deafness.
+
+**One test in that class is deliberately vacuous today.** The fixture stores
+`10.31.0.0/24` as a target — inserted directly, because creation refuses reserved space
+(FR-004), which is precisely the case the denylist's second line exists for: a row that
+predates a rule, or a range reassigned into reserved space afterwards. Nothing resolves
+containment yet, so the assertion passes trivially. From T120 it is the test that fails if
+inclusion is ever ordered above the denylist. A test written for a rule that has not
+shipped is worth having when the failure it catches is one nobody would look for.
+
+**Mutation-checked, and the counts are the useful part.** Removing the denylist step from
+the pipeline failed **fourteen** named tests; replacing the ancestor set's public-suffix
+boundary with "stop at the TLD" failed **seven**, each one written for it. The
+parametrized denylist rows are paired with a routable control — `1.0.0.1`, `1.1.1.0/24`,
+`2606:4700:4700::1111` reaching `no_matching_target` — because without it a denylist that
+refused everything would pass every test in the class.
+
+**The ancestor set's boundary is the pinned Public Suffix List, and the case that proves
+it is `user.github.io`.** `github.io` is a public suffix, so the set is the name alone and
+two unrelated tenants of the same host cannot inherit from each other. A "strip to the last
+two labels" implementation passes `a.b.example.com`, passes `a.example.co.uk` if it is
+careful, and fails only here — which is why that one line is its own test. The stopping
+point comes from `privatesuffix` on the same list that refuses a public suffix at creation:
+one authority, so the two answers cannot drift apart on a refresh.
+
+**A property was written and then deleted, for the second time in three tasks.** The
+resolver had an `organization_id` accessor mirroring `TenantRepository`'s. It had no
+caller, and — worse than T026's `count_by_status` — it meant the class held two copies of
+*which tenant is this*, its own context and the repository's. Two copies can disagree; one
+cannot. The context now lives only inside `ResolutionRepository`, which is the only thing
+in the module that will ever read a tenant table.
+
+**Reading ahead surfaced something T035 will need and its task text does not say.** T035
+(US1) asserts that a freshly created target is not scan-eligible and that the resolver
+answers `no_authorization_basis`. That reason is reachable only if step 3 matched and step
+4 refused — so US1 has to enable exact-match inclusion *and* the FR-046 denial, not merely
+the create endpoint. It is consistent with "each story flips its own rule", but it is one
+rule US1's task list does not name, and discovering it while writing T035 would look like
+the skeleton being wrong rather than the task text being short.
+
+Phase 2 is complete: validation, schema, models, audit vocabulary, repository, and a
+resolver whose default is no. **1115 backend tests pass, 0 failed**, coverage **95.58%** on
+`src/`, with `eligibility.py`, `validation.py` and `denylist.py` all at 100% line *and*
+branch. `ruff check` and `ruff format --check` clean on 158 files, strict `mypy src` clean
+on 67.
+
+---
+
+## Phase 3 (US1): a claim you cannot skip, and three harnesses that had gone single-contract
+
+The MVP works. A user creates a project, adds a domain, an address or a range, and cannot
+do any of it without affirming a statement that is stored verbatim beside the row. Every
+refusal names its own category. Nothing is scannable, which is the correct outcome and the
+one the phase exists to prove.
+
+**The attestation is refused before the value is even looked at.** A user who submits an
+unaffirmed form containing a malformed domain has two problems, and reporting the typo
+first sends them to fix it and walks them into the same refusal on the next submit. So
+`_require_affirmed` runs ahead of validation, and a contract test pins the order rather
+than the implementation happening to have it.
+
+**A stale statement version is refused too, and that was a decision.** The client sends the
+version its form displayed. If the wording in force has moved on, the user affirmed
+something this service is no longer offering — and storing today's text against yesterday's
+affirmation would make the record say they read a sentence they never saw, which is the one
+thing an attestation exists to be true about. The refusal reuses `attestation_not_affirmed`
+because the rule enum has no separate category and the shortest true statement is that the
+*current* statement has not been affirmed.
+
+**Building the form found that the contract had no way to read the statement.** FR-002
+stores the wording as shown and D5 puts it in deployment settings, so the copy displayed and
+the copy stored have to be one string. A constant in the client would drift on the first
+wording change and nothing could detect it: the stored text would still be correct, and only
+the claim about what was displayed would be false. `GET /attestation-statement` was added to
+`contracts/openapi.yaml` and implemented, and a contract test asserts the version it
+advertises is the one `POST /targets` accepts — two ends of one handshake, because a
+mismatch there would refuse every submission for a reason the user cannot act on. This is
+the second time in two phases that writing the caller found a hole in a contract written
+before it had one; the first was `resolution_failed`.
+
+**T035 made US1 touch the resolver, which the task list did not expect.** It requires a
+created target to answer `no_authorization_basis`, and that reason is reachable only if
+something *matched* and then failed the basis check. With every inclusion rule stubbed, the
+answer would have been `no_matching_target` — ineligible either way, but a claim that the
+organization never named the host, which is false and is a different thing to fix. So T036
+enabled step 3's exact match and step 4's FR-046 refusal together. It is still one rule per
+story. What the original plan got wrong was assuming the MVP's central safety claim could be
+stated with nothing able to match: FR-046 says an attestation is never a basis, and until
+something matches there is nothing for it to refuse.
+
+The assertion is made **against the resolver, not against the response's `scan_eligible`
+flag**. That flag is a denormalization of the same question, and a denormalization agreeing
+with itself proves nothing.
+
+**Registering the first Spec 003 route broke three harnesses that had quietly become
+single-contract.** All three read Spec 001's `openapi.yaml` as though it were *the* contract:
+
+- **Contract reconciliation** reported the new route as an undocumented surface — a true
+  statement about the wrong document, and the kind of failure that gets silenced by adding
+  an exception rather than by fixing the question.
+- **The error-leak sweep** enumerated operations from that same file, so twenty-two Spec 003
+  endpoints would have sat outside it while it reported a clean bill of health. Its own
+  guard was `assert len(operations()) == 24`, which reading a second file could only satisfy
+  by being bumped on every new operation — and a number that has to be bumped routinely is a
+  number people bump without reading. It now asserts each contract *contributed*, which
+  catches both an empty parse and a dropped file and needs no maintenance.
+- **The reconciliation test's other half was a `skip`**, which this file has twice recorded
+  as indistinguishable from a pass. Unbuilt operations are now named in
+  `NOT_YET_IMPLEMENTED`, and a second test fails if an entry there ships without being
+  removed or was never documented at all.
+
+**The front end got the vocabulary, not a generic error.** Twenty rules, twenty sentences,
+each saying what to do instead — these refusals are unguessable (carrier-grade NAT, a public
+suffix, a range that merely *overlaps* reserved space), and "invalid" would leave the user
+exactly where they started. The coverage test reads the enum out of the contract, so a rule
+added there fails the front end until someone writes a sentence for it; a second test asserts
+no two rules share a message, because that is the generic error wearing a costume.
+
+**The session list refuses to say something it cannot know.** There is no list endpoint until
+US2, so the only targets the screen knows about are the ones it just created. An empty state
+reading "no targets" would be a claim about the *project* that the page has no way to check —
+the same shape of lie the dashboard's `unavailable` panels exist to avoid, where a zero reads
+as "nothing found" rather than "not built". It says "only what you added in this session",
+and the test asserts the words "no targets" appear nowhere.
+
+**Two smaller things worth keeping.** `canonical_value` now coerces its arguments: a `Target`
+read back from the database carries `IPv4Network`/`IPv4Address` objects in those columns —
+asyncpg maps `inet` and `cidr` to `ipaddress` types whatever the model annotates — while the
+same fields hold strings on a row this process just built. Both reach that function, and the
+caller should not have to know which side of a flush it is on. And the concurrent-create test
+is the only thing that exercises the `IntegrityError` translation at all: the advisory
+duplicate check stands in front of it, so without two tabs racing, a unique violation reaching
+a user as a 500 would never be caught.
+
+**1180 backend tests pass** (1115 before this phase), coverage **95.79%** on `src/`, with
+`api/v1/targets.py` and `eligibility.py` at 100% and `lifecycle.py` at 98% — the one miss is
+the re-raise of an integrity error this code has no answer for, exactly as in
+`services/projects.py`. **597 frontend tests pass** in 25 files (585 before), coverage
+**95.80%**. `ruff check`, `ruff format --check` clean on 163 files; strict `mypy src` clean on
+70; `eslint` and `tsc` clean. The a11y matrix now covers **eleven** surfaces — the add-target
+screen is scanned *in place*, opened through its own button on the projects page, so a form
+that stops rendering fails rather than passing over an empty scan.
+
+---
+
+## T046–T050: the two deferred patterns, and a focus rule that passed every test and did not work
+
+Spec 002's handoff deferred three component patterns with the note that a target list would
+need them. The third was left long enough to be hand-rolled three times and `Choice` had to
+be extracted afterwards to end the drift — so this phase builds the other two **before** any
+screen consumes them, reviews them on `/_styleguide`, and only then goes near a list. That
+ordering is the contract's, and it earned itself back three times over below.
+
+**The sort button's label is the column name and nothing else.** "Sort by Asset" is better
+copy read aloud on its own, and it is wrong here: a `<th>`'s text content is the header a
+screen reader announces with *every cell in that column*, so the instruction would follow the
+value into all 500 rows of a real list. The affordance's purpose is carried by `aria-sort` on
+the cell instead, which is the only element that attribute is valid on — and `none` rather
+than nothing on the sortable-but-unsorted columns, because an omitted attribute leaves a
+screen-reader user no way to tell a sortable column from a fixed one until they have operated
+it.
+
+**The announcement is a sibling of the table, not part of its `<caption>`.** A `<caption>` is
+the one element legal inside a `<table>` and it takes flow content, which makes it the obvious
+home for a live region — and it is the table's *accessible name*. Putting the region there
+would have renamed the collection to "Specimen assets Sorted by Asset, ascending" every time
+it was reordered.
+
+**The collapse to cards hid the only control that reorders the list.** Below 640px `Table`
+clips its header band out of sight and keeps it for assistive technology, which is right when
+the band holds labels each card restates beside its own value. It is wrong the moment the band
+holds a button: the control stays focusable inside a 1px box, so a keyboard user tabs into
+something nobody can see and a touch user cannot reach it at all — at the width FR-012 exists
+to make usable. A sortable band now un-hides and becomes a sort bar above the stack; a table
+with no sortable column keeps the hidden band exactly as before. Measured at 375px: the bar
+fills the container, its controls are 78×33 and 112×33, and the cards below still fill the
+column, so the 2026-08-05 collapse regression stays fixed.
+
+**Sorting is a request. The component never reorders.** `sort` and `onSortChange` change what
+is *asked for*; the rows rendered are the rows passed, in the order passed. The reason is
+FR-017: the query orders by the sort key with `id` as the tiebreak and cuts the cursor against
+that pair, so a client-side re-sort would break ties by whatever `Array.prototype.sort` did to
+the rows it happened to hold — a different order from the one the next page was cut against,
+and a row at a tie boundary would arrive twice or not at all. The guarantee would be gone with
+every test still green. "One sorted column at a time" is enforced the same way, by shape
+rather than by rule: `sort` is a single `SortState`, so a second sorted column is unstateable.
+
+### The bug this phase exists to record
+
+The pager's contract has two rules that collide exactly once. The control is **removed** when
+the collection is exhausted rather than left disabled — a permanently disabled control is a
+dead affordance the user keeps returning to — and focus stays on the button. On the final
+press the focused element is unmounted, and a browser does not move focus when that happens:
+it drops to `<body>`, so the next Tab restarts from the top of the document, hundreds of rows
+above where the user was. The resolution keeps both rules by moving focus to the count, which
+is the sentence explaining where the button went.
+
+**The first implementation of that tracked its claim with the button's `blur` event, passed
+all fifteen tests, and was dead in a browser.** A browser fires `blur` when a focused element
+is removed; jsdom does not. So the claim was released microseconds before the effect that
+would have used it, and focus landed on `<body>` anyway — in the product, while the suite
+reported the feature working in the one environment where it was. Driving `/_styleguide`
+found it in a single click-through, which is why the styleguide carries a *working* instance
+of each pattern beside the pinned matrices: a matrix reviews states, and only an operable
+control reviews the transitions between them.
+
+The mechanism now asks `document.activeElement === document.body` — the same question,
+phrased in a state both environments answer identically rather than in an event they
+disagree about. Re-driven in Chrome: focus lands on the paragraph reading "12 of 12 targets
+shown". **This is the third time this project has recorded a green test measuring nothing**,
+and the first where the *test* was right and the implementation under it was environment-
+specific. The rule this leaves: when a behaviour depends on what the platform does at the
+moment a node is removed, the suite cannot be the witness.
+
+**Two smaller decisions worth keeping.** The count is `role="status"` with `aria-atomic`
+spelled out, not a bare `aria-live="polite"`: the sentence is three elements, and a
+non-atomic region announces only the fragment that changed — the user hears "40", the number
+with the fact removed. And the muted-versus-full-contrast sort mark is drawn from the `<th>`'s
+`aria-sort` in the stylesheet rather than from a class the component sets alongside it, so the
+state assistive technology reads and the state the eye reads are one attribute and cannot
+disagree.
+
+**Both mutations were checked rather than watched go green.** A sort cycle that never returns
+to ascending fails the cycle test and nothing else; a pager whose button is disabled instead
+of removed fails the removal test and both focus tests. Four failures, all named, no
+collateral.
+
+**629 frontend tests pass** in 27 files (597 before), coverage **95.92%** on `src/` — up from
+95.80%, with `Pager.tsx` at 98% and `Table.tsx` at 99%. `eslint` and `tsc` clean;
+`check-direction` clean on 23 stylesheets; the axe sweep over `/_styleguide` is clean in all
+four appearance/density combinations with both new patterns on the page. The target sizes
+above were measured **by driving the page**, not by a gate — the open item about gates walking
+production screens rather than the styleguide is unchanged by this phase.
+
+---
+
+## T051–T056: the list reads, and an index that cannot do the thing it is named for
+
+The backend half of User Story 2. A project's targets are listable — filtered by status,
+kind and label, sorted by value or creation time, paged by cursor — and one target is
+readable with the claim that admitted it. Two of the three things it found were found by
+writing the test the task asked for and watching it disagree with the task.
+
+**The cursor could not be reused, and the reason is worth keeping.** `Cursor` encodes a
+timestamp because `GET /projects` has one ordering. This list has four (`value` or
+`created_at`, ascending or descending), so `SortCursor` carries the key as text — and
+carries **the ordering it was issued for**. Handed back with a different `sort`, a cursor's
+key would be compared against a column it never described: the request succeeds, returns a
+plausible page, and repeats or skips rows with nothing to indicate it. That is the exact
+failure FR-017 exists to prevent, arriving through the mechanism that prevents it. It is
+now a 400 naming the mismatch.
+
+`total_count` stays null for the neighbouring reason. A count taken in a second query
+describes a different instant from the page beside it; the contract makes the field
+nullable, and the front end's `Pager` already renders an absent total as absent rather than
+as `0`, which is the whole point of having built the pattern first.
+
+**Three of the five statuses cannot be produced by any endpoint this phase ships**, so the
+contract test writes them directly. `verified` is US3's, `authorized` US4's, `retired`
+US6's. The alternative was to defer FR-031 — "excludes retired targets unless explicitly
+requested" — to a story three phases away and ship the parameter with its meaning
+unasserted. The fixture writes the *whole consistent column set* each status requires,
+because `ck_targets_retired_at_consistent` and its siblings make a partial write an
+integrity error rather than a wrong row; it refuses to fake `authorized`, which needs a
+grant, because that is precisely what `ck_targets_authorized_has_grant` exists to require.
+
+### The index that cannot order the list
+
+T052a asked for two assertions: the 500-target budget, and that the plan "uses
+`ix_targets_project_status_created` rather than a sequential scan". The budget holds with
+room. **The second is false**, and it took three attempts to find out, each of which is
+its own lesson.
+
+The first attempt passed nothing: the plan showed `rows=1` on a table holding 500. The
+seed had run `ANALYZE` on the tenant session, and **the application role does not own
+`targets` — PostgreSQL skips an `ANALYZE` it is not entitled to run rather than failing
+it.** The statistics never moved, the planner went on guessing, and a plan assertion
+against a guess is a coin toss. `test_targets_indexes.py` seeds through the owner
+connection for exactly this reason and does not say so; it does now.
+
+The second attempt, with real statistics, showed the planner reaching the rows by index
+and then sorting them anyway. The third — ten thousand rows, no `enable_seqscan` forcing —
+showed a sequential scan feeding a top-N sort, and that is correct: the query must fetch
+every matching row to sort it, so an index that only reaches them is worse than a scan.
+
+The mechanism is two independent disqualifications:
+
+1. **The stable ordering is `(created_at DESC, id DESC)` and `id` is not in the index.**
+   PostgreSQL reads an index in place of a sort only when the index's order satisfies the
+   whole `ORDER BY`. The tiebreak FR-017's cursor depends on is exactly what stops the
+   index providing the order.
+2. **The default filter is an inequality on the middle column.** `status <> 'retired'`
+   (FR-031). Even with `id` appended, an ordered scan needs everything before the sort key
+   equality-bound.
+
+So the index is misdescribed rather than merely imperfect, and it has been since `0008`.
+At 500 targets nothing is wrong — the budget test measures it. At fifty thousand in one
+project it is the difference between reading 51 index entries and reading all of them,
+which is the case SC-004 is a claim about. **The fix is a migration and it is carried as an
+open item**, not slipped into the task that measures the query: an index change is a task
+that also verifies its own rollback, which is what T019 is in this log for. The finding is
+pinned by a test that fails the day the ordering index arrives, and the model's comment —
+which claimed the index "serves the list view and its stable ordering" — now says what it
+actually does.
+
+**What was deliberately not asserted**: the access path. It follows table statistics that
+every other test in the session moves, and the first version of that assertion passed
+alone and failed in the full suite. An assertion that flips with the row counts of
+unrelated tests is one that gets deleted rather than read.
+
+**Two smaller things.** A `sortable` column with no `onSortChange`, a cursor whose key is
+not a timestamp, a real target id under the wrong project id — each is a request a client
+can make, and each now has a named refusal rather than a 500 or a silent success. And the
+cross-tenant matrix grew from seven id-addressed routes to nine **without a test edit**:
+it discovers them from the OpenAPI schema, and both new GETs passed on the first run. That
+is the payoff from the T038 fix that stopped it reading one contract as though it were the
+contract.
+
+**1216 backend tests pass** (1180 before), coverage **95.78%** on `src/`, with
+`api/v1/targets.py` and `repositories/target.py` at 100%. `ruff check`, `ruff format
+--check` clean on 163 files; strict `mypy src` clean on 70. The frontend is untouched by
+this entry — T057 onward is where the list becomes a screen.
+
+---
+
+## T057–T061: the inventory becomes a screen, and the first breakpoint decided in JavaScript
+
+User Story 2 is complete. A project's targets are a real list — filtered, sorted, paged,
+openable — and the two primitives built at T046–T050 have production callers. So does
+`ValueCard`, which has been carried in this file as *"built ahead of its caller, unexercised
+by any real data path"* since 2026-08-06.
+
+**The controls are shaped by what the endpoint accepts.** `status` is repeatable and
+returns the union, so it is a row of `aria-pressed` toggles; `kind` takes one value, so it
+is a radio group with an "any" option. Two questions, two controls. Rendering both as chips
+would have looked more uniform and left a user discovering by experiment that one is
+multi-select and the other is not.
+
+The label field says *"exact label, e.g. prod"* in its placeholder, because it is exact:
+FR-037 is array containment against a `text[]` column served by a GIN index, and a prefix
+match would break the exactness and lose the index in the same edit. A search box that
+silently requires an exact value is a search box that looks broken.
+
+**`Filter.totalCount` became optional**, which is the same ruling the `Pager` contract
+already made in its own words. Every caller that primitive was written for holds its whole
+collection in memory and can honestly say "3 of 40". A cursor-paginated list cannot: `3 of
+3` would be a claim about the project rather than about the page — the `0`-means-unknown lie
+wearing a different number.
+
+### The first breakpoint this product decides in JavaScript
+
+Every other one is a media query over the same DOM: `Table` collapses to cards,
+`AccountMenu` becomes a sheet, the masthead reflows. FR-020 asks for something those cannot
+do — the small-screen presentation of this list is `ValueCard`, an `<article>` with a `<dl>`
+inside it, not a `<tr>` re-displayed as a block. Two element trees cannot be one DOM.
+
+The alternative was to render both and hide one with `display: none`, which needs no
+JavaScript and was rejected for what it does to *verification*: jsdom applies no CSS, so
+every test and the entire axe sweep would see both presentations at once — duplicated
+headings, two sort controls, two of every row. The environment that exists to catch
+mistakes would be the one place the page is wrong.
+
+The narrow presentation needs its own sort control, because `aria-sort` is valid on a `<th>`
+and a card has none. It is one radio group over the four sort states people actually name
+("newest first", "value A–Z"), driven by the same state as the table's headers, so the two
+cannot disagree about what is sorted.
+
+### What driving the real app found
+
+The stack could not start: an unrelated project's container held :8000, and
+`vite.config.ts` hard-coded its proxy there — the open item carried since 2026-08-10, met in
+the exact form it predicted. **It is fixed**: the proxy reads `RECON_API_PORT`, `dev.ps1`
+exports it from `-BackendPort`, and the script's end-to-end proxy check now runs at *every*
+port instead of being skipped on the non-default one — which meant the configuration most
+likely to be misrouted was the configuration nothing checked. Verified on :8010.
+
+With the app running, registered through Mailpit and seeded with five targets: the list
+sorts (`?sort=value&order=asc` on the wire), the label filter matches `prod` and not
+`production`, ticking *retired* alone empties the list and shows the filtered empty state,
+the detail panel shows the stored statement text and the value as typed, and at 375px on
+load there are five value cards, no table, no horizontal page scroll, and cards filling the
+container at 343px of 343.
+
+**And one thing no test environment can produce.** Resizing the viewport through devtools
+emulation changes what `matchMedia(...).matches` *reports* and fires **neither** a `change`
+on the media query list nor a `resize` on the window — verified by installing both listeners
+and watching neither fire across two viewport changes. The page re-lays-out and the hook is
+told nothing, so the previous presentation stays mounted and looks exactly like a broken
+switch. Reloading at the target width is correct, which is the path a phone user takes
+anyway, and a real window resize fires `change` normally. It is recorded in `useNarrow.ts`
+because the obvious "fix" — adding a `resize` listener — buys nothing, and someone will
+otherwise add it while chasing this. The live switch is covered by a fake media-query list
+that carries its handler and fires it, which is the only place that behaviour is asserted at
+all.
+
+**A US1 assertion inverted, deliberately.** `projects.test.tsx` used to assert the page
+*refuses* to say "no targets" — with no list endpoint, that was a claim about the project it
+had no way to check, so it said "only what you added in this session" instead. The endpoint
+exists now: an empty result is an empty project, and FR-019 asks for a state that explains
+what a target is. The test now asserts the opposite of what it did, and the comment says
+why, because a test quietly rewritten to match new behaviour is indistinguishable from one
+that was wrong.
+
+**667 frontend tests pass** in 28 files (629 before), coverage **95.75%** on `src/` — down
+0.17, which is US2's two screens adding branches faster than covered ones. `eslint` and
+`tsc` clean; `check-direction` clean on 23 stylesheets. The axe sweep covers **thirteen**
+surfaces: the target list and detail are scanned *in place*, opened through the row that
+reaches them, so a list that stops offering a way in fails rather than passing over a panel
+nobody can reach.
+
+---
+
+## T062–T076: the first thing that can say yes, and a fetch that had to be built as a weapon and disarmed
+
+User Story 3 is complete. A tenant publishes a challenge, the check finds it, and the target
+becomes scan-eligible with `basis: "ownership"` — **the first `eligible: true` this product
+can produce**. Everything before this recorded claims; `eligibility.py` has been shipping a
+resolver whose every rule was stubbed to deny since T029, and one of them now authorizes.
+
+### The contract names one fact twice, and the tests had already chosen
+
+`contracts/eligibility.md` lists both `target_unverified` ("matched a domain target that has
+never been verified") and `no_authorization_basis` ("matched a target carrying only an
+attestation"). Those describe the same row. US1's tests pinned the answer for exactly that
+row — `test_target_lifecycle.py` asserts `no_authorization_basis` for an unverified *domain*
+— so `target_unverified` is now defined, documented, and unreachable.
+
+It stays that way deliberately rather than being wired to something. `no_authorization_basis`
+is the fact that is true of **every** kind: an address target can never be verified at all
+(FR-026), so a reason naming verification would be unanswerable advice for a third of the
+inventory. The reason enum carries the argument in a comment so the next reader does not
+"fix" it by finding a use for the unused member.
+
+### Nearest-match would have made adding a target reduce what you can scan
+
+The first version of step 3 read exact matches and fell back to ancestry only when there were
+none, on the reasoning that a candidate which *is* a stored target should be decided by that
+target. Writing the test for it exposed the anomaly: with a verified `example.com` and a
+separately-entered, unverified `www.example.com`, the subdomain resolves **ineligible** — while
+the identical host, *not* entered as a target at all, inherits from the apex and resolves
+eligible. Entering something would make it less scannable, and the user's fix would be to
+delete a target they added for clarity. Narrowing scope is what an exclusion is for, and
+exclusions run two steps earlier with absolute precedence.
+
+So a hostname candidate is now resolved against its ancestry alone, and the basis step takes
+**the first authorization it finds** rather than the first match. That also removed a query:
+`ancestor_domains` yields the candidate itself as its first element, so the ancestry lookup
+already contains the exact row and returns it first — the separate exact-match query was
+asking a question the next one already answered, and keeping both would have meant
+de-duplicating two overlapping lists without disturbing an ordering the basis step depends on.
+
+### A CHECK constraint decided how expiry works, and then decided something else
+
+`ck_targets_verified_at_consistent` says `verified_at IS NOT NULL` **iff** the status is
+`verified` (or retirement interrupted a `verified`). Two consequences, neither of them chosen:
+
+**Expiry cannot be a lazy column update.** Recording a lapse means writing `status` and
+`verified_at` together — the schema will not hold one without the other — which is a
+maintenance sweep with the grants to do it, not something a read path can do on the way past.
+So FR-024 is answered **when the question is asked**: `Target.has_current_verification` reads
+`verification_expires_at` against the clock, and every path to `eligible: true` consults it
+instead of the status column. The stored status therefore lags a spent proof, and that is
+stated in three places rather than hidden. It is also the difference that matters — a resolver
+reading `status = 'verified'` would authorize traffic on a proof that expired months ago, and
+nothing would look wrong.
+
+**An ownership proof supersedes a grant as the basis of record.** The obvious kindness — a
+successful check on a grant-authorized target leaves it `authorized` and records the proof
+beside it — is not expressible: `verified_at` cannot be set while the status says anything
+else. The schema had already made the ruling.
+
+### "Never the token" cannot be a property of the checkers
+
+`observed_evidence` records what was actually found, and *the far end decides what that is*. A
+TXT record holding `recon-verify=<token>-extra` differs from the expected value by four
+characters, fails the comparison, and quotes the live secret straight back into a column that
+outlives the challenge. Principle VI's rule here was an argument about the far end's
+cooperation, and the parametrized test that publishes the record with a suffix is what turned
+it into a fact: one redaction at the single point where an observation becomes a row.
+
+The trailing-space case in that same table is not a mistake — a trailing space *is* the record,
+because values are stripped before comparison, so it verifies. The two that fail are the ones
+carrying the secret.
+
+### The test seam is at the transport, and putting it at the client would have been worthless
+
+The HTTP file method is server-side request forgery by construction: the user nominates the
+host and this service makes the request. Research R6 lists five mitigations and each one has an
+assertion — resolve-then-connect (the URL carries the address, the name travels as a `Host`
+header and a TLS server name), every resolved address judged against the denylist, redirects
+refused outright, size and time caps, and the body never returned.
+
+The seam a test replaces is `checkers.http_transport`, **not** `http_client`. A fixture that
+swapped the whole client would have to restate `follow_redirects=False` in its own
+scaffolding — and would then pass whether or not production still set it, which makes the most
+important assertion in the module a test of the fixture. One test reads the real client's flags
+directly, because a faked transport can show a redirect *response* being refused and cannot
+show that the client would not have followed one on its own.
+
+Two assertions are about what did **not** happen, which is the only honest shape for these:
+a name resolving into reserved space is refused with `transport.requests == []`, and a redirect
+is refused with exactly one request recorded. An implementation that connected and then refused
+would pass the first written the obvious way.
+
+`_resolve_addresses` judges **every** A and AAAA rather than the one it will connect to. A name
+answering with one routable address and one loopback address is hostile, and which comes back
+first is the attacker's to choose.
+
+### Two refusals that must survive the response that refuses them
+
+FR-023 requires a rate-limited check to perform no outbound lookup **and** to be recorded. Those
+pull against each other: the handler raises 429, which rolls back everything the request wrote,
+including the record of the refusal. The refusal path therefore commits through
+`durable_tenant_transaction` — the same mechanism, and the same reasoning, as a throttled
+sign-in in `services/authentication.py`. A rate limit nobody can audit is a rate limit that
+cannot be shown to have worked.
+
+The other one is the challenge's unique index. `ux_challenges_one_live` cannot include
+`expires_at > now()` — `now()` is not immutable, and `data-model.md` recorded that. What it did
+not record is the consequence: an expired, unconsumed challenge holds the slot **forever**, so
+without issuance retiring stale rows first, a user whose challenge timed out is locked out of
+the one affordance that would fix their problem, by a duplicate-key error. That is a test now.
+
+### A status pill with no branch for a state nothing could reach
+
+`TargetDetail.tsx` drew status as `status === 'verification_failed' ? 'danger' : 'warning'`.
+Correct while `verified` was unreachable; wrong in the direction that matters the moment this
+story made it reachable, and it would have drawn a verified target as a warning. The list had a
+complete version as a private helper. Both now share `describeTargetStatus` in `lib/format.ts`,
+whose header already argued for exactly this — the divergence arrived not as a second copy
+written by hand but as one copy that quietly stopped being complete.
+
+### What the test environment hid
+
+`userEvent.setup()` installs its own `navigator.clipboard`. A stub defined in `beforeEach` is
+silently replaced by the time a click lands, so every assertion about what was copied is an
+assertion about a spy nothing calls — it does not error, it just never records. The helper that
+fixes it is one line and the comment above it is six, because the failure has no symptom.
+
+### Driving the real app
+
+Registered, signed in, added a domain target, issued a DNS challenge and checked it against the
+running API on real infrastructure. The record name and value render and are copyable; the check
+answered `record_absent` with its own sentence; the challenge stayed live so the user can publish
+and retry. Nothing was broken that the suites had not already caught — the value of the run was
+confirming the two-panel flow is reachable from the row, which no unit test asserts.
+
+Port 8000 was held by an unrelated container again. `RECON_API_PORT` — added on 2026-08-11 for
+this exact reason — meant the stack moved to 8001 in one edit instead of running API-only.
+
+### Numbers
+
+**1269 backend tests pass** (1216 before, +53), coverage **95.93%** — *up* 0.15, which took a
+second pass to earn: the first run of this phase left `checkers.py` at 85%, and reading which
+lines were missing separated two guards for cases dnspython's contract excludes (deleted) from
+six reachable paths nobody had asked about (tested). Both checkers are now at 100%. **689
+frontend tests** in 29 files (667 before, +22), coverage **95.44%**. `ruff`, `ruff format --check`, `mypy --strict`, `eslint`, `tsc` and
+`check-direction` all clean. The axe sweep now covers **fourteen** surfaces; the new one is
+opened through the row and then through the detail panel's own button, so a regression that
+stops offering verification for a domain — or starts offering it for an address — fails there
+rather than passing over a panel nobody can reach.
+
+The contract's `NOT_YET_IMPLEMENTED` list loses two entries and now stands at fourteen.
+
+### What the guard pass changed after the phase was already green
+
+Every gate was passing before this, which is the point of recording it. Three findings had
+survived a full suite:
+
+**A historical attempt was being stamped with today's status.** `recent_attempts` read the
+target's current `status` and put it on every row it returned, against a contract field
+documented as *"the target's status after this attempt"*. A target verified in March and
+unverified since would have had all of its past attempts claim the current answer — a fact
+about now, presented as a fact about then. The field is now optional and set only by the
+check that produced it, which also removed a query.
+
+**Two guards for cases the resolver's contract excludes.** `_txt_value` fell back to
+`str(rdata)` for a TXT record with no `.strings`, and `check_dns_txt` handled an empty
+answer that `resolve()` raises `NoAnswer` for instead. Both were unreachable; both were
+deleted. What replaced them is the reasoning in one line so the next reader does not
+re-add them.
+
+**`normalized_value or ""`.** A domain target always has one — `ck_targets_kind_value_
+consistent` says so — but the column is nullable for the other two kinds, so the type
+forced a decision. The empty-string version issues a challenge for `_recon-verify.` and
+tells the user to publish it: a broken invariant turned into instructions that cannot work.
+It now fails loudly, the way `lifecycle.get_detail` already treats a target with no
+attestation.
+
+### One rule ships before its caller, on purpose
+
+`discard_verification` implements FR-025 — editing a target's value discards its proof — and
+**nothing calls it yet**, because the value edit is `PATCH /targets/{id}` at T104–T106. It is
+written now so that endpoint inherits the rule rather than re-remembering it; the alternative is
+that the edit ships and someone notices later that a target is carrying a proof of a name it no
+longer holds. T067 asserts it at the service seam and says why in the test.
+
+The same reasoning covers `find_derived_parents`: Spec 003 writes no `derived_targets` rows
+(plan Gate I, T124), so the FR-011 inheritance path is exercised by fixture-inserted rows alone.
+Two tests cover it — one that a derived host resolves through its parent's basis, and one that
+it loses eligibility the moment the parent does. The second is the one that matters, and the
+fixture puts the discovered name **outside** the parent's ancestry, or D1 would authorize it and
+the test would pass without the derived path existing at all.
+
+---
+
+## 2026-08-16 — Phase 7 (US5): the one rule that can overrule a yes, and an operator that was right three times out of four
+
+T095–T104, plus **T101a**, a migration this phase discovered it needed. A tenant can now express
+*all of `example.com` except `legacy.example.com`* — at the target, and at the grant, where a
+program's published out-of-scope list belongs (FR-043). Every phase before this one added a way
+to reach `eligible: true`. This is the first that can take it away.
+
+Backend **1390 tests / 96.00%** (1335 before, +55), frontend **777 in 32 files / 95.73%** (755
+before, +22). Every local gate green. Four things worth recording.
+
+### `>>=` is the right operator for inclusion and the wrong one for denial
+
+Migration `0009` gave all four resolver functions the same containment test, `network >>=
+candidate` — "does this row cover the whole candidate". For the three that *authorize*, that is
+exactly right: a scope covering half a `/16` authorizes none of it, and answering otherwise would
+let a grant authorize hosts it never named.
+
+The exclusion function inherited the same operator and it is wrong there, in the direction that
+matters. With an exclusion of `10.0.5.0/24` inside a range target `10.0.0.0/16`, the candidate
+`10.0.0.0/16` matches **no exclusion** — the carve-out does not cover the whole block — so the
+range resolved eligible, and a dispatcher expanding it would have sent traffic to every host the
+tenant had carved out. FR-013 calls the precedence absolute; this made it conditional on how the
+caller phrased the question.
+
+`&&` — overlaps — is the fix, and it is a one-operator change because *for an address candidate
+the two are identical*: a single address either falls inside a network or does not. The
+difference exists only where the candidate is itself a network, which is why nothing caught it
+and why no existing test changed its answer. Migration `0011` replaces the one function;
+`gix_exclusions_network` serves `&&` unchanged, so the plan assertions still pass.
+
+**What caught it was writing the docstring, not writing the code.** The step reads two lookups
+and the sentence explaining why the shapes differ would not finish. `test_resolution.py` now
+pins all four operators in one table with the asymmetry stated, because the next reader's
+instinct will be to make them consistent.
+
+### A carve-out does not lapse
+
+Neither lookup filters by the owner's state: a retired target's exclusion still denies, and so
+does a revoked or expired grant's out-of-scope list. That is deliberate and it is the opposite
+of how the *authorization* side works, where revocation bites instantly with no grace period.
+
+The asymmetry is the fail-closed direction stated twice. An authorization that outlived its
+grant would authorize traffic nobody agreed to; a narrowing that expired with its grant would
+**widen scope by the passage of time**, with no act to audit and nobody to notice. Removing a
+carve-out is something a user does, and `target.exclusion_removed` records it. A grant expiring
+is not an act at all. So `add_to_grant` accepts an exclusion on a dead grant too — recording what
+a program put out of scope only ever removes reach, and a grant renewed later would otherwise
+come back with its exclusions silently absent.
+
+### The audit entry carries the value, which `target.created` does not
+
+`target.created` records the kind and not the value, because the target row survives to be read.
+An exclusion does not survive: `DELETE` removes it. An entry naming only an id would be an audit
+trail that cannot say what stopped being excluded — and FR-015 exists to make exactly that
+reviewable. The rule is not "log more", it is that a record of a deletion has to hold what the
+deleted thing was.
+
+### Two refusals, because they are fixed on different screens
+
+`exclusion_outside_target` and `exclusion_outside_grant_scope` are one containment check —
+`_contains`, shared, with a target contributing one scope and a grant contributing its whole
+declared list. They stay two rules because the *fix* differs: one moves the exclusion to the
+target that contains it, the other amends the grant. A shared `exclusion_outside` would have
+been shorter and would have made the UI guess which screen to send the user to.
+
+The same check refuses an address under a domain target and a domain under a range target. A name
+has no address until something resolves it, and resolution is dispatch time — so accepting either
+would record a containment nothing here established, on the strength of a lookup whose answer
+changes hourly.
+
+### What the guard pass changed after the phase was already green
+
+Three findings, all in code that passed every test:
+
+**One rule written twice.** `scope_value` and `exclusion_value` both encoded "an address is
+stored as a `/32`; render it back without the prefix". Two row types, one fact about the column.
+Now `validation.unfold_network`, called by both.
+
+**A frontend binding with no caller.** `listExclusions` parsed the list endpoint that both detail
+responses already embed — an unexercised function that reads as a supported operation to the next
+caller, which is the failure `services/grants.ts` records for `PATCH` and `repositories/target.py`
+for `count_by_status`. Deleted, with the reason in its place.
+
+**Coverage that pointed at real gaps rather than at ceremony.** `exclusions.py` came out of the
+first run at 90%, and the missing lines were not unreachable guards: a retired target's refusal,
+an unknown target's 404, a sub-range carve-out, and every containment path where a grant's scope
+entry is a netblock rather than a domain. Six tests, and the module is at 95% with only the
+`IntegrityError` race left — the same line `lifecycle.py` leaves, for the same reason.
+
+### Driving the real app, and the first CI run since 2026-08-04
+
+The screens were exercised against a real session on a real database: register, confirm
+through Mailpit, sign in, create a project, add a target, record a grant, attach it. The
+exclusion column appears in the list as `—` and becomes `1` without a manual refresh; the
+detail panel adds, refuses and removes; the grant detail carries the same control under
+"Out of scope". The refusal arrives as `role="alert"`, wired into `aria-describedby`, with
+the typed value **kept** — which is the behaviour that matters, because the usual fix for
+`exclusion_outside_target` is to paste the same value onto a different target.
+
+Then the resolver was asked directly, on the rows the browser had just created:
+
+```text
+walkthrough-fixture.com                    eligible=True   grant_authorized
+api.walkthrough-fixture.com                eligible=True   grant_authorized
+out-of-scope.walkthrough-fixture.com       eligible=False  excluded
+deep.out-of-scope.walkthrough-fixture.com  eligible=False  excluded
+```
+
+The fourth line is the one worth having driven by hand. The exclusion was entered as
+`out-of-scope.…` and it suppresses `deep.out-of-scope.…` as well, because an exclusion
+inherits downwards exactly as an inclusion does — otherwise the narrowing is defeated by
+naming a deeper host, which is the same defeat FR-013's organization-wide precedence
+closes from the other direction.
+
+**CI ran green for the first time since 2026-08-04**, on a clean Linux checkout: 1390
+backend tests, 777 frontend, lint, types and both coverage gates. The open item warning
+that every figure since was local and unwitnessed is closed — and it had been carried
+across four entries, so what closed it was pushing rather than noting it again.
+
+It took two runs. The third job failed the first time, and **not on this phase's code**. `gitleaks` flagged
+`frontend/tests/targets-verify.test.tsx:56` — the challenge-token fixture Phase 5 landed on
+2026-08-12, four days and two phases ago, in the window where nothing was running the scan.
+The string has never authorized anything; the verification screen's job is to display a
+token for transcription, so the fixture has to *be* token-shaped or the assertion is about
+a value nothing resembles. It is allowlisted by exact value in `.gitleaks.toml` — the
+pattern that file already established for the jwt.io example, and chosen over a path
+allowlist for the reason written there: a real credential pasted into that file must still
+fail the build. The fixture now carries a comment saying not to regenerate it, because a
+new value would fail the scan again under a new fingerprint.
+
+The follow-up run, `31952374710`, is green on all three.
+
+Worth stating plainly: this is what four days without CI costs, and it is the cheap version.
+A finding that sits unwitnessed for two phases is one that gets discovered by whoever pushes
+next, attached to a commit they did not write.
+
+### The two tests that were already right
+
+`test_no_stale_exemptions` failed the moment the six routes shipped, because they were still
+listed as pending — the list is now four entries, all US6's. And
+`test_the_probe_matches_the_shipped_function_body` failed on the operator change, which is the
+whole reason it reads `pg_proc.prosrc` instead of trusting the migration file. Neither failure
+was a defect; both are the infrastructure doing the job it was built for, and a phase where they
+stayed green would have been the surprising outcome.
+
+---
+
+## 2026-08-17 — Phase 8 (US6): the step that was missing, and a retired target that authorized traffic
+
+T105–T115. A target can now be corrected, retired, restored and removed, and every one of those
+writes is conditional on the version the client read (FR-030 to FR-034). The phase was meant to
+be the inventory's maintenance surface. It turned out to close a hole that had been open since
+Phase 5.
+
+Backend **1461 tests** (1390 before, +71), frontend **794 in 32 files** (777 before, +17). Every
+local gate green, and run `31974939345` green on all three CI jobs with both counts confirmed.
+Coverage: frontend **94.84%** in both places, backend **86.87%** in CI against **95.78%** locally —
+see the note below. Seven things worth recording.
+
+### Step 5 did not exist, and a retired target with a live proof was scan-eligible
+
+`contracts/eligibility.md` lists five steps and the fifth is "not retired, project not archived".
+`eligibility.py` had shipped steps 1–4 across four phases with a comment saying step 5 was T113's.
+It was, and until T113 the resolver **authorized retired targets**.
+
+The path is exact. `find_by_value` returns retired rows *deliberately* — the contract wants a
+retired target to answer `target_retired` rather than `no_matching_target`, because "you retired
+this" and "you never claimed this" are different facts a user fixes differently. So a retired
+target reached step 3 as a match. Step 4 then asked whether it had a basis, found
+`has_current_verification` true, and returned `eligible: true` with `basis: "ownership"`. Nothing
+downstream re-checked the status.
+
+Every surface a *user* can see was correct. The row said `retired`. The list hid it. The row's
+own `scan_eligible` flag said false, because `scan_eligible()` checks `is_retired` first. Only
+the resolver disagreed — and the resolver is the one of the four that Spec 004's dispatcher will
+actually consult. The denormalization and the authority disagreed, and the denormalization was
+the one being displayed.
+
+**Implementing it also found that the contract's numbered order is about precedence, not
+sequence.** Written literally — check the basis, then check the status — step 5 never fires,
+because step 4 *returns* on the first authorization it finds. Suspended rows are removed from the
+match set before the basis question is asked instead. That is the same answer for every case the
+contract enumerates and the correct one for the case it does not: a candidate covered by a retired
+target *and* by a live one is eligible through the live one, because suspension is a property of a
+row rather than of the answer.
+
+### T111 asks for a refusal the schema cannot produce, and T026 had already said so
+
+The task text is "implement delete, refusing when a grant attachment would be orphaned by
+`ON DELETE RESTRICT`". That constraint is on `targets.authorization_grant_id` and it runs the
+other way: it protects the **grant** from being deleted while a target stands on it. Every foreign
+key pointing *at* `targets` cascades. Deleting a target with an attached grant is not merely
+permitted, it is the case the constraint exists to leave alone — and `repositories/target.py`
+recorded the direction at T026, three phases before the task that got it backwards.
+
+What ships is the backstop the task was reaching for rather than the pre-check it described: an
+`IntegrityError` on the delete path becomes a refusal naming the obstruction instead of a 500, so
+the day a `RESTRICT` does arrive it is a message. A contract test attaches a grant, deletes the
+target, and asserts the grant survives — which is the case that would have gone the other way
+under a literal reading.
+
+Worth noting how the two failure modes differ. Implementing the task as written would have added
+a pre-check that never fires, and nothing would ever have failed: a refusal for an unreachable
+state is invisible forever. Reading the schema instead cost one grep.
+
+### The precondition is all six routes or none, and the note that deferred it said so
+
+`If-Match` is documented on six target mutations. Four are this phase's; the other two are the
+grant attach and detach, which shipped in Phase 6 with a docstring explaining that honouring the
+header on one route while five ignored it would be *worse* than honouring it nowhere — a client
+seeing a `428` would reasonably conclude the whole resource was guarded. That note named T106 as
+the phase that would settle it.
+
+Settling it rippled further than the two routes. `GrantService.attach`/`detach` gained the version
+parameter, ten test call sites gained a header, and the security tier's `TenantClient` turned out
+to be unable to send one at all: `headers=` in `**kwargs` collided with the credential the wrapper
+exists to attach, so the only way to send a header was to send no token.
+
+The generated cross-tenant matrix needed a different fix, and the choice matters. A missing
+`If-Match` is judged at the boundary before any tenant table is read — which is what keeps it from
+becoming an existence oracle, since it answers `428` identically for a target that exists, one that
+does not, and one belonging to somebody else. That safety is exactly what made the matrix stop
+measuring anything on those four routes: every request would have earned a `428` and never reached
+the scoping underneath. Widening the accepted status set would have "fixed" the test by deleting
+its subject. Sending a plausible version instead drives each route through to the 404 the matrix is
+about, and SC-005 keeps its teeth.
+
+`428` and `409` stay distinct for the reason R10 gives: an absent precondition is a client that
+never read the row and cannot have seen what it is overwriting, and a stale one is a client that
+read *a* state and lost a race. The first is fixed by sending the header and the second by
+re-reading and deciding again. `If-Match: *` is refused rather than honoured — RFC 9110 reads it as
+"if the resource exists at all", and accepting it would publish a documented way to opt out of a
+requirement that concurrent modification be detected.
+
+### A value edit takes both bases with it, and the second one is not obvious
+
+FR-025 says editing a value discards the verification, and the reason generalizes: a proof is bound
+to the name it proved. The same argument reaches the grant. FR-042 makes scope containment a
+*precondition* of an attachment, and it was checked against a value that no longer exists — so
+keeping `authorization_grant_id` would leave the row reporting `scan_eligible: true` and naming a
+basis while the resolver, which asks the grant about the *candidate* rather than about the row,
+refused it. That is the denormalization-disagreement failure again, one phase after the resolver
+version of it.
+
+So an edited value detaches. This is not the silent clearing `GrantService.amend` refuses to do,
+and the difference is the record: `amend` narrows a scope while every target keeps the value the
+grant genuinely authorized, so clearing the column there would destroy evidence of what authorized
+traffic already sent. Here the value itself changed, so the column would assert something false
+about the row as it now stands. The detachment writes `grant.target_detached` with
+`reason: "value_changed"` — the `reason` key was already in T025's audit allowlist with exactly one
+value in use, which reads like the design anticipating this.
+
+**And a submitted value that normalizes to the stored one is not an edit.** That follows from
+FR-006 rather than being a convenience — casing, a trailing dot and an IDN spelling are one value,
+which is the premise the duplicate rule stands on. A form posts every field it displays, so
+treating a re-typed spelling as a change would cost a user a DNS round trip and a wait for touching
+a label.
+
+### An operation that changes nothing does not increment the version
+
+Retiring a retired target, restoring a live one, and saving a form where every field already held
+its value all return the row unchanged. The counter is what every *other* reader's `If-Match` is
+compared against, so bumping it for a no-op would invalidate their preconditions on behalf of a
+request that asked for nothing — a conflict the system manufactured rather than one it detected,
+which is the inverse of what FR-034 is for.
+
+The same reasoning is why the version check runs *after* the target resolves. A `409` for an
+identifier that exists in another organization would confirm it is real, which is the whole of
+FR-012; the header parse runs earlier still and is safe there precisely because it reads no tenant
+data.
+
+### `NOT_YET_IMPLEMENTED` is empty, and the frontend gate flaked once
+
+The contract-reconciliation list had four entries at the start of this phase and they were these
+four routes. It is now an empty frozenset, which is the strongest form of the assertion it feeds:
+every operation `openapi.yaml` documents is served. `test_no_stale_exemptions` failed on cue the
+moment they shipped — the second phase running in which one of the suite's own guards fired
+correctly rather than a defect being found by hand.
+
+One honest note on the frontend gate. The first `npm run test:coverage` run reported two failures
+in `grants.test.tsx`, both **timeouts** at the 5-second default under coverage instrumentation and
+parallel workers; the same two tests take ~1.6s in isolation and the immediate re-run was green at
+794/794. Recorded rather than dismissed: a 5s timeout on tests that take a third of it under load
+is a gate with less headroom than it looks, and the next person to see it red should know it is
+load and not a regression before they go looking.
+
+### The local backend coverage number was nine points high, again
+
+CI measured backend coverage on this commit at **86.87%**. The local run on the same tree said
+**95.78%**, which is what this entry said until run `31974939345` contradicted it. Frontend agreed
+to the decimal in both places, as it did the last time this happened.
+
+This file recorded exactly this failure in July — 94.27% locally against 87.10% in CI — and its
+own §Running it says to trust CI for the verdict. Recording it a second time is the point: the
+correction was written down, the mechanism was not, so the next local run overstated it again by
+about the same margin. Both figures clear the 80% floor, so no gate was ever wrong and the
+dashboard was, which is the failure mode that survives longest.
+
+What the CI number shows that the local one hid: backend coverage moved **88.15% → 86.87%** across
+this phase, a 1.3-point drop, against a local move of 96.00% → 95.78%. The phase's new code is
+further below the mean than the local figure suggested. The cause of the divergence itself is
+still uninvestigated and is now an open item rather than a paragraph — a note is not a mechanism,
+which this file has also already said once.
+
+`ConfirmDelete` was generalized to serve targets as well as projects — three props for the subject,
+the noun and the reversible alternative, none of them defaulted. A default would be one caller's
+copy, and the caller who forgot to override it would ship a target-delete dialog offering to
+*archive* it: wrong in a place nobody would think to check. The safety mechanism is untouched, and
+`a11y.test.tsx` still walks the typed-name gate, the disabled confirm button and the focus trap.
+
+---
+
+## 2026-08-17 — Phase 9 (US7): a range that covered nothing, and a form that suggested what it refuses
+
+T116–T122. An allocated netblock is now one target instead of 256, and — this is the part that
+was missing — the addresses inside it resolve. All seven user stories are complete.
+
+Backend **1475 tests** (1461 before, +14), frontend **803 in 32 files** (794 before, +9). Every
+local gate green: ruff both ways, mypy strict on 79 files, eslint/tsc at 0 errors and the same 8
+pre-existing warnings, backend coverage 95.79% local, frontend 94.85%. **Both coverage figures are
+local and unwitnessed** — the open item below says why the backend one should be read as roughly
+nine points high until CI (T132) says otherwise.
+
+Four things worth recording, and only one of them was on the task list.
+
+### Most of this phase was already built, and the one part that was not is the one that mattered
+
+T119 and T116 asked for range validation and its refusals. Both had shipped at T012 in Phase 2 —
+the size cap, the straddling-overlap check, the IPv6 prefix rule, all covered. The frontend
+already offered `range` as a kind. What had never shipped was **containment**: the resolver
+matched an address candidate only against an address target, so a tenant who stored `1.1.1.0/24`
+and asked about `1.1.1.1` was told `no_matching_target`.
+
+Every surface a user can see disagreed with that answer. The target existed, the list showed it,
+`scan_eligible` said true once a grant was attached — and the resolver, the one reader Spec 004
+will consult, said nothing covered the host. **This is the second time this spec has found that
+exact shape**; Phase 8 found the first, where retired targets stayed authorized. Both were rules
+whose only reader was the resolver, and in both cases the visible product was correct, which is
+what kept them alive.
+
+The deferral was at least honest. `test_an_address_inside_the_scoped_netblock_is_not_yet_reached`
+asserted `no_matching_target` for two phases and named T120 as the task that would flip it. It has
+been rewritten in place rather than deleted, because the assertion changing *is* the evidence the
+deferral closed — a test quietly removed leaves no record the boundary ever existed.
+
+### Containment replaced the exact-match lookup rather than joining it
+
+The obvious implementation adds a containment query beside `find_by_value`. That would have been
+two round trips producing an overlapping list to de-duplicate, because `resolve_target_matches`
+asks `t.address >>= candidate` as well as `t.network >>= candidate`, and **`>>=` is equality for a
+host address**. Containment answers everything the exact match answered.
+
+So `find_by_value` is deleted. Keeping it would have left two ways to perform step 3 — two chances
+to disagree about what a match is, on the one query whose answer decides whether traffic is
+authorized. The property it documented is the non-obvious one and had to survive the deletion:
+retired rows come back deliberately, so step 5 can answer `target_retired` rather than
+`no_matching_target`. That paragraph now lives on `find_by_ids`.
+
+`Candidate.value` went with it, for the same reason one step further out: it existed to
+render a candidate into the string that equality test compared against, and its docstring
+said so. Nothing called it once the comparison was gone. A property nobody calls, carrying
+a docstring describing a mechanism that no longer exists, is worse than no property —
+it is a confident answer to a question the code stopped asking.
+
+**The ordering turned out to be load-bearing and is not expressible in SQL here.** `_basis_step`
+walks the match set and takes the first *authorization* it finds, which only means something if
+the order does. For a hostname that ordering is the ancestry walk. For containment it has to be
+prefix length — and a stored row's prefix length is not a fact the rows can be sorted by
+independently of the candidate, so it is sorted in Python. Without it, a `/22` carrying no basis
+and a `/24` carrying one decide between `no_authorization_basis` and `grant_authorized` by whichever
+row Postgres happened to return: correct today, different after the planner changes its mind.
+`test_the_more_specific_range_decides_where_two_overlap` is the assertion, and writing its fixture
+found FR-005 refusing the fixture itself — the `/16` it originally used is 65,536 addresses against
+a 1,024 cap.
+
+### The address count cannot be stored, and for IPv6 it must not be shown
+
+T119 says "storing the address count for display". It is not stored, and the task text is wrong in
+two independent ways.
+
+There is nowhere to store it that is not a denormalization: the count is a total function of the
+CIDR, so a column would be a second copy of a fact the row already holds, kept correct by nothing.
+It is derived on read, at the cost of no query at all.
+
+The second way is the interesting one. **For IPv6 there is no count to report.** The `/32` minimum
+prefix is 2^96 addresses — a number that does not fit the integer every JSON client assumes, and
+one that research R8 measured as meaningless here: an IPv6 range is a containment test, never an
+enumeration, which is the entire reason the cap is by prefix length rather than by count. Printing
+`79228162514264337593543950336` beside an IPv4 `/24`'s `256` invites comparing a work queue against
+a set-membership question. So `address_count` is null for IPv6, and null for the other two kinds
+as well — an address is genuinely one address and a domain's host count is *unknown* rather than
+zero, and one field cannot mean "exactly one" in one row and "we have no idea" in the next. Null
+in all three says the question does not apply, which is the only thing true of all of them. The
+screen renders "Not enumerated — an IPv6 range is matched by containment" rather than a blank cell,
+because a blank reads as data the page failed to load.
+
+T118 asserts the never-enumerated half as behaviour, which no existing test did. A timing
+assertion would have stated it badly — `/32` is large enough that a test which merely *finished*
+would be asserting the clock — so the test substitutes a network subclass that raises on `__iter__`
+and `hosts()`, and then checks the trap is armed, since otherwise it passes just as well when the
+monkeypatch silently fails to apply.
+
+### The add-target form suggested three values the validator refuses
+
+Found by reading the file T121 was going to touch anyway, not by a test.
+
+The placeholders were `198.51.100.10` (TEST-NET-2) and `198.18.0.0/24` (RFC 2544 benchmarking), and
+**both `range_malformed` messages — the backend's and the frontend's — recommended the second one
+by name**. All three are on the denylist. A user who typed what the form showed them was refused,
+and a user who then followed the refusal's advice was refused again by a different rule.
+
+Research R9 predicted this exactly, and predicted it for *fixtures*: every RFC 5737 / RFC 3849
+range is non-global, so the obvious example of "a valid CIDR" is one FR-005 requires refusing. The
+prediction was acted on in the test suite two phases ago and the same trap was sitting in the
+shipped UI the whole time.
+
+**There is no literal that fixes it**, which is why this took a decision rather than an edit. An
+example has to be recognisable as an example — that is what the documentation ranges are *for* —
+and it has to be acceptable, which no documentation range is. The only remaining literals are
+somebody's real production addresses, and a scanner whose add-target form proposes a third party's
+netblock is teaching the wrong habit on the one screen where scope is chosen. So the address and
+range placeholders describe a shape (`a routable CIDR block`) and the hints carry the rule instead.
+`example.com` stays: RFC 2606 reserves it, it is a real registrable name, and it passes.
+
+The regression test asserts the property rather than the strings — no dotted quad in any
+placeholder, hint or address/range refusal message this form can show — because the failure mode
+is somebody helpfully putting a literal back.
+
+The new hints then broke two assertions by naming the same categories the refusals name. That
+overlap is deliberate: warning before a round trip is worth more than the duplication costs. The
+tests were scoped to the alert region, which they should have been all along — an assertion about
+what a *refusal* says should look where refusals are rendered, and the unscoped version passed only
+while nothing else on the screen mentioned a public suffix.
+
+### Verified in a browser, on a port the machine did not have free
+
+Driven end to end against a real session: registered, confirmed through Mailpit, signed in, created
+a project, added `1.1.1.0/24` and `2606:4700::/48`, opened both, and submitted `203.0.112.0/23` to
+see the straddling refusal. The detail rows read **"256 addresses"** and **"Not enumerated — an
+IPv6 range is matched by containment"**, and the refusal named the reserved portion. Console clean
+apart from the pre-auth 401s and the 400 that was the point of the exercise.
+
+Port 8000 was held by an unrelated project's container, which is the scenario the closed
+`RECON_API_PORT` item was built for — the API ran on 8001 and the UI followed it. `launch.json`
+still says 8000, since that is the documented default everywhere else and a local port conflict is
+not a reason to change a committed file.
+
+Phase 10 (T123–T132) is what remains: the cross-tenant matrix confirmation, the `derived_targets`
+assertion, logging and metrics, the contract reconciliation, the a11y sweep, the quickstart by
+hand, and CI.
+
+---
+
+## 2026-09-27 — Phase 10 (T123–T132): the coverage gap was the tracer, and the phase's own log line turned CI red
+
+Spec 003 closes at **142 / 142**. T123–T128's code landed as `ed585aa`; T128's live-DOM sweeps,
+T129's browser half, and T130–T132 ran in a cloud Linux container, which is the first time this
+project's gates have run anywhere that measures the same thing CI measures. That is what found the
+first item below.
+
+Backend **1496 tests** (1475 before, +21), frontend **819 in 32 files** (803 before, +16). Against
+the T005 baseline of 603 / 94.39% and 565 / 95.79%: backend **+893 tests**, frontend **+254**.
+Coverage, **as CI measured it** in run `36342557413` (green on all three jobs, the security suite
+243 / 243 as its own step): backend **96.06%**, frontend **94.85%**. The local run said 96.19% and
+94.85%. For the first time since July the two backend figures agree, and the next section is why.
+
+### The nine-point coverage gap was coverage.py losing lines to greenlets
+
+Carried as a ⛔ open item with the words "nobody knows why". Now known. SQLAlchemy's async session
+resumes coroutines through **greenlets**, and coverage.py's default tracer on Python 3.12 is
+installed per thread, not per greenlet: every line that runs *after* an `await` which went through
+the bridge is executed and not recorded. `services/projects.py` read 48% with every project test
+passing; `services/targets/lifecycle.py` read 57%. The Windows venv is **3.14**, where coverage
+uses `sys.monitoring` and sees them — so the *local* number was the right one all along, and
+CI's was the under-measurement.
+
+The evidence is a controlled pair on one Linux/3.12 checkout: **86.85%** as configured, which is
+CI's number for `ed585aa` to the hundredth, then **96.06%** with `concurrency = ["greenlet",
+"thread"]` and nothing else changed. `COVERAGE_CORE=sysmon` alone did not move it on 3.12. The
+setting now lives in `pyproject.toml`, so both runs measure the same set. The earlier entries'
+guess — that CI's separate `tests/security` step or the `.venv` tree differed — was wrong on both
+counts, which is the argument for having left it an open item instead of a settled paragraph.
+
+The first run in this container read **54.55%** for a different reason worth one line: the
+integration tests skip with "Docker is required" when no daemon answers, and the suite still
+exits 0. A coverage number from a run that skipped half its tests is a number about a different
+suite. The daemon was started by hand (`dockerd`) and every figure here is from zero skips.
+
+### `ed585aa` was red in CI, and the test was checking the wrong thing
+
+T125 added one `audit_recorded` line per audited action. Sign-in's sanitized metadata carries
+`factors: ["password"]` — which factor was used, not a credential — and it is logged as
+`meta_factors`. `TestForbiddenKeys` asserted `'"password"' not in out` over the raw output, so a
+**value** failed a test whose own constant is named "field names that must never appear as log
+keys". CI run `36339913022` failed on it: 1 failed, 1495 passed.
+
+The previous session did not see it because it ran only the targeted files after T125, which the
+handoff said plainly; locally the test passed in a full run and failed when `tests/security`
+ran alone, so order decided it. The fix parses each JSON line and collects keys at every depth,
+and **asserts that it parsed at least one line** — a key check over zero lines passes, and nothing
+before this said so. The value scans elsewhere in the file are untouched; they are the ones that
+find a leaked password, and they are exact.
+
+### The sweeps, and the one control under the floor
+
+96 checks: eight states (target list, add-target in range mode, a domain's detail, a range's
+detail with its exclusion, verification with a challenge issued, the target delete dialog, the
+grant list, the grant detail with its exclusions) × 1280 / 390 / 375 px × light / dark ×
+comfortable / compact. Each measured document overflow, every visible control's box against
+SC 2.5.8's 24px (a radio or checkbox by its label), and axe's `color-contrast` in the live DOM.
+
+- **No horizontal overflow** anywhere, including a 90-character domain at 375px.
+- **No contrast violations.** axe left 1–3 nodes "incomplete" on the delete dialog only — the scrim
+  makes the background undecidable for it — so those were computed directly against the dialog
+  surface: lowest **5.36 : 1**, in all four appearance/density pairs.
+- **The label chip was 22px tall in every combination.** It is a button in a table cell (T114),
+  styled deliberately quieter than a facet, and the quietness took the line box to 22px. It now
+  carries the same `min-block-size: 1.5rem` as the sort header and readout values. jsdom has no
+  layout, so `a11y.test.tsx` could not have seen it; this is the Spec 002 lesson again —
+  **measure the rendered boxes, not the type scale**.
+- The renamed "Filter by kind" legend renders on one line at 390 and 375.
+
+Scenario 10 was driven on the same session: the list collapses to seven `ValueCard`s at 375px and
+back to the table at desktop; the pager shows no control once the list is exhausted; an empty
+project explains what a target is instead of drawing an empty table; the sort control states its
+choice in words, not colour.
+
+### The quickstart's own SQL did not run
+
+Beyond the `exec db` the previous session found (the compose service is `postgres`), running
+each command rather than reading it found two more. Scenario 9's audit query errored —
+`audit_action` is an enum and `LIKE` needs `action::text`. The prerequisites RLS query matched
+indexes and a system catalog, so "both columns `t` on every row" could never be true of its
+output; it now lists `relkind = 'r'` in `public` and returns exactly the eight Spec 003 tables,
+all `t | t`.
+
+**Not done, and recorded as such:** Scenario 5's publish-to-a-real-zone step needs a DNS zone this
+project controls, and there is none. Verification's DNS path is covered by the checker tests at
+the resolver seam, and a challenge was issued through the real UI; a live TXT lookup succeeding
+end to end has not been witnessed. Scenario 6 — the no-DNS path SC-015 is about — does not depend
+on it and passed.
+
+### What Phase 10 found before this session, recorded because the handoff asked
+
+1. `no_authorization_basis` sat in the `ValidationProblem` enum and **no endpoint returned it** — it
+   is an eligibility reason, not a validation one. Removed from the enum.
+2. Five rules (`verification_not_applicable`, `challenge_already_live`, `grant_revoked`,
+   `grant_expired`, `outside_grant_scope`) were raised by `src/` with no contract test. The new
+   union test caught `outside_grant_scope` on its first run.
+3. The contract has **23** operations, not the 22 the task text said.
+4. Two fieldsets named "Kind" shared one screen — the add form and the list filter — so a screen
+   reader user moving by group heard one name for two different questions. The filter is now
+   "Filter by kind".
+5. Target counts and the grant expiry horizon are **log-only gauges**, per T171's cardinality
+   argument: a per-organization label on a Prometheus gauge is unbounded.
+
+---
+
+## 2026-09-29 — PR #1: the first pull request found a path no push had taken, and a CVE behind it
+
+Opening PR #1 (`003-target-management-qtlxop` into `master`, Specs 002 and 003 together) ran the
+workflow under `pull_request` for the first time in this repository. The scan job failed twice,
+for two unrelated reasons, the second hidden behind the first.
+
+### The secret scan had never run on a pull request
+
+On `pull_request` events, `gitleaks-action` asks the API for the PR's commit list before it
+scans. The scan job's `permissions` block granted `contents: read` and
+`security-events: write` and nothing else, so that call was a 403 — the response header named the
+missing scope, `pull_requests=read` — and the job failed in thirteen seconds without scanning
+anything. Every green scan before this was a push run, so the permission had never been needed.
+`ci.yml` now grants `pull-requests: read` to that job alone (`39ff8ee`).
+
+The lesson is the one this file keeps relearning in other shapes: **a gate proves only the paths it
+has executed.** A workflow with two triggers is two workflows, and this project had only ever run
+one of them.
+
+### Behind it, pyjwt 2.13.0 had a CVE published since Saturday
+
+With gitleaks passing, the job reached `pip-audit`, which reported **CVE-2026-102274** in pyjwt
+2.13.0, fixed in 2.14.0. It was published after Saturday's green runs on the same lockfile, so
+nothing in this branch introduced it — the lockfile stood still and the advisory feed moved. PyJWT
+signs and verifies every access token this API issues, so it was **upgraded, not allowlisted**:
+`uv lock --upgrade-package pyjwt` resolved 2.15.1, the `pyproject.toml` floor (`>=2.10`) already
+admits it, and nothing else in the lock moved (`50f9d16`).
+
+Verified before pushing: `pip-audit --strict` on the exported lockfile reports no known
+vulnerabilities; ruff and `mypy --strict` clean; **1496 backend tests pass with zero skipped**,
+coverage 96.06% — the skip count checked explicitly, per the Phase 10 entry. CI then went green on
+all three jobs in both the push run (`36630508976`) and the `pull_request` run (`36630515637`).
+
+The dated `npm audit` exception in `frontend/scripts/audit-ci.mjs` is the model for accepting an
+advisory; nothing here needed one. A backend equivalent does not exist yet, and should be written
+the first time a fix is *not* available rather than before.
+
+---
+
 ## Open items
 
-Carried deliberately. One of them — the npm advisories — now holds CI red, so it blocks the
-Phase 8 release gate rather than merely waiting in line.
+Carried deliberately. **The npm advisories no longer hold CI red** — the scan job is green
+as of run `31952374710`, because `--audit-level=high` never tripped on them; the item stands
+on its own merits, which is that the gate's threshold is miscalibrated rather than that it
+is firing. Corrected 2026-08-16: the previous wording here said it blocked the Phase 8
+release gate, which had been true of a run that never executed.
 
 | Item | Note |
 |---|---|
-| **`npm audit` is red: 11 advisories, 9 of them dev-only** ⛔ | The only two that reach production (`react-router` open redirect and constructor injection) are rated moderate and do **not** trip `--audit-level=high`; the nine that do trip it never ship. All eleven need major bumps — vitest 2→4, eslint 9→10, react-router 6→7. Needs a Phase 8 task, and the gate's threshold needs rethinking alongside it: a gate that fires on test tooling while ignoring an auth-relevant open redirect is miscalibrated, not strict. |
+| ~~**Local backend coverage overstates CI's by ~9 points, and nobody knows why**~~ — **closed 2026-09-27** | It was the reverse: CI **under**-measured. coverage.py's 3.12 tracer loses every line run after an `await` through SQLAlchemy's greenlet bridge; the Windows venv is 3.14, where `sys.monitoring` sees them. `concurrency = ["greenlet", "thread"]` in `pyproject.toml` makes both runs measure the same set — 86.85% → 96.06% on one Linux checkout with nothing else changed. See the Phase 10 entry. |
+| **The target list index cannot order the target list** ⛔ | `ix_targets_project_status_created` is `(project_id, status, created_at DESC)` and `0008` introduces it as serving "the list view and its stable ordering (FR-016)". It cannot: the stable ordering is `(created_at DESC, id DESC)` and **`id` is not in the index**, so PostgreSQL will not read it in place of a sort — and the default filter is an inequality on the middle column (`status <> 'retired'`, FR-031), which disqualifies it a second time. Measured at T052a: every list page sorts, and at ten thousand rows the plan is a sequential scan of the project's targets feeding a top-N sort. SC-004's 500-target budget is met with room; the shape is what does not scale. **Fix**: a migration adding `(project_id, created_at DESC, id DESC)`, partial on `status <> 'retired'`, plus the model declaration, the index test's expectations, and a downgrade. Not folded into T052a — that task measures the query, and a schema change belongs in a task that also verifies its rollback, which is the lesson T019 records. `test_the_ordering_cannot_come_from_the_index_and_says_so` fails the day the index lands, so this cannot be closed silently. |
+| **`npm audit` is red: 11 advisories, 9 of them dev-only** ⛔ | The only two that reach production (`react-router` open redirect and constructor injection) are rated moderate and do **not** trip `--audit-level=high`; the nine that do trip it never ship. All eleven need major bumps — vitest 2→4, eslint 9→10, react-router 6→7. Needs a task of its own — Phase 8 came and went without one, and the item is carried forward rather than quietly re-dated — and the gate's threshold needs rethinking alongside it: a gate that fires on test tooling while ignoring an auth-relevant open redirect is miscalibrated, not strict. |
+| **D7 is ruled, and leaves one standing obligation** | Containment now goes through migration `0009`'s `SECURITY DEFINER` functions, which is a **trusted boundary**: `recon_resolver` reads four tables across every organization, and the only thing making that safe for a caller is the tenant-context check inside each function. Two rules follow and neither is enforceable by a test that does not yet exist. **New containment SQL goes in `repositories/resolution.py` or nowhere** — a copy written against `targets` is silently the scanning version again. **A new resolver function copies the guard verbatim**; one omitted line turns `EXECUTE` into a cross-tenant read. T101, T120 and T053a are the first callers. |
+| **Two migrations drop a contrib extension they may not have created** | `0001` and `0008` both pair `CREATE EXTENSION IF NOT EXISTS` with `DROP EXTENSION IF EXISTS` — `citext` and `btree_gist`. The create is silent about which of the two branches it took, so the drop cannot tell an extension this project installed from one that was already there, and removes it either way; where another schema's objects depend on it the un-CASCADEd drop is refused instead, which fails the rollback outright. Harmless on a database this project owns alone, which is every database it has today. **Fix**: either leave contrib extensions in place on downgrade and say so, or have the upgrade record whether it created one. Deliberately not fixed under T019 — it is `0001`'s pattern as much as `0008`'s, and a two-migration change does not belong inside a task about verifying a third. The misleading comment on `0008`'s line is corrected. |
 | **`password_changed_at` is written but never read** | `password_reset.py` opens by claiming it "invalidates refresh tokens by comparison". Nothing compares it — revocation is explicit, so nothing is broken. Either wire it as the belt-and-braces check the docstring describes, or delete the column and the claim. Belongs with US5's session work; **decide, don't leave a third state.** |
+| **Two stale labels** | The styleguide's `<h1>` reads "Specimen", naming the direction reversed on 2026-08-04; the Account nav lands on a page titled "Settings". Both are one-word changes and both were outside the 2026-08-06 ruling, which answered the other four decisions. **D5 in `DESIGN-REVIEW.md`** — the wording is the product owner's. |
+| **`ConfirmDelete` is a dialog primitive under another name** | The 2026-08-06 modal work put a correct focus trap, focus restore, scroll lock and Escape handler inside one component. Extract it when the second dialog arrives — **from the working one**, not by writing a second copy of the trap. |
+| **No lint rule points new effects at `useOncePerKey`** | The hook exists and `ConfirmEmail` uses it, so the shape is no longer unowned — but nothing *stops* the next single-use mutation being written as a raw effect. A rule would have to recognise "this effect performs a single-use mutation", which is not statically decidable; the realistic substitute is review. Downgraded from the ⚠️ it carried, not closed. |
+| **Gates cover screens, and this spec ships primitives before screens** | Closed for axe on 2026-08-07 by adding `/_styleguide` as a tenth surface, after `ValueCard` carried an invalid `aria-selected` that no sweep could see. The *shape* is still open for every other gate: `contrast.test.ts`, the target-size sweep and the overflow check all walk production screens, and `Choice` and `ValueCard` were reviewed by hand on the styleguide instead. Point the rest at it too, or accept that a primitive is unmeasured until a caller arrives. |
+| **No test asks whether a route is reachable** | `/settings/sessions` had no link from anywhere and rendered perfectly when visited directly, so every test passed. Fixed 2026-08-06 by adding the link and asserting it. The general gap stands: route coverage proves a page renders, not that a user can get to it. |
 | **`auth.py` module docstring still carries the disproved pre-auth claim** | Lines 10–14 say the unscoped registration and reset paths are safe because "RLS still matches nothing, so these paths address rows by primary key only". That is bug #1's exact reasoning and it is wrong for writes — `WITH CHECK` refused the insert. The artifact reconciliation on 2026-07-30 fixed this claim in `data-model.md`, `plan.md` and `research.md` and missed this copy. Comment-only fix. |
 | **`Retry-After ≈ 900` in T064/T143 task text** | The implementation asserts `880–900`; the task text still says "≈". |
 | **T016 describes grants that migration 0001 cannot make** | The role is created in `0001`, granted in `0003`, and given row visibility in `0004`. Cosmetic, but it is a task marked complete against a description its migration never satisfied. |
+| ~~**CI has not run green since 2026-08-04**~~ — **closed 2026-08-16** | Run `31952374710` is green on **all three jobs**, on a clean Linux checkout: *Backend* (1390 tests, lint, types, coverage), *Frontend* (777 tests, lint, types, coverage), *Dependency and secret scanning* (gitleaks, `pip-audit`, `npm audit`). The first fully green run since 2026-08-04, and the first ever to witness Spec 003's Phases 5–7. The preceding run `31951464397` failed the scan job on a Phase 5 test fixture — see the Phase 7 entry — which is what four days without CI costs and is the cheap version of it. Two cache-service warnings on the backend job (`Failed to save` / `Failed to restore: 400`) are GitHub-side and did not affect the result. |
+| **Revisiting a spent confirmation link still says "That link did not work"** | Not the original race — that one lied while confirming, and is fixed and browser-verified. This one is accurate and unhelpful: the token *is* spent, and the account behind it is already active. `useOncePerKey`'s map cannot reach it, because clicking an email link is a full document load and the map starts empty on every mount; the header says so in place. Closing it means either recognising an already-confirmed account on the failure path or persisting redemption outside React — and **persisting single-use tokens in web storage is a security decision, not a refactor.** Decide before Spec 003 adds a second token-redeeming screen. |
 | **MFA has no owning specification** | FR-035 keeps the door open and `auth_factors` ships, but the work is unscheduled across all twelve phases. Schedule before real customer data. |
-| **Quickstart Scenarios 3 and 4 not yet run by hand** | US2 passes 399 automated tests; the manual walkthrough is a Phase 8 gate (T138). |
+| **CI pins no Python version, and the local venv is 3.14.2** — *follow-up, deliberately not Phase 1* | The constitution says Python 3.12 and `pyproject.toml` says `>=3.12`; `ci.yml` has no `setup-python` step, so `uv sync` picks for itself on the runner while `backend/.venv` has been 3.14.2 since 2026-07-29. Every gate is green on both, so nothing is broken today — but the interpreter is the one dependency the lockfile cannot pin, and "runs identically in dev, CI, and production" is currently unenforced for exactly it. **Fix**: add a `.python-version` (or a `setup-python` step) and let CI and the venv agree. Scheduled as its own change rather than folded into a phase, because a reproducibility fix that arrives inside an unrelated diff is one nobody reviews as a reproducibility fix. |
+| **Quickstart Scenarios 3 and 4 not yet run by hand** — *Spec 001's* | US2 passes 399 automated tests; the manual walkthrough is a Phase 8 gate (T138). Qualified 2026-08-04 because Spec 002's quickstart now also has a scenario 3 and 4 — appearance and density — left to its own T049. Two different pairs, same numbers. |
+
+**Closed 2026-08-12 by T057–T061**: *`ValueCard` has no production caller* — it is the target
+list's narrow presentation now (FR-020), driven by the same `Column[]` array as the table beside
+it, and exercised against real data in a browser at 375px. And *the vite proxy target is
+hard-coded, so the UI cannot follow the API off :8000* — the proxy reads `RECON_API_PORT`,
+`dev.ps1` exports it, and the end-to-end proxy check runs at every port rather than being skipped
+on the non-default one. It closed because it **blocked** verifying US2's screens: an unrelated
+container held :8000 on the day, which is the exact scenario the item described.
+
+**Closed 2026-08-06 by building it**: *no checkbox / radio primitive, against a contract that
+requires one*. `Choice` and `ChoiceGroup` exist, the three hand-rolled copies are gone, and the
+target-size fix that had been applied twice and missed once is now in one place. Carried since the
+T046 walkthrough with the note "build it before Spec 003 makes it four"; closed with Spec 003 not
+yet started, which is the only time that note could still be acted on cheaply. See the entry above
+for the two defects measuring it corrected.
+
+**Closed 2026-08-06 by the product owner's rulings**: *SC-001, the five-user review* — carried
+across many entries as the one criterion that could not be self-certified, and the last thing Spec
+002 was waiting on. Also closed: *the accent hue chosen from ratios rather than the screen* (blue is
+final, ruled the way indigo originally was, which is the ground the question was reopened on), and
+*the confirmation dialog misreporting its own modality* (it is now a true modal — scrim, focus trap,
+focus restore, Escape, scroll lock). The mobile masthead and the Projects hierarchy were ruled **no
+change** and are not carried as items: a decision to leave something is a closed question, not an
+open one.
+
+**Closed 2026-08-06** by the interactive design review: *"the signed-in screens have not been seen
+since the retune"*, carried since 2026-08-04. They have now been driven in a real browser with a real
+session — registered, confirmed through Mailpit, signed in — at two widths, both appearances and both
+densities. The masthead, counts readout and tenant marker are right. What the exercise found instead
+was four defects none of them predicted: an unreachable route, a confirmation link that lied, a
+dialog that never took focus, and eight controls under the target-size floor. **A screen nobody has
+looked at is not a screen with nothing wrong with it — it is a screen with unknown defects**, and
+that is the argument for this item having been carried rather than closed on the token math.
 
 **Closed since the last entry**: SC-001 and SC-002 are **measured** (T169) — they had been carried
 here across three entries as prose, and a note is a thing nobody is assigned to do. The quickstart
@@ -998,9 +6225,29 @@ converge and from checkbox to code via implement, which is the whole loop workin
 in three entries. It closed by building the thing rather than by noting it again — which is the
 same lesson SC-001 taught: a warning nobody owns stays a warning.
 
+**Closed 2026-08-04** by the direction reversal's artifact reconciliation: the `design-brief.md` §3
+guardrail that still said *"a violet accent"* (it now reads blue, and the sentence it sits in was
+rewritten anyway), and `handoff-note.md`'s header asserting *"Completed at T046"* against an
+unchecked T046 (it now says completion is pending, agreeing with its own footer). Both had been
+carried across several entries as cosmetic; the reversal made the first one load-bearing, which is
+the usual way a cosmetic drift stops being cosmetic.
+
 ---
 
 ## Running it
+
+```powershell
+./scripts/dev.ps1
+```
+
+Starts infrastructure, migrates, launches the API and the UI, and **verifies each stage** —
+container health, schema revision, `/health` returning this service's payload, `/ready` at 200,
+and `/health` through the vite proxy. It fails, loudly and non-zero, on anything it cannot prove;
+see the 2026-08-10 entry for the three defects that shaped it. `-NoFrontend`, `-SkipMigrations`
+and `-BackendPort <n>` are available, and a `-BackendPort` other than 8000 leaves the UI
+unproxied until the open item above is closed.
+
+The steps by hand, when the script's opinion is not wanted:
 
 ```bash
 docker compose up -d
@@ -1018,8 +6265,11 @@ after the fact because a green `pytest` was mistaken for a green pipeline.
 Since 2026-07-31 these are no longer the last word: pushing to
 `github.com/Mazen-109/ai-recon-engine` runs all of them on a clean Linux checkout, plus three
 the list below never covered — `pip-audit`, `npm audit`, and a gitleaks secret scan. Run them
-locally for fast feedback; trust CI for the verdict. The local six missed a seven-point coverage
-overstatement and eleven npm advisories.
+locally for fast feedback; trust CI for the verdict. The local six missed eleven npm advisories.
+They did not miss a coverage overstatement, as this line used to say: the backend figures
+disagreed because CI's tracer lost lines inside SQLAlchemy's greenlets, fixed in `pyproject.toml`
+on 2026-09-27. On Linux, a run with no Docker daemon **skips** the integration suite and still
+exits 0 — check the skip count before trusting a number.
 
 ```bash
 cd backend && .venv/Scripts/python.exe -m ruff check .

@@ -1,0 +1,72 @@
+/**
+ * T020 — Wordmark.
+ *
+ * Three parts, three registers, one baseline: a tracked uppercase "AI", the light display
+ * "RECON", and a tracked uppercase "ENGINE" that closes it. The tension between the light
+ * display weight and the heavy label weight is the whole mark — no rule, no box, no glyph.
+ *
+ * ## The fallback obligation
+ *
+ * `design/design-brief.md` §7: hierarchy may not depend on an axis value the fallback font
+ * lacks. Every distinction here — size, letter-spacing, case, and weight in the 300/650
+ * range every system monospace covers — survives the web font failing to load. Nothing in
+ * this mark rides Recursive's `MONO` axis alone.
+ */
+
+.wordmark {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-2);
+
+  font-family: var(--font-display);
+  font-variation-settings: var(--font-axis-mono);
+  color: var(--text-primary);
+  line-height: var(--leading-tight);
+  white-space: nowrap;
+}
+
+.prefix {
+  color: var(--text-secondary);
+  font-weight: var(--weight-label);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+
+.name {
+  font-weight: var(--weight-display);
+  letter-spacing: var(--tracking-display);
+  text-transform: uppercase;
+}
+
+.suffix {
+  color: var(--text-secondary);
+  font-weight: var(--weight-label);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+
+/* ------------------------------------------------------------------
+ * The two sizes.
+ *
+ * The label parts hold the small register at both sizes: only the display word grows, so
+ * the mark gets more monumental rather than merely bigger — which is what keeps the large
+ * form from reading as the small form zoomed.
+ * ------------------------------------------------------------------ */
+
+.sm .prefix,
+.sm .suffix {
+  font-size: var(--size-xs);
+}
+
+.sm .name {
+  font-size: var(--size-lg);
+}
+
+.lg .prefix,
+.lg .suffix {
+  font-size: var(--size-sm);
+}
+
+.lg .name {
+  font-size: var(--size-2xl);
+}

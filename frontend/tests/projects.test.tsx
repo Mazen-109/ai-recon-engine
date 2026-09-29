@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ConfirmDelete } from '../src/components/ConfirmDelete';
 import { ProjectsPage } from '../src/pages/projects/Projects';
 import * as projectsApi from '../src/services/projects';
+import * as targetsApi from '../src/services/targets';
 
 vi.mock('../src/services/projects', async () => {
   const actual = await vi.importActual<typeof projectsApi>('../src/services/projects');
@@ -28,6 +29,26 @@ vi.mock('../src/services/projects', async () => {
     deleteProject: vi.fn(),
   };
 });
+
+// Mocked from T057, when the projects page grew a real target list. Before that the page
+// held only rows it had just created, so an unmocked targets service failed harmlessly into
+// the "statement could not be loaded" notice; now an unmocked one would put every test in
+// this file through the list's error path.
+vi.mock('../src/services/targets', async () => {
+  const actual = await vi.importActual<typeof targetsApi>('../src/services/targets');
+  return {
+    ...actual,
+    listTargets: vi.fn(),
+    fetchTarget: vi.fn(),
+    fetchAttestationStatement: vi.fn(),
+  };
+});
+
+const targets = targetsApi as unknown as {
+  listTargets: ReturnType<typeof vi.fn>;
+  fetchTarget: ReturnType<typeof vi.fn>;
+  fetchAttestationStatement: ReturnType<typeof vi.fn>;
+};
 
 const mocked = projectsApi as unknown as {
   listProjects: ReturnType<typeof vi.fn>;
@@ -54,6 +75,11 @@ function project(overrides: Partial<projectsApi.Project> = {}): projectsApi.Proj
 beforeEach(() => {
   vi.clearAllMocks();
   mocked.listProjects.mockResolvedValue({ items: [], next_cursor: null });
+  targets.listTargets.mockResolvedValue({ items: [], next_cursor: null });
+  targets.fetchAttestationStatement.mockResolvedValue({
+    text: 'I am authorized to test this target.',
+    version: '2026-08-01',
+  });
 });
 
 afterEach(() => vi.restoreAllMocks());
@@ -83,12 +109,34 @@ describe('name length', () => {
     expect(screen.getByText(/4 \/ 64/)).toBeInTheDocument();
   });
 
+  /*
+   * The three boundary-length cases below paste rather than type.
+   *
+   * `user.type` sends one keystroke at a time, so a 64- or 65-character name was 64 or 65
+   * sequential renders inside vitest's default 5s budget. That passed under a bare
+   * `vitest run` and timed out under `test:coverage`, where v8 instrumentation makes every
+   * render slower — a test that fails only in the gate that CI actually runs.
+   *
+   * Pasting is still a real user action through the same `change` handler, and what these
+   * three assert is a property of the resulting *value*, never of the act of typing. The
+   * per-character behaviour that does depend on typing — the live `4 / 64` counter — keeps
+   * its `user.type` above.
+   *
+   * Each one now asserts the field holds what was pasted before asserting the button state.
+   * Without that, a paste that silently did nothing would leave an empty field, and two of
+   * these three expect a *disabled* button — which an empty field also produces. The speed
+   * fix would have bought a test that passes for the wrong reason.
+   */
   it('disables submit past the limit', async () => {
     const user = userEvent.setup();
     renderPage();
     await screen.findByText(/no projects yet/i);
 
-    await user.type(screen.getByLabelText(/^name$/i), 'a'.repeat(65));
+    const field = screen.getByLabelText(/^name$/i);
+    await user.click(field);
+    await user.paste('a'.repeat(65));
+
+    expect(field).toHaveValue('a'.repeat(65));
     expect(screen.getByRole('button', { name: /create project/i })).toBeDisabled();
     expect(screen.getByText(/too long/i)).toBeInTheDocument();
   });
@@ -98,7 +146,11 @@ describe('name length', () => {
     renderPage();
     await screen.findByText(/no projects yet/i);
 
-    await user.type(screen.getByLabelText(/^name$/i), 'a'.repeat(64));
+    const field = screen.getByLabelText(/^name$/i);
+    await user.click(field);
+    await user.paste('a'.repeat(64));
+
+    expect(field).toHaveValue('a'.repeat(64));
     expect(screen.getByRole('button', { name: /create project/i })).toBeEnabled();
   });
 });
@@ -164,7 +216,7 @@ describe('delete confirmation', () => {
   it('keeps the destructive button unreachable until the name matches', async () => {
     const user = userEvent.setup();
     render(
-      <ConfirmDelete projectName="Acme Corp" onConfirm={vi.fn()} onCancel={vi.fn()} />,
+      <ConfirmDelete subject="Acme Corp" noun="project" reversibleAlternative="archive" onConfirm={vi.fn()} onCancel={vi.fn()} />,
     );
 
     const confirm = screen.getByRole('button', { name: /delete permanently/i });
@@ -180,7 +232,7 @@ describe('delete confirmation', () => {
   it('rejects a case-mismatched name', async () => {
     const user = userEvent.setup();
     render(
-      <ConfirmDelete projectName="Acme Corp" onConfirm={vi.fn()} onCancel={vi.fn()} />,
+      <ConfirmDelete subject="Acme Corp" noun="project" reversibleAlternative="archive" onConfirm={vi.fn()} onCancel={vi.fn()} />,
     );
     await user.type(screen.getByLabelText(/type/i), 'acme corp');
     expect(screen.getByRole('button', { name: /delete permanently/i })).toBeDisabled();
@@ -189,15 +241,150 @@ describe('delete confirmation', () => {
   it('tolerates surrounding whitespace, matching the server', async () => {
     const user = userEvent.setup();
     render(
-      <ConfirmDelete projectName="Acme Corp" onConfirm={vi.fn()} onCancel={vi.fn()} />,
+      <ConfirmDelete subject="Acme Corp" noun="project" reversibleAlternative="archive" onConfirm={vi.fn()} onCancel={vi.fn()} />,
     );
     await user.type(screen.getByLabelText(/type/i), '  Acme Corp  ');
     expect(screen.getByRole('button', { name: /delete permanently/i })).toBeEnabled();
   });
 
+  /**
+   * Both of these were found by opening the dialog in a browser on 2026-08-06. It declared
+   * `aria-modal="true"` and then left `document.activeElement` on `<body>`: the field that
+   * is the entire safety mechanism never received focus, and because the dialog renders in
+   * normal flow *below* the table, a user on a long list could press Delete and see nothing
+   * appear to happen.
+   */
+  it('moves focus to the confirmation field when it opens', () => {
+    render(<ConfirmDelete subject="Acme Corp" noun="project" reversibleAlternative="archive" onConfirm={vi.fn()} onCancel={vi.fn()} />);
+
+    expect(screen.getByLabelText(/type/i)).toHaveFocus();
+  });
+
+  it('cancels on Escape rather than trapping the user in the dialog', async () => {
+    const user = userEvent.setup();
+    const onCancel = vi.fn();
+    const onConfirm = vi.fn();
+    render(
+      <ConfirmDelete subject="Acme Corp" noun="project" reversibleAlternative="archive" onConfirm={onConfirm} onCancel={onCancel} />,
+    );
+
+    await user.keyboard('{Escape}');
+
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    // Escape is the *safe* direction. A handler wired to the wrong callback would delete a
+    // project on a keypress people use to mean "get me out of here".
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  /**
+   * The product owner's 2026-08-06 ruling: make it a true modal rather than drop the
+   * `aria-modal` claim. These four assertions are what "true" has to mean — the claim is
+   * only honest if the keyboard cannot leave, the page behind cannot move, and focus goes
+   * back where it came from.
+   */
+  it('traps Tab inside the dialog, so aria-modal is true for the keyboard too', async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <button type="button">outside before</button>
+        <ConfirmDelete subject="Acme Corp" noun="project" reversibleAlternative="archive" onConfirm={vi.fn()} onCancel={vi.fn()} />
+        <button type="button">outside after</button>
+      </>,
+    );
+
+    const field = screen.getByLabelText(/type/i);
+    const cancel = screen.getByRole('button', { name: /^cancel$/i });
+    expect(field).toHaveFocus();
+
+    // Forward from the last stop wraps to the first, rather than escaping to the page.
+    await user.tab();
+    expect(cancel).toHaveFocus();
+    await user.tab();
+    expect(field).toHaveFocus();
+
+    // And backwards.
+    await user.tab({ shift: true });
+    expect(cancel).toHaveFocus();
+
+    expect(screen.getByRole('button', { name: /outside after/i })).not.toHaveFocus();
+    expect(screen.getByRole('button', { name: /outside before/i })).not.toHaveFocus();
+  });
+
+  it('keeps the hard delete out of the tab cycle until the name matches', async () => {
+    const user = userEvent.setup();
+    render(<ConfirmDelete subject="Acme Corp" noun="project" reversibleAlternative="archive" onConfirm={vi.fn()} onCancel={vi.fn()} />);
+
+    // Two stops while disabled: the field and Cancel. The trap reads the focusable set on
+    // every Tab precisely so the destructive button joins it only once it is enabled.
+    await user.tab();
+    expect(screen.getByRole('button', { name: /^cancel$/i })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByLabelText(/type/i)).toHaveFocus();
+
+    await user.type(screen.getByLabelText(/type/i), 'Acme Corp');
+    await user.tab();
+    expect(screen.getByRole('button', { name: /^cancel$/i })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole('button', { name: /delete permanently/i })).toHaveFocus();
+  });
+
+  it('pulls focus back in if it lands outside while the modal is up', async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <button type="button">outside</button>
+        <ConfirmDelete subject="Acme Corp" noun="project" reversibleAlternative="archive" onConfirm={vi.fn()} onCancel={vi.fn()} />
+      </>,
+    );
+
+    // Focus can leave without a Tab — a click on the page behind, or anything that calls
+    // focus() directly. The trap has to recover on the next keystroke rather than assume
+    // it was never left, otherwise one stray click reopens the whole page to the keyboard.
+    screen.getByRole('button', { name: /outside/i }).focus();
+    await user.tab();
+
+    expect(screen.getByLabelText(/type/i)).toHaveFocus();
+  });
+
+  it('locks the page behind it and releases on close', () => {
+    const { unmount } = render(
+      <ConfirmDelete subject="Acme Corp" noun="project" reversibleAlternative="archive" onConfirm={vi.fn()} onCancel={vi.fn()} />,
+    );
+    expect(document.body).toHaveStyle({ overflow: 'hidden' });
+
+    unmount();
+    expect(document.body).not.toHaveStyle({ overflow: 'hidden' });
+  });
+
+  it('returns focus to the control that opened it', () => {
+    render(<button type="button">Delete</button>);
+    const opener = screen.getByRole('button', { name: /delete/i });
+    opener.focus();
+
+    const { unmount } = render(
+      <ConfirmDelete subject="Acme Corp" noun="project" reversibleAlternative="archive" onConfirm={vi.fn()} onCancel={vi.fn()} />,
+    );
+    expect(screen.getByLabelText(/type/i)).toHaveFocus();
+
+    unmount();
+    expect(opener).toHaveFocus();
+  });
+
+  it('ignores Escape while the delete is in flight', async () => {
+    const user = userEvent.setup();
+    const onCancel = vi.fn();
+    render(
+      <ConfirmDelete subject="Acme Corp" noun="project" reversibleAlternative="archive" busy onConfirm={vi.fn()} onCancel={onCancel} />,
+    );
+
+    await user.keyboard('{Escape}');
+
+    expect(onCancel).not.toHaveBeenCalled();
+  });
+
   it('points the user at archiving as the non-destructive option', () => {
     render(
-      <ConfirmDelete projectName="Acme Corp" onConfirm={vi.fn()} onCancel={vi.fn()} />,
+      <ConfirmDelete subject="Acme Corp" noun="project" reversibleAlternative="archive" onConfirm={vi.fn()} onCancel={vi.fn()} />,
     );
     expect(screen.getByText(/archive/i)).toBeInTheDocument();
     expect(screen.getByText(/cannot be undone/i)).toBeInTheDocument();
@@ -207,7 +394,7 @@ describe('delete confirmation', () => {
     const user = userEvent.setup();
     const onConfirm = vi.fn();
     render(
-      <ConfirmDelete projectName="Acme Corp" onConfirm={onConfirm} onCancel={vi.fn()} />,
+      <ConfirmDelete subject="Acme Corp" noun="project" reversibleAlternative="archive" onConfirm={onConfirm} onCancel={vi.fn()} />,
     );
     await user.type(screen.getByLabelText(/type/i), 'Acme Corp');
     await user.click(screen.getByRole('button', { name: /delete permanently/i }));
@@ -274,8 +461,12 @@ describe('renaming', () => {
     await user.click(await screen.findByRole('button', { name: /rename/i }));
     const field = screen.getByLabelText(/new name/i);
     await user.clear(field);
-    await user.type(field, 'a'.repeat(65));
+    // Pasted, per the note above the create-form boundary cases. This is the one that
+    // actually timed out under coverage, and the one whose disabled-button assertion an
+    // empty field would satisfy on its own.
+    await user.paste('a'.repeat(65));
 
+    expect(field).toHaveValue('a'.repeat(65));
     expect(screen.getByRole('button', { name: /^save$/i })).toBeDisabled();
   });
 });
@@ -372,5 +563,56 @@ describe('deleting from the list', () => {
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(mocked.deleteProject).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * T042 — the target list on the project page.
+ *
+ * There is no list endpoint yet (US2 builds it), so the only targets this screen can know
+ * about are the ones it just created. The assertions below are as much about what the
+ * screen must *not* claim: an empty state reading "no targets" would be a statement about
+ * the project that this page has no way to check, and the dashboard's `unavailable` panels
+ * exist because that shape of lie is the easy one to ship.
+ */
+describe('adding targets to a project', () => {
+  it('opens the add-target form for the project whose row was used', async () => {
+    const user = userEvent.setup();
+    mocked.listProjects.mockResolvedValue({ items: [project()], next_cursor: null });
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: /add target/i }));
+
+    expect(
+      await screen.findByRole('heading', { name: /add a target to acme corp engagement/i }),
+    ).toBeInTheDocument();
+  });
+
+  it('now says the project has no targets, because it can finally ask', async () => {
+    // The inverse of what this test asserted until T057, and the change is the point. With
+    // no list endpoint, "no targets" was a claim about the project that the page had no way
+    // to check, so it said "only what you added in this session" instead. The endpoint
+    // exists now: an empty result *is* an empty project, and FR-019 asks for a state that
+    // explains what a target is rather than an empty table.
+    const user = userEvent.setup();
+    mocked.listProjects.mockResolvedValue({ items: [project()], next_cursor: null });
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: /add target/i }));
+
+    expect(await screen.findByText(/no targets yet/i)).toBeInTheDocument();
+    expect(screen.getByText(/authorization claim/i)).toBeInTheDocument();
+    expect(screen.queryByText(/only what you added in this session/i)).not.toBeInTheDocument();
+  });
+
+  it('closes again, and forgets the session list with it', async () => {
+    const user = userEvent.setup();
+    mocked.listProjects.mockResolvedValue({ items: [project()], next_cursor: null });
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: /add target/i }));
+
+    await user.click(screen.getByRole('button', { name: /done with targets/i }));
+
+    expect(screen.queryByRole('heading', { name: /add a target/i })).not.toBeInTheDocument();
   });
 });

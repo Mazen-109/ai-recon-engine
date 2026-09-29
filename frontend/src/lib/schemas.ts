@@ -18,6 +18,15 @@ export const problemSchema = z.object({
   instance: z.string().optional(),
   error_code: z.string().optional(),
   request_id: z.string().optional(),
+  /**
+   * Spec 003's `ValidationProblem` (FR-007). The machine-readable *category* of a refusal,
+   * distinct from `error_code`, which says what kind of response this is: every target
+   * refusal is `validation_error`, and only `rule` tells `address_cgnat` from
+   * `domain_public_suffix`. Optional here because Spec 001's endpoints do not send it.
+   */
+  rule: z.string().optional(),
+  /** The field the rule refused, so a form can point at it rather than at itself. */
+  field: z.string().nullable().optional(),
   errors: z
     .array(
       z.object({
@@ -90,7 +99,7 @@ export const currentUserSchema = z.object({
     id: z.string().uuid(),
     name: z.string(),
     slug: z.string(),
-    // Only `owner` exists in Spec 001; further roles arrive in Spec 009.
+    // Only `owner` exists in Spec 001; further roles arrive in Spec 010.
     role: z.literal('owner'),
   }),
 });

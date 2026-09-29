@@ -1,0 +1,1092 @@
+openapi: 3.1.0
+
+info:
+  title: AI Recon Engine API — Target Management
+  version: 1.0.0-spec003
+  description: |
+    Contract for Spec 003 — Target Management. Additive to `1.0.0-spec001`; no operation,
+    schema, or status code defined there changes.
+
+    Scope: targets under a project, their authorization attestation, exclusions, domain ownership
+    verification, and organization-level authorization grants. **No scan is dispatched at this
+    version** — the scan engine is Spec 004, and what this version adds is the gate it will be
+    required to consult.
+
+    ## Conventions inherited from spec001 and binding here
+
+    - **Cross-tenant access returns `404`, never `403`.** A `403` confirms the resource exists.
+      Every operation below is id-addressed and joins the cross-tenant test matrix.
+    - Every response carries `X-Request-ID`, tying it to server logs and audit entries.
+    - Errors use RFC 9457 `application/problem+json`.
+    - List endpoints are cursor-paginated with stable ordering. There is no offset and no page
+      number — see `contracts/component-states.md` for why the UI follows rather than fights this.
+
+    ## Conventions new at this version
+
+    - **`POST /targets` requires an authorization attestation.** A request without an affirmed
+      `attestation` is `400`, never a target with a null claim. (FR-002)
+    - **Mutating a target requires `If-Match`** carrying the current `version`. A mismatch is
+      `409`. (FR-034, research R10)
+    - **Validation failures name the category.** The problem body carries a machine-readable
+      `rule` (e.g. `address_private`, `range_overlaps_reserved`, `domain_public_suffix`) so the
+      UI can explain the specific rule rather than "invalid". (FR-007)
+    - **A target needs an authorization basis to be scan-eligible.** Either an ownership proof
+      (domains, via challenge) or an attachment to a live authorization grant. **An attestation is
+      never a basis** - FR-046, and the reason `scan_eligible` can be false on a target whose
+      creation succeeded. (Constitution v1.1.0, ruling D4)
+    - **Ownership challenges are domain-only.** Requesting one for an `address` or `range` target
+      is `409` with rule `verification_not_applicable`; those reach eligibility through a grant.
+
+servers:
+  - url: https://api.example.com/api/v1
+    description: Versioned application API
+
+tags:
+  - name: targets
+    description: Target lifecycle within a project (authenticated)
+  - name: exclusions
+    description: Out-of-scope carve-outs on a target (authenticated)
+  - name: verification
+    description: Domain ownership proof (authenticated)
+  - name: grants
+    description: Authorization grants - the second basis, for assets the tenant does not own
+
+security:
+  - bearerAuth: []
+
+paths:
+
+  # ─────────────────────── the attestation statement ───────────────────────
+
+  /attestation-statement:
+    get:
+      tags: [targets]
+      summary: The authorization statement a user must affirm
+      description: |
+        **Added at T041, when building the form made the gap visible.** FR-002 stores the statement
+        *verbatim as shown*, and ruling D5 puts the wording in deployment settings — so the copy the
+        user reads and the copy the server writes have to be the same string, which means one
+        source. Without this, the client would carry its own copy of the wording and the record
+        would eventually say a user read something they never saw, with nothing able to detect it:
+        the stored text would be correct and only the claim about what was displayed would be false.
+
+        The `version` returned here is the one `POST /targets` expects in the attestation. A form
+        opened before a wording change therefore submits a stale version and is refused rather than
+        silently recorded against the new text.
+      responses:
+        '200':
+          description: The statement in force.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [text, version]
+                properties:
+                  text: { type: string }
+                  version: { type: string, maxLength: 32 }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  # ─────────────────────────── targets ───────────────────────────
+
+  /projects/{project_id}/targets:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [targets]
+      summary: List a project's targets
+      description: |
+        Excludes retired targets unless explicitly requested (FR-031). Ordering is stable and
+        tie-broken by id, without which equal values reorder between pages and the no-repeat
+        guarantee is silently lost.
+      parameters:
+        - name: status
+          in: query
+          description: |
+            Filter by target status (FR-016, US2 AS3). Repeatable —
+            `?status=unverified&status=authorized` returns the union.
+
+            Absent means every status **except** `retired`, which is how FR-031's "excludes
+            retired targets unless explicitly requested" is expressed: retired rows are asked
+            for by name, through this parameter. One parameter carries one meaning — an earlier
+            revision had `status` enumerate `[active, retired, all]`, which could not express
+            "filter to unverified domains" at all, the literal opening line of User Story 2.
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              type: string
+              enum: [unverified, verified, verification_failed, authorized, retired]
+        - name: kind
+          in: query
+          schema: { type: string, enum: [domain, address, range] }
+        - name: label
+          in: query
+          schema: { type: string, maxLength: 32 }
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum: [value, created_at]
+            default: created_at
+        - name: order
+          in: query
+          schema: { type: string, enum: [asc, desc], default: desc }
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Targets. Ordering is stable across pages.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Target' }
+                  next_cursor: { type: [string, 'null'] }
+                  total_count:
+                    type: [integer, 'null']
+                    minimum: 0
+                    description: |
+                      Null when not computed. A null total renders as absent in the UI,
+                      never as zero — an unknown count displayed as `0` is a lie.
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFoundOrForbidden' }
+    post:
+      tags: [targets]
+      summary: Add a target
+      description: |
+        Creates a target under an explicit authorization attestation. The attestation is stored
+        verbatim as shown to the user, together with the attesting user and timestamp (FR-002).
+
+        Domains are stored as A-label, lowercased, trailing dot removed. Any casing or IDN
+        variant of an existing value is a duplicate (FR-006, research R1).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, value, attestation]
+              properties:
+                kind: { type: string, enum: [domain, address, range] }
+                value:
+                  type: string
+                  maxLength: 255
+                  description: |
+                    A hostname, an IPv4/IPv6 address, or CIDR notation. A scheme, port, path,
+                    credentials, or query string is stripped or refused, never stored (FR-008).
+                attestation:
+                  type: object
+                  required: [affirmed, statement_version]
+                  properties:
+                    affirmed:
+                      type: boolean
+                      const: true
+                      description: Must be true. False or absent is `400`, not a null claim.
+                    statement_version: { type: string, maxLength: 32 }
+                note: { type: [string, 'null'], maxLength: 2000 }
+                labels:
+                  type: array
+                  maxItems: 16
+                  items: { type: string, maxLength: 32 }
+      responses:
+        '201':
+          description: |
+            Created, with status `unverified` for every kind. Creation succeeds; it does not
+            confer a basis, so `scan_eligible` is false and `authorization_basis` is null until
+            an ownership proof or a grant attachment supplies one.
+          headers:
+            Location:
+              schema: { type: string, format: uri-reference }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Target' }
+        '400':
+          description: |
+            Validation failed, or the attestation was not affirmed. The problem body's `rule`
+            names the specific category (FR-007).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ValidationProblem' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFoundOrForbidden' }
+        '409':
+          description: A non-retired target in this project already holds this value (FR-006).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /projects/{project_id}/targets/{target_id}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/TargetId'
+    get:
+      tags: [targets]
+      summary: Get a target
+      responses:
+        '200':
+          description: Target, including attestation, verification state, exclusions and labels.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TargetDetail' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFoundOrForbidden' }
+    patch:
+      tags: [targets]
+      summary: Edit a target's value, labels, or note
+      description: |
+        Editing `value` re-runs creation's validation and duplicate rules, and **discards any
+        verification** — a proof is bound to the value that was proven (FR-025).
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                value: { type: string, maxLength: 255 }
+                note: { type: [string, 'null'], maxLength: 2000 }
+                labels:
+                  type: array
+                  maxItems: 16
+                  items: { type: string, maxLength: 32 }
+      responses:
+        '200':
+          description: Updated. `version` is incremented.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TargetDetail' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFoundOrForbidden' }
+        '409':
+          description: |
+            Either the `If-Match` version is stale (FR-034) or the new value duplicates an
+            existing target. `rule` distinguishes them.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ValidationProblem' }
+        '428': { $ref: '#/components/responses/PreconditionRequired' }
+    delete:
+      tags: [targets]
+      summary: Permanently delete a target
+      description: |
+        Removes the target, its attestation, exclusions, challenges and attempts. **Audit entries
+        remain** — they are the append-only record that survives (FR-032).
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '204': { description: Deleted. }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFoundOrForbidden' }
+        '409': { $ref: '#/components/responses/VersionConflict' }
+        '428': { $ref: '#/components/responses/PreconditionRequired' }
+
+  /projects/{project_id}/targets/{target_id}/retirement:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/TargetId'
+    put:
+      tags: [targets]
+      summary: Retire a target
+      description: |
+        Excludes it from the default list and from scan eligibility, keeping it retrievable and
+        restorable (FR-031). Frees its value for re-creation (FR-033). The prior status is
+        preserved so a restore does not force re-verification.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '200':
+          description: Retired.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Target' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFoundOrForbidden' }
+        '409': { $ref: '#/components/responses/VersionConflict' }
+    delete:
+      tags: [targets]
+      summary: Restore a retired target
+      description: |
+        Returns it to its pre-retirement status. Verification expiry still applies, so a target
+        whose proof lapsed while retired comes back unverified.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '200':
+          description: Restored.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Target' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFoundOrForbidden' }
+        '409':
+          description: |
+            Version conflict, or the value has been taken by a new target created while this
+            one was retired.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ValidationProblem' }
+
+  # ─────────────────────────── exclusions ───────────────────────────
+
+  /projects/{project_id}/targets/{target_id}/exclusions:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/TargetId'
+    get:
+      tags: [exclusions]
+      summary: List a target's exclusions
+      responses:
+        '200':
+          description: Exclusions.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Exclusion' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFoundOrForbidden' }
+    post:
+      tags: [exclusions]
+      summary: Exclude a host, address, or subnet from a target
+      description: |
+        An exclusion takes absolute precedence over every inclusion and inheritance rule it
+        matches, evaluated organization-wide (FR-013). An exclusion falling entirely outside the
+        target it is attached to is refused (FR-014).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [value]
+              properties:
+                value: { type: string, maxLength: 255 }
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Exclusion' }
+        '400':
+          description: |
+            Malformed, or outside the target's scope. `rule` is `exclusion_outside_target`
+            in the latter case.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ValidationProblem' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFoundOrForbidden' }
+        '409':
+          description: This exclusion already exists on this target.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /projects/{project_id}/targets/{target_id}/exclusions/{exclusion_id}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/TargetId'
+      - name: exclusion_id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    delete:
+      tags: [exclusions]
+      summary: Remove an exclusion
+      description: The previously excluded host becomes eligible again. Both add and remove are audited.
+      responses:
+        '204': { description: Removed. }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFoundOrForbidden' }
+
+  # ─────────────────────────── verification ───────────────────────────
+
+  /projects/{project_id}/targets/{target_id}/verification:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/TargetId'
+    post:
+      tags: [verification]
+      summary: Issue an ownership challenge
+      description: |
+        Issues a unique, unguessable challenge and returns the exact record to publish (FR-021).
+        **Domains only** — an address or range target is `409` with rule
+        `verification_not_applicable` (ruling D2).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [method]
+              properties:
+                method:
+                  type: string
+                  enum: [dns_txt, http_file]
+                  description: |
+                    `dns_txt` is the default presented in the UI. `http_file` requires a
+                    server-side fetch of a user-supplied host and is hardened accordingly
+                    (research R6).
+      responses:
+        '201':
+          description: Challenge issued.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Challenge' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFoundOrForbidden' }
+        '409':
+          description: |
+            The target is not a domain (`verification_not_applicable`), or a live challenge
+            already exists (`challenge_already_live`).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ValidationProblem' }
+    put:
+      tags: [verification]
+      summary: Check the published challenge
+      description: |
+        Performs the lookup and records the attempt with its outcome and observed evidence
+        (FR-022). Rate-limited per target and per organization; **a refused check performs no
+        outbound lookup** and is still recorded, as outcome `refused_rate_limit` (FR-023).
+      responses:
+        '200':
+          description: |
+            The check ran. `outcome` says what happened — a failed proof is a `200` with a
+            failing outcome, not an error status.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VerificationResult' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404':
+          description: No live challenge, or cross-tenant.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429':
+          description: Rate limited. No lookup was performed. `Retry-After` is set.
+          headers:
+            Retry-After:
+              schema: { type: integer }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  # --------------------------- grants ---------------------------
+
+  /authorization-grants:
+    get:
+      tags: [grants]
+      summary: List authorization grants
+      description: |
+        Grants are organization-scoped, not project-scoped - one bug bounty program's scope
+        commonly covers targets in several projects.
+      parameters:
+        - name: state
+          in: query
+          schema: { type: string, enum: [live, expired, revoked, all], default: live }
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Grants.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Grant' }
+                  next_cursor: { type: [string, 'null'] }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+    post:
+      tags: [grants]
+      summary: Record an authorization grant
+      description: |
+        Records an external right to test assets the tenant does not control (FR-038). All three
+        of a declared scope, a retained evidence artifact, and an expiry are required - they are
+        what distinguish a grant from an attestation, and a request missing any of them is 400.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, name, evidence, expires_at, scope]
+              properties:
+                kind:
+                  type: string
+                  enum: [bounty_program, pentest_engagement, customer_authorization]
+                name: { type: string, minLength: 1, maxLength: 120 }
+                evidence:
+                  type: object
+                  required: [kind, ref]
+                  properties:
+                    kind: { type: string, enum: [url, document] }
+                    ref:
+                      type: string
+                      minLength: 1
+                      description: Program URL, or the storage key of an uploaded authorization.
+                scope_statement:
+                  type: [string, 'null']
+                  maxLength: 4000
+                  description: The scope as published, verbatim. Human context, not enforcement.
+                scope:
+                  type: array
+                  minItems: 1
+                  description: |
+                    The enforced scope. Each entry is validated by the same rules as a target, so
+                    a grant cannot declare reserved space into scope (FR-039).
+                  items: { type: string, maxLength: 255 }
+                effective_from: { type: string, format: date-time }
+                expires_at:
+                  type: string
+                  format: date-time
+                  description: Required. A grant without an expiry authorizes traffic forever.
+      responses:
+        '201':
+          description: Recorded.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Grant' }
+        '400':
+          description: |
+            Missing evidence, missing or empty scope, missing expiry, an expiry not after
+            effective_from, or a scope entry that fails target validation.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ValidationProblem' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /authorization-grants/{grant_id}:
+    parameters:
+      - $ref: '#/components/parameters/GrantId'
+    get:
+      tags: [grants]
+      summary: Get a grant
+      responses:
+        '200':
+          description: Grant, including scope entries, exclusions, and attached target count.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GrantDetail' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFoundOrForbidden' }
+    patch:
+      tags: [grants]
+      summary: Amend a grant
+      description: |
+        Narrowing the scope takes effect immediately: targets falling outside the new scope lose
+        eligibility and are reported in orphaned_target_ids rather than silently detached.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                name: { type: string, maxLength: 120 }
+                scope_statement: { type: [string, 'null'], maxLength: 4000 }
+                scope:
+                  type: array
+                  minItems: 1
+                  items: { type: string, maxLength: 255 }
+                expires_at: { type: string, format: date-time }
+      responses:
+        '200':
+          description: Amended.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/GrantDetail'
+                  - type: object
+                    properties:
+                      orphaned_target_ids:
+                        type: array
+                        description: Targets that fell outside the narrowed scope.
+                        items: { type: string, format: uuid }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFoundOrForbidden' }
+    delete:
+      tags: [grants]
+      summary: Revoke a grant
+      description: |
+        Revocation, not deletion. Every target it authorized becomes scan-ineligible immediately
+        with reason grant_revoked, and the record of what was authorized when is preserved
+        (FR-041). A grant with attached targets cannot be hard-deleted.
+      responses:
+        '200':
+          description: Revoked.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Grant' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFoundOrForbidden' }
+
+  /authorization-grants/{grant_id}/exclusions:
+    parameters:
+      - $ref: '#/components/parameters/GrantId'
+    get:
+      tags: [exclusions]
+      summary: List a grant's exclusions
+      responses:
+        '200':
+          description: Exclusions.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Exclusion' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFoundOrForbidden' }
+    post:
+      tags: [exclusions]
+      summary: Exclude a host, address, or subnet from a grant
+      description: |
+        A program's published out-of-scope list belongs on the grant that carries its scope,
+        not copied onto every target the grant covers (FR-043). One grant commonly covers
+        targets in several projects, and an out-of-scope list transcribed per target drifts
+        the moment the program edits it.
+
+        Precedence is identical to a target exclusion's — absolute, evaluated
+        organization-wide, independent of creation order (FR-013), and it beats the grant's
+        own declared scope. An exclusion falling entirely outside that scope is refused with
+        `exclusion_outside_grant_scope`, the grant-side counterpart of
+        `exclusion_outside_target` (FR-014).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [value]
+              properties:
+                value: { type: string, maxLength: 255 }
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Exclusion' }
+        '400':
+          description: |
+            Malformed, or outside the grant's declared scope. `rule` is
+            `exclusion_outside_grant_scope` in the latter case.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ValidationProblem' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFoundOrForbidden' }
+        '409':
+          description: This exclusion already exists on this grant.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /authorization-grants/{grant_id}/exclusions/{exclusion_id}:
+    parameters:
+      - $ref: '#/components/parameters/GrantId'
+      - name: exclusion_id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    delete:
+      tags: [exclusions]
+      summary: Remove a grant exclusion
+      description: |
+        Every host the exclusion was suppressing becomes eligible again if the grant's scope
+        still covers it. Both add and remove are audited (FR-015).
+      responses:
+        '204': { description: Removed. }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFoundOrForbidden' }
+
+  /projects/{project_id}/targets/{target_id}/authorization:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/TargetId'
+    put:
+      tags: [grants]
+      summary: Attach a target to a grant
+      description: |
+        Refused unless the target falls inside the grant's declared scope (FR-042). On success the
+        target's status becomes authorized and its basis is that grant.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [grant_id]
+              properties:
+                grant_id: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Attached.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TargetDetail' }
+        '400':
+          description: |
+            The target falls outside the grant's declared scope (outside_grant_scope), or the
+            grant is expired or revoked.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ValidationProblem' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFoundOrForbidden' }
+        '409': { $ref: '#/components/responses/VersionConflict' }
+    delete:
+      tags: [grants]
+      summary: Detach a target from its grant
+      description: The target loses its basis and becomes scan-ineligible.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '200':
+          description: Detached.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TargetDetail' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFoundOrForbidden' }
+        '409': { $ref: '#/components/responses/VersionConflict' }
+
+components:
+
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+
+  parameters:
+    ProjectId:
+      name: project_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    TargetId:
+      name: target_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    GrantId:
+      name: grant_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    Cursor:
+      name: cursor
+      in: query
+      description: Opaque. Encodes a position, carries no tenant identity.
+      schema: { type: string }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: The target's current `version`. Absent is `428`; stale is `409`.
+      schema: { type: string }
+
+  schemas:
+
+    Target:
+      type: object
+      required: [id, project_id, kind, value, status, scan_eligible, version, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        project_id: { type: string, format: uuid }
+        kind: { type: string, enum: [domain, address, range] }
+        value:
+          type: string
+          description: The normalized canonical form. `raw_value` is returned only on detail.
+        status:
+          type: string
+          enum: [unverified, verified, verification_failed, authorized, retired]
+          description: |
+            `authorized` means the basis is a live grant, and it is reachable by any kind - a
+            bug bounty program's published scope names domains as often as ranges.
+        authorization_basis:
+          type: [object, 'null']
+          description: |
+            What authorizes traffic to this target. Null means nothing does - an attestation
+            alone is never a basis (FR-046). Shown in the list so eligibility is readable
+            without opening a row (FR-044, SC-012).
+          properties:
+            form: { type: string, enum: [ownership, grant] }
+            grant_id: { type: [string, 'null'], format: uuid }
+            grant_name: { type: [string, 'null'] }
+            expires_at: { type: [string, 'null'], format: date-time }
+        scan_eligible:
+          type: boolean
+          description: |
+            The FR-027 answer for this target as a whole, denormalized for the list.
+            Authoritative per-host answers come from the eligibility resolver - see
+            `contracts/eligibility.md`.
+        address_count:
+          type: [integer, 'null']
+          minimum: 1
+          description: |
+            How many addresses a `range` covers, so a netblock is legible as a unit of
+            work without mental arithmetic (US7 scenario 1).
+
+            **Null for every other kind, and null for an IPv6 range.** The two nulls mean
+            the same thing - the question does not apply. An address is genuinely one
+            address and a domain's host count is unknown rather than zero, so no single
+            number is true of both. IPv6 is null because research R8 caps it by prefix
+            length rather than by count: a /48 holds 1.2e24 addresses, which does not fit
+            the integer clients assume and would invite comparing a containment test
+            against a work queue. Derived from the stored CIDR on read, never stored.
+        exclusion_count: { type: integer, minimum: 0 }
+        labels:
+          type: array
+          maxItems: 16
+          items: { type: string, maxLength: 32 }
+          description: |
+            Organization-scoped tags, filterable via the `label` query parameter (FR-037).
+            The count and per-label length bounds are enforced by CHECK constraints on
+            `targets`, not only here (FR-036) — see data-model.md.
+        version: { type: integer, minimum: 1 }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    TargetDetail:
+      allOf:
+        - $ref: '#/components/schemas/Target'
+        - type: object
+          required: [raw_value, attestation]
+          properties:
+            raw_value:
+              type: string
+              description: Exactly what the user typed, kept so confusable names can be revealed.
+            note: { type: [string, 'null'] }
+            attestation: { $ref: '#/components/schemas/Attestation' }
+            verification:
+              type: [object, 'null']
+              properties:
+                verified_at: { type: [string, 'null'], format: date-time }
+                expires_at: { type: [string, 'null'], format: date-time }
+                recent_attempts:
+                  type: array
+                  items: { $ref: '#/components/schemas/VerificationResult' }
+            exclusions:
+              type: array
+              items: { $ref: '#/components/schemas/Exclusion' }
+
+    Attestation:
+      type: object
+      required: [attested_by, attested_at, statement_text, statement_version]
+      properties:
+        attested_by: { type: string, format: uuid }
+        attested_at: { type: string, format: date-time }
+        statement_text:
+          type: string
+          description: |
+            Verbatim, as it was shown when the claim was made — not as the current wording
+            reads. The claim is the artifact.
+        statement_version: { type: string }
+
+    Exclusion:
+      type: object
+      required: [id, kind, value, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [domain, address, range] }
+        value: { type: string }
+        created_at: { type: string, format: date-time }
+
+    Challenge:
+      type: object
+      required: [id, method, expected_record, expires_at]
+      properties:
+        id: { type: string, format: uuid }
+        method: { type: string, enum: [dns_txt, http_file] }
+        expected_record:
+          type: string
+          description: |
+            The exact record or file content to publish, ready to copy. Returned on issue and
+            on detail; it is the only place the token is disclosed and it is never logged.
+        record_name:
+          type: [string, 'null']
+          description: For `dns_txt`, the name to create the record at.
+        expires_at: { type: string, format: date-time }
+
+    VerificationResult:
+      type: object
+      required: [outcome, attempted_at, method]
+      properties:
+        method: { type: string, enum: [dns_txt, http_file] }
+        outcome:
+          type: string
+          enum: [succeeded, record_absent, record_mismatch, lookup_failed, refused_rate_limit]
+        observed_evidence:
+          type: [string, 'null']
+          description: |
+            What was actually found, truncated. Never the expected token, and for `http_file`
+            never the response body — a body echoed back would make the fetch a content proxy
+            for internal pages (research R6).
+        attempted_at: { type: string, format: date-time }
+        target_status:
+          type: string
+          description: The target's status after this attempt.
+
+    Grant:
+      type: object
+      required: [id, kind, name, evidence, effective_from, expires_at, state, scope_count]
+      properties:
+        id: { type: string, format: uuid }
+        kind:
+          type: string
+          enum: [bounty_program, pentest_engagement, customer_authorization]
+        name: { type: string }
+        evidence:
+          type: object
+          required: [kind, ref]
+          properties:
+            kind: { type: string, enum: [url, document] }
+            ref: { type: string }
+        effective_from: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        revoked_at: { type: [string, 'null'], format: date-time }
+        state:
+          type: string
+          enum: [live, expired, revoked]
+          description: Derived from the window and revocation, never stored.
+        scope_count: { type: integer, minimum: 1 }
+        attached_target_count: { type: integer, minimum: 0 }
+
+    GrantDetail:
+      allOf:
+        - $ref: '#/components/schemas/Grant'
+        - type: object
+          properties:
+            scope_statement: { type: [string, 'null'] }
+            scope:
+              type: array
+              items:
+                type: object
+                required: [id, kind, value]
+                properties:
+                  id: { type: string, format: uuid }
+                  kind: { type: string, enum: [domain, address, range] }
+                  value: { type: string }
+            exclusions:
+              type: array
+              description: The program's published out-of-scope list (FR-043).
+              items: { $ref: '#/components/schemas/Exclusion' }
+
+    Problem:
+      type: object
+      required: [type, title, status]
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+
+    ValidationProblem:
+      allOf:
+        - $ref: '#/components/schemas/Problem'
+        - type: object
+          required: [rule]
+          properties:
+            rule:
+              type: string
+              description: |
+                Machine-readable category so the UI names the specific rule rather than
+                "invalid" (FR-007).
+
+                Every value here is one some endpoint in this document returns. Why a host
+                may not be scanned — `no_authorization_basis` among them — is an eligibility
+                *reason*, answered by the resolver, and is listed in `eligibility.md`
+                rather than here: no request to this API is refused with it.
+              enum:
+                - attestation_not_affirmed
+                - domain_malformed
+                - domain_single_label
+                - domain_public_suffix
+                - domain_reserved_use
+                - address_malformed
+                - address_private
+                - address_loopback
+                - address_link_local
+                - address_multicast
+                - address_cgnat
+                - address_documentation
+                - address_reserved
+                - range_malformed
+                - range_too_large
+                - range_overlaps_reserved
+                - value_carries_scheme_or_path
+                - duplicate_target
+                - exclusion_outside_target
+                - exclusion_outside_grant_scope
+                - label_count_exceeded
+                - label_too_long
+                - verification_not_applicable
+                - challenge_already_live
+                - version_conflict
+                - grant_evidence_missing
+                - grant_scope_empty
+                - grant_expiry_missing
+                - grant_window_invalid
+                - grant_expired
+                - grant_revoked
+                - outside_grant_scope
+            field: { type: [string, 'null'] }
+
+  responses:
+    Unauthenticated:
+      description: Missing or invalid credentials.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NotFoundOrForbidden:
+      description: |
+        No such resource **in this organization**. Returned for cross-tenant access as well —
+        a `403` would confirm the resource exists.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    ValidationError:
+      description: Validation failed. `rule` names the category.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ValidationProblem' }
+    VersionConflict:
+      description: The `If-Match` version is stale; the resource changed since it was read.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ValidationProblem' }
+    PreconditionRequired:
+      description: '`If-Match` is required for this operation and was absent.'
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }

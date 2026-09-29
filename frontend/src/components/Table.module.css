@@ -1,0 +1,407 @@
+/**
+ * T013 — Table, and its collapse to the specimen card.
+ *
+ * The desktop register is the dense one: hairline rules, tabular figures, no container
+ * around it. There is no panel, no rounding and no shadow — the rules *are* the structure,
+ * which is the single decision that most separates this from the rounded-card table the
+ * category ships by default.
+ *
+ * Below 640px the same markup becomes cards. See the note in `Table.tsx` for why the
+ * component restates the ARIA roles that `display: block` would otherwise destroy.
+ */
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  /* Fixed layout would give a 253-character FQDN the same share as a status word. Auto
+   * lets the technical columns take the width they need and the labels stay compact. */
+  table-layout: auto;
+  font-size: var(--size-sm);
+}
+
+.caption {
+  padding-block-end: var(--space-3);
+  color: var(--text-secondary);
+  font-size: var(--density-label-size);
+  font-weight: var(--weight-label);
+  letter-spacing: var(--tracking-label);
+  text-align: start;
+  text-transform: uppercase;
+}
+
+/* ------------------------------------------------------------------
+ * The header band.
+ *
+ * A heavy rule under the headers is the "datum" the direction gives one per section: it
+ * anchors the field the way a specimen sheet's baseline rule does.
+ * ------------------------------------------------------------------ */
+
+.head {
+  border-block-end: var(--rule-heavy) solid var(--border-strong);
+}
+
+.header {
+  padding: var(--density-pad-y) var(--density-pad-x);
+  color: var(--text-secondary);
+  font-size: var(--density-label-size);
+  font-weight: var(--weight-label);
+  letter-spacing: var(--tracking-label);
+  line-height: var(--leading-tight);
+  text-align: start;
+  text-transform: uppercase;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+
+/* ------------------------------------------------------------------
+ * Rows and cells.
+ * ------------------------------------------------------------------ */
+
+/* T052 — the rows band by ground, not by rule.
+ *
+ * Every row used to carry a hairline along its bottom edge: on a forty-row collection that
+ * is forty lines at `--border-subtle`, which `contrast.test.ts` holds to a full 3:1 against
+ * every surface. A quiet hairline is therefore impossible by contract, so the collection was
+ * forty loud lines and the reader had to construct the grouping mentally.
+ *
+ * Banding puts that work on value instead. **The step is `--surface-sunken`, not
+ * `--surface-raised`**, and that is the constraint that decides the whole rule: hover and
+ * selected below both live on `raised`, so a band drawn there would erase two states to fix
+ * a line. Banding down leaves `raised` free, and hover then reads as a row lifting *out* of
+ * the field rather than joining half of it.
+ */
+
+.row {
+  position: relative;
+  transition: background-color var(--motion-fast) ease-out;
+}
+
+/* `.row` is on the `<tbody>` rows only — the header `<tr>` does not carry it — so this needs
+ * no descendant qualifier, and it must not have one: at (0,2,0) it ties with `.row:hover` and
+ * `.row[data-selected]` below and loses to them on source order, which is exactly the
+ * outcome required. A `.body .row` form would outrank both and silently kill hover on every
+ * even row. */
+.row:nth-child(even) {
+  background-color: var(--surface-sunken);
+}
+
+.cell {
+  height: var(--density-row-height);
+  padding: var(--density-pad-y) var(--density-pad-x);
+  color: var(--text-primary);
+  line-height: var(--leading-normal);
+  vertical-align: baseline;
+  /* Long words wrap rather than forcing the page sideways. `technical` below is the
+   * stricter form for values that have no word boundaries at all. */
+  overflow-wrap: break-word;
+}
+
+/* Domains, addresses, hashes, CIDR ranges. Broken on the character, never with a middle
+ * ellipsis — a domain missing its middle is a different domain. */
+.technical {
+  color: var(--text-technical);
+  font-variant-numeric: tabular-nums;
+  word-break: break-all;
+}
+
+/* The one field a reader identifies the row by. Larger and lighter than the field around
+ * it, because in this direction hierarchy is scale and weight, not colour. */
+.monumental {
+  font-size: var(--size-lg);
+  font-weight: var(--weight-medium);
+  letter-spacing: var(--tracking-display);
+}
+
+.head .monumental {
+  /* The header of a monumental column stays in the label register; only the value grows. */
+  font-size: var(--density-label-size);
+  font-weight: var(--weight-label);
+  letter-spacing: var(--tracking-label);
+}
+
+/* ------------------------------------------------------------------
+ * T046 — the sort control.
+ *
+ * A real `<button>` inside the `<th>`, per `specs/003-target-management/contracts/
+ * component-states.md`. A click handler on the cell would be none of focusable, keyboard
+ * activatable or announced; the button is all three without a line of code.
+ *
+ * Two things it inherits rather than restates: `font` and `color`, which `global.css` sets
+ * to `inherit` on every form control precisely so a control inside a typographic register
+ * stays in it. Restating them here is how the label band and the button that carries it
+ * drift apart on the day one of them changes.
+ * ------------------------------------------------------------------ */
+
+.sort {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+
+  /* The cell's own padding, moved onto the button and pulled back out of the cell. The hit
+   * area is then the whole header cell rather than the width of the word inside it — which
+   * is the axis the 2026-08-06 review found eight controls failing on, and the floor below
+   * is the other one. */
+  margin: calc(-1 * var(--density-pad-y)) calc(-1 * var(--density-pad-x));
+  padding: var(--density-pad-y) var(--density-pad-x);
+  min-block-size: 1.5rem;
+
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: color var(--motion-fast) ease-out;
+}
+
+/* The mark's contrast is drawn from `aria-sort` on the `<th>` — the same attribute the
+ * screen reader announces — so the visible state and the announced one are one fact. A
+ * `.sorted` class set alongside it would be a second copy, and copies drift.
+ *
+ * Written before the hover rule: both resolve to `--text-primary` at (0,3,0), and the tie
+ * is settled by source order. Keeping them in this order means the hover rule stays the
+ * one that wins, which is what a reader expects of it. */
+.sortableHeader[aria-sort='ascending'] .sort,
+.sortableHeader[aria-sort='descending'] .sort {
+  color: var(--text-primary);
+}
+
+.sort:hover:not(:disabled),
+.sort[data-demo-state='hover'] {
+  color: var(--text-primary);
+}
+
+.sort:focus-visible,
+.sort[data-demo-state='focus'] {
+  outline: var(--rule-medium) solid var(--border-focus);
+  /* Inside a cell, for the same reason the row's ring is: a positive offset here overlaps
+   * the header band's heavy rule and reads as a misaligned box. */
+  outline-offset: -2px;
+}
+
+.sort:active:not(:disabled),
+.sort[data-demo-state='pressed'] {
+  color: var(--text-primary);
+  background-color: var(--surface-raised);
+}
+
+/* Disabled while the whole table loads. It keeps its text rather than fading out of sight:
+ * `component-states.md` requires a disabled control to stay discoverable, and a header that
+ * vanishes during a load takes the column's name with it. */
+.sort:disabled {
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+/* The mark sits after the word, sized in `em`, so it tracks the label through the density
+ * axis with nothing to keep in sync. */
+.indicator {
+  display: inline-flex;
+  flex: none;
+}
+
+/* Hover is never the sole signal for anything — nothing here is communicated by it that
+ * is not also in the row's own text. */
+.row:hover,
+.row[data-demo-state='hover'] {
+  background-color: var(--surface-raised);
+}
+
+.activatable {
+  cursor: pointer;
+}
+
+.row:focus-visible,
+.row[data-demo-state='focus'] {
+  outline: var(--rule-medium) solid var(--border-focus);
+  /* Negative offset keeps the ring inside the row box; a positive one on a table row
+   * overlaps its neighbours' rules and reads as a misaligned band. */
+  outline-offset: -2px;
+}
+
+/* Selected: a heavy leading rule and a heavier weight. Colour is the third cue, not the
+ * first — the row is identifiable as selected in greyscale. */
+.row[data-selected],
+.row[data-demo-state='selected'] {
+  background-color: var(--surface-raised);
+}
+
+.row[data-selected] .cell,
+.row[data-demo-state='selected'] .cell {
+  font-weight: var(--weight-medium);
+}
+
+.row[data-selected] .cell:first-child,
+.row[data-demo-state='selected'] .cell:first-child {
+  border-inline-start: var(--rule-heavy) solid var(--action-primary);
+  padding-inline-start: calc(var(--density-pad-x) - var(--rule-heavy));
+}
+
+/* ------------------------------------------------------------------
+ * A row with an action in flight.
+ *
+ * The rule along the row's bottom edge is drawn by a pseudo-element rather than by an
+ * extra cell: a `<tr>` with one more `<td>` than there are `<th>`s is a broken table, and
+ * the accessibility tree believes the markup over the intent.
+ *
+ * Static bar first, sweep only under `no-preference` — same reasoning as `Button.module.css`.
+ * ------------------------------------------------------------------ */
+
+.row[aria-busy='true']::after {
+  content: '';
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block-end: 0;
+  inline-size: 100%;
+  block-size: var(--rule-medium);
+  background-color: var(--action-primary);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .row[aria-busy='true']::after {
+    inline-size: 25%;
+    animation: rowsweep 1100ms ease-in-out infinite alternate;
+  }
+}
+
+@keyframes rowsweep {
+  from {
+    transform: translateX(0%);
+  }
+
+  to {
+    transform: translateX(300%);
+  }
+}
+
+/* ------------------------------------------------------------------
+ * The specimen card — below 640px (R8).
+ *
+ * `display: block` on the table parts is what makes the card possible and what would
+ * silently strip the table semantics; the explicit roles in `Table.tsx` are what keep them.
+ *
+ * The header band is hidden from sight but not from assistive technology, and each cell
+ * grows a visible label from `attr(data-header)`. The reading order is the column order,
+ * which is where FR-010's priority — source, asset, status, time, next action — is decided.
+ * ------------------------------------------------------------------ */
+
+@media (max-width: 639.98px) {
+  /* `.body` is load-bearing and was missing until 2026-08-05.
+   *
+   * CSS table layout is established by the whole ancestor chain, not by one element. A
+   * `tbody` left at its default `table-row-group` keeps a table formatting context alive, and
+   * inside one a block-level row is still sized by the anonymous table box — so every card
+   * shrank to fit its content instead of filling the column. Measured on a 390px viewport:
+   * 208px of cards in a 343px container, 39% of the width thrown away, on the screen with the
+   * least width to spare.
+   *
+   * Resetting the row without resetting its parent gets you a card that looks deliberate and
+   * is not. `tests/table-collapse.test.ts` asserts the whole chain, because jsdom has no
+   * layout engine and no rendering test here could have caught it. */
+  .table,
+  .head,
+  .body,
+  .row,
+  .cell,
+  .header {
+    display: block;
+  }
+
+  .head {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  /* The header band's narrow form, when it holds sort controls — found at T046 and not in
+   * the contract, because the contract settled the two patterns separately and this is where
+   * they meet.
+   *
+   * The rule above hides the band from sight and keeps it for assistive technology, which is
+   * right for labels that the card restates on every value. It is wrong the moment the band
+   * contains the only control that reorders the collection: the buttons stay focusable inside
+   * a clipped 1px box, so a keyboard user tabs into something nobody can see and a touch user
+   * — on the width where FR-012 says the list has to stay usable — cannot reach it at all.
+   *
+   * So a sortable band un-hides and becomes a sort bar above the stack of cards. Only the
+   * sortable columns survive into it; the rest are already spelled beside their value by
+   * `.cell::before`, and the same word twice is how a 375px screen runs out of room.
+   *
+   * Ties with `.head` above at (0,1,0) and wins on source order, which is why it is written
+   * here rather than beside `.head`'s base rule. */
+  .headSortable {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+    white-space: normal;
+    /* The cards carry their own heavy datum rule on top; a second one directly above the
+     * first card is two rules where the design has one. */
+    border-block-end: 0;
+    margin-block-end: var(--density-gap);
+  }
+
+  .headSortable .headRow {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .headSortable .header {
+    display: none;
+  }
+
+  .headSortable .sortableHeader {
+    display: block;
+  }
+
+  .row {
+    margin-block-end: var(--density-gap);
+    padding: var(--density-pad-y) var(--density-pad-x);
+    border: var(--rule-hairline) solid var(--border-subtle);
+    /* The card's own datum rule, replacing the header band's. */
+    border-block-start: var(--rule-heavy) solid var(--border-strong);
+  }
+
+  .cell {
+    height: auto;
+    padding: var(--space-1) 0;
+  }
+
+  .cell::before {
+    content: attr(data-header);
+    display: block;
+    color: var(--text-secondary);
+    font-size: var(--density-label-size);
+    font-weight: var(--weight-label);
+    letter-spacing: var(--tracking-label);
+    line-height: var(--leading-tight);
+    text-transform: uppercase;
+  }
+
+  /* The monumental value leads the card. Capped well below `--size-display`: the anchor is
+   * one per screen, and a 253-character FQDN set at 56px on a 360px viewport is not a
+   * monument, it is a wall. */
+  .monumental {
+    font-size: var(--size-xl);
+    line-height: var(--leading-tight);
+    padding-block: var(--space-2);
+  }
+
+  /* The selected card is marked on its own leading edge rather than on a first cell that
+   * is now a stacked block. */
+  .row[data-selected] .cell:first-child,
+  .row[data-demo-state='selected'] .cell:first-child {
+    border-inline-start: 0;
+    padding-inline-start: 0;
+  }
+
+  .row[data-selected],
+  .row[data-demo-state='selected'] {
+    border-inline-start: var(--rule-heavy) solid var(--action-primary);
+  }
+}

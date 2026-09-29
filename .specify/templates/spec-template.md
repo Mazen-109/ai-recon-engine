@@ -105,7 +105,8 @@
 - **CR-Authorization**: Which roles may perform each action, and what is the expected behavior
   on an unauthorized or cross-tenant request? [answer | N/A because …]
 - **CR-Scanning**: Does this feature dispatch traffic to a third-party target? If so, what
-  authorization attestation, ownership verification, and rate limits gate it?
+  authorization basis gates it — ownership verification or a scoped, evidenced, expiring grant
+  (an attestation alone is never one) — and what denylist and rate limits apply?
   [answer | N/A because …]
 - **CR-Audit**: Which security-relevant events does this feature emit to the append-only audit
   log? [answer | N/A because …]

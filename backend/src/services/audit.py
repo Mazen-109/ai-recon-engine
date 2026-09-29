@@ -49,6 +49,49 @@ METADATA_ALLOWLIST: Final[dict[AuditAction, frozenset[str]]] = {
     AuditAction.PROJECT_ARCHIVED: frozenset({"project_name"}),
     AuditAction.PROJECT_RESTORED: frozenset({"project_name"}),
     AuditAction.PROJECT_DELETED: frozenset({"project_name"}),
+    # ── Spec 003 (T025) ────────────────────────────────────────────────────────────
+    #
+    # **This is where "never the token" is enforced, and not at the call sites.** A call
+    # site can be forgotten; a default-deny allowlist cannot be. Two verification keys
+    # are conspicuously absent and their absence is the rule: `token` is the secret
+    # itself, and **`expected_record` contains it** — it renders as
+    # `recon-verify=<token>`, so a key that reads like an instruction is a key that
+    # carries a credential. `observed_evidence` is out for the mirror-image reason: it is
+    # whatever was found at the far end, which is the token itself on every successful
+    # attempt.
+    #
+    # The two exclusions fail differently and deliberately. `token` is caught loudly by
+    # `_FORBIDDEN_KEY_FRAGMENTS` below, because a call site naming it is a mistake worth
+    # a stack trace. The other two are dropped quietly by this allowlist, because they
+    # are plausible things to want in a log and the right answer is simply "not in the
+    # permanent record" rather than a crash on a legitimate-looking call.
+    AuditAction.TARGET_CREATED: frozenset(
+        {"target_kind", "statement_version", "attested_by_user_id"}
+    ),
+    AuditAction.TARGET_UPDATED: frozenset({"changed_fields", "version"}),
+    AuditAction.TARGET_RETIRED: frozenset({"retired_from_status"}),
+    AuditAction.TARGET_RESTORED: frozenset({"restored_to_status", "basis_still_live"}),
+    # The row is hard-deleted, so this entry is the only trace left — the same argument
+    # `project.deleted` makes for carrying the name. The **normalized** value, not the
+    # raw one: a confusable is worth displaying beside the original in the UI and is not
+    # worth preserving forever in a record an incident responder reads under pressure.
+    AuditAction.TARGET_DELETED: frozenset({"target_kind", "normalized_value"}),
+    AuditAction.TARGET_EXCLUSION_ADDED: frozenset({"exclusion_id", "owner"}),
+    AuditAction.TARGET_EXCLUSION_REMOVED: frozenset({"exclusion_id", "owner"}),
+    AuditAction.TARGET_VERIFICATION_ISSUED: frozenset({"method"}),
+    AuditAction.TARGET_VERIFICATION_ATTEMPTED: frozenset({"method", "outcome"}),
+    # `evidence_ref` is absent: FR-040 requires the artifact to be retained, and the
+    # grant row is where it is retained. Copying a storage key or a program URL into an
+    # append-only table adds a second, uneditable copy of a reference that may later need
+    # to be rotated or withdrawn.
+    AuditAction.GRANT_RECORDED: frozenset({"grant_kind", "evidence_kind", "scope_entries"}),
+    AuditAction.GRANT_AMENDED: frozenset({"changed_fields", "scope_entries"}),
+    AuditAction.GRANT_REVOKED: frozenset({"grant_kind", "attached_targets"}),
+    # `grant_id` rather than `authorization_grant_id`, and not only for brevity: the
+    # forbidden-fragment check below matches "authorization", so the column's own name
+    # would raise here. Worth knowing before someone reaches for the obvious spelling.
+    AuditAction.GRANT_TARGET_ATTACHED: frozenset({"grant_id", "target_id"}),
+    AuditAction.GRANT_TARGET_DETACHED: frozenset({"grant_id", "target_id", "reason"}),
 }
 
 #: Belt-and-braces: even an allowlisted key is rejected if it looks credential-shaped.
@@ -122,6 +165,21 @@ class AuditService:
             # Flush, not commit: the entry lands in the same transaction as the action
             # it records, and commits or rolls back with it.
             await self._session.flush()
+        # T125 — one structured line per audited action, which is every state change the
+        # target, verification, grant and exclusion services make. Emitted here rather than
+        # at each call site for the reason the allowlist above is enforced here: a call
+        # site can be forgotten. The request id, organization and user ride on the
+        # contextvars `bind_request_context` set, so they are not repeated as arguments.
+        # Only the *sanitized* metadata is logged, which is what keeps the challenge
+        # token, the observed evidence and the grant's evidence reference out of it.
+        log.info(
+            "audit_recorded",
+            action=action.value,
+            outcome=outcome.value,
+            resource_type=resource_type,
+            resource_id=str(resource_id) if resource_id is not None else None,
+            **{f"meta_{key}": value for key, value in entry.audit_metadata.items()},
+        )
         return entry
 
     async def list_for_user(
@@ -139,7 +197,7 @@ class AuditService:
         members of the same organization. Spec 001 creates exactly one user per
         organization, so dropping that predicate today would change nothing observable —
         and would become every colleague reading each other's sign-in history the moment
-        Spec 009 adds team members. `tests/security/test_activity_scoping.py` asserts it
+        Spec 010 adds team members. `tests/security/test_activity_scoping.py` asserts it
         against a directly-inserted second user for that reason.
 
         **The cursor is a row value, replacing an `id < before_id` filter that had no

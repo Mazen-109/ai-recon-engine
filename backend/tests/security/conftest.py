@@ -15,7 +15,7 @@ from uuid import UUID, uuid4
 
 import pytest_asyncio
 
-from tests.conftest import VALID_PASSWORD
+from tests.conftest import VALID_PASSWORD, organization_id_from_token
 
 
 class TenantClient:
@@ -31,19 +31,30 @@ class TenantClient:
         self._headers = {"Authorization": f"Bearer {token}"}
         self.organization_id = organization_id
 
+    def _with_credential(self, extra: dict[str, str] | None) -> dict[str, str]:
+        """Merge caller headers over the bearer token, never in place of it.
+
+        ``headers=`` used to collide with the credential this wrapper exists to attach —
+        passing one through ``**kwargs`` raised ``TypeError: got multiple values for
+        'headers'``, so the only way to send a header was to send no token. The four
+        lifecycle routes need an `If-Match` *and* a credential on the same request.
+        """
+        return {**self._headers, **(extra or {})}
+
     async def request(self, method: str, path: str, **kwargs: Any) -> Any:
         json_body = kwargs.pop("json", None)
         if json_body is None and method.upper() in {"POST", "PATCH", "PUT", "DELETE"}:
             json_body = {}
-        return await self._client.request(
-            method, path, headers=self._headers, json=json_body, **kwargs
-        )
+        headers = self._with_credential(kwargs.pop("headers", None))
+        return await self._client.request(method, path, headers=headers, json=json_body, **kwargs)
 
     async def get(self, path: str, **kwargs: Any) -> Any:
-        return await self._client.get(path, headers=self._headers, **kwargs)
+        headers = self._with_credential(kwargs.pop("headers", None))
+        return await self._client.get(path, headers=headers, **kwargs)
 
     async def post(self, path: str, **kwargs: Any) -> Any:
-        return await self._client.post(path, headers=self._headers, **kwargs)
+        headers = self._with_credential(kwargs.pop("headers", None))
+        return await self._client.post(path, headers=headers, **kwargs)
 
 
 @pytest_asyncio.fixture
@@ -82,20 +93,6 @@ async def tenant_client_factory(
         assert signed_in.status_code == 200, signed_in.text
 
         token = str(signed_in.json()["access_token"])
-        return TenantClient(api_client, token, _organization_from(token)), None
+        return TenantClient(api_client, token, organization_id_from_token(token)), None
 
     yield _make
-
-
-def _organization_from(access_token: str) -> UUID | None:
-    """Read the `org` claim without verifying — this is test-side introspection, not auth."""
-    import base64
-    import json
-
-    try:
-        payload = access_token.split(".")[1]
-        padded = payload + "=" * (-len(payload) % 4)
-        claims = json.loads(base64.urlsafe_b64decode(padded.encode()).decode())
-        return UUID(str(claims["org"]))
-    except (IndexError, ValueError, KeyError):  # pragma: no cover - shape is pinned by tests
-        return None

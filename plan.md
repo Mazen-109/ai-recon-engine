@@ -39,13 +39,43 @@ Users can:
 
 ---
 
-# Phase 2 — Target Management
+# Phase 2 — UI Design Foundation
 
-## Spec 002 - Target Management
+## Spec 002 - UI Design Foundation
+
+### Objective
+
+Define the product's calm, distinctive SaaS interface before target-management work expands the
+number of screens.
+
+### Features
+
+- Light and dark appearance modes
+- Mineral/cartographic visual language
+- Reusable design system and component patterns
+- Responsive layouts for current and future workflows
+- Accessibility and data-density rules
+- High-fidelity design handoff for the foundation, targets, scans, findings, and reports
+
+### Deliverable
+
+An approved design handoff that can be implemented consistently, without AI, chatbot,
+neon-hacker, or terminal-emulator visual motifs. This is a design gate; Target Management
+remains Spec 003.
+
+---
+
+# Phase 3 — Target Management & Authorization
+
+## Spec 003 - Target Management
 
 ### Objective
 
 Allow users to manage reconnaissance targets.
+
+The exact scope and implementation details for this phase remain defined by
+`specs/003-target-management/spec.md`; this roadmap update does not modify or replace that
+specification.
 
 ### Features
 
@@ -63,13 +93,14 @@ Users can organize and manage all scan targets.
 
 ---
 
-# Phase 3 — Scan Engine
+# Phase 4 — Recon Orchestration
 
-## Spec 003 - Scan Engine
+## Spec 004 - Scan Engine
 
 ### Objective
 
-Create the backend engine responsible for managing reconnaissance jobs.
+Build the workflow and job-lifecycle foundation that coordinates authorized reconnaissance work.
+This phase consumes the target eligibility decision from Spec 003; it does not redefine Spec 003.
 
 ### Features
 
@@ -81,20 +112,23 @@ Create the backend engine responsible for managing reconnaissance jobs.
 - Retry Failed Jobs
 - Cancel Running Scan
 - Scan History
+- Correlation IDs and audit context across asynchronous jobs
 
 ### Deliverable
 
-Users can launch scans that execute asynchronously.
+Users can launch authorized reconnaissance jobs that execute asynchronously with observable
+state transitions.
 
 ---
 
-# Phase 4 — Recon Pipeline
+# Phase 5 — Scanner Execution & Recon Pipeline
 
-## Spec 004 - Recon Pipeline
+## Spec 005 - Recon Pipeline
 
 ### Objective
 
-Automate reconnaissance using multiple security tools.
+Execute the reconnaissance pipeline through isolated scanner adapters while preserving the
+authorization, denylist, and eligibility rules established by Spec 003.
 
 ### Initial Tools
 
@@ -108,86 +142,113 @@ Automate reconnaissance using multiple security tools.
 ### Pipeline
 
 ```text
-Target
+Eligible Target
     ↓
-Subfinder
+Recon Orchestrator
     ↓
-Httpx
+Scanner Workers
     ↓
-Dnsx
+Normalize Results
     ↓
-Naabu
-    ↓
-Katana
-    ↓
-Nuclei
-    ↓
-Store Results
+Store Evidence and Observations
 ```
 
 ### Deliverable
 
-End-to-end automated reconnaissance pipeline.
+An end-to-end, retryable reconnaissance pipeline with isolated external-tool execution.
 
 ---
 
-# Phase 5 — Results Engine
+# Phase 6 — Results & Findings
 
-## Spec 005 - Results Engine
+## Spec 006 - Results Engine
 
 ### Objective
 
-Collect, normalize, store, and visualize reconnaissance results.
+Collect, normalize, store, search, and visualize reconnaissance results and security findings.
 
 ### Features
 
-- Findings
 - Assets
+- Findings
 - Technologies
 - Open Ports
 - Vulnerabilities
 - HTTP Information
-- Screenshots
-- Search
-- Filtering
-- Sorting
+- Screenshots and evidence references
+- Search, filtering, and sorting
+- Result provenance and scan history
 
 ### Deliverable
 
-A professional dashboard displaying all collected reconnaissance data.
+A professional results workspace that makes collected reconnaissance data understandable and
+traceable to the scan that produced it.
 
 ---
 
-# Phase 6 — AI Analysis
+# Phase 7 — AI Orchestrator
 
-## Spec 006 - AI Analysis
+## Spec 007 - AI Analysis
 
 ### Objective
 
-Use AI to analyze reconnaissance results.
+Add a model-agnostic AI orchestration layer that analyzes results while keeping human approval
+for critical decisions.
 
 ### Features
 
+- Model router
+- Recon Lead
+- Asset Analyst
+- Scanner Manager
+- Finding Validator
 - Executive Summary
 - Risk Prioritization
 - Duplicate Detection
-- Attack Surface Summary
 - Recommended Next Steps
-- AI Report Generation
 
 ### Deliverable
 
-An AI assistant capable of analyzing and explaining reconnaissance results.
+An AI-assisted analysis workflow that explains findings and recommendations without coupling the
+platform to one model provider.
 
 ---
 
-# Phase 7 — Reporting
-
-## Spec 007 - Reporting
+# Phase 8 — Knowledge Graph
 
 ### Objective
 
-Generate professional security reports.
+Represent relationships, history, and memory across targets, assets, scans, observations, and
+findings.
+
+### Deliverable
+
+A traceable relationship layer that enriches search, analysis, and historical attack-surface
+understanding.
+
+---
+
+# Phase 9 — Native Recon Engines
+
+### Objective
+
+Introduce first-party reconnaissance engines for capabilities that require tighter control,
+performance, or deeper platform coupling than external tools provide.
+
+### Deliverable
+
+Native engines that use the same orchestration, authorization, isolation, and result contracts
+as external scanners.
+
+---
+
+# Phase 10 — Reporting
+
+## Spec 008 - Reporting
+
+### Objective
+
+Generate professional security reports from verified results, findings, evidence, and AI analysis.
 
 ### Features
 
@@ -200,17 +261,17 @@ Generate professional security reports.
 
 ### Deliverable
 
-Professional reports suitable for clients and internal security teams.
+Professional reports suitable for client engagements and internal security operations.
 
 ---
 
-# Phase 8 — Continuous Monitoring
+# Phase 11 — Continuous Monitoring & Automation
 
-## Spec 008 - Continuous Monitoring
+## Spec 009 - Continuous Monitoring
 
 ### Objective
 
-Continuously monitor targets for changes.
+Continuously monitor authorized targets for changes and trigger controlled follow-up workflows.
 
 ### Features
 
@@ -221,104 +282,11 @@ Continuously monitor targets for changes.
 - DNS Changes
 - Asset Monitoring
 - Alert Notifications
+- Automation run history and failure handling
 
 ### Deliverable
 
-Continuous attack surface monitoring.
-
----
-
-# Phase 9 — Team Collaboration
-
-## Spec 009 - Team Collaboration
-
-### Objective
-
-Support multiple users working together.
-
-### Features
-
-- Organizations
-- Teams
-- Invitations
-- Roles
-- Permissions
-- Audit Logs
-
-### Deliverable
-
-Organizations can collaborate securely within the platform.
-
----
-
-# Phase 10 — Integrations
-
-## Spec 010 - Integrations
-
-### Objective
-
-Connect the platform with external services.
-
-### Features
-
-- Slack Integration
-- Discord Integration
-- GitHub Integration
-- Jira Integration
-- Webhooks
-- Public API
-
-### Deliverable
-
-Users can integrate AI Recon Engine into existing workflows.
-
----
-
-# Phase 11 — Enterprise Features
-
-## Spec 011 - Enterprise
-
-### Objective
-
-Provide enterprise-grade capabilities.
-
-### Features
-
-- Multi-tenancy
-- RBAC
-- Single Sign-On (SSO)
-- SCIM
-- Compliance
-- Advanced Audit Logging
-- High Availability
-- Enterprise Administration
-
-### Deliverable
-
-Enterprise-ready deployment.
-
----
-
-# Phase 12 — Plugin Marketplace
-
-## Spec 012 - Plugin System
-
-### Objective
-
-Allow third-party extensions and custom scanners.
-
-### Features
-
-- Plugin SDK
-- Plugin API
-- Custom Recon Modules
-- Community Plugins
-- Marketplace
-- Version Management
-
-### Deliverable
-
-A fully extensible reconnaissance platform.
+Continuous attack-surface monitoring with auditable, repeatable automation.
 
 ---
 
@@ -327,27 +295,25 @@ A fully extensible reconnaissance platform.
 ```text
 001 Foundation
         ↓
-002 Target Management
+002 UI Design Foundation
         ↓
-003 Scan Engine
+003 Target Management & Authorization
         ↓
-004 Recon Pipeline
+004 Recon Orchestration
         ↓
-005 Results Engine
+005 Scanner Execution & Recon Pipeline
         ↓
-006 AI Analysis
+006 Results & Findings
         ↓
-007 Reporting
+007 AI Orchestrator
         ↓
-008 Continuous Monitoring
+008 Knowledge Graph
         ↓
-009 Team Collaboration
+009 Native Recon Engines
         ↓
-010 Integrations
+010 Reporting
         ↓
-011 Enterprise
-        ↓
-012 Plugin Marketplace
+011 Continuous Monitoring & Automation
 ```
 
 ---
@@ -366,4 +332,6 @@ A fully extensible reconnaissance platform.
 
 # Long-Term Vision
 
-The AI Recon Engine aims to evolve from a reconnaissance automation platform into a comprehensive AI-powered Attack Surface Management (ASM) solution capable of serving individual researchers, penetration testing teams, and enterprise security organizations.
+The AI Recon Engine aims to evolve from a reconnaissance automation platform into a comprehensive
+AI-powered Attack Surface Management (ASM) solution for individual researchers and penetration
+testing workflows, while preserving the modular architecture needed for future growth.

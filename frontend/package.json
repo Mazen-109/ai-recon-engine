@@ -10,8 +10,10 @@
     "test": "vitest",
     "test:coverage": "vitest run --coverage",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint .",
-    "format": "prettier --write ."
+    "lint": "eslint . && node scripts/check-direction.mjs",
+    "check:direction": "node scripts/check-direction.mjs",
+    "format": "prettier --write .",
+    "audit:ci": "node scripts/audit-ci.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.9.1",
@@ -32,6 +34,7 @@
     "@types/react-dom": "^18.3.5",
     "@vitejs/plugin-react": "^4.3.4",
     "@vitest/coverage-v8": "^2.1.8",
+    "axe-core": "^4.12.1",
     "eslint": "^9.17.0",
     "eslint-plugin-react-hooks": "^5.1.0",
     "eslint-plugin-react-refresh": "^0.4.16",

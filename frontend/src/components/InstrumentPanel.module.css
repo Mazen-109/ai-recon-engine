@@ -1,0 +1,99 @@
+/**
+ * T039 — the instrument panel.
+ *
+ * ## What is no longer here
+ *
+ * The legend, the stops row, the stop, its input and its focus ring have moved to
+ * `Choice.module.css`. This file used to carry the second of three copies of that control,
+ * and its own header argued the axes should look identical to the projects filter *"because
+ * they are the same control doing the same job"* — an argument that was right and that a
+ * shared stylesheet keeps without anyone having to remember it. The 24px-target correction
+ * below is the proof: it was made twice, in two files, and missed the third.
+ *
+ * What stays is what belongs to this panel rather than to the pattern — how the two axes sit
+ * relative to each other, the resolved-appearance caption, and the sheet presentation.
+ *
+ * ## It stacks, because it no longer competes for a row
+ *
+ * The axes sat side by side while this lived in the masthead, wrapping against the
+ * navigation for whatever width was left. Inside `AccountMenu` the panel has a column of its
+ * own, so the two axes stack and each one's stops get a full line. That is not a cosmetic
+ * preference: "Comfortable" and "Compact" beside a radio each need ~100px, and a 17.5rem
+ * popover that tried to keep both axes on one row would wrap them at unpredictable points
+ * depending on the density in force — the control rearranging itself as you operate it,
+ * which is the one thing the note below forbids.
+ *
+ * ## It does not ride the density axis
+ *
+ * Every other control in this system sizes itself from `--density-*`. This one deliberately
+ * does not: it is the control that *changes* those properties, and a panel that resized
+ * itself the instant it was operated would move the stop out from under the pointer that
+ * just clicked it — and, on the keyboard, shift the thing holding focus. That refusal is now
+ * `scale="fixed"` on the two `ChoiceGroup`s, which is where the rest of the system can find
+ * it.
+ */
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+/* Holds the appearance group together with its resolved-appearance caption. The density axis
+ * has no caption and needs no wrapper. */
+.axis {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.caption {
+  color: var(--text-muted);
+  font-size: var(--size-xs);
+  line-height: var(--leading-tight);
+  /* Lowercase resolved value reads as a reading, not a label. */
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------
+ * In the sheet presentation — below 768px, matching `AccountMenu.module.css`, including the
+ * `.98`. That file's header records what running it found: viewport widths are fractional,
+ * a plain `767` leaves a sliver where one of these two files would flip and the other would
+ * not, and the visible result would be 44px stops inside a 280px popover.
+ *
+ * One stop per line, each a 44px row. The wrapped rows the dropdown uses are fine for a
+ * cursor and wrong for a thumb: side by side, "Dark" and "System" put two 12px radios about
+ * 60px apart, which is a mistap that silently changes a setting the user did not touch.
+ *
+ * This is a *target* change, not a density one. The panel still refuses to ride the density
+ * axis for the reason in the header — it is the control that changes density — and these
+ * values are as fixed as the ones the primitive sets.
+ *
+ * It lives here rather than in `Choice.module.css` because 768px is **AccountMenu's**
+ * breakpoint, new in this codebase and belonging to that disclosure; everything else in the
+ * system collapses at 640px. A general pattern must not inherit one surround's breakpoint.
+ * The selectors below are the hooks `Choice.module.css` publishes for exactly this, and they
+ * win on specificity because every scale variant there is written through `:where()`.
+ * ------------------------------------------------------------------ */
+
+@media (max-width: 767.98px) {
+  .panel [data-choice-stops] {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+  }
+
+  .panel [data-choice-stops] label {
+    gap: var(--space-3);
+    min-block-size: 2.75rem;
+    font-size: var(--size-sm);
+  }
+
+  .panel [data-choice-stops] input {
+    inline-size: 1rem;
+    block-size: 1rem;
+  }
+}

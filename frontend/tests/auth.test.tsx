@@ -9,9 +9,10 @@
  */
 
 import type React from 'react';
+import { StrictMode } from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ConfirmEmailPage } from '../src/pages/auth/ConfirmEmail';
@@ -149,6 +150,31 @@ describe('sign in', () => {
     await waitFor(() => { expect(mocked.resendConfirmation).toHaveBeenCalledWith('someone@example.com'); });
   });
 
+  /**
+   * The form sets `noValidate` so it can present its own errors, which means an empty
+   * submit used to reach the API. It did, and the server's schema error came back word for
+   * word: "value is not a valid email address: An email address must have an @-sign.
+   * String should have at least 1 character" — two Pydantic internals shown to someone who
+   * pressed Sign in on an empty form. Seen on screen 2026-08-06.
+   *
+   * The button stays enabled deliberately, so the assertion is that the *request* is never
+   * made, not that the control is dead.
+   */
+  it('refuses an empty submit locally instead of quoting the server schema', async () => {
+    const user = userEvent.setup();
+    const signIn = vi.fn();
+    mocked.useAuth.mockReturnValue({ authenticated: false, ready: true, signIn, signOut: vi.fn() });
+
+    renderAt('/sign-in', <SignInPage />);
+    await user.click(screen.getByRole('button', { name: /^sign in$/i }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /enter your email address and password/i,
+    );
+    expect(signIn).not.toHaveBeenCalled();
+    expect(screen.queryByText(/@-sign/i)).not.toBeInTheDocument();
+  });
+
   it('shows how long to wait when throttled and disables submit', async () => {
     const user = userEvent.setup();
     mocked.useAuth.mockReturnValue({
@@ -207,4 +233,105 @@ describe('email confirmation', () => {
 
     expect(await screen.findByText(/email confirmed/i)).toBeInTheDocument();
   });
+
+  /**
+   * The link is single-use, so redeeming it twice spends a valid token and the second
+   * answer is a 400. Found in a browser on 2026-08-06: under StrictMode's deliberate
+   * double-mount two redemptions raced, and the screen showed whichever landed last — a
+   * first-use link reported "That link did not work" on an account the same page load had
+   * just confirmed. Verified against the database, which said `email_confirmed_at` was set.
+   *
+   * `<StrictMode>` here rather than a manual rerender: it reproduces the exact mount /
+   * unmount / remount React performs in development, which is what a `useState` guard would
+   * miss and the ref survives.
+   */
+  it('redeems a single-use token once, even across the StrictMode double mount', async () => {
+    mocked.confirmEmail.mockResolvedValue({ message: 'ok' });
+    const token = 'c'.repeat(43);
+
+    render(
+      <StrictMode>
+        <MemoryRouter initialEntries={['/confirm-email?token=' + token]}>
+          <Routes>
+            <Route path="/confirm-email" element={<ConfirmEmailPage />} />
+          </Routes>
+        </MemoryRouter>
+      </StrictMode>,
+    );
+
+    expect(await screen.findByText(/email confirmed/i)).toBeInTheDocument();
+    expect(mocked.confirmEmail).toHaveBeenCalledTimes(1);
+    expect(mocked.confirmEmail).toHaveBeenCalledWith(token);
+  });
+
+  /**
+   * The same bug as the test above, reached by a different door — and the door the first
+   * `useOncePerKey` left open. The hook kept one `{ key, result }` slot rather than a map, so
+   * a token that was replaced and returned to looked new.
+   *
+   * This screen reads its token from `useSearchParams()`, so moving between two confirmation
+   * links is a search-param change on one route: the page never unmounts, and pressing Back
+   * lands on the first token again. Opening link A, opening link B, then Back redeemed A a
+   * second time and rendered "That link did not work" over an account confirmed seconds
+   * earlier — the original symptom exactly.
+   *
+   * The mock spends each token the way the server does, so a second redemption rejects
+   * instead of quietly returning `ok`. A count-only assertion would pass against a mock that
+   * always resolves, which is the shape that let this through the first time.
+   */
+  it('does not redeem a token again when Back returns to it', async () => {
+    const first = 'd'.repeat(43);
+    const second = 'e'.repeat(43);
+    const spent = new Set<string>();
+
+    // Spends each token the way the server does. An `Error` rather than the API's `{ detail }`
+    // shape only because nothing here reads the message — what the test needs is that a second
+    // redemption *fails*, so a mock that always resolves cannot carry it.
+    mocked.confirmEmail.mockImplementation((token: string) => {
+      if (spent.has(token)) return Promise.reject(new Error('one_time_token_rejected'));
+      spent.add(token);
+      return Promise.resolve({ message: 'ok' });
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/confirm-email?token=' + first]}>
+        <Routes>
+          <Route path="/confirm-email" element={<ConfirmEmailNavigator to={second} />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText(/email confirmed/i)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'open the second link' }));
+    expect(await screen.findByText(/email confirmed/i)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'back' }));
+
+    // Still confirmed: the answer replayed from the map rather than a second redemption.
+    expect(await screen.findByText(/email confirmed/i)).toBeInTheDocument();
+    expect(mocked.confirmEmail).toHaveBeenCalledTimes(2);
+    expect(mocked.confirmEmail.mock.calls.map((call) => String(call[0]))).toEqual([first, second]);
+  });
 });
+
+/**
+ * Stands in for the browser's address bar and Back button. Real navigation is what makes this
+ * a search-param change on a mounted route rather than a remount, and the distinction is the
+ * whole point of the test that uses it.
+ */
+function ConfirmEmailNavigator({ to }: { to: string }): React.JSX.Element {
+  const navigate = useNavigate();
+
+  return (
+    <>
+      <button type="button" onClick={() => { void navigate('/confirm-email?token=' + to); }}>
+        open the second link
+      </button>
+      <button type="button" onClick={() => { void navigate(-1); }}>
+        back
+      </button>
+      <ConfirmEmailPage />
+    </>
+  );
+}

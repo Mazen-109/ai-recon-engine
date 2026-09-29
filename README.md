@@ -28,7 +28,7 @@ make dev-frontend  # UI on :5173
 
 | Path | What |
 |---|---|
-| `plan.md` | The 12-phase development roadmap |
+| `plan.md` | The 13-phase development roadmap, including a UI design gate |
 | `.specify/memory/constitution.md` | Governance — supersedes all other practice |
 | `specs/001-project-foundation/` | Current specification, plan, design, and tasks |
 | `backend/` | FastAPI service, migrations, tests |
@@ -38,8 +38,9 @@ make dev-frontend  # UI on :5173
 ## Current status
 
 **Spec 001 — Project Foundation.** Accounts, authentication, organizations as the tenant
-boundary, projects, dashboard, and the operational spine. No scanning capability exists yet;
-targets arrive in Spec 002 and scan execution in Spec 003.
+boundary, projects, dashboard, and the operational spine. The next step is the UI Design
+Foundation gate; no scanning capability exists yet. Targets still arrive in Spec 003 and scan
+execution in Spec 004.
 
 ## Development
 

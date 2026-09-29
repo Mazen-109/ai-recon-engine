@@ -50,8 +50,8 @@ const SUMMARY = {
       occurred_at: '2026-07-30T11:00:00Z',
     },
   ],
-  scans: { state: 'unavailable', reason: 'not_yet_implemented', available_in: 'spec-003' },
-  findings: { state: 'unavailable', reason: 'not_yet_implemented', available_in: 'spec-005' },
+  scans: { state: 'unavailable', reason: 'not_yet_implemented', available_in: 'spec-004' },
+  findings: { state: 'unavailable', reason: 'not_yet_implemented', available_in: 'spec-006' },
 };
 
 beforeEach(() => vi.clearAllMocks());

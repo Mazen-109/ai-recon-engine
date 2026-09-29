@@ -43,6 +43,11 @@ class Settings(BaseSettings):
     database_url: str
     auth_database_url: str
     migration_database_url: str
+    # T134 — the retention purge connects as `recon_maint`, which may delete expired
+    # sessions and spent tokens and nothing else. Optional because the API never needs
+    # it: the purge is a separate process, and a running service that cannot find this
+    # URL should start normally rather than refuse to serve.
+    maintenance_database_url: str | None = None
     db_pool_size: int = 10
     db_max_overflow: int = 5
 
@@ -63,11 +68,26 @@ class Settings(BaseSettings):
     password_reset_ttl_seconds: int = 3_600
     token_clock_skew_leeway_seconds: int = 30
 
+    # ── Retention (T134; spec Assumptions, "Standard retention") ──────────────
+    # Grace periods measured from the moment the row became useless, not from when
+    # it was created. Sessions keep a longer tail than tokens because the session
+    # list (FR-027) and any "where was I signed in from" question read that table;
+    # a spent one-time token answers nothing once redeemed.
+    session_retention_days: int = 30
+    one_time_token_retention_days: int = 7
+
     # ── Argon2id (research.md R3) ─────────────────────────────────────────────
     argon2_time_cost: int = 3
     argon2_memory_cost_kib: int = 65_536
     argon2_parallelism: int = 4
-    argon2_max_concurrent: int = 8
+    # Per **process**, not per container. `backend/Dockerfile` runs uvicorn with
+    # `--workers 4`, and each worker builds its own PasswordHashService with its own
+    # semaphore, so the container ceiling is `workers x this x argon2_memory_cost_kib`.
+    # At 2 that is 4 x 2 x 64 MiB = 512 MiB, which is the budget security.py argues
+    # for. This was 8 while the Dockerfile said 4 workers, i.e. 2 GiB — twice the
+    # figure that same comment rejects as too much. Change this and the worker count
+    # together, or tests/integration/test_argon2_load.py fails on the product.
+    argon2_max_concurrent: int = 2
 
     # ── Password policy (FR-002, clarified 2026-07-29) ────────────────────────
     # Composition-based, superseding the earlier length-only rule. Note the trade
@@ -108,6 +128,67 @@ class Settings(BaseSettings):
     # ── Projects (FR-017, clarified 2026-07-29) ───────────────────────────────
     project_name_max_length: int = 64
 
+    # ── Targets (Spec 003, T002) ──────────────────────────────────────────────
+    # The cap exists to bound scan volume, and volume comes from enumeration: /22
+    # means "sweep these 1,024 hosts", so on IPv4 the count is doing real work.
+    target_ipv4_range_max_addresses: int = Field(default=1_024, ge=1)
+    #: **IPv6 is capped by prefix length, never by address count** (research R8,
+    #: measured). Applying the count above to IPv6 admits only /118 and narrower — a
+    #: prefix no registry allocates and no tenant would enter — so the "same" rule does
+    #: not restrict IPv6 ranges, it excludes every real one. A /64 cannot be swept by
+    #: anybody, which is why an IPv6 range is only ever a containment question, and
+    #: containment costs the resolver nothing regardless of prefix size. Longer is
+    #: narrower: a range is accepted when its prefix length is >= this value. The floor
+    #: is 1 rather than 0 because `::/0` is not a range, it is the internet.
+    target_ipv6_min_prefix_length: int = Field(default=32, ge=1, le=128)
+
+    # ── Ownership verification (FR-023, FR-024) ───────────────────────────────
+    target_verification_validity_days: int = 90
+    #: Per target, then per organization. The per-target limit is sized for a human
+    #: waiting on DNS propagation — publish the record, then check every few minutes —
+    #: and the org limit is the one that matters for safety rather than patience: an
+    #: HTTP file challenge is an outbound fetch to a user-supplied host (research R6),
+    #: so this bounds how much traffic one tenant can aim at third parties by adding
+    #: targets and pressing "Check now". FR-023 requires the refusal to perform **no**
+    #: lookup, which is what makes these limits a control and not merely a queue.
+    verification_max_checks_per_target_per_hour: int = 10
+    verification_max_checks_per_org_per_hour: int = 100
+    #: How long an issued challenge stays live. Days rather than minutes because the
+    #: user's half of this is a DNS change, and a zone with a long TTL can take most of
+    #: a day to serve it everywhere. The window bounds how long a token that leaked from
+    #: a shared zone file remains redeemable; a week is the compromise, and reissuing is
+    #: one request.
+    verification_challenge_ttl_hours: int = 168
+    #: T070 — the two caps research R6 requires on the HTTP file fetch. Both are small
+    #: on purpose: the challenge file holds one short line, so a slow or large response
+    #: is never a legitimate proof and is always either a mistake or a probe using this
+    #: service as a fetcher.
+    verification_http_timeout_seconds: float = Field(default=5.0, gt=0)
+    verification_http_max_bytes: int = Field(default=4_096, ge=64)
+    #: The DNS half. Sized to the same order as the HTTP timeout so neither method can
+    #: hold a request open long enough to make "check now" a denial-of-service lever.
+    verification_dns_timeout_seconds: float = Field(default=5.0, gt=0)
+
+    # ── The authorization attestation (FR-002, ruling D5) ─────────────────────
+    # Stored verbatim on every target, because the record is what the user was actually
+    # shown — not a pointer to whatever this constant says later. `Settings` is where it
+    # lives so the wording is deployment-visible rather than buried in a template.
+    #
+    # ⚠️ **This wording is ruled, not drafted here.** It is spec 003's D5, reproduced
+    # verbatim; the spec is the authority and this is the deployment copy. Changing it is
+    # a product decision, and **the text and the version move in the same edit** — two
+    # wordings sharing one version makes `statement_version` useless for the one thing it
+    # is for (grouping attestations by what was in force), and nothing in the schema can
+    # catch it, because the stored text will be correct and only the label on it wrong.
+    attestation_statement_text: str = (
+        "I confirm that I am authorized to perform reconnaissance and security testing "
+        "against this target, either because my organization owns or controls it or "
+        "because a named engagement or published program scope authorizes it, and I "
+        "accept responsibility for the activity this platform performs against it on "
+        "my behalf."
+    )
+    attestation_statement_version: str = "2026-08-09"
+
     # ── Email (research.md R7) ────────────────────────────────────────────────
     email_adapter: EmailAdapter = "console"
     email_from: str = "no-reply@recon.local"
@@ -138,6 +219,18 @@ class Settings(BaseSettings):
         # cheap way to burn server CPU. This is a DoS control, not a policy.
         if v > 1024:
             msg = "PASSWORD_MAX_LENGTH above 1024 is a denial-of-service risk"
+            raise ValueError(msg)
+        return v
+
+    @field_validator("attestation_statement_text")
+    @classmethod
+    def _reject_empty_attestation(cls, v: str) -> str:
+        # FR-002 requires the exact statement shown to be stored. An empty one deployed
+        # by accident does not fail anywhere else: creation still succeeds, the row is
+        # still written, and every target from then on carries an attestation that says
+        # nothing. The one place this is catchable is startup.
+        if not v.strip():
+            msg = "ATTESTATION_STATEMENT_TEXT must not be empty"
             raise ValueError(msg)
         return v
 

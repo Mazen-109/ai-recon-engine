@@ -1,0 +1,204 @@
+/**
+ * T024 — the signed-out frame.
+ *
+ * ## Why the frame is ruled rather than floated
+ *
+ * The category default for a sign-in screen is a rounded, shadowed card centred on a tinted
+ * field. `design/design-brief.md` §3 forbids all three, and this is the screen where the
+ * habit is strongest — so the frame is a hairline rectangle sitting on the page ground,
+ * distinguished by rule weight and surface value alone. It is the first thing a user sees
+ * of this product, and it has to be the same world as everything behind it.
+ *
+ * ## The heading is genuinely monumental
+ *
+ * `clamp` between the display step and a smaller anchor, because 56px of "Create an
+ * account" overflows a 320px viewport and a heading that wraps mid-word is not monumental,
+ * it is broken. The floor is the anchor's own minimum rather than body size: the two-register
+ * relationship has to survive the narrowest screen, or the direction only exists on desktop.
+ */
+
+.screen {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  padding: var(--space-6) var(--space-4);
+  background-color: var(--surface-base);
+}
+
+/* The narrow measure. 34rem keeps the form's line length inside the readable range at every
+ * step of the type scale, and the frame stops growing before it starts to look like a page. */
+.frame {
+  width: 100%;
+  max-width: 34rem;
+  padding: var(--space-8) var(--space-7);
+
+  /* T052: ground and elevation instead of an outline. The frame is a raised surface resting
+   * on the base page — nothing scrolls under it, so it takes `--shadow-sm`, the resting
+   * rung, rather than the masthead's `-md`. Rounded to `--radius-md`, the panel value, where
+   * controls take `-sm`.
+   *
+   * This is the first screen anyone sees, and an outlined rectangle centred on a flat page
+   * was the single clearest instance of "reads as unfinished" — the ground the specimen
+   * direction was rejected on. */
+  border-radius: var(--radius-md);
+  background-color: var(--surface-raised);
+  box-shadow: var(--shadow-sm);
+}
+
+/* The mark sits above the heading, separated by a rule — the same masthead relationship the
+ * workspace shell uses, at the signed-out screen's scale. */
+.mark {
+  padding-block-end: var(--space-5);
+  border-block-end: var(--rule-hairline) solid var(--border-subtle);
+}
+
+.title {
+  margin-block: var(--space-7) 0;
+
+  color: var(--text-primary);
+  font-size: clamp(var(--size-2xl), 9vw, var(--size-display));
+  font-weight: var(--weight-display);
+  letter-spacing: var(--tracking-display);
+  line-height: var(--leading-tight);
+  /* The display register is sans since 2026-08-04. `--font-display` now resolves to the
+   * UI face, but the axis has to travel with it: family and axis are one decision, and
+   * leaving this line behind is exactly how a heading kept rendering mono after the token
+   * had already changed. The Wordmark keeps mono — a logotype is a drawn mark, not a
+   * register. */
+  font-family: var(--font-display);
+  font-variation-settings: var(--font-axis-sans);
+}
+
+/* Long-form prose, so it takes the sans register via the `data-register` hook in global.css.
+ * The measure is capped independently of the frame: 60ch is the comfortable reading limit,
+ * and the frame is wider than that at its maximum. */
+.intro {
+  max-width: 60ch;
+  margin-block-start: var(--space-4);
+
+  color: var(--text-secondary);
+  font-size: var(--size-md);
+  line-height: var(--leading-relaxed);
+}
+
+.body {
+  margin-block-start: var(--space-7);
+}
+
+/* The recovery routes. Ruled off rather than merely spaced, so "the way out of this screen"
+ * is a distinct region and not the last line of the form. */
+.footer {
+  margin-block-start: var(--space-7);
+  padding-block-start: var(--space-5);
+  border-block-start: var(--rule-hairline) solid var(--border-subtle);
+
+  color: var(--text-secondary);
+  font-size: var(--size-sm);
+  line-height: var(--leading-relaxed);
+}
+
+/* ------------------------------------------------------------------
+ * The four screens' shared body — T027–T030.
+ *
+ * One stylesheet rather than four, because the four screens are one journey and the user
+ * meets them in sequence: register, confirm, sign in, reset. A per-page sheet would let
+ * the field rhythm drift between the screen that creates a password and the screen that
+ * replaces it, which is the pair a user is most likely to compare.
+ *
+ * Nothing here restates a primitive. `Field`, `Button` and `Notice` carry their own states;
+ * these rules only place them.
+ * ------------------------------------------------------------------ */
+
+/* The body's vertical rhythm. Named for what it does rather than for the `<form>` it
+ * usually is, because the confirm-email failure state stacks a notice above a form and
+ * needs the same spacing between them that the form uses inside itself. */
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+/* Prose in the frame's body slot — the confirmation screens, which have copy where the
+ * others have a form. The measure is capped for the same reason `.intro` caps it. */
+.prose {
+  max-width: 60ch;
+
+  color: var(--text-secondary);
+  font-size: var(--size-md);
+  line-height: var(--leading-relaxed);
+}
+
+.prose + .prose {
+  margin-block-start: var(--space-4);
+}
+
+/* The one intentional action on the screen, at the frame's full measure. `design-brief.md`
+ * §3 gives the accent to a single action per view, and on these screens there is genuinely
+ * only one — so it is drawn at the width that says so, rather than being one more
+ * content-width control the eye has to find. The extra leading separates it from the last
+ * field without breaking the stack's rhythm for everything above it. */
+.submit {
+  inline-size: 100%;
+  margin-block-start: var(--space-2);
+}
+
+/* ------------------------------------------------------------------
+ * The password-rules list — T028 and T030.
+ *
+ * Rendered inside `Field`'s hint slot, so it inherits the hint register and the
+ * description wiring. The met/unmet distinction is the **glyph** — a check against a dot —
+ * with colour reinforcing it, per FR-005. Colour alone would leave a user with a red-green
+ * deficiency unable to see which requirement they still owe, on the one control where that
+ * is the entire point of the list.
+ * ------------------------------------------------------------------ */
+
+.rules {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rule {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* Unmet inherits the hint's `--text-secondary`; only the met state moves. */
+.rule[data-met='true'] {
+  color: var(--status-verified);
+}
+
+.rule > svg {
+  flex: none;
+}
+
+/* A control offered inside a Notice — the resend button on the sign-in screen. Separated
+ * from the sentence above it rather than sitting on the same line, so the notice reads as
+ * a statement with a way out and not as a labelled control. */
+.noticeAction {
+  margin-block-start: var(--space-3);
+}
+
+/* Below the collapse breakpoint the frame gives up its border and its padding: on a phone a
+ * bordered box inset from the edge wastes the horizontal space the long technical values in
+ * this product need, and there is no surrounding page for it to be distinguished *from*. */
+@media (max-width: 640px) {
+  .screen {
+    align-items: flex-start;
+    padding: 0;
+  }
+
+  .frame {
+    max-width: none;
+    min-height: 100vh;
+    padding: var(--space-6) var(--space-4);
+    border: 0;
+    background-color: var(--surface-base);
+  }
+}

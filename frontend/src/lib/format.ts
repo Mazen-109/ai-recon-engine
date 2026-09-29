@@ -1,0 +1,97 @@
+/**
+ * T031 / T034 — server values as display strings.
+ *
+ * `formatWhen` and `describeAuditAction` were defined twice, identically, in `Dashboard.tsx`
+ * and `Sessions.tsx`. The restyle was about to add a third copy and, worse, a *divergence*:
+ * both screens render the same audit entries, and the moment an outcome is drawn as a
+ * `StatusPill` the word inside it becomes a visible contract. "Failed" on one screen and
+ * "Failure" on the other is the kind of drift that makes two pages look like two products,
+ * and it is invisible to every test that greps for one of them.
+ *
+ * So there is one module and one set of words.
+ */
+
+import type { StatusTone } from '../components/StatusPill';
+import type { SecurityActivityEntry } from '../services/account';
+import type { TargetStatus } from '../services/targets';
+
+/** The closed set the server sends. Widening it here would hide a contract change. */
+type AuditOutcome = SecurityActivityEntry['outcome'];
+
+/**
+ * An ISO timestamp in the reader's own locale and zone.
+ *
+ * An unparseable value is returned untouched rather than rendered as "Invalid Date". On an
+ * audit log the raw string is at least evidence of what the server sent; the browser's
+ * error message is evidence of nothing.
+ */
+export function formatWhen(iso: string): string {
+  const parsed = new Date(iso);
+  return Number.isNaN(parsed.getTime()) ? iso : parsed.toLocaleString();
+}
+
+/**
+ * `auth.login_succeeded` → `Login succeeded`.
+ *
+ * The audit action names are machine identifiers; showing them raw makes a security log
+ * look like a stack trace, which is the one thing a user reading their own account history
+ * should not have to parse.
+ */
+export function describeAuditAction(action: string): string {
+  const withoutPrefix = action.includes('.') ? action.slice(action.indexOf('.') + 1) : action;
+  const spaced = withoutPrefix.replace(/_/g, ' ');
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+}
+
+/**
+ * An audit outcome as a tone and a word, for `StatusPill`.
+ *
+ * `failure` is `danger` rather than `warning`: on an activity log the entry a user is
+ * scanning for is the one that did not succeed. The two are distinguished by glyph before
+ * colour, which is what makes the column readable in greyscale (R7).
+ *
+ * ## There is no fallback branch, deliberately
+ *
+ * The first draft took a `string` and returned a neutral pill for anything unrecognised.
+ * Coverage immediately showed that branch at zero, and it is unreachable rather than merely
+ * untested: `outcome` is `z.enum(['success', 'failure'])` in `schemas.ts`, so a third value
+ * fails the response parse and never arrives here. A new outcome will make this function a
+ * type error — which is where the failure belongs, rather than shipping as a grey pill
+ * nobody notices.
+ *
+ * This codebase's recurring defect is paths nobody runs, and the fix for a speculative
+ * branch is to not write it.
+ */
+export function describeAuditOutcome(outcome: AuditOutcome): { tone: StatusTone; label: string } {
+  return outcome === 'success'
+    ? { tone: 'verified', label: 'Succeeded' }
+    : { tone: 'danger', label: 'Failed' };
+}
+
+/**
+ * A target's lifecycle state as a tone and a word — T075, and the same argument as above.
+ *
+ * This lived in `TargetList.tsx` as a private helper until the detail panel needed it too.
+ * The panel had its own inline ternary, which was correct while `verified` was unreachable
+ * and drew a *verified* target as a warning the moment US3 made it reachable — the exact
+ * divergence this module's header describes, arriving from the direction nobody watches:
+ * not a second copy written by hand, but one copy that stopped being complete.
+ *
+ * `authorized` shares `verified`'s tone because the question the column answers is "does
+ * something authorize this", and both say yes. Which basis it is belongs in the basis
+ * column, not in the colour of this one.
+ */
+export function describeTargetStatus(status: TargetStatus): { tone: StatusTone; label: string } {
+  switch (status) {
+    case 'verified':
+      return { tone: 'verified', label: 'verified' };
+    case 'authorized':
+      return { tone: 'verified', label: 'authorized' };
+    case 'verification_failed':
+      return { tone: 'danger', label: 'verification failed' };
+    case 'retired':
+      return { tone: 'neutral', label: 'retired' };
+    case 'unverified':
+      return { tone: 'warning', label: 'unverified' };
+  }
+}

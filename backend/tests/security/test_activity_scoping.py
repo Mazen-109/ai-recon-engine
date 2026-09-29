@@ -7,7 +7,7 @@ returns nothing rather than someone else's rows. That is the backstop working.
 
 **Within an organization**, RLS says nothing. Spec 001 creates one user per organization,
 so today the two scopes coincide and a `user_id` predicate that was quietly dropped would
-change no observable behaviour — the tests would still pass. Spec 009 adds team members,
+change no observable behaviour — the tests would still pass. Spec 010 adds team members,
 and on that day the missing predicate becomes every colleague reading each other's
 sign-in history and password changes.
 
@@ -101,7 +101,7 @@ class TestWithinOrganization:
     async def test_a_colleagues_entries_are_excluded(
         self, api_client, clean_redis, outbox, owner_session
     ) -> None:
-        """The predicate that Spec 009 will make load-bearing.
+        """The predicate that Spec 010 will make load-bearing.
 
         A second user is inserted into the caller's organization directly, because
         registration always creates a *new* organization (FR-013) and the public API has

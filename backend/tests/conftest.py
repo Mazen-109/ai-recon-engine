@@ -26,7 +26,8 @@ import os
 import re
 import subprocess
 import sys
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -37,8 +38,27 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 
+
+def organization_id_from_token(access_token: str) -> UUID:
+    """Read the `org` claim without verifying it — test-side introspection, not auth.
+
+    Lives here rather than in one tier's conftest because two tiers need it: the security
+    suite builds clients per tenant, and the integration suite needs the same id to bind a
+    tenant context on a session of its own. A second copy would be a second thing to fix
+    when the claim is renamed.
+    """
+    import base64
+    import json
+
+    payload = access_token.split(".")[1]
+    padded = payload + "=" * (-len(payload) % 4)
+    claims = json.loads(base64.urlsafe_b64decode(padded.encode()).decode())
+    return UUID(str(claims["org"]))
+
+
 APP_ROLE_PW = "recon_app_pw"
 AUTH_ROLE_PW = "recon_auth_pw"
+MAINT_ROLE_PW = "recon_maint_pw"
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -96,6 +116,9 @@ def database_urls(postgres_container: object) -> dict[str, str]:
         "owner": postgres_container.get_connection_url(),  # type: ignore[attr-defined]
         "app": f"postgresql+asyncpg://recon_app:{APP_ROLE_PW}@{host}:{port}/{db}",
         "auth": f"postgresql+asyncpg://recon_auth:{AUTH_ROLE_PW}@{host}:{port}/{db}",
+        # T134 — the retention purge role. Present here so migration 0007 derives the
+        # same password the tests connect with, exactly as 0001 does for the other two.
+        "maintenance": f"postgresql+asyncpg://recon_maint:{MAINT_ROLE_PW}@{host}:{port}/{db}",
     }
 
 
@@ -114,6 +137,7 @@ def configured_environment(
             "MIGRATION_DATABASE_URL": database_urls["owner"],
             "DATABASE_URL": database_urls["app"],
             "AUTH_DATABASE_URL": database_urls["auth"],
+            "MAINTENANCE_DATABASE_URL": database_urls["maintenance"],
             "REDIS_URL": redis_url,
             # Keep the suite fast. Argon2 parameters are exercised for correctness
             # here, not for cost; T136 load-tests the production values separately.
@@ -303,3 +327,164 @@ async def confirmed_user(api_client: Any, outbox: RecordingEmailSender, unique_e
 @pytest.fixture
 def organization_b() -> UUID:
     return uuid4()
+
+
+# ── Spec 003 (T004) — target and grant fixtures ───────────────────────────────
+#
+# **Happy-path values are globally routable, and that is a finding rather than a
+# preference** (research R9, measured). Every range reserved for use in examples —
+# 192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24, 2001:db8::/32 — reports
+# `is_global=False`, so FR-005 must refuse all of them. The obvious fixture for "a
+# valid CIDR" is therefore one the validator is required to reject, and Spec 003's own
+# User Story 7 narrated `203.0.113.0/24` as a *valid* range while FR-005 named it a
+# refusal. A happy-path test written from the examples fails, and the cheap-looking fix
+# is to weaken the validator — which is the trap this block exists to close.
+#
+# The consequence is unavoidable and worth stating: every globally routable value
+# belongs to a real network. **Nothing in the suite may send traffic to these.** They
+# are parsed, classified, and stored; verification tests fake DNS and HTTP, exactly as
+# quickstart Scenario 5 requires, and Principle IV forbids a test touching a real
+# third-party host.
+
+#: Routable IPv4 — Cloudflare resolver space. `is_global=True`, not multicast, and the
+#: range holds 256 addresses, comfortably inside the 1,024 cap so it never doubles as a
+#: size test.
+#:
+#: **The default address is deliberately outside the default range.** A test that adds
+#: both would otherwise create a target the resolver considers covered by a *different*
+#: target, and an eligibility assertion could then pass for a reason the test never
+#: named. Containment is a thing to test on purpose, which is what the pair below is for.
+ROUTABLE_IPV4_ADDRESS = "1.0.0.1"
+ROUTABLE_IPV4_RANGE = "1.1.1.0/24"
+ROUTABLE_IPV4_ADDRESS_INSIDE_RANGE = "1.1.1.1"
+
+#: Routable IPv6. A /48 is a real allocation size and clears the /32 minimum prefix;
+#: research R8 is why this is bounded by prefix length and never by address count. Same
+#: inside/outside split as IPv4, for the same reason.
+ROUTABLE_IPV6_ADDRESS = "2606:4700:4700::1111"
+ROUTABLE_IPV6_RANGE = "2606:4700::/48"
+ROUTABLE_IPV6_ADDRESS_INSIDE_RANGE = "2606:4700::1111"
+
+#: The IDN pair for FR-006's duplicate check, under a **registrable** suffix — **ruling
+#: D6**, and now the pair every artifact uses.
+#:
+#: Four artifacts previously illustrated this with `münchen.example`, and `.example` is
+#: on FR-003's reserved-use refusal list, so the canonical example of a name that must
+#: round-trip was a name that must be refused. That is research R9's trap one layer up:
+#: the most quotable example is the one reserved for being an example, which is exactly
+#: what disqualifies it from standing in for a value the validator accepts.
+IDN_DOMAIN_U_LABEL = "münchen-fixture.com"
+IDN_DOMAIN_A_LABEL = "xn--mnchen-fixture-gsb.com"
+
+#: Values every one of which must be **refused**, with the `rule` that must be named
+#: (FR-007). Kept beside the happy-path values on purpose: the two lists are the same
+#: distinction R9 is about, and splitting them across files is how a documentation
+#: range ends up in a success case. Sourced from quickstart Scenarios 2 and 4.
+#:
+#: Two of these defeat a single-flag implementation and are the reason the address gate
+#: is `is_global AND NOT is_multicast` plus a category table (research R2): `100.64.0.1`
+#: is CGNAT and reports `is_private=False`; `224.0.0.1` is multicast and reports
+#: `is_global=True`. The third, `203.0.112.0/23`, reports `is_global=True` and
+#: `is_private=False` while containing the whole of TEST-NET-3 — network flags describe
+#: the network's own address, not its contents, which is why FR-005 is answered with
+#: `overlaps()` (research R3).
+REFUSED_TARGET_VALUES: tuple[tuple[str, str], ...] = (
+    ("192.168.1.1", "address_private"),
+    ("10.0.0.5", "address_private"),
+    ("127.0.0.1", "address_loopback"),
+    ("169.254.1.1", "address_link_local"),
+    ("100.64.0.1", "address_cgnat"),
+    ("224.0.0.1", "address_multicast"),
+    ("ff02::1", "address_multicast"),
+    ("203.0.113.9", "address_documentation"),
+    ("203.0.113.0/24", "address_documentation"),
+    ("203.0.112.0/23", "range_overlaps_reserved"),
+    ("localhost", "domain_single_label"),
+    ("test.local", "domain_reserved_use"),
+    ("co.uk", "domain_public_suffix"),
+)
+
+
+@pytest.fixture
+def routable_domain() -> Callable[[], str]:
+    """Mint a fresh registrable domain per call.
+
+    Unique rather than constant because FR-006 makes the value unique per project over
+    non-retired rows, so two tests sharing a project would collide on a fixed name and
+    the second would fail as a duplicate — a failure that looks like a validation bug.
+    Tests that *want* the collision ask for one value twice.
+    """
+
+    def _mint() -> str:
+        return f"fixture-{uuid4().hex[:12]}.com"
+
+    return _mint
+
+
+@pytest.fixture
+def target_payload(routable_domain: Callable[[], str]) -> Callable[..., dict[str, Any]]:
+    """A `POST /projects/{id}/targets` body that is expected to succeed.
+
+    The attestation is affirmed by default because an unaffirmed one is refused outright
+    (FR-002), so a factory that omitted it would produce a body no happy-path test can
+    use. Tests asserting the refusal pass ``attestation=None`` or override ``affirmed``
+    explicitly, which keeps the omission visible in the test that depends on it.
+    """
+
+    def _build(
+        kind: str = "domain",
+        value: str | None = None,
+        **overrides: Any,
+    ) -> dict[str, Any]:
+        from src.core.config import get_settings
+
+        if value is None:
+            value = {
+                "domain": routable_domain(),
+                "address": ROUTABLE_IPV4_ADDRESS,
+                "range": ROUTABLE_IPV4_RANGE,
+            }[kind]
+
+        body: dict[str, Any] = {
+            "kind": kind,
+            "value": value,
+            "attestation": {
+                "affirmed": True,
+                "statement_version": get_settings().attestation_statement_version,
+            },
+        }
+        body.update(overrides)
+        return body
+
+    return _build
+
+
+@pytest.fixture
+def grant_payload(routable_domain: Callable[[], str]) -> Callable[..., dict[str, Any]]:
+    """A `POST /grants` body that is expected to succeed.
+
+    All three of scope, evidence, and expiry are populated, because each one missing is
+    its own 400 (FR-040, FR-041) and a factory that shipped a grant without them would
+    make the negative tests pass for the wrong reason.
+
+    Scope entries are validated by the **same rules as targets** (FR-039), so they are
+    routable here for the reason the block above gives. The evidence reference is not —
+    it is a URL to a program page, never a scan candidate, so a documentation domain is
+    the correct thing to put there.
+    """
+
+    def _build(**overrides: Any) -> dict[str, Any]:
+        effective_from = datetime.now(UTC)
+        body: dict[str, Any] = {
+            "kind": "bounty_program",
+            "name": "Acme Public Bug Bounty",
+            "evidence": {"kind": "url", "ref": "https://acme.example/security/bounty"},
+            "scope_statement": "*.acme domains and the published netblock are in scope.",
+            "scope": [routable_domain(), ROUTABLE_IPV4_RANGE],
+            "effective_from": effective_from.isoformat(),
+            "expires_at": (effective_from + timedelta(days=90)).isoformat(),
+        }
+        body.update(overrides)
+        return body
+
+    return _build

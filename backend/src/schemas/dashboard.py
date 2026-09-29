@@ -36,8 +36,8 @@ from src.schemas.project import ProjectResponse
 #: Which specification supplies each not-yet-built panel, per the roadmap in `plan.md`
 #: (Phase 3 — Scan Engine, Phase 5 — Results Engine). Stated so the empty state can tell
 #: the user *when* rather than only *not yet*.
-SCANS_AVAILABLE_IN = "spec-003"
-FINDINGS_AVAILABLE_IN = "spec-005"
+SCANS_AVAILABLE_IN = "spec-004"
+FINDINGS_AVAILABLE_IN = "spec-006"
 
 
 class UnavailablePanel(BaseModel):

@@ -1,0 +1,401 @@
+/**
+ * The design token layer.
+ *
+ * Every value the interface is allowed to use. Components reference these names and
+ * never a literal; `frontend/scripts/check-direction.mjs` fails the build on a hex,
+ * `rgb()`, `hsl()`, or `oklch()` anywhere outside this file.
+ *
+ * The names are a published contract (`contracts/design-tokens.md`) consumed by Specs
+ * 003–013. Adding a token is compatible. **Renaming or removing one is breaking** and
+ * carries the same deprecation obligation as a published API. This file's 2026-08-04
+ * rewrite changes **values only** — every name the specimen direction published still
+ * resolves, which is why a whole-product reskin costs one file rather than a migration.
+ *
+ * ## The direction these values encode
+ *
+ * Operator tooling: the density of Censys and Shodan at the craft level of a modern
+ * product UI. It replaces the "specimen" direction of 2026-08-03, which the product owner
+ * rejected on two named grounds — monospace as the product's voice, and a flatness that
+ * read as unfinished. Both are answered here rather than argued with:
+ *
+ * - **Sans leads.** `--font-display` and the document default resolve to the sans register
+ *   of Recursive's MONO axis. Mono survives only where it is typographically correct:
+ *   domains, addresses, hashes, CIDR ranges, and the tabular columns that carry them.
+ *   The face is unchanged, so this cost no bytes — it is an axis, not a download.
+ * - **Depth is real again.** `--radius-*` and `--shadow-*` carried `0` and `none` under the
+ *   previous direction, which kept the *names* alive precisely so a later direction could
+ *   restore them. This is that direction.
+ *
+ * ## Why the surface ladder is measured in L*, not in contrast ratio
+ *
+ * The shipped specimen palette separated its dark surfaces by ΔL* 1.4 and 1.9 — below
+ * reliable perception, which is why panels read as one flat sheet. Contrast **ratio** is
+ * the wrong instrument for that judgement: it compresses hard near black, scoring 1.07:1
+ * for a pair a viewer can plainly tell apart. The ladders below are set in perceptual
+ * lightness — dark steps at ΔL* 3.3 / 5.8 / 5.8, light at 4.2 / 3.9 — and the ratio checks
+ * in `contrast.test.ts` govern legibility, which is the thing ratio is actually for.
+ *
+ * ## Borders are held to 3:1, so the design uses fewer of them
+ *
+ * `contrast.test.ts` holds `--border-subtle` to a full 3:1 against every surface, with no
+ * large-text exemption, because a border is sometimes a control's only boundary. Held
+ * across four surfaces that floor makes a genuinely quiet hairline impossible — the token
+ * lands near 4:1 against the surface it is most often drawn on.
+ *
+ * The conclusion is structural rather than chromatic: **stop drawing lines where a surface
+ * step should do the work.** Panels separate by ground and elevation, dense collections
+ * band their rows, and `--border-subtle` is reserved for the case the contract describes —
+ * where nothing else marks the edge. The specimen direction carried 50 border declarations
+ * against 21 surface declarations, and that ratio is what made every screen read as boxes.
+ *
+ * ## Light and dark are peers, not inversions
+ *
+ * Neither palette is computed from the other. Both were chosen against the same floors and
+ * both are asserted by `frontend/tests/contrast.test.ts`, which parses this file and
+ * computes WCAG 2.1 ratios from the declarations it finds — not from a copy of the palette
+ * held in TypeScript, which would only ever prove the copy agrees with itself.
+ *
+ * ## Why the dark palette is written twice
+ *
+ * The appearance contract needs an explicit choice to beat the OS preference in **both**
+ * directions, and vanilla CSS has no way to share one declaration list between a media
+ * query and an attribute selector. So the dark values appear in both blocks, and
+ * `contrast.test.ts` asserts the two blocks are identical — the duplication is guarded by
+ * a test rather than by whoever edits next.
+ */
+
+:root {
+  /* ------------------------------------------------------------------
+   * Appearance-independent. Declared once; no palette block re-points these.
+   * ------------------------------------------------------------------ */
+
+  /* Space — modular, not linear.
+   *
+   * The specimen scale ran twelve steps at a flat 4px increment, and its middle was
+   * mush: 12, 16 and 20 are perceptually adjacent, so choosing between them had no
+   * governing principle and nineteen stylesheets drifted. Steps 9–11 went unused
+   * entirely while the page had no large intervals to breathe with.
+   *
+   * Every step here is a perceptible jump from its neighbour, which is what makes
+   * spacing read as rhythm instead of as noise. All twelve names survive — they are a
+   * published contract — but the values above `--space-4` are re-pointed, so layouts
+   * that leaned on the old middle will open up. That is the intended correction. */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 40px;
+  --space-8: 48px;
+  --space-9: 56px;
+  --space-10: 64px;
+  --space-11: 80px;
+  --space-12: 96px;
+
+  /* Radius — restored. Small and consistent: enough to read as a made object, never
+   * enough to read as a consumer app. The pill is unchanged. */
+  --radius-sm: 3px;
+  --radius-md: 5px;
+  --radius-lg: 8px;
+  --radius-full: 9999px;
+
+  /* Rules — still available, deliberately used less. See the header. */
+  --rule-hairline: 1px;
+  --rule-medium: 2px;
+  --rule-heavy: 3px;
+
+  /* Elevation — restored, and appearance-dependent below.
+   *
+   * These are declared per palette rather than here, because a shadow that works on
+   * near-white paper is invisible on a near-black ground: light needs a cast shadow,
+   * dark needs a lifted surface plus a darker well. See each palette block. */
+
+  /* Type.
+   *
+   * One family serves both registers through Recursive's MONO axis, which is why the
+   * axis settings are tokens too: a family token used without its axis token renders the
+   * wrong register. **Sans is the product default**; mono is the exception, reserved for
+   * values with no word boundaries — domains, addresses, hashes, CIDR ranges.
+   *
+   * `Recursive Fallback` is the metric-override face declared in `global.css`. It sits
+   * ahead of the generic stacks so a machine without the web font still lays out on the
+   * same line box. */
+  --font-mono: 'Recursive', 'Recursive Fallback', ui-monospace, SFMono-Regular, 'SF Mono',
+    Menlo, Consolas, 'DejaVu Sans Mono', monospace;
+  --font-ui: 'Recursive', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue',
+    Arial, sans-serif;
+  --font-display: var(--font-ui);
+  --font-axis-mono: 'MONO' 1;
+  --font-axis-sans: 'MONO' 0;
+
+  --size-xs: 0.6875rem; /* 11px — the tracked uppercase label register */
+  --size-sm: 0.8125rem; /* 13px */
+  --size-md: 0.9375rem; /* 15px — body */
+  --size-lg: 1.125rem; /* 18px */
+  --size-xl: 1.5rem; /* 24px */
+  --size-2xl: 2rem; /* 32px */
+  --size-3xl: 2.75rem; /* 44px */
+
+  /* The page anchor — one per screen, not one per section. Deliberately not
+   * `--size-4xl`: a numbered step invites a fifth and a sixth. Reduced from the
+   * specimen's 56/72px, where the heading was the subject of the page rather than its
+   * label. */
+  --size-display: 2.5rem; /* 40px */
+  --size-display-lg: 3.25rem; /* 52px */
+
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-label: 600;
+  /* The specimen direction set this to 300 — its lightest weight on its largest type, so
+   * nothing on a screen was ever both big and heavy and nothing dominated. An Operate
+   * surface has to answer "what matters here" in under a second. */
+  --weight-display: 600;
+
+  --leading-tight: 1.15;
+  --leading-normal: 1.5;
+  --leading-relaxed: 1.7;
+
+  --tracking-label: 0.06em;
+  --tracking-display: -0.02em;
+
+  /* Motion. One orchestrated behaviour (the density axis); everything else is a state
+   * change under 200ms. Tokens rather than literals so `prefers-reduced-motion` and any
+   * later retune have one place to land. */
+  --motion-fast: 120ms;
+  --motion-base: 200ms;
+
+  /* ------------------------------------------------------------------
+   * LIGHT PALETTE — cool paper. The peer of the dark palette below, not its
+   * inversion; every value was chosen against the same floors.
+   *
+   * Surface ladder in perceptual lightness: sunken 91.9 · base 96.1 · raised 100.0.
+   * ------------------------------------------------------------------ */
+  --surface-base: #f1f4f8;
+  --surface-raised: #ffffff;
+  --surface-sunken: #e4e8ee;
+  --surface-overlay: #ffffff;
+  --surface-scrim: #11151bb0;
+
+  --text-primary: #11151b;
+  --text-secondary: #464f5e;
+  --text-muted: #5a6371;
+  --text-inverse: #ffffff;
+  --text-technical: #1b2029;
+
+  --border-subtle: #78828f;
+  --border-default: #5f6a78;
+  --border-strong: #434c58;
+  --border-focus: #1b56c0;
+
+  --action-primary: #1f5fd0;
+  --action-primary-hover: #1a51b2;
+  --action-primary-active: #164494;
+  --action-secondary: #e6eaf0;
+  --action-secondary-hover: #dae0e8;
+  --action-secondary-active: #ccd4de;
+  --action-destructive: #c02434;
+  --action-destructive-hover: #a41d2b;
+  --action-destructive-active: #871722;
+  --action-disabled: #eef1f5;
+
+  --status-verified: #0f6f60;
+  --status-pending: #1a5f96;
+  --status-warning: #8a5300;
+  --status-danger: #a81525;
+  --status-neutral: #55555c;
+  --status-unavailable: #4d5a66;
+
+  /* Elevation on paper: a cast shadow, because the ground is already at the top of the
+   * lightness range and a raised surface cannot get lighter. */
+  --shadow-sm: 0 1px 2px #11151b14;
+  --shadow-md: 0 2px 6px #11151b1f, 0 1px 2px #11151b14;
+  --shadow-lg: 0 8px 24px #11151b26, 0 2px 6px #11151b14;
+}
+
+/* ------------------------------------------------------------------
+ * DARK PALETTE — the leading appearance. PRODUCT.md's scene is a practitioner on a
+ * laptop at night, and that scene decides which palette is designed first.
+ *
+ * Surface ladder in perceptual lightness: sunken 2.5 · base 5.8 · raised 11.6 ·
+ * overlay 17.4. The specimen palette's equivalent steps were ΔL* 1.4 and 1.9.
+ *
+ * `:not([data-appearance='light'])` is what lets an explicit light choice win on a
+ * dark-mode machine. Getting only the other direction right is the common bug, so both
+ * are written and both are asserted.
+ *
+ * A stored preference of `system` sets `data-appearance="system"`, which matches neither
+ * attribute block and falls through to this media query — the intended behaviour.
+ * ------------------------------------------------------------------ */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-appearance='light']) {
+    --surface-base: #101318;
+    --surface-raised: #1a1f27;
+    --surface-sunken: #08090c;
+    --surface-overlay: #252b35;
+    --surface-scrim: #000000c0;
+
+    --text-primary: #e8ecf2;
+    --text-secondary: #adb6c3;
+    --text-muted: #919cac;
+    /* Genuinely inverted, which it was not before. The specimen palette declared white
+     * here in *both* appearances, so `inverse` meant "white" rather than "the other end of
+     * this palette". A dark-mode action fill has to be bright enough to read against a
+     * near-black ground, and white text on a fill that bright measures 2.3–2.8:1. Dark on
+     * bright is how the pair clears 4.5:1 without dimming the button back into the page. */
+    --text-inverse: #08090c;
+    --text-technical: #dbe3ee;
+
+    --border-subtle: #737f8f;
+    --border-default: #8d9aab;
+    --border-strong: #aab6c4;
+    --border-focus: #8ab6ff;
+
+    --action-primary: #6099ff;
+    --action-primary-hover: #79a9ff;
+    --action-primary-active: #4a83e6;
+    --action-secondary: #262d38;
+    --action-secondary-hover: #303845;
+    --action-secondary-active: #1e242c;
+    --action-destructive: #ff7480;
+    --action-destructive-hover: #ff8a94;
+    --action-destructive-active: #e35d69;
+    --action-disabled: #1b2027;
+
+    --status-verified: #3fd6a8;
+    --status-pending: #5cb8f0;
+    --status-warning: #e8aa3c;
+    --status-danger: #ff6b78;
+    --status-neutral: #a6b0bd;
+    --status-unavailable: #7f95a6;
+
+    /* Elevation on a dark ground works the other way round: the raised surface carries
+     * the lift and the shadow deepens the well beneath it. A light-mode cast shadow is
+     * invisible here, which is why these are declared per palette. */
+    --shadow-sm: 0 1px 2px #00000066;
+    --shadow-md: 0 2px 8px #00000080, 0 1px 2px #0000004d;
+    --shadow-lg: 0 10px 32px #0000009e, 0 2px 8px #00000066;
+  }
+}
+
+/* Identical to the block above — asserted by `contrast.test.ts`, which fails naming any
+ * token whose two dark declarations disagree. Edit both or neither. */
+:root[data-appearance='dark'] {
+  --surface-base: #101318;
+  --surface-raised: #1a1f27;
+  --surface-sunken: #08090c;
+  --surface-overlay: #252b35;
+  --surface-scrim: #000000c0;
+
+  --text-primary: #e8ecf2;
+  --text-secondary: #adb6c3;
+  --text-muted: #919cac;
+  /* Genuinely inverted, which it was not before. The specimen palette declared white
+   * here in *both* appearances, so `inverse` meant "white" rather than "the other end of
+   * this palette". A dark-mode action fill has to be bright enough to read against a
+   * near-black ground, and white text on a fill that bright measures 2.3–2.8:1. Dark on
+   * bright is how the pair clears 4.5:1 without dimming the button back into the page. */
+  --text-inverse: #08090c;
+  --text-technical: #dbe3ee;
+
+  --border-subtle: #737f8f;
+  --border-default: #8d9aab;
+  --border-strong: #aab6c4;
+  --border-focus: #8ab6ff;
+
+  --action-primary: #6099ff;
+  --action-primary-hover: #79a9ff;
+  --action-primary-active: #4a83e6;
+  --action-secondary: #262d38;
+  --action-secondary-hover: #303845;
+  --action-secondary-active: #1e242c;
+  --action-destructive: #ff7480;
+  --action-destructive-hover: #ff8a94;
+  --action-destructive-active: #e35d69;
+  --action-disabled: #1b2027;
+
+  --status-verified: #3fd6a8;
+  --status-pending: #5cb8f0;
+  --status-warning: #e8aa3c;
+  --status-danger: #ff6b78;
+  --status-neutral: #a6b0bd;
+  --status-unavailable: #7f95a6;
+
+  --shadow-sm: 0 1px 2px #00000066;
+  --shadow-md: 0 2px 8px #00000080, 0 1px 2px #0000004d;
+  --shadow-lg: 0 10px 32px #0000009e, 0 2px 8px #00000066;
+}
+
+/* Identical to the light palette in `:root` — also asserted. This block exists so a user
+ * who chose light on a dark-mode machine gets light; without it the media query above
+ * would still be the last word for every token it names. */
+:root[data-appearance='light'] {
+  --surface-base: #f1f4f8;
+  --surface-raised: #ffffff;
+  --surface-sunken: #e4e8ee;
+  --surface-overlay: #ffffff;
+  --surface-scrim: #11151bb0;
+
+  --text-primary: #11151b;
+  --text-secondary: #464f5e;
+  --text-muted: #5a6371;
+  --text-inverse: #ffffff;
+  --text-technical: #1b2029;
+
+  --border-subtle: #78828f;
+  --border-default: #5f6a78;
+  --border-strong: #434c58;
+  --border-focus: #1b56c0;
+
+  --action-primary: #1f5fd0;
+  --action-primary-hover: #1a51b2;
+  --action-primary-active: #164494;
+  --action-secondary: #e6eaf0;
+  --action-secondary-hover: #dae0e8;
+  --action-secondary-active: #ccd4de;
+  --action-destructive: #c02434;
+  --action-destructive-hover: #a41d2b;
+  --action-destructive-active: #871722;
+  --action-disabled: #eef1f5;
+
+  --status-verified: #0f6f60;
+  --status-pending: #1a5f96;
+  --status-warning: #8a5300;
+  --status-danger: #a81525;
+  --status-neutral: #55555c;
+  --status-unavailable: #4d5a66;
+
+  --shadow-sm: 0 1px 2px #11151b14;
+  --shadow-md: 0 2px 6px #11151b1f, 0 1px 2px #11151b14;
+  --shadow-lg: 0 8px 24px #11151b26, 0 2px 6px #11151b14;
+}
+
+/* ------------------------------------------------------------------
+ * DENSITY — FR-018, research.md R10.
+ *
+ * One root attribute re-points five properties and the whole document recomposes in a
+ * single style recalculation. Nothing subscribes, nothing re-renders, and **no component
+ * branches on density in JavaScript** — a density prop threaded through a table row is
+ * the implementation the contract exists to forbid.
+ *
+ * Density has no `system` state: there is no OS signal to follow, and deriving one from
+ * viewport width would silently override a choice the user made.
+ * ------------------------------------------------------------------ */
+:root,
+:root[data-density='comfortable'] {
+  --density-row-height: 40px;
+  --density-pad-y: 10px;
+  --density-pad-x: 14px;
+  --density-label-size: 0.6875rem; /* 11px */
+  --density-gap: 12px;
+}
+
+:root[data-density='compact'] {
+  --density-row-height: 28px;
+  --density-pad-y: 5px;
+  --density-pad-x: 9px;
+  --density-label-size: 0.625rem; /* 10px — below large-text size, so every pair it
+                                     backs is held to the 4.5:1 floor. See R10. */
+  --density-gap: 8px;
+}

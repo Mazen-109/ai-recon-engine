@@ -27,7 +27,7 @@ from src.core.ids import new_id
 class UserStatus(enum.StrEnum):
     PENDING_CONFIRMATION = "pending_confirmation"
     ACTIVE = "active"
-    #: Defined now so Spec 011 does not have to migrate the enum. Nothing in this
+    #: Defined now so Spec 012 does not have to migrate the enum. Nothing in this
     #: specification transitions into it.
     SUSPENDED = "suspended"
 

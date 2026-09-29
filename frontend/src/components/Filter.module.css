@@ -1,0 +1,172 @@
+/**
+ * T017 — Filter.
+ *
+ * One horizontal band: label, the search well, and the count set as a specimen figure —
+ * the number large and light, its qualifier small and tracked. That contrast between the
+ * two registers is the direction in miniature, and it is why the count reads at a glance
+ * from across a desk while the sentence around it stays quiet.
+ */
+
+.filter {
+  display: flex;
+  flex-direction: column;
+  gap: var(--density-gap);
+  padding-block: var(--density-pad-y);
+  border-block-end: var(--rule-hairline) solid var(--border-subtle);
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--density-gap);
+}
+
+.label {
+  color: var(--text-secondary);
+  font-size: var(--density-label-size);
+  font-weight: var(--weight-label);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+
+/* The glyph sits *beside* the well rather than inside it.
+ *
+ * Tucking it inside looks tidier and costs the thing that matters: the ring would then have
+ * to be drawn on the wrapper, which means suppressing the input's own outline, and
+ * `component-states.md` prohibits `outline: none` without a replacement in the same rule.
+ * There is no `outline: none` in this codebase and this control is not going to be the
+ * first — so the well keeps its border, its ring, and its focus rule together. */
+.control {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 1 1 14rem;
+  min-width: 0;
+  color: var(--text-secondary);
+}
+
+.control > svg {
+  flex: none;
+}
+
+.input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: var(--density-row-height);
+  padding-inline: var(--density-pad-x);
+
+  border: var(--rule-hairline) solid var(--border-default);
+  border-block-end-width: var(--rule-medium);
+  background-color: var(--surface-raised);
+  color: var(--text-technical);
+  font-family: var(--font-mono);
+  font-variation-settings: var(--font-axis-mono);
+  font-size: var(--size-sm);
+
+  transition: border-color var(--motion-fast) ease-out;
+}
+
+.input:hover:not(:disabled),
+.input[data-demo-state='hover'] {
+  border-color: var(--border-strong);
+}
+
+.input:focus-visible,
+.input[data-demo-state='focus'] {
+  outline: var(--rule-medium) solid var(--border-focus);
+  outline-offset: 2px;
+  border-block-end-color: var(--border-focus);
+}
+
+.input::placeholder {
+  color: var(--text-muted);
+}
+
+.input:disabled {
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+.count {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  color: var(--text-secondary);
+}
+
+/* The specimen figure. Light and large against the tracked qualifier beside it. */
+.countValue {
+  color: var(--text-primary);
+  font-size: var(--size-xl);
+  font-weight: var(--weight-display);
+  letter-spacing: var(--tracking-display);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--leading-tight);
+}
+
+.countOf {
+  font-size: var(--density-label-size);
+  font-weight: var(--weight-label);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+
+/* ------------------------------------------------------------------
+ * Facets — pressed toggles, not chips. No rounding, so a facet is a ruled tag in the same
+ * grammar as a status.
+ * ------------------------------------------------------------------ */
+
+.facets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.facet {
+  padding: var(--space-1) var(--space-3);
+  border: var(--rule-hairline) solid var(--border-default);
+  background-color: transparent;
+  color: var(--text-secondary);
+
+  /* Sans since 2026-08-04: a facet names a category. The search input above keeps mono,
+   * because that is where a domain gets typed. */
+  font-family: var(--font-ui);
+  font-variation-settings: var(--font-axis-sans);
+  font-size: var(--density-label-size);
+  font-weight: var(--weight-regular);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+
+  cursor: pointer;
+  transition:
+    border-color var(--motion-fast) ease-out,
+    color var(--motion-fast) ease-out;
+}
+
+.facet:hover:not(:disabled),
+.facet[data-demo-state='hover'] {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.facet:focus-visible,
+.facet[data-demo-state='focus'] {
+  outline: var(--rule-medium) solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+/* On: a heavier edge and a heavier weight carry it; the accent is the third cue. */
+.facet[aria-pressed='true'],
+.facet[data-demo-state='selected'] {
+  border: var(--rule-medium) solid var(--action-primary);
+  color: var(--text-primary);
+  font-weight: var(--weight-label);
+}
+
+.facet:disabled {
+  color: var(--text-muted);
+  border-color: var(--border-default);
+  border-style: dashed;
+  cursor: not-allowed;
+}

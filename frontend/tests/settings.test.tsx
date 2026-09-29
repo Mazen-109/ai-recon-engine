@@ -177,10 +177,50 @@ describe('profile (FR-025)', () => {
   });
 });
 
+describe('reaching the full session log', () => {
+  /**
+   * Until 2026-08-06 `/settings/sessions` was reachable only by typing the URL: enumerating
+   * every anchor on every signed-in screen turned up four destinations — the wordmark,
+   * Dashboard, Projects and Account — and none of them was this one. The page holds the
+   * paginated history *and* the only control that ends a session someone else is holding,
+   * so an orphaned route made session revocation unreachable through the interface.
+   *
+   * This asserts the link exists and points at the right place, which is the part a future
+   * refactor of the panel head could silently drop.
+   */
+  it('links from the account page to sessions and activity', async () => {
+    renderSettings();
+
+    const link = await screen.findByRole('link', { name: /all sessions and activity/i });
+    expect(link).toHaveAttribute('href', '/settings/sessions');
+  });
+});
+
 describe('password change (FR-026)', () => {
   it('warns that other sessions will end before the user submits', async () => {
     renderSettings();
     expect(await screen.findByText(/signs you out everywhere else/i)).toBeInTheDocument();
+  });
+
+  /**
+   * Chrome logs "Password forms should have (optionally hidden) username fields for
+   * accessibility" without this, and it is not merely a console nag: with no username in
+   * scope a credential manager cannot tell which account the new password belongs to, so it
+   * saves nothing or offers to overwrite an unrelated entry.
+   *
+   * `type="hidden"` would not do — Chrome does not accept it as a username — which is why
+   * this is a text input hidden by attribute, and why `a11y.test.tsx`'s accessible-name
+   * sweep skips nodes outside the accessibility tree.
+   */
+  it('carries a username for credential managers, out of the accessibility tree', async () => {
+    const { container } = renderSettings();
+    await screen.findByLabelText(/current password/i);
+
+    const username = container.querySelector('input[autocomplete="username"]');
+    expect(username).not.toBeNull();
+    expect(username).toHaveValue('owner@example.com');
+    expect(username).toHaveAttribute('aria-hidden', 'true');
+    expect(username).toHaveAttribute('hidden');
   });
 
   it('submits both passwords', async () => {
@@ -354,6 +394,51 @@ describe('active sessions (FR-027)', () => {
   });
 });
 
+describe('recent activity on the Account page', () => {
+  // Moved here from the Dashboard on 2026-08-05. This is the arrival half of that move;
+  // `dashboard.test.tsx` asserts the departure half. Split across the two files on purpose:
+  // a "move" that deleted the section instead of relocating it passes the departure test on
+  // its own, and only fails when something asserts it landed.
+  it('renders the section the Dashboard used to carry', async () => {
+    mocked.listSecurityActivity.mockResolvedValue({
+      items: [
+        {
+          id: '55555555-5555-5555-5555-555555555555',
+          action: 'auth.login_succeeded',
+          outcome: 'success' as const,
+          occurred_at: '2026-08-05T11:00:00Z',
+        },
+      ],
+      next_cursor: null,
+    });
+
+    renderSettings();
+
+    expect(
+      await screen.findByRole('heading', { name: /your recent activity/i }),
+    ).toBeInTheDocument();
+    // Prose, not machine identifiers — the rule the Dashboard's copy used to guard.
+    expect(await screen.findByText(/login succeeded/i)).toBeInTheDocument();
+    expect(screen.queryByText('auth.login_succeeded')).not.toBeInTheDocument();
+  });
+
+  it('says so plainly when there is nothing to show', async () => {
+    renderSettings();
+    expect(await screen.findByText(/nothing recorded yet/i)).toBeInTheDocument();
+  });
+
+  it('keeps the profile form usable when the activity request fails', async () => {
+    // The section is a passenger on this page. A failed audit fetch must not take the
+    // reason the user came here down with it.
+    mocked.listSecurityActivity.mockRejectedValue(new Error('boom'));
+
+    renderSettings();
+
+    expect(await screen.findByLabelText(/display name/i)).toHaveValue('Ada');
+    expect(screen.getByRole('button', { name: /save profile/i })).toBeEnabled();
+  });
+});
+
 describe('security activity (FR-028)', () => {
   it('renders action names as prose', async () => {
     mocked.listSecurityActivity.mockResolvedValue({
@@ -388,7 +473,12 @@ describe('security activity (FR-028)', () => {
     renderSessions();
 
     const entry = await screen.findByText(/password changed/i);
-    const row = entry.closest('li');
+    // `tr`, not `li`: T034 moved this collection from a `<ul>` to the `Table` primitive.
+    // The assertion is unchanged in what it checks and how strictly — the failure word
+    // must be inside the same row as its event, which is the property that stops "Failed"
+    // drifting into a legend or a summary line where it says nothing about *which* attempt
+    // failed.
+    const row = entry.closest('tr');
     expect(row).not.toBeNull();
     expect(within(row as HTMLElement).getByText(/failed/i)).toBeInTheDocument();
   });

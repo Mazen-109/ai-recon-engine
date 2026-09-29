@@ -1,0 +1,507 @@
+/**
+ * T031–T034 — the signed-in screens' shared layer.
+ *
+ * The peer of `auth.module.css`, on the other side of the sign-in boundary. One stylesheet
+ * for the four screens inside `WorkspaceShell` for the reason FR-001 gives: they have to be
+ * recognisably *one workspace*, and four sheets is how a dashboard's section heading and a
+ * settings screen's section heading end up two different sizes without anyone deciding
+ * that.
+ *
+ * Nothing here restates a primitive. `Table`, `StatusPill`, `Field`, `Button`, `Notice` and
+ * `EmptyState` carry their own states; these rules place them and draw the page's own
+ * furniture — the title block and the panel.
+ *
+ * ## No stat cards, by construction (FR-010)
+ *
+ * There is no `.card`, no grid of tiles, and no rule that boxes a number. FR-010 forbids
+ * metric cards displacing evidence, and the direction forbids the elevation and rounding a
+ * card is drawn with anyway. `.counts` is the alternative: a ruled readout line in the same
+ * register the tenant strip uses, which states the same three numbers in a fraction of the
+ * height and leaves the page's vertical budget to the collections.
+ */
+
+/* The page is a stack. The shell's `.content` supplies the padding around it. */
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+/* ------------------------------------------------------------------
+ * The title block.
+ *
+ * The monumental anchor over a dense field — `design-brief.md` §3's structural rule, the
+ * same relationship the signed-out frame makes with its `<h1>`. A screen's one primary
+ * action sits on this line, so "where am I" and "what do I do here" are answered by one
+ * glance at one place on every screen (SC-002).
+ * ------------------------------------------------------------------ */
+
+.pageHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-4);
+
+  padding-block-end: var(--space-4);
+  border-block-end: var(--rule-medium) solid var(--border-default);
+}
+
+.title {
+  min-width: 0;
+
+  color: var(--text-primary);
+  /* Smaller than the signed-out `<h1>`: that screen is a threshold with nothing else on
+   * it, this one is a working surface and the collections below are the content. */
+  font-size: clamp(var(--size-xl), 5vw, var(--size-2xl));
+  font-weight: var(--weight-display);
+  letter-spacing: var(--tracking-display);
+  line-height: var(--leading-tight);
+  /* Sans since 2026-08-04, matching the signed-out title. */
+  font-family: var(--font-display);
+  font-variation-settings: var(--font-axis-sans);
+}
+
+/* A supporting sentence under the title. Long-form, so it takes the sans register via the
+ * `data-register` hook in global.css. */
+.lede {
+  flex: 1 1 100%;
+  max-width: 70ch;
+
+  color: var(--text-secondary);
+  font-size: var(--size-sm);
+  line-height: var(--leading-relaxed);
+}
+
+/* The title line's action cluster. */
+.pageActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--density-gap);
+}
+
+/* ------------------------------------------------------------------
+ * The panel.
+ *
+ * A ruled region, not a card: a hairline boundary on the page's own ground, with the
+ * heading in the tracked-label register so it reads as an instrument's legend rather than
+ * as a second title competing with the `<h1>`.
+ * ------------------------------------------------------------------ */
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.panelHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+
+  padding-block-end: var(--space-2);
+  border-block-end: var(--rule-hairline) solid var(--border-subtle);
+}
+
+/* A panel head's secondary destination — the counterpart to `.filter` on the projects
+ * panel, occupying the same trailing slot. Set in the label register so it reads as part of
+ * the panel's frame rather than as body copy, and held at the 24px target floor. */
+.panelLink {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 1.5rem;
+
+  color: var(--text-secondary);
+  font-size: var(--density-label-size);
+  font-weight: var(--weight-label);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.panelLink:hover {
+  color: var(--text-primary);
+}
+
+.panelTitle {
+  color: var(--text-secondary);
+  font-size: var(--density-label-size);
+  font-weight: var(--weight-label);
+  letter-spacing: var(--tracking-label);
+  line-height: var(--leading-tight);
+  text-transform: uppercase;
+}
+
+/* A subordinate heading inside a panel — the dashboard's "Recently updated". Quieter than
+ * the panel's own legend, so the nesting is visible without a third type size. */
+.groupTitle {
+  color: var(--text-muted);
+  font-size: var(--density-label-size);
+  font-weight: var(--weight-label);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+
+.panelBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+/* ------------------------------------------------------------------
+ * Prose and forms inside a panel.
+ * ------------------------------------------------------------------ */
+
+.prose {
+  max-width: 70ch;
+
+  color: var(--text-secondary);
+  font-size: var(--size-sm);
+  line-height: var(--leading-relaxed);
+}
+
+/* A form's vertical rhythm — the same stack the signed-out screens use, so a field on the
+ * settings screen sits the same distance from its neighbour as one on the sign-in screen. */
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+/* A form whose fields sit side by side where there is room and stack where there is not.
+ * `20rem` is the point below which a labelled input stops being comfortable, not a
+ * breakpoint — so this reflows inside a narrow panel on a wide screen too. */
+.fieldRow {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr));
+  gap: var(--space-5);
+  align-items: start;
+}
+
+/* An action cluster at the end of a form. */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+/* ------------------------------------------------------------------
+ * The multi-line field.
+ *
+ * `Field` renders an `<input>` and only an `<input>` — that is T012's decision, and the
+ * element not being a prop is what stops a caller swapping in something unfocusable. A
+ * `<textarea>` therefore cannot go through it, and the one place this product has a
+ * multi-line value (a project's description) draws its own.
+ *
+ * The registers below are deliberately the same declarations `Field.module.css` sets. They
+ * are repeated rather than shared because sharing them across module boundaries would put
+ * a `composes` dependency between a page and a primitive's internals — a heavier coupling
+ * than five duplicated lines, and a less obvious one to the next reader. If a second
+ * multi-line field ever appears, this becomes a primitive instead.
+ * ------------------------------------------------------------------ */
+
+.textField {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.textLabel {
+  color: var(--text-secondary);
+  font-size: var(--density-label-size);
+  font-weight: var(--weight-label);
+  letter-spacing: var(--tracking-label);
+  line-height: var(--leading-tight);
+  text-transform: uppercase;
+}
+
+.textarea {
+  padding: var(--density-pad-y) var(--density-pad-x);
+  width: 100%;
+  /* Three lines, growable. Long-form prose, so it takes the sans register rather than the
+   * mono one `Field` gives to typed technical values. */
+  min-height: 6rem;
+  resize: vertical;
+
+  border: var(--rule-hairline) solid var(--border-default);
+  border-block-end-width: var(--rule-medium);
+  background-color: var(--surface-raised);
+  color: var(--text-primary);
+
+  font-family: var(--font-ui);
+  font-variation-settings: var(--font-axis-sans);
+  font-size: var(--size-md);
+  line-height: var(--leading-normal);
+
+  transition:
+    border-color var(--motion-fast) ease-out,
+    background-color var(--motion-fast) ease-out;
+}
+
+.textarea:focus-visible {
+  outline: var(--rule-medium) solid var(--border-focus);
+  outline-offset: 2px;
+  border-block-end-color: var(--border-focus);
+}
+
+/* ------------------------------------------------------------------
+ * The collection filter.
+ *
+ * Mutually exclusive views of one collection, so it is a real `<fieldset>` of radios rather
+ * than `Filter`'s `aria-pressed` toggles — those are for independent facets, and a user may
+ * show active *or* archived *or* all, never two at once.
+ *
+ * The control itself is now `ChoiceGroup`. What is left here is the two things that belong
+ * to this panel head rather than to the pattern: the legend sits *beside* its stops on one
+ * line, and the three lifecycle values are capitalized for display.
+ *
+ * The 24px-target correction that used to live here is in `Choice.module.css`. The comment
+ * carrying it said "same correction as `.stop` in InstrumentPanel.module.css — these are the
+ * same control doing the same job", which was true, and is the reason there is one of them
+ * now instead of a note asking two files to stay in step.
+ * ------------------------------------------------------------------ */
+
+/* The three values are lifecycle words, not prose. Capitalizing in CSS rather than in the
+ * option labels keeps the accessible name lowercase, which is what `projects.test.tsx`
+ * queries — see the note on `STATUS_FILTERS` in `Projects.tsx`.
+ *
+ * This rule is the whole of what the filter still overrides. A `flex-direction: row` was
+ * written here first, to keep the legend beside its stops as it looked before the
+ * extraction — and measured in Chrome at 1280px it changed nothing, to the pixel. A
+ * `<legend>` is rendered out of the fieldset's flex flow whatever the container says, and
+ * with the stops in one child there is no second item for a direction to order. The
+ * pre-extraction markup laid out identically for the same reason. */
+.filter label {
+  text-transform: capitalize;
+}
+
+/* ------------------------------------------------------------------
+ * The counts readout — the dashboard's totals.
+ *
+ * A `<dl>` laid out as a ruled line: the tracked-label term above the value, values in the
+ * technical register, separated by hairlines. This is the FR-010 alternative to a stat-card
+ * row, and the reason there is no `.card` in this file.
+ * ------------------------------------------------------------------ */
+
+.counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0;
+  margin: 0;
+
+  /* T052: the box around the readout is gone; the raised ground is the readout. The
+   * dividers *between* readings stay — they separate three values that share one surface,
+   * which is the case `--border-subtle` exists for and the one thing a ground step cannot
+   * do here without inventing a fourth surface. */
+  background-color: var(--surface-raised);
+}
+
+.count {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+
+  padding: var(--density-pad-y) var(--density-pad-x);
+  min-width: 8rem;
+}
+
+/* The hairline between readings, on the leading edge so the first one has none. Flex-wrap
+ * can put a reading at the start of a second line still carrying it; acceptable at three
+ * readings, and revisited if this ever holds more. */
+.count + .count {
+  border-inline-start: var(--rule-hairline) solid var(--border-subtle);
+}
+
+.countLabel {
+  color: var(--text-secondary);
+  font-size: var(--density-label-size);
+  font-weight: var(--weight-label);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+
+.countValue {
+  margin: 0;
+
+  color: var(--text-technical);
+  font-family: var(--font-mono);
+  font-variation-settings: var(--font-axis-mono);
+  font-size: var(--size-lg);
+  font-weight: var(--weight-regular);
+  line-height: var(--leading-tight);
+}
+
+/* ------------------------------------------------------------------
+ * Values inside a collection.
+ * ------------------------------------------------------------------ */
+
+/* The row's identifying field, when it is a link. The underline is the affordance; colour
+ * is not carrying it. */
+.rowLink {
+  color: var(--text-primary);
+}
+
+/* A timestamp or an identifier in a cell: the technical register, quieter than the value
+ * beside it. */
+.timestamp {
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-variation-settings: var(--font-axis-mono);
+  font-size: var(--size-sm);
+  white-space: nowrap;
+}
+
+/* A second line under a row's identifying value — a project's description. */
+.rowNote {
+  margin-block-start: var(--space-1);
+
+  color: var(--text-secondary);
+  font-size: var(--size-sm);
+  line-height: var(--leading-normal);
+}
+
+/* T059 — the narrow presentation of a collection: a stack of `ValueCard`s.
+ *
+ * A real `<ul>`, so a screen-reader user is told how many there are before entering it and
+ * can leave it in one gesture — the count is the thing a card stack otherwise loses
+ * relative to the table it replaces. The marker is removed and the semantics are not:
+ * `list-style: none` alone strips list semantics in Safari/VoiceOver, which is why
+ * `global.css` refuses a blanket list reset and why the `role` is restated here. */
+.cardStack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--density-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* T058 — a detail screen's label/value pairs.
+ *
+ * Two columns at width, stacked below it. The label column is fixed rather than
+ * content-sized so the values line up down the page: a ragged left edge on the value
+ * column is what makes a specification sheet read as a form. */
+.detailList {
+  display: grid;
+  gap: var(--space-2) var(--space-5);
+  margin: 0;
+}
+
+.detailRow {
+  display: grid;
+  grid-template-columns: 12rem 1fr;
+  gap: var(--space-2) var(--space-5);
+  align-items: baseline;
+  padding-block: var(--space-2);
+  border-block-end: var(--rule-hairline) solid var(--border-subtle);
+}
+
+.detailLabel {
+  color: var(--text-secondary);
+  font-size: var(--density-label-size);
+  font-weight: var(--weight-label);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+
+.detailValue {
+  margin: 0;
+  color: var(--text-primary);
+  overflow-wrap: break-word;
+  min-width: 0;
+}
+
+/* A domain, address or CIDR read as a value rather than as prose. Breaks on the character,
+ * never with a middle ellipsis — a domain missing its middle is a different domain. */
+.technical {
+  color: var(--text-technical);
+  font-family: var(--font-mono);
+  font-variation-settings: var(--font-axis-mono);
+  font-variant-numeric: tabular-nums;
+  word-break: break-all;
+}
+
+/* Actions inside a table cell, kept from stretching to the cell's width. */
+.rowActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* ------------------------------------------------------------------
+ * Below the collapse breakpoint.
+ *
+ * The title block stops trying to hold its action on the same line — at 360px a title and
+ * a button side by side leaves neither enough room, and the button is what a thumb reaches
+ * for. `Table` handles its own collapse to the specimen card (R8).
+ * ------------------------------------------------------------------ */
+
+@media (max-width: 640px) {
+  .pageHead {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .count {
+    flex: 1 1 auto;
+  }
+
+  /* The label column's 12rem is most of a 375px viewport. Stacked, the label keeps its
+   * register and the value gets the width. */
+  .detailRow {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ------------------------------------------------------------------
+ * T114 — a label in a list row, which is also the control that filters by it (FR-037).
+ *
+ * The filter above matches labels exactly, so a user who has just read one off a row would
+ * otherwise retype it character for character. Each label is therefore a button.
+ *
+ * Deliberately quieter than `Filter`'s facet: a facet is a toggle whose state the user is
+ * reading, and these are values inside a cell that happen to be actionable. Same ruled-tag
+ * grammar — no rounding, hairline edge — at the cell's own type size and case, because a
+ * label is user-entered text and uppercasing it would misreport what was stored.
+ * ------------------------------------------------------------------ */
+.labelChip {
+  display: inline-block;
+  margin-inline-end: var(--space-2);
+  margin-block-end: var(--space-1);
+  padding: 0 var(--space-2);
+  /* SC 2.5.8. The line box plus hairlines rendered 22px tall in every appearance and
+   * density — found by the T128 live-DOM sweep, which the jsdom axe run cannot measure. */
+  min-block-size: 1.5rem;
+
+  border: var(--rule-hairline) solid var(--border-default);
+  background-color: transparent;
+  color: var(--text-secondary);
+
+  font-family: var(--font-ui);
+  font-variation-settings: var(--font-axis-sans);
+  font-size: var(--size-sm);
+
+  cursor: pointer;
+  transition:
+    border-color var(--motion-fast) ease-out,
+    color var(--motion-fast) ease-out;
+}
+
+.labelChip:hover {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.labelChip:focus-visible {
+  outline: var(--rule-medium) solid var(--border-focus);
+  outline-offset: 2px;
+}

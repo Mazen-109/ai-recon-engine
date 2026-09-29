@@ -1,5 +1,44 @@
 <!--
-SYNC IMPACT REPORT
+SYNC IMPACT REPORT — v1.1.0 (2026-08-07)
+========================================
+Version change: 1.0.0 → 1.1.0 (MINOR — existing guidance materially expanded)
+
+Principle amended: II. Authorized-Use Reconnaissance (NON-NEGOTIABLE)
+
+What changed: v1.0.0 required *ownership verification* to gate traffic-generating scans.
+It now requires a recorded **authorization basis**, of which ownership verification is one
+form and an **authorization grant** (bug bounty scope, pentest engagement, written customer
+authorization) is the other. A grant must name its scope, carry a retained evidence artifact,
+and expire.
+
+Why: PRODUCT.md defines both primary users as practitioners "working outward at infrastructure
+they have been authorized to test" — pentesters and bug bounty hunters, authorized without
+owning. v1.0.0 demanded a proof they are structurally unable to produce, making the principle
+unsatisfiable for the primary personas. The load-bearing control is proof of authority to test;
+ownership is its strongest form, not its only one. Surfaced by the Spec 003 plan gate, where
+ruling D2 failed Gate II and the failure turned out to indict the principle rather than the spec.
+
+Guardrails added in the same amendment, so that broadening does not weaken:
+  - an attestation alone is explicitly NOT an authorization basis
+  - a grant authorizes only targets falling inside its declared scope
+  - every basis expires and is revocable; expiry revokes eligibility
+  - the reserved/critical-infrastructure denylist applies REGARDLESS of basis
+  - the basis and its evidence travel with the scan record and the audit entry
+
+Why MINOR and not MAJOR: no compliant code is invalidated. The set of things that satisfy
+Principle II is enlarged, not redefined; an ownership proof remains fully compliant. No scan
+dispatch code exists yet (Spec 004), so nothing in the tree becomes non-compliant.
+
+Migration plan for code made non-compliant: none required. Spec 003 is at the plan gate and its
+artifacts are updated in this same change; Specs 001 and 002 dispatch no traffic.
+
+Templates brought into alignment in this change (required by Governance):
+  ✅ .specify/templates/plan-template.md   — Gate II wording: basis, not ownership
+  ✅ .specify/templates/spec-template.md   — CR-Scanning prompt: basis, not ownership
+  ✅ specs/003-target-management/*         — spec, plan, data-model, contracts, quickstart
+
+--------------------------------------------------------------------
+SYNC IMPACT REPORT — v1.0.0 (superseded, retained for history)
 ==================
 Version change: TEMPLATE (unversioned) → 1.0.0
 Rationale: Initial ratification. Template placeholders replaced with concrete,
@@ -52,18 +91,50 @@ This platform executes active reconnaissance against third-party infrastructure.
 
 - No scan MAY be dispatched against a target the tenant has not affirmatively claimed. Target
   creation MUST record an explicit authorization attestation (who attested, when, scope).
-- Domain ownership verification (DNS TXT, HTTP file, or an equivalent proof) MUST gate any
-  scan type that generates traffic to the target. Passive-only enrichment MAY proceed without it.
+- **Every target MUST resolve to exactly one recorded authorization basis before any scan type
+  that generates traffic to it may be dispatched.** Passive-only enrichment MAY proceed without
+  one. Two forms of basis are acceptable, and they are not ranked by convenience:
+  - **Ownership verification** — the tenant proves control of the asset itself, by DNS TXT, an
+    HTTP file challenge, a reverse-DNS PTR record, an RDAP/WHOIS contact challenge, or an
+    equivalent proof.
+  - **Authorization grant** — the tenant records an external grant to test an asset it does not
+    own or administratively control: a bug bounty program's published scope, a penetration-test
+    engagement, or a written customer authorization. A grant MUST name the scope it covers and
+    MUST carry a retained evidence artifact. A target is authorized by a grant only if it falls
+    **within that grant's declared scope**.
+- **An attestation alone is never an authorization basis.** The affirmation recorded at creation
+  states intent; it does not establish authority, and a target carrying only an attestation MUST
+  NOT be scan-eligible. This sentence exists because the cheapest way to defeat this principle is
+  to rename a checkbox.
+- An authorization basis MUST have an expiry, MUST be revocable, and MUST render its targets
+  scan-ineligible once expired or revoked. An engagement that has ended does not authorize
+  traffic.
+- The basis, its form, and its evidence MUST travel with the scan record and the audit entry, so
+  that "what authorized this traffic" is answerable per scan and not merely per tenant.
 - A denylist of reserved, government, and critical-infrastructure ranges MUST be enforced at
-  the scan-dispatch layer and MUST NOT be overridable by tenant configuration.
+  the scan-dispatch layer, MUST NOT be overridable by tenant configuration, and **MUST apply
+  regardless of authorization basis**. A grant that names such a range does not unlock it.
 - Per-tenant and per-target rate limits MUST be enforced by the worker, not merely suggested by
   tool flags. Scan intensity is capped by policy, not by user preference.
 - Every dispatched scan MUST be attributable in the audit log to a user, a tenant, and an
-  authorization record.
+  authorization basis.
 
 **Rationale**: Unauthorized scanning is unlawful in most jurisdictions and is the single
 largest existential risk to this product. These controls are enforcement points in code, not
 terms-of-service prose.
+
+The ownership/grant distinction was added in v1.1.0 because v1.0.0 required *ownership*
+verification, and `PRODUCT.md` has always defined this product's users as practitioners
+"working outward at infrastructure they have been **authorized to test**" — penetration testers
+and bug bounty hunters, who are by definition authorized without owning. Requiring an ownership
+proof they are structurally incapable of producing did not make the platform safer; it made the
+principle unsatisfiable for the primary personas, which is the condition under which a
+non-negotiable control gets quietly worked around. The control that actually bears weight is
+**proof of authority to test**, of which ownership is the strongest form and not the only one.
+
+What keeps the grant form from collapsing back into an attestation is the three requirements
+above that a checkbox cannot satisfy: a named scope that the target must fall inside, a retained
+artifact that can be produced later, and an expiry.
 
 ### III. Tenant Isolation by Default
 
@@ -87,8 +158,8 @@ breach of their security posture as well as ours. Retrofitting isolation is not 
 Tests are mandatory and proportionate to risk.
 
 - **Test-first (NON-NEGOTIABLE)** for authentication, authorization, tenant scoping, and the
-  authorization-attestation path. The failing test MUST precede the implementation and MUST be
-  visible in review.
+  authorization-basis path — attestation, ownership verification, and grants alike. The failing
+  test MUST precede the implementation and MUST be visible in review.
 - **Required before merge**: a contract test per HTTP endpoint (request/response schema, status
   codes, authz failure modes); an integration test per tenant-isolation boundary; a state
   test per scan-lifecycle transition, including failure and cancellation paths.
@@ -212,7 +283,8 @@ Additional non-negotiable constraints:
 6. **Deployment gate** — migrations run before application rollout. Every phase deploys as a
    working increment behind a feature flag where user-visible behavior changes.
 7. **Security review** — mandatory for changes touching authentication, authorization, tenant
-   boundaries, scan dispatch, or the authorization-attestation path.
+   boundaries, scan dispatch, or the authorization-basis path (attestation, ownership
+   verification, or grants).
 
 ## Governance
 
@@ -241,4 +313,4 @@ NON-NEGOTIABLE admit no Complexity Tracking exception; they are resolved, not ju
 and phase ordering. This constitution governs *how* each phase is built; `plan.md` governs *what*
 is built and in what order.
 
-**Version**: 1.0.0 | **Ratified**: 2026-07-29 | **Last Amended**: 2026-07-29
+**Version**: 1.1.0 | **Ratified**: 2026-07-29 | **Last Amended**: 2026-08-07

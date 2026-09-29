@@ -1,0 +1,167 @@
+/**
+ * ValueCard — the standalone unit for a single asset.
+ *
+ * ## It looks like the table's collapse form because it is the same pattern
+ *
+ * Every value here is read off `Table.module.css`'s `≤639.98px` block, which is the half of
+ * this pattern that already shipped: hairline border, a heavy `--border-strong` rule along
+ * the top edge as the card's own datum, `--density-*` padding, the label register on the
+ * header, the monumental value capped at `--size-xl`, and the selected state drawn as a
+ * heavy `--action-primary` leading edge.
+ *
+ * The markup differs — `<dl>` here, re-displayed `<tr>` there, for the reason `ValueCard.tsx`
+ * records — so the rules cannot be shared by a selector. What is shared is the thing that
+ * actually drifts: **the field set and their order, which both presentations take from one
+ * `Column<Row>[]`**. Two stylesheets agreeing on a border width is a small problem; two
+ * screens disagreeing about which field leads is the one FR-010 exists to prevent.
+ *
+ * ## No media query
+ *
+ * The table's card exists only below 640px. This one is the unit at **every** width — that is
+ * what "standalone" means in the contract — so it is fluid in its container and has no
+ * breakpoint of its own. A detail screen decides how wide it gets; the card does not.
+ */
+
+.card {
+  position: relative;
+  display: block;
+
+  padding: var(--density-pad-y) var(--density-pad-x);
+  border: var(--rule-hairline) solid var(--border-subtle);
+  /* The card's own datum rule, matching the one the collapse form takes from the header
+   * band it no longer has. */
+  border-block-start: var(--rule-heavy) solid var(--border-strong);
+  background-color: var(--surface-base);
+
+  font-size: var(--size-sm);
+  transition: background-color var(--motion-fast) ease-out;
+}
+
+.activatable {
+  cursor: pointer;
+}
+
+/* Hover is never the sole signal — nothing it communicates is absent from the card's text.
+ * The lift is to `--surface-raised`, the same step the table row takes, and for the same
+ * reason: the banding below it lives on `--surface-sunken`, so `raised` stays free for
+ * states. */
+.card:hover,
+.card[data-demo-state='hover'] {
+  background-color: var(--surface-raised);
+}
+
+/* Declared here rather than inherited: `contracts/component-states.md` requires every
+ * focusable pattern to own its ring. Positive offset, unlike the table row's `-2px` — a row
+ * sits against its neighbours' rules and a standalone card does not, so the ring can sit
+ * outside the border where it is easiest to see. */
+.card:focus-visible,
+.card[data-demo-state='focus'] {
+  outline: var(--rule-medium) solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+/* Selected: a heavy leading rule and a heavier weight, with colour third. The card reads as
+ * selected in greyscale, which a tint alone would not. */
+.card[data-selected],
+.card[data-demo-state='selected'] {
+  border-inline-start: var(--rule-heavy) solid var(--action-primary);
+  padding-inline-start: calc(var(--density-pad-x) - var(--rule-heavy));
+  background-color: var(--surface-raised);
+}
+
+.card[data-selected] .value,
+.card[data-demo-state='selected'] .value {
+  font-weight: var(--weight-medium);
+}
+
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  min-width: 0;
+}
+
+.field {
+  min-width: 0;
+  padding-block: var(--space-1);
+}
+
+/* The tracked uppercase label register, matching the table's column header and the
+ * `attr(data-header)` label its collapse form generates. */
+.header {
+  color: var(--text-secondary);
+  font-size: var(--density-label-size);
+  font-weight: var(--weight-label);
+  letter-spacing: var(--tracking-label);
+  line-height: var(--leading-tight);
+  text-transform: uppercase;
+}
+
+.value {
+  margin: 0;
+  color: var(--text-primary);
+  line-height: var(--leading-normal);
+  /* Long words wrap rather than forcing the container sideways. `.technical` below is the
+   * stricter form for values with no word boundaries at all. */
+  overflow-wrap: break-word;
+}
+
+/* Domains, addresses, hashes, CIDR ranges. Broken on the character, never with a middle
+ * ellipsis — a domain missing its middle is a different domain, and on this product that is
+ * a security defect wearing a typographic costume. The contract states this rule for the
+ * subject value specifically; it holds for every technical value here. */
+.technical {
+  color: var(--text-technical);
+  font-family: var(--font-mono);
+  font-variation-settings: var(--font-axis-mono);
+  font-variant-numeric: tabular-nums;
+  word-break: break-all;
+}
+
+/* The one field a reader identifies the asset by, leading the card.
+ *
+ * Capped at `--size-xl` exactly as the collapse form caps it, and the note there is the
+ * reason: a 253-character FQDN set at `--size-display` on a 360px viewport is not a
+ * monument, it is a wall. Hierarchy is scale and weight, never colour. */
+.monumental {
+  font-size: var(--size-xl);
+  font-weight: var(--weight-medium);
+  letter-spacing: var(--tracking-display);
+  line-height: var(--leading-tight);
+  padding-block: var(--space-1);
+}
+
+/* ------------------------------------------------------------------
+ * A card with an action in flight.
+ *
+ * Same treatment as the table row: a static bar first, and the sweep only under
+ * `prefers-reduced-motion: no-preference`.
+ * ------------------------------------------------------------------ */
+
+.card[aria-busy='true']::after {
+  content: '';
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block-end: 0;
+  inline-size: 100%;
+  block-size: var(--rule-medium);
+  background-color: var(--action-primary);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .card[aria-busy='true']::after {
+    inline-size: 25%;
+    animation: cardsweep 1100ms ease-in-out infinite alternate;
+  }
+}
+
+@keyframes cardsweep {
+  from {
+    transform: translateX(0%);
+  }
+
+  to {
+    transform: translateX(300%);
+  }
+}

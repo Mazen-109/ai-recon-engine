@@ -29,7 +29,8 @@ report of an unexplained lockout, or the first customer behind a corporate proxy
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from uuid import UUID
 
 import redis.asyncio as redis
 import structlog
@@ -179,6 +180,47 @@ class AuthThrottle:
         return ThrottleState(
             allowed=False, retry_after_seconds=max(ttl, 1), scope=key.split(":")[0]
         )
+
+    # ── T071 — ownership verification checks (FR-023) ─────────────────────────
+
+    async def check_verification(self, *, target_id: UUID, organization_id: UUID) -> ThrottleState:
+        """Both tiers of FR-023, narrowest first.
+
+        The two limits answer different questions and neither is redundant. **Per
+        target** is about patience: a user watching for DNS propagation presses "check
+        now" every minute, and the limit turns that into a bounded number of lookups
+        without stopping them making progress. **Per organization** is the safety one —
+        the HTTP file method is an outbound fetch to a host the tenant nominated
+        (research R6), so without an org-wide ceiling a tenant could add a thousand
+        targets and aim a thousand-request burst at a third party while every per-target
+        counter stayed at one.
+
+        Narrowest first because the answer names a scope and the narrower attribution is
+        the more useful one: "you are checking this target too often" is actionable, and
+        "your organization is checking too much" is not, when only one target is
+        involved.
+
+        **The caller must not perform any lookup after a refusal** — that is the half of
+        FR-023 this function cannot enforce, and the reason `refused_rate_limit` exists
+        as a recorded outcome rather than a silent drop.
+        """
+        settings = get_settings()
+        per_target = await self.check_fixed_window(
+            f"verification:target:{target_id}",
+            limit=settings.verification_max_checks_per_target_per_hour,
+            window_seconds=3600,
+        )
+        if not per_target.allowed:
+            return replace(per_target, scope="target")
+
+        per_org = await self.check_fixed_window(
+            f"verification:organization:{organization_id}",
+            limit=settings.verification_max_checks_per_org_per_hour,
+            window_seconds=3600,
+        )
+        if not per_org.allowed:
+            return replace(per_org, scope="organization")
+        return ThrottleState(allowed=True)
 
 
 _throttle: AuthThrottle | None = None

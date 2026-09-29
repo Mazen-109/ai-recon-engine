@@ -37,14 +37,14 @@ backend alone would leave it ungated.
 
 **Target Platform**: Linux containers; identical image across dev, CI, and production
 
-**Project Type**: Multi-tenant SaaS web service + React dashboard (worker fleet deferred to Spec 003)
+**Project Type**: Multi-tenant SaaS web service + React dashboard (worker fleet deferred to Spec 004)
 
 **Performance Goals**: API p95 < 200 ms for CRUD, excluding the deliberate ~100 ms Argon2id
 verification cost and excluding email send; dashboard first paint < 1.5 s on broadband
 
 **Constraints**: Access-token lifetime 15 min (bounds the session-revocation window); Argon2id at
 64 MiB × concurrent verifications, bounded by a semaphore; synchronous email send on the request
-path until Spec 003 supplies a queue
+path until Spec 004 supplies a queue
 
 **Clarified policy constants** (session 2026-07-29 — authoritative; see spec Clarifications):
 
@@ -65,7 +65,7 @@ a slow provider degrades the *request* that triggered it. SC-004 (delivery withi
 SC-003 (no perceptible wait) therefore pull against each other on the registration and
 password-reset paths. Mitigation: a short provider timeout, an actionable error, and a resend
 endpoint; delivery latency is instrumented so the trade is visible rather than assumed. This
-resolves when Spec 003 moves email to a queued task.
+resolves when Spec 004 moves email to a queued task.
 
 **Scale/Scope**: 1,000 organizations, 5,000 users, 50 projects/org, 100 concurrent authenticated
 users at the close of Phase 1 — comfortably a single PostgreSQL instance
@@ -165,7 +165,7 @@ findings is the opposite of a scan-adjacent capability.
 
 | # | Gate | Status |
 |---|------|--------|
-| I | Feature is a single, independently deliverable increment; no work belongs to a later spec; no unversioned breaking change | **PASS** — five stories, each independently testable; US1 alone ships. Spec 002–012 scope is explicitly excluded in the spec's Out of Scope section and enforced in design: no target, scan, or AI entity appears in `data-model.md`. API is versioned at `/api/v1` from the first commit. |
+| I | Feature is a single, independently deliverable increment; no work belongs to a later spec; no unversioned breaking change | **PASS** — five stories, each independently testable; US1 alone ships. Spec 003–012 scope is explicitly excluded in the spec's Out of Scope section and enforced in design: no target, scan, or AI entity appears in `data-model.md`. API is versioned at `/api/v1` from the first commit. |
 | II | **(NON-NEGOTIABLE)** Any target/scan path enforces authorization attestation, ownership verification, the reserved-range denylist, and rate limits; every dispatch is attributable | **N/A — PASS by exclusion.** This increment dispatches no traffic to any third-party target. No scan-adjacent capability may ship here. See the note below the table — this N/A is load-bearing. |
 | III | Every new tenant-owned table has non-nullable `organization_id` + RLS; all access is tenant-scoped; every endpoint authorizes on (actor, org, resource) | **PASS** — all six tables carry non-nullable `organization_id` with `FORCE ROW LEVEL SECURITY`; a single `TenantSession` dependency issues `SET LOCAL app.current_org_id`; cross-tenant access returns `404`, never `403`. **Pre-authentication access is a recorded exception, not an absence of one** — see the note below. |
 | IV | **(NON-NEGOTIABLE for auth/authz/tenancy)** Test-first tasks precede implementation for auth, authorization, tenant scoping, and attestation; contract/integration/state tests planned; coverage stays ≥80% | **PASS** — `tasks.md` will order the auth, session, and tenant-scoping test tasks before their implementations. Contract tests are generated per endpoint from `openapi.yaml`; the cross-tenant matrix in `tests/security` is generated from the route table so a new endpoint cannot silently escape it (R12). Tests run on real PostgreSQL because RLS cannot be exercised on SQLite. |
@@ -225,7 +225,9 @@ specs/001-project-foundation/
 
 ### Source Code (repository root)
 
-Reflects the tree as built through Phase 9. Entries marked ⧗ are planned for the phase named.
+Reflects the tree as built through Phase 8. **The ⧗ markers are gone as of 2026-08-01** —
+every entry that carried one (US3's dashboard, US4's account and settings surfaces) has
+shipped. They were left stale through Phases 5–7 and `/speckit-analyze` flagged them.
 
 ```text
 backend/
@@ -234,9 +236,9 @@ backend/
 │   │   ├── v1/
 │   │   │   ├── auth.py           # 8 operations: register, confirm, resend, login,
 │   │   │   │                     #   refresh, logout, reset request + confirm
-│   │   │   ├── account.py      ⧗ # US4 — profile, password, sessions, activity
+│   │   │   ├── account.py        # US4 — profile, password, sessions, activity
 │   │   │   ├── projects.py       # US2 — project lifecycle
-│   │   │   └── dashboard.py    ⧗ # US3 — workspace summary (read-only aggregate)
+│   │   │   └── dashboard.py      # US3 — workspace summary (read-only aggregate)
 │   │   ├── health.py             # /health, /ready (unversioned)
 │   │   ├── dependencies.py       # Principal, TenantSession, UnscopedSession, client IP
 │   │   ├── pagination.py         # cursor helper, stable ordering (FR-024)
@@ -257,8 +259,8 @@ backend/
 │   │   └── ids.py                # UUIDv7
 │   ├── models/                   # organization, user, session, one_time_token,
 │   │                             #   audit_entry, project
-│   ├── schemas/                  # auth.py, project.py · account ⧗ US4,
-│   │                             #   dashboard ⧗ US3 (incl. UnavailablePanel)
+│   ├── schemas/                  # auth.py, project.py, account.py (US4),
+│   │                             #   dashboard.py (US3, incl. UnavailablePanel)
 │   ├── repositories/
 │   │   └── base.py               # tenant-scoped base — no unscoped path exists
 │   ├── services/
@@ -274,12 +276,18 @@ backend/
 │   │   ├── readiness.py          # dependency-class checks for /ready
 │   │   ├── email/                # EmailSender port, adapters, templates
 │   │   ├── projects.py           # US2
-│   │   └── dashboard.py        ⧗ # US3 — aggregates only; owns no table
+│   │   ├── dashboard.py          # US3 — aggregates only; owns no table
+│   │   ├── profile.py            # US4 — display name, time zone, password change
+│   │   └── maintenance.py        # T134 — retention purge; runs as recon_maint,
+│   │                             #   as its own process, never in the API
 │   └── main.py                   # app factory, middleware order, startup assertions
+├── Dockerfile                    # T137 — non-root, read-only-rootfs compatible;
+│                                 #   does not migrate on start (FR-033)
 ├── migrations/                   # 0001 roles · 0002 audit · 0003 identity ·
-│                                 #   0004 pre-auth policies · 0005 projects
-│                                 #   (US3 adds none — the dashboard is a read model)
-└── tests/                        # 44 files
+│                                 #   0004 pre-auth policies · 0005 projects ·
+│                                 #   0006 alembic_version grant · 0007 maintenance role
+│                                 #   (US3 added none — the dashboard is a read model)
+└── tests/                        # 63 files
     ├── contract/                 # one per operation in openapi.yaml
     ├── integration/              # real PostgreSQL + Redis via testcontainers
     ├── security/                 # generated cross-tenant matrix (SC-005)
@@ -290,15 +298,14 @@ frontend/
 │   ├── pages/
 │   │   ├── auth/                 # Register, SignIn, ConfirmEmail, ResetPassword
 │   │   ├── projects/             # Projects (US2)
-│   │   ├── settings/           ⧗ # US4 — directory exists, still empty
-│   │   └── Dashboard.tsx       ⧗ # US3 (T106 places it directly under pages/)
-│   ├── components/               # ConfirmDelete · EmptyState ⧗ US3
+│   │   ├── settings/             # US4 — Settings.tsx, Sessions.tsx
+│   │   └── Dashboard.tsx         # US3 (T106 places it directly under pages/)
+│   ├── components/               # ConfirmDelete · EmptyState (US3)
 │   ├── services/                 # api.ts (in-memory token store, refresh interceptor),
 │   │                             #   auth.tsx (context + problem-detail helpers),
-│   │                             #   projects.ts · dashboard ⧗ US3
-│   └── lib/schemas.ts            # Zod schemas mirroring openapi.yaml — the US3
-│                                 #   dashboard schemas are already written here
-└── tests/                        # 8 files
+│   │                             #   projects.ts, dashboard.ts, account.ts, drafts.ts
+│   └── lib/schemas.ts            # Zod schemas mirroring openapi.yaml
+└── tests/                        # 16 files, incl. a11y.test.tsx (T135)
 
 docker-compose.yml                # postgres, redis, mailpit
 ```
@@ -307,7 +314,7 @@ docker-compose.yml                # postgres, redis, mailpit
 mandated stack. The `services/` and `repositories/` split is what makes Principle III mechanically
 enforceable: `repositories/base.py` requires an `OrganizationContext`, so there is no code path
 from a service to a tenant table that skips tenant scoping. `backend/src/workers/` is
-intentionally absent — it is created in Spec 003, when there is work to run.
+intentionally absent — it is created in Spec 004, when there is work to run.
 
 ## Complexity Tracking
 
@@ -315,7 +322,7 @@ intentionally absent — it is created in Spec 003, when there is work to run.
 
 | Violation | Why Needed | Simpler Alternative Rejected Because |
 |-----------|------------|-------------------------------------|
-| Celery and the worker fleet, mandated by the constitution's technology table, are not introduced in this specification. Email is sent synchronously on the request path (R7). | Spec 001 has no background work. The only asynchronous candidate is transactional email, and there is no queue infrastructure yet — Spec 003 builds it. Standing up a broker, worker process, task registry, and result backend to send three kinds of email is infrastructure that would be rewritten the moment Spec 003 lands. | *Introducing Celery now* was rejected: it pulls Spec 003's scope into Spec 001, violating Principle I's "avoid implementing future features", and doubles the deployment surface for one use case. *Writing a bespoke retry queue* was rejected as throwaway work. The `EmailSender` port keeps the swap to a queued adapter a one-file change. **Trigger to revisit**: Spec 003, or earlier if email latency measurably breaches SC-001. **Accepted cost until then**: a transient provider failure surfaces to the user as a retry prompt rather than being retried in the background. |
+| Celery and the worker fleet, mandated by the constitution's technology table, are not introduced in this specification. Email is sent synchronously on the request path (R7). | Spec 001 has no background work. The only asynchronous candidate is transactional email, and there is no queue infrastructure yet — Spec 004 builds it. Standing up a broker, worker process, task registry, and result backend to send three kinds of email is infrastructure that would be rewritten the moment Spec 004 lands. | *Introducing Celery now* was rejected: it pulls Spec 004's scope into Spec 001, violating Principle I's "avoid implementing future features", and doubles the deployment surface for one use case. *Writing a bespoke retry queue* was rejected as throwaway work. The `EmailSender` port keeps the swap to a queued adapter a one-file change. **Trigger to revisit**: Spec 004, or earlier if email latency measurably breaches SC-001. **Accepted cost until then**: a transient provider failure surfaces to the user as a retry prompt rather than being retried in the background. |
 | **T170** — Principle III requires cache keys to be tenant-namespaced without exception. Five keys are not: `throttle:account:{email}`, `throttle:source:{ip}`, `throttle:fixed:{key}` (`core/rate_limit.py`), and `email-dispatch:{email}` / `email-source:{ip}` (`api/v1/auth.py`). | Every one of them is written **before authentication resolves a tenant**, and three of them exist precisely to bound what an unauthenticated caller can do. There is no organization to namespace by: the sign-in throttle must count failures against an address that may not correspond to any user, and the per-address mail cap must work for an address that has never registered. Namespacing by a tenant discovered *after* the check would defeat the check. | *Keying on the organization resolved from the email* was rejected twice over: it leaks account existence through cache behaviour, which FR-006 and R4 exist to prevent, and it fails outright for addresses with no organization. *Deferring the throttle until after authentication* was rejected — the throttle's entire purpose is to bound pre-authentication work. **Four bounds keep this safe**: (1) the keys hold counters and timestamps only, never tenant data; (2) all five expire within one throttle window, so nothing accumulates; (3) each is derived from a value the caller supplied about themselves, not from stored records; (4) the two post-authentication caches — the revocation keys in `core/revocation.py` — **are** namespaced (T168), so the exception stops at the authentication boundary rather than becoming the house style. **Trigger to revisit**: the first cache added that is written after `current_principal` has run. |
 
 ## Phase Status
@@ -324,17 +331,20 @@ intentionally absent — it is created in Spec 003, when there is work to run.
 |---|---|---|
 | 0 — Outline & Research | `research.md` | ✅ Complete — 13 decisions, all Technical Context unknowns resolved, 7 cross-cutting risks with mitigations |
 | 1 — Design & Contracts | `data-model.md`, `contracts/openapi.yaml`, `quickstart.md` | ✅ Complete — 6 entities, 24 operations, 9 validation scenarios |
-| 2 — Task generation | `tasks.md` | ✅ Complete — 174 tasks across 11 phases (Phase 9 appended by `/speckit-converge`) |
+| 2 — Task generation | `tasks.md` | ✅ Complete — 177 tasks across 12 phases (Phase 9 appended by `/speckit-converge`; T173–T175 by the Phase 5 plan gate) |
 
 **Implementation progress is not tracked here.** `tasks.md` is the per-task record and
 `PROJECT-LOG.md` at the repository root carries the narrative — what was decided, what was
 reversed, and what the first real test run found. This file stays a *plan*; duplicating status into
 it produces two sources of truth that disagree within a week.
 
-As of 2026-07-30: Phases 1, 2, 2R, 3, 3R, 3V, 4 and 9 complete (**132/174**); US1 and US2 are both
-verified end to end against real PostgreSQL and Redis, at 418 backend and 94 frontend tests. **US3
-is next**, and this plan run confirmed it needs no new research or design artifacts — see the
-Phase 5 entry re-check in Constitution Check above.
+As of 2026-08-01: **all five user stories are complete** — Phases 1, 2, 2R, 3, 3R, 3V, 4, 5, 6, 7
+and 9 (**166/177**). US1 and US2 are verified end to end against real PostgreSQL and Redis. The
+only phase still open is **Phase 8 (Polish)**, T130–T140.
+
+*(Superseded: this section previously read "132/174 … US3 is next", which was already stale when
+`/speckit-analyze` caught it on 2026-07-31. US3, US4 and US5 had all landed. `tasks.md` is the
+per-task record and was correct throughout; this file's summary of it was not.)*
 
 **No unresolved NEEDS CLARIFICATION markers remain.** The two scope decisions that carried real
 risk (registration model, MFA scope) were resolved during `/speckit-specify` and are recorded in

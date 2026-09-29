@@ -51,8 +51,8 @@ function summary(overrides: Record<string, unknown> = {}) {
   return {
     projects: { state: 'available' as const, total: 0, active: 0, archived: 0, recent: [] },
     recent_activity: [],
-    scans: { ...UNAVAILABLE, available_in: 'spec-003' },
-    findings: { ...UNAVAILABLE, available_in: 'spec-005' },
+    scans: { ...UNAVAILABLE, available_in: 'spec-004' },
+    findings: { ...UNAVAILABLE, available_in: 'spec-006' },
     ...overrides,
   };
 }
@@ -101,7 +101,7 @@ describe('unavailable panels (FR-023)', () => {
     renderPage();
     await screen.findByRole('heading', { name: /^scans$/i });
 
-    expect(screen.queryByText(/spec-003/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/spec-004/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/spec 3/i)).not.toBeInTheDocument();
   });
 });
@@ -178,11 +178,22 @@ describe('populated dashboard (US3 scenario 2)', () => {
     expect(screen.queryByTestId('first-run-empty-state')).not.toBeInTheDocument();
   });
 
-  it('renders audit action names as prose, not machine identifiers', async () => {
-    // `auth.login_succeeded` on screen makes a security log look like a stack trace.
+  it('does not render security activity, which moved to Account', async () => {
+    // "Your recent activity" moved to `settings/Settings.tsx` on 2026-08-05. This asserts
+    // only the half that is this page's business — that it is gone from here. That it
+    // *arrived* is asserted in `settings.test.tsx`, so a move that dropped the section on
+    // the floor cannot pass both files.
+    //
+    // The fixture above still carries a `recent_activity` entry on purpose. The payload
+    // continues to include it — `DashboardSummary` is Spec 001's contract and dropping a
+    // field is a breaking API change — so this asserts the page *declines to render data it
+    // receives*, which a fixture with an empty list could never prove.
     renderPage();
-    expect(await screen.findByText(/login succeeded/i)).toBeInTheDocument();
+    await screen.findByTestId('projects-total');
+
+    expect(screen.queryByText(/login succeeded/i)).not.toBeInTheDocument();
     expect(screen.queryByText('auth.login_succeeded')).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /recent activity/i })).not.toBeInTheDocument();
   });
 
   it('keeps the unavailable panels digit-free even when real counts are present', async () => {

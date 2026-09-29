@@ -1,0 +1,148 @@
+/**
+ * T019 — Readout.
+ *
+ * A single ruled band of label-over-value pairs, divided by hairlines — the specimen's
+ * axis readout, carrying tenant context instead of type coordinates.
+ *
+ * ## Why the height is pinned
+ *
+ * `min-height` is derived from the two registers it contains rather than chosen by eye, so
+ * the loading strip and the loaded strip are the same height in both densities without
+ * anything being kept in sync by hand. The strip compresses with density; it never
+ * collapses, and no breakpoint hides it.
+ */
+
+.readout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 0;
+
+  /* label line + value line + the padding above and below. */
+  min-height: calc(
+    (var(--density-label-size) * var(--leading-tight)) + (var(--size-md) * var(--leading-normal)) +
+      (var(--density-pad-y) * 2)
+  );
+
+  /* T052: the top and bottom hairlines are gone. The strip already steps a full surface
+   * above the page it sits on, and a rule drawn along an edge that a ground change has
+   * already marked is the second instrument doing the first one's job — which is what made
+   * every screen read as a field of boxes. */
+  background-color: var(--surface-raised);
+}
+
+.item {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--space-1);
+
+  min-width: 0;
+  /* Each pair takes what it needs and yields when the strip narrows: it compresses rather
+   * than wrapping a value out of view. */
+  flex: 1 1 auto;
+  max-width: 100%;
+
+  padding: var(--density-pad-y) var(--density-pad-x);
+  /* The divider between pairs. The first one is suppressed below so the strip does not
+   * open with a rule against its own leading edge. */
+  border-inline-start: var(--rule-hairline) solid var(--border-subtle);
+}
+
+.item:first-child {
+  border-inline-start: 0;
+}
+
+/* ------------------------------------------------------------------
+ * The tenant marker — T051, and the third and last job the accent has.
+ *
+ * The strip already answered "which client am I in" by being in a fixed position and never
+ * scrolling away. What it did not do was *look* like the answer: it was drawn in the same
+ * muted register as the page it sits above, so the one thing that must never be ambiguous
+ * had the same weight as everything that may be.
+ *
+ * A heavy rule on the leading edge, in the accent. The same mark the selected table row
+ * uses, which is deliberate — this vocabulary already means "this is the one".
+ *
+ * ## Why this is not colour carrying meaning (FR-005)
+ *
+ * The rule is `--rule-heavy` against the `--rule-hairline` that divides every other pair, so
+ * in greyscale it is still the only heavy edge in the strip and still marks the same item.
+ * Colour raises it; weight states it. The value beside it also takes `--text-primary` and
+ * medium weight, so the tenant reads as the strip's subject even with hue removed entirely.
+ *
+ * The accent measures 5.91:1 against `--surface-raised` in dark and 5.82:1 in light, well
+ * past the 3:1 a non-text mark owes. `contrast.test.ts` asserts both — it did not measure
+ * this pair before, because the accent had only ever been a fill carrying `--text-inverse`.
+ * ------------------------------------------------------------------ */
+
+/* `.item.tenant` — two classes, (0,2,0) — deliberately outranks the `.item:first-child`
+ * reset above at (0,1,1). The tenant is normally the first item, where the leading rule was
+ * suppressed so the strip would not open with a divider against its own edge; here that edge
+ * *is* the mark, so it has to win. Writing this as `.tenant` alone would lose to that reset
+ * and the marker would silently vanish in the one position it is most likely to occupy. */
+.item.tenant {
+  border-inline-start: var(--rule-heavy) solid var(--action-primary);
+  /* Keeps the label and value on the same optical line as their neighbours: the heavy rule
+   * is 2px wider than the hairline it replaces. */
+  padding-inline-start: calc(var(--density-pad-x) - (var(--rule-heavy) - var(--rule-hairline)));
+}
+
+.tenant .value {
+  color: var(--text-primary);
+  font-weight: var(--weight-medium);
+}
+
+.itemLabel {
+  color: var(--text-secondary);
+  font-size: var(--density-label-size);
+  font-weight: var(--weight-label);
+  letter-spacing: var(--tracking-label);
+  line-height: var(--leading-tight);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------
+ * The value.
+ *
+ * `text-overflow: clip` — the browser default, restated because it is a decision. An
+ * ellipsis in the middle of a 60-character organization name hides *which* characters were
+ * removed, and on this product two clients whose names differ in the middle is not a
+ * hypothetical. A hard cut at the character says "there is more" without lying about what.
+ * ------------------------------------------------------------------ */
+
+.value {
+  overflow: hidden;
+  text-overflow: clip;
+  white-space: nowrap;
+
+  /* Each value is a tab stop (see the header note), so SC 2.5.8's 24px floor applies to it
+   * as much as to a button. Its line box came to 23px — the kind of miss that only shows up
+   * when the rendered boxes are measured rather than the type scale read. */
+  display: block;
+  min-block-size: 1.5rem;
+
+  color: var(--text-technical);
+  font-size: var(--size-md);
+  line-height: var(--leading-normal);
+}
+
+/* Expanded on hover **and** on focus. Hover alone would leave the affordance unreachable
+ * by keyboard, which `component-states.md` calls out by name. */
+.value:hover,
+.value:focus-visible {
+  overflow: visible;
+  white-space: normal;
+  word-break: break-all;
+}
+
+.value:focus-visible {
+  outline: var(--rule-medium) solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+/* No value yet — quieter, and never mistaken for a real one. */
+.empty {
+  color: var(--text-muted);
+}

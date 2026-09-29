@@ -9,7 +9,7 @@ observation. Two reasons for that shape rather than a Prometheus client:
 
 * It adds no dependency and no HTTP surface, so ``contracts/openapi.yaml`` stays the
   complete description of what this service exposes.
-* Log-based metrics work identically once Spec 003 introduces workers, where the
+* Log-based metrics work identically once Spec 004 introduces workers, where the
   interesting counters (queue depth, job latency) are emitted from a process that is
   not serving HTTP at all.
 
@@ -79,6 +79,19 @@ def observe(name: str, milliseconds: float, *, labels: dict[str, str] | None = N
     log.debug("metric_timing", metric=name, ms=round(milliseconds, 2), **(labels or {}))
 
 
+def gauge(name: str, value: float, *, labels: dict[str, str] | None = None) -> None:
+    """Report a level — a count or a horizon that is true of one tenant right now.
+
+    **Log-only, not held in the registry**, and that is the T171 argument applied to a
+    value rather than a label. Every level Spec 003 reports is per organization, so a
+    registry key would either carry the tenant (one key per organization, unbounded) or
+    not (the last tenant to write wins, and `snapshot()` would present one tenant's
+    inventory as the service's). The log record carries `organization_id` from the
+    contextvars, which is where a per-tenant series costs nothing to aggregate.
+    """
+    log.info("metric_gauge", metric=name, value=value, **(labels or {}))
+
+
 @contextmanager
 def timed(name: str, *, labels: dict[str, str] | None = None) -> Iterator[None]:
     started = time.perf_counter()
@@ -130,8 +143,29 @@ TENANT_REQUESTS = "tenant_authenticated_requests_total"
 #: is an accepted trade, and this is how it stays visible rather than assumed.
 AUDIT_WRITE_DURATION = "audit_write_duration_ms"
 
-#: Email is sent synchronously until Spec 003 supplies a queue, so its latency is
+#: Email is sent synchronously until Spec 004 supplies a queue, so its latency is
 #: part of the request. This instruments the SC-003/SC-004 coupling recorded in
 #: plan.md instead of leaving it as a claim.
 EMAIL_SEND_DURATION = "email_send_duration_ms"
 EMAIL_SEND_FAILURES = "email_send_failures_total"
+
+# ── Spec 003 (T126) ───────────────────────────────────────────────────────────
+# Labels are bounded enumerations — status, method, outcome, reason — never an id.
+
+#: Gauge: live targets in the caller's organization, one record per status. Emitted
+#: after each change to the inventory, so the latest record per organization is its size.
+TARGETS_BY_STATUS = "targets_by_status"
+
+#: Counter: verification checks by `method` and `outcome`. A rise in `unreachable` is
+#: the resolver or the network; a rise in `mismatch` is users publishing the wrong value.
+VERIFICATION_ATTEMPTS = "verification_attempts_total"
+
+#: Gauge: seconds until the organization's soonest live grant expires, labelled
+#: `state=live`, or `state=none_live` when there is nothing to expire. Expiry is the one
+#: authorization change that happens with no act to audit (FR-041), so this is the only
+#: warning an operator gets before it lands.
+GRANT_EXPIRY_HORIZON = "grant_expiry_horizon_seconds"
+
+#: Counter: every eligibility answer by `eligible` and `reason`. The refusal reasons are
+#: `contracts/eligibility.md`'s fixed list, so the label set is closed.
+ELIGIBILITY_DECISIONS = "eligibility_decisions_total"

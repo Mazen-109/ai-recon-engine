@@ -17,7 +17,9 @@ place where "after redaction" and "what an operator can actually read" are the s
 
 from __future__ import annotations
 
+import json
 import re
+from collections.abc import Iterator
 
 import pytest
 
@@ -44,6 +46,17 @@ FORBIDDEN_KEYS = (
 
 def _capture(capsys) -> str:
     return capsys.readouterr().out
+
+
+def _keys(value: object) -> Iterator[str]:
+    """Every key at every depth — a nested `password` is as much a field as a top-level one."""
+    if isinstance(value, dict):
+        for key, inner in value.items():
+            yield key
+            yield from _keys(inner)
+    elif isinstance(value, list):
+        for inner in value:
+            yield from _keys(inner)
 
 
 def _assert_absent(haystack: str, needle: str, what: str) -> None:
@@ -221,9 +234,13 @@ class TestForbiddenKeys:
         headers = {"Authorization": f"Bearer {signed_in.json()['access_token']}"}
         await api_client.get("/api/v1/me", headers=headers)
 
-        out = _capture(capsys).lower()
+        # Keys, not substrings: sign-in's audit line carries `meta_factors: ["password"]`
+        # (T125), which names the factor used and is not a credential field.
+        lines = [json.loads(line) for line in _capture(capsys).splitlines() if line.startswith("{")]
+        assert lines, "no log line was captured, so this test would pass vacuously"
+        keys = {key.lower() for line in lines for key in _keys(line)}
         for key in FORBIDDEN_KEYS:
-            assert f'"{key}"' not in out, f"a log line carries a {key!r} field"
+            assert key not in keys, f"a log line carries a {key!r} field"
 
     async def test_bearer_tokens_never_appear_in_any_form(
         self, api_client, confirmed_user, clean_redis, capsys

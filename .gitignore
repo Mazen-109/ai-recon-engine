@@ -28,11 +28,6 @@ coverage/
 # Local mail sink output (dev email adapter writes here)
 backend/.mail/
 
-# Generated knowledge graph. Rebuilt locally with `graphify update .`; kept out of
-# git because it regenerates 240 files on every run and its cache index trips the
-# secret scanner with 21 false-positive `generic-api-key` hits.
-graphify-out/
-
 # Editors and OS
 .vscode/
 .idea/

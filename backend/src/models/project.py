@@ -1,7 +1,7 @@
 """T090 — a named container within an organization (FR-016 to FR-021).
 
 Holds no targets, scans, or findings in this specification — those entities do not exist
-yet. Spec 002 attaches targets here.
+yet. Spec 003 attaches targets here.
 
 Two lifecycle decisions live in the schema rather than the service, so they hold even if
 a future caller bypasses the service:
