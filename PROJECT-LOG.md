@@ -57,11 +57,11 @@ developer machine. The distinction was not available before 2026-07-31; see
 |---|---|---|
 | Backend tests | **1497 passed, 0 failed, 0 skipped** — 1496 before the 2026-09-29 open-items pass (one plan test rewritten, one added), 1475 before Phase 10's twenty-one (the Phase 9 figure), 1461 before T116–T120's fourteen, 1390 before T105–T115's seventy-one, 1335 before T095–T104's fifty-five, 1269 before T077–T094's sixty-six, 1216 before T062–T076's fifty-three, 1180 before T051–T056's thirty-six, 1115 before Phase 3's sixty-five, 1059 before T028–T030's fifty-six, 1045 before T026's fourteen, 1038 before T025's seven, 1032 before T020's six (603 before Spec 003) | CI ✅ |
 | Frontend tests | **819 passed** in 32 files — 803 before Phase 10's sixteen (four new a11y surfaces among them), 794 before T121–T122's nine, 777 before T115's seventeen, 755 before T103–T104's twenty-two, 689 before T091–T093's sixty-six, 667 before T062–T076's twenty-two, 629 before T057–T061's thirty-eight, 597 before T046–T050's thirty-two, 565 before Spec 003 | CI ✅ |
-| Frontend coverage on `src/` | **94.85%** lines (floor 80%) — 95.79% at the T005 baseline; the 0.94-point drift is Spec 003's screens landing a shade below the mean, each with its service module tested separately. Measured from an **unpiped** `npm run test:coverage`; see the Phase 4 entry for why that matters | CI ✅ |
+| Frontend coverage on `src/` | **93.29%** lines, 90.96% statements, 88.63% functions, 87.89% branches (each floor 80%) — **measured by vitest 5's v8 reporter, which counts executable lines only**. Under vitest 2 the same tree read 94.85%: that reporter counted every physical line, 5,579 of them against 1,446 executable, and comments and type-only lines always read as covered. The drop is the measurement becoming accurate, not tests lost; see the 2026-09-29 vitest entry. Measured from an **unpiped** `npm run test:coverage` | CI ✅ |
 | `ruff check` / `ruff format --check` | clean — 184 files | CI ✅ |
 | `mypy --strict` | clean (80 source files) | CI ✅ |
 | `eslint` / `tsc` | clean (0 errors, 8 pre-existing warnings) | CI ✅ |
-| Coverage gates | backend **96.06%** · frontend **94.85%** (floor 80%, both exit 0), as measured by run `36342557413`. **Local and CI now agree**: the nine-point gap was coverage.py's tracer losing lines run after an `await` through SQLAlchemy's greenlets, closed by `concurrency = ["greenlet", "thread"]` — see the Phase 10 entry. Before it, CI read 86.85% for `ed585aa`, which a Linux container reproduced to the hundredth | CI ✅ |
+| Coverage gates | backend **96.06%** · frontend **93.29%** lines (vitest 5; 94.85% under vitest 2's physical-line count) (floor 80%, both exit 0), as measured by run `36342557413`. **Local and CI now agree**: the nine-point gap was coverage.py's tracer losing lines run after an `await` through SQLAlchemy's greenlets, closed by `concurrency = ["greenlet", "thread"]` — see the Phase 10 entry. Before it, CI read 86.85% for `ed585aa`, which a Linux container reproduced to the hundredth | CI ✅ |
 | Migrations | `0001` → `0012`, applied from empty **and** round-tripped through `downgrade base` with data present, with all **fourteen** tenant tables coming back RLS-forced and `0009`'s resolver role, policies, grants and functions all removed. `0011` replaces one of those four functions in place — dropped and recreated through `0009`'s own create-then-hand-over sequence, so the ownership, the `REVOKE … FROM PUBLIC` and the single `GRANT EXECUTE` cannot drift | CI ✅ |
 | Cross-tenant / security suite | zero failures; matrix covers **26 of 26** id-addressed tenant routes — it discovers them from the OpenAPI schema, so T054, T056, the two verification routes, the five grant routes the six exclusion routes and now US6's four entered it without a test edit — the four needed one change, and it was to the *request* rather than to the assertion: a missing `If-Match` is judged before any tenant table is read, so every one of them answered `428` and the matrix stopped reaching the scoping it exists to measure. It now sends a plausible version, which drives them through to the 404. Widening the accepted status set would have fixed the test by deleting its subject. T063/T080/T105 add the cases the generator cannot produce (identifiers that are real and belong to somebody else — including a foreign *grant* named on a request whose project and target are the caller's own, which is the only shape that tests the grant lookup's scoping rather than the project's), and RLS is **enabled and forced on all 14 tenant tables** — verified by removing `FORCE` from each in turn and watching the startup assertion refuse | CI ✅ |
 | `npm audit` (production deps) | **no blocking advisories** — gate green, one dated exception | CI ✅ |
@@ -6212,6 +6212,41 @@ security suite passes on its own under `CI=true`.
 
 ---
 
+## 2026-09-29 — vitest 2 → 5: the dev advisories, and a frontend coverage figure that was mostly comments
+
+The frontend's full-tree `npm audit` had grown to six advisories, all dev-only — the production
+gate never tripped. `npm audit fix` cleared two without a major bump (brace-expansion, js-yaml;
+`9ca981c`). Three of the remaining four were vitest itself, so it went **2 → 5** along with
+`@vitest/coverage-v8`. vite 6.4.3 already satisfies vitest 5's peer range; nothing else moved.
+
+**One test needed a type, and it was the test's type that was wrong.** `auth.test.tsx` typed its
+mocks as `ReturnType<typeof vi.fn>`. Under vitest 5 that generic defaults to a function returning
+`void`, so the one mock given a Promise-returning implementation — the spent-token test — tripped
+`no-misused-promises`. It is now `Mock<typeof auth.confirmEmail>`, typed from the function it
+replaces, and the `String(call[0])` that had been compensating for the untyped mock became a
+redundant conversion lint could name, so it went too. The same loose type sits in 21 other test
+files; lint flags none of them under vitest 5, so none was touched — a type is fixed where it is
+wrong, not everywhere it appears.
+
+**The frontend coverage figure fell 1.6 points without a test changing, and the new one is the
+honest one.** Lines read 94.85% under vitest 2 and 93.29% under vitest 5; statements 94.85 →
+90.96. Per-file JSON summaries from both versions, keyed by path, cover the same 58 files — but
+vitest 2 counted **5,579 lines** and vitest 5 counts **1,446**. The old v8 reporter treated every
+physical line as a line, and in a codebase whose comments explain every decision, most of those
+are comments and type-only declarations that always read as covered. That inflated the
+denominator with lines that could not fail, which is the same *kind* of error as the backend gap
+closed in the Phase 10 entry, in the opposite direction. All four thresholds still clear 80%.
+
+One thing it does not fix: **nanoid 3.3.16**, reached only through vite → postcss. npm will not
+move it past the `"vite": "$vite"` override, and forcing it means adding an `overrides` entry —
+a policy decision for a dev-only transitive, left for a person. Recorded in the open item.
+
+eslint 0 errors (the 8 pre-existing warnings), `tsc` clean, **819 tests**, production audit green.
+vitest 5 now prints React's error for the test that *expects* `useAuth` to throw outside its
+provider; the test passes, and the noise is React reporting a render error the test caught.
+
+---
+
 ## Open items
 
 Carried deliberately. **The npm advisories no longer hold CI red** — the scan job is green
@@ -6224,7 +6259,7 @@ release gate, which had been true of a run that never executed.
 |---|---|
 | ~~**Local backend coverage overstates CI's by ~9 points, and nobody knows why**~~ — **closed 2026-09-27** | It was the reverse: CI **under**-measured. coverage.py's 3.12 tracer loses every line run after an `await` through SQLAlchemy's greenlet bridge; the Windows venv is 3.14, where `sys.monitoring` sees them. `concurrency = ["greenlet", "thread"]` in `pyproject.toml` makes both runs measure the same set — 86.85% → 96.06% on one Linux checkout with nothing else changed. See the Phase 10 entry. |
 | ~~**The target list index cannot order the target list**~~ — **closed 2026-09-29** | Migration `0012` adds `ix_targets_project_listing` on `(project_id, created_at DESC, id DESC)` partial on `status <> 'retired'`. At 10,000 rows on analyzed statistics, with sequential scans *allowed*, the first page, a cursor page and `order=asc` are all index reads with no Sort node. The pinned test failed on cue and was rewritten to assert the new plan. |
-| **`npm audit` is red: 11 advisories, 9 of them dev-only** ⛔ | The only two that reach production (`react-router` open redirect and constructor injection) are rated moderate and do **not** trip `--audit-level=high`; the nine that do trip it never ship. All eleven need major bumps — vitest 2→4, eslint 9→10, react-router 6→7. Needs a task of its own — Phase 8 came and went without one, and the item is carried forward rather than quietly re-dated — and the gate's threshold needs rethinking alongside it: a gate that fires on test tooling while ignoring an auth-relevant open redirect is miscalibrated, not strict. |
+| **`npm audit` (full tree): one dev-only advisory left** — *narrowed 2026-09-29* | Was eleven, then six by 2026-09-29. `npm audit fix` cleared brace-expansion and js-yaml; **vitest 2 → 5** cleared vitest, `@vitest/mocker` and `@vitest/coverage-v8`. Left: **nanoid 3.3.16** (GHSA-2v37-7h3g-55p8, fixed in 3.3.18), reached only through vite → postcss, dev-only. npm will not move it past the `"vite": "$vite"` override, and forcing it means an `overrides` entry — a dependency-policy decision not taken unattended. The production gate (`audit:ci`) is green and was throughout. The threshold question below it stands. |
 | **D7 is ruled, and leaves one standing obligation** | Containment now goes through migration `0009`'s `SECURITY DEFINER` functions, which is a **trusted boundary**: `recon_resolver` reads four tables across every organization, and the only thing making that safe for a caller is the tenant-context check inside each function. Two rules follow and neither is enforceable by a test that does not yet exist. **New containment SQL goes in `repositories/resolution.py` or nowhere** — a copy written against `targets` is silently the scanning version again. **A new resolver function copies the guard verbatim**; one omitted line turns `EXECUTE` into a cross-tenant read. T101, T120 and T053a are the first callers. |
 | **Two migrations drop a contrib extension they may not have created** | `0001` and `0008` both pair `CREATE EXTENSION IF NOT EXISTS` with `DROP EXTENSION IF EXISTS` — `citext` and `btree_gist`. The create is silent about which of the two branches it took, so the drop cannot tell an extension this project installed from one that was already there, and removes it either way; where another schema's objects depend on it the un-CASCADEd drop is refused instead, which fails the rollback outright. Harmless on a database this project owns alone, which is every database it has today. **Fix**: either leave contrib extensions in place on downgrade and say so, or have the upgrade record whether it created one. Deliberately not fixed under T019 — it is `0001`'s pattern as much as `0008`'s, and a two-migration change does not belong inside a task about verifying a third. The misleading comment on `0008`'s line is corrected. |
 | **`password_changed_at` is written but never read** | `password_reset.py` opens by claiming it "invalidates refresh tokens by comparison". Nothing compares it — revocation is explicit, so nothing is broken. Either wire it as the belt-and-braces check the docstring describes, or delete the column and the claim. Belongs with US5's session work; **decide, don't leave a third state.** |
