@@ -411,6 +411,21 @@ async def existing_enum_types(env: dict[str, str]) -> set[str]:
     return found
 
 
+async def installed_extensions(env: dict[str, str]) -> set[str]:
+    """Which of the two contrib extensions the migrations use are installed."""
+    engine = owner_engine(env)
+    async with engine.connect() as conn:
+        rows = (
+            await conn.execute(
+                text("SELECT extname FROM pg_extension WHERE extname = ANY(:names)"),
+                {"names": ["citext", "btree_gist"]},
+            )
+        ).scalars()
+        found = {str(r) for r in rows}
+    await engine.dispose()
+    return found
+
+
 async def resolver_function_owners(env: dict[str, str]) -> dict[str, str]:
     """`0009`'s functions, mapped to the role that owns them.
 
@@ -473,6 +488,11 @@ class TestMigrationRoundTrip:
         )
         assert await resolver_function_owners(env) == {}, (
             "a SECURITY DEFINER function survived the downgrade of the role that owns it"
+        )
+        assert await installed_extensions(env) == {"citext", "btree_gist"}, (
+            "0001 and 0008 leave their contrib extensions installed on purpose: the "
+            "upgrade cannot tell an extension it created from one it found, so dropping "
+            "either could remove an operator's, or fail the rollback (decided 2026-09-29)"
         )
         surviving = await existing_enum_types(env)
         assert not surviving, (
