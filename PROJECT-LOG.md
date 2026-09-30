@@ -6313,6 +6313,27 @@ where the jar matters, which is a change to how those tests are built, not a war
 
 ---
 
+## 2026-09-30 — PR #2's scan: three urllib3 CVEs, a day after the same lockfile passed
+
+PR #2's `pull_request` run failed `pip-audit` on **urllib3 2.7.0** — CVE-2026-97687, -97688 and
+-97689, all fixed in 2.8.0 — on commit `2088f8e`, which had passed the same job the evening
+before. The second time in two days that the advisory feed moved under a lockfile that did not
+(pyjwt, 2026-09-29).
+
+urllib3 reaches the lock only through `testcontainers` → `docker` → `requests`, all dev
+dependencies; nothing that ships imports it. It was upgraded anyway rather than allowlisted: the
+fix is a plain minor release, and an exception is for an advisory with no fix, which this is not.
+`uv lock --upgrade-package urllib3` moved it alone. `pip-audit --strict` on the exported lock is
+clean, and — because testcontainers is exactly what starts the integration tiers — the full suite
+was run on the new version: **1582 tests, 0 skipped**, coverage 96.06%.
+
+Two feed-driven failures in two days is the pattern the open item on audit thresholds anticipated:
+a scan that gates on a moving feed will go red on unchanged code. That is the gate working. What
+it argues for is running it on a schedule as well as on push, so the red arrives on a quiet
+morning rather than on the next unrelated PR — a CI change for a person to decide.
+
+---
+
 ## Open items
 
 Carried deliberately. **The npm advisories no longer hold CI red** — the scan job is green
