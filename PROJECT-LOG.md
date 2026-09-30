@@ -6353,8 +6353,9 @@ named. A parser that kept the first would have made the replay tests exercise th
 instead — silently, and still green.
 
 So the rewrite is the unambiguous one, and it preserves exactly what the server was already
-reading. `tests/conftest.py` gains `refresh_cookie(token)`, and the 22 call sites across the four
-refresh-token test files use it. **A full backend run now prints no warnings at all** — 1582
+reading. `tests/conftest.py` gains `refresh_cookie(token)`, and the 23 call sites across the four
+refresh-token test files use it (commit `77286da` says 22; one call, which also carried an
+`Authorization` header, was merged by hand and missed the count). **A full backend run now prints no warnings at all** — 1582
 tests, 0 skipped, coverage 96.06%.
 
 The earlier entry is left as written; this one is its correction. It is the same lesson this file
