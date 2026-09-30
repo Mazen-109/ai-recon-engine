@@ -10,7 +10,7 @@ from __future__ import annotations
 import pytest
 from sqlalchemy import text
 
-from tests.conftest import OTHER_VALID_PASSWORD, VALID_PASSWORD
+from tests.conftest import OTHER_VALID_PASSWORD, VALID_PASSWORD, refresh_cookie
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 
@@ -43,7 +43,7 @@ class TestSessionRevocation:
 
         for signed_in in (first, second):
             response = await api_client.post(
-                REFRESH, cookies={"refresh_token": signed_in.cookies["refresh_token"]}
+                REFRESH, headers=refresh_cookie(signed_in.cookies["refresh_token"])
             )
             assert response.status_code == 401
 
@@ -116,6 +116,6 @@ class TestAfterReset:
         assert signed_in.status_code == 200
 
         refreshed = await api_client.post(
-            REFRESH, cookies={"refresh_token": signed_in.cookies["refresh_token"]}
+            REFRESH, headers=refresh_cookie(signed_in.cookies["refresh_token"])
         )
         assert refreshed.status_code == 200

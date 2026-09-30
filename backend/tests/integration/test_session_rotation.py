@@ -11,7 +11,7 @@ from __future__ import annotations
 import pytest
 from sqlalchemy import text
 
-from tests.conftest import VALID_PASSWORD
+from tests.conftest import VALID_PASSWORD, refresh_cookie
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 
@@ -30,7 +30,7 @@ class TestRotation:
         self, api_client, confirmed_user, clean_redis
     ) -> None:
         first = await _login(api_client, confirmed_user)
-        response = await api_client.post(REFRESH, cookies={"refresh_token": first})
+        response = await api_client.post(REFRESH, headers=refresh_cookie(first))
         assert response.status_code == 200
         assert response.cookies["refresh_token"] != first
 
@@ -38,17 +38,17 @@ class TestRotation:
         self, api_client, confirmed_user, clean_redis
     ) -> None:
         first = await _login(api_client, confirmed_user)
-        await api_client.post(REFRESH, cookies={"refresh_token": first})
-        replay = await api_client.post(REFRESH, cookies={"refresh_token": first})
+        await api_client.post(REFRESH, headers=refresh_cookie(first))
+        replay = await api_client.post(REFRESH, headers=refresh_cookie(first))
         assert replay.status_code == 401
 
     async def test_family_id_is_stable_across_rotations(
         self, api_client, owner_session, confirmed_user, clean_redis
     ) -> None:
         first = await _login(api_client, confirmed_user)
-        second = await api_client.post(REFRESH, cookies={"refresh_token": first})
+        second = await api_client.post(REFRESH, headers=refresh_cookie(first))
         third = await api_client.post(
-            REFRESH, cookies={"refresh_token": second.cookies["refresh_token"]}
+            REFRESH, headers=refresh_cookie(second.cookies["refresh_token"])
         )
         assert third.status_code == 200
 
@@ -79,16 +79,16 @@ class TestReuseDetection:
         self, api_client, confirmed_user, clean_redis
     ) -> None:
         first = await _login(api_client, confirmed_user)
-        rotated = await api_client.post(REFRESH, cookies={"refresh_token": first})
+        rotated = await api_client.post(REFRESH, headers=refresh_cookie(first))
         successor = rotated.cookies["refresh_token"]
 
         # The attacker replays the token they stole before it was rotated.
-        replay = await api_client.post(REFRESH, cookies={"refresh_token": first})
+        replay = await api_client.post(REFRESH, headers=refresh_cookie(first))
         assert replay.status_code == 401
 
         # The victim's live token must now also be dead — we cannot tell which party
         # is which, so both lose.
-        after = await api_client.post(REFRESH, cookies={"refresh_token": successor})
+        after = await api_client.post(REFRESH, headers=refresh_cookie(successor))
         assert after.status_code == 401, (
             "the successor survived a detected replay — reuse detection is revoking "
             "only the presented token, not the family"
@@ -98,8 +98,8 @@ class TestReuseDetection:
         self, api_client, owner_session, confirmed_user, clean_redis
     ) -> None:
         first = await _login(api_client, confirmed_user)
-        await api_client.post(REFRESH, cookies={"refresh_token": first})
-        await api_client.post(REFRESH, cookies={"refresh_token": first})
+        await api_client.post(REFRESH, headers=refresh_cookie(first))
+        await api_client.post(REFRESH, headers=refresh_cookie(first))
 
         count = (
             await owner_session.execute(
@@ -117,10 +117,10 @@ class TestReuseDetection:
         device_a = await _login(api_client, confirmed_user)
         device_b = await _login(api_client, confirmed_user)
 
-        await api_client.post(REFRESH, cookies={"refresh_token": device_a})
-        await api_client.post(REFRESH, cookies={"refresh_token": device_a})
+        await api_client.post(REFRESH, headers=refresh_cookie(device_a))
+        await api_client.post(REFRESH, headers=refresh_cookie(device_a))
 
-        still_live = await api_client.post(REFRESH, cookies={"refresh_token": device_b})
+        still_live = await api_client.post(REFRESH, headers=refresh_cookie(device_b))
         assert still_live.status_code == 200
 
 
