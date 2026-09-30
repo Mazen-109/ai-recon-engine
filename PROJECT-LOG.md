@@ -6402,6 +6402,12 @@ It needs a real stack, and each piece is the production path rather than a short
   in `$GITHUB_ENV`'s shape; the job masks the throwaway password before appending them.
 - **The runner's preinstalled Chrome** — `playwright-core` downloads no browser.
 
+**Its first CI run swept clean and still failed.** All 96 checks passed, and then setup-uv's
+post-job cache prune waited five minutes and exited 2: the API had been started with `uv run`,
+and a long-lived `uv run` holds uv's cache lock. The job now starts the venv's `uvicorn`
+directly and stops both servers in an `always()` step before any post-job cleanup — nothing
+background outlives the steps that started it.
+
 Its first draft used `statement_version` from `GET /attestation-statement`; the field is
 `version`, and the API said so in a 400 naming the missing field, which is the problem document
 doing its job. Locally the seed then ran clean and the sweep reported **96 checks, 0 findings**

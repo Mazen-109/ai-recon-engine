@@ -144,7 +144,10 @@ jobs:
         working-directory: backend
       - name: Start the API
         run: |
-          nohup uv run uvicorn src.main:app --port 8000 > "$RUNNER_TEMP/api.log" 2>&1 &
+          # The venv's uvicorn, not `uv run`: a long-lived `uv run` holds uv's cache lock,
+          # and setup-uv's post-job cache prune then waits on it for five minutes and fails
+          # the job (the first CI run of this job, 36782819212, after a clean sweep).
+          nohup .venv/bin/uvicorn src.main:app --port 8000 > "$RUNNER_TEMP/api.log" 2>&1 &
           for _ in $(seq 1 60); do curl -sf http://127.0.0.1:8000/ready && exit 0; sleep 1; done
           cat "$RUNNER_TEMP/api.log"; exit 1
         working-directory: backend
@@ -177,6 +180,13 @@ jobs:
       - name: Server logs, on failure
         if: failure()
         run: tail -n 100 "$RUNNER_TEMP/api.log" "$RUNNER_TEMP/ui.log" || true
+      - name: Stop the servers
+        # Before the post-job steps, whatever happened above: nothing background should
+        # outlive the steps that started it.
+        if: always()
+        run: |
+          pkill -f "[u]vicorn src.main:app" || true
+          pkill -f "[v]ite --port 5173" || true
 
   security:
     name: Dependency and secret scanning
