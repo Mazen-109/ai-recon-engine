@@ -105,7 +105,10 @@ async def tenant_session(principal: CurrentPrincipal) -> AsyncIterator[AsyncSess
         yield session
 
 
-TenantSession = Annotated[AsyncSession, Depends(tenant_session)]
+#: `scope="function"` so the exit code — the `COMMIT` — runs **before** the response is sent.
+#: FastAPI's default runs it after, which answered 2xx for writes not yet committed, and for
+#: ones whose commit then failed. See `tests/integration/test_commit_before_response.py`.
+TenantSession = Annotated[AsyncSession, Depends(tenant_session, scope="function")]
 
 
 async def unscoped_session() -> AsyncIterator[AsyncSession]:
@@ -121,7 +124,9 @@ async def unscoped_session() -> AsyncIterator[AsyncSession]:
         yield session
 
 
-UnscopedSession = Annotated[AsyncSession, Depends(unscoped_session)]
+#: Committed before the response for the same reason as `TenantSession`. Registration is where
+#: this was found: a 202 whose emailed link pointed at a token not yet committed.
+UnscopedSession = Annotated[AsyncSession, Depends(unscoped_session, scope="function")]
 
 
 #: The refusal a malformed, wildcard, or stale precondition all share. One message rather

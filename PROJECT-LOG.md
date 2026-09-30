@@ -55,7 +55,7 @@ developer machine. The distinction was not available before 2026-07-31; see
 
 | Check | Result | Verified by |
 |---|---|---|
-| Backend tests | **1582 passed, 0 failed, 0 skipped** — 1497 before D7's two rules became tests (80 static placement checks, one per module, and five boundary tests), 1496 before the 2026-09-29 open-items pass (one plan test rewritten, one added), 1475 before Phase 10's twenty-one (the Phase 9 figure), 1461 before T116–T120's fourteen, 1390 before T105–T115's seventy-one, 1335 before T095–T104's fifty-five, 1269 before T077–T094's sixty-six, 1216 before T062–T076's fifty-three, 1180 before T051–T056's thirty-six, 1115 before Phase 3's sixty-five, 1059 before T028–T030's fifty-six, 1045 before T026's fourteen, 1038 before T025's seven, 1032 before T020's six (603 before Spec 003) | CI ✅ |
+| Backend tests | **1584 passed, 0 failed, 0 skipped** — 1582 before the commit-ordering test's two, 1497 before D7's two rules became tests (80 static placement checks, one per module, and five boundary tests), 1496 before the 2026-09-29 open-items pass (one plan test rewritten, one added), 1475 before Phase 10's twenty-one (the Phase 9 figure), 1461 before T116–T120's fourteen, 1390 before T105–T115's seventy-one, 1335 before T095–T104's fifty-five, 1269 before T077–T094's sixty-six, 1216 before T062–T076's fifty-three, 1180 before T051–T056's thirty-six, 1115 before Phase 3's sixty-five, 1059 before T028–T030's fifty-six, 1045 before T026's fourteen, 1038 before T025's seven, 1032 before T020's six (603 before Spec 003) | CI ✅ |
 | Frontend tests | **831 passed** in 33 files — 819 before the route-reachability test's twelve, 803 before Phase 10's sixteen (four new a11y surfaces among them), 794 before T121–T122's nine, 777 before T115's seventeen, 755 before T103–T104's twenty-two, 689 before T091–T093's sixty-six, 667 before T062–T076's twenty-two, 629 before T057–T061's thirty-eight, 597 before T046–T050's thirty-two, 565 before Spec 003 | CI ✅ |
 | Frontend coverage on `src/` | **93.29%** lines, 90.96% statements, 88.63% functions, 87.89% branches (each floor 80%) — **measured by vitest 5's v8 reporter, which counts executable lines only**. Under vitest 2 the same tree read 94.85%: that reporter counted every physical line, 5,579 of them against 1,446 executable, and comments and type-only lines always read as covered. The drop is the measurement becoming accurate, not tests lost; see the 2026-09-29 vitest entry. Measured from an **unpiped** `npm run test:coverage` | CI ✅ |
 | `ruff check` / `ruff format --check` | clean — 184 files | CI ✅ |
@@ -6415,6 +6415,48 @@ against the seeded account.
 
 ---
 
+## 2026-09-30 — The API answered before it committed
+
+**Found by the CI sweep job's seed, on its second run.** `POST /register` returned 202, the seed
+read the confirmation link from the filesystem mailbox and followed it about 70 ms later, and
+`POST /confirm-email` answered *"That link is invalid, expired, or has already been used"*. The
+token did not exist yet. The first run had passed; 30 immediate confirms in a row locally all
+passed. It was a race, and the window was the commit.
+
+**The cause is FastAPI's default dependency scope.** Since 0.121, a `yield` dependency's exit code
+runs *after* the response is sent unless the dependency declares `scope="function"`. The exit code
+of `tenant_session` and `unscoped_session` is the transaction's `COMMIT`. Measured under a real
+uvicorn with a teardown made deliberately slow: the client held its response **500 ms before** the
+teardown finished; with `scope="function"`, the response waited for it.
+
+Two consequences, and the second is why this is a correctness fix rather than a test fix:
+
+1. **Read-your-writes breaks.** Anything that acts on a 2xx at once — a fast user on an emailed
+   link, the frontend reading back what it just created — can race the commit and find nothing.
+2. **A failed commit was reported as a success.** The client already had its 201 when the
+   `COMMIT` ran; had it raised, the write was gone and the only record was a server log line after
+   the fact.
+
+Both session aliases in `src/api/dependencies.py` now declare `scope="function"`.
+`tests/integration/test_commit_before_response.py` pins it for each, and was red before the change
+(`['response 200', 'commit']`) and green after.
+
+**The first probe of this bug said there was no bug.** Driven through `httpx.ASGITransport` — the
+transport every API test here uses — the ordering looked right, because the transport returns
+only once the whole application call has finished, teardown included. So the new test drives raw
+ASGI and records the `send` of `http.response.start` against SQLAlchemy's `after_commit`, which is
+what a socket sees. The suite's 1,582 other tests could not have caught this, and no amount of
+them would have: they all observe through that transport.
+
+**Left open, deliberately:** the confirmation email is still *sent* inside the handler, before the
+commit. The client now learns of a failed commit, but a message already dispatched for it points
+at a token that never existed. The fix is an outbox — write the message in the transaction,
+deliver after commit — which is a design decision, not a line.
+
+1584 backend tests, 0 skipped, no warnings, coverage 96.06%.
+
+---
+
 ## Open items
 
 Carried deliberately. **The npm advisories no longer hold CI red** — the scan job is green
@@ -6430,6 +6472,7 @@ release gate, which had been true of a run that never executed.
 | ~~**`npm audit` (full tree): dev-only advisories**~~ — **closed 2026-09-30** | Eleven, then six, then one; now **0**. vitest 2 → 5 and `npm audit fix` cleared five (2026-09-29); a postcss-scoped `overrides` entry pins nanoid to `^3.3.18` for the last. The dependency scan also runs daily now, so the next feed-driven advisory surfaces on its own rather than on an unrelated push. The threshold question — a gate at `high` that once fired on test tooling while an auth-relevant moderate passed — is moot while the tree is clean, and should be reopened with the next advisory rather than argued in the abstract. |
 | **D7 is ruled, and its two rules are now tests** — *mechanised 2026-09-29* | Containment goes through migration `0009`'s `SECURITY DEFINER` functions, a **trusted boundary**: `recon_resolver` reads four tables across every organization, and only the tenant-context check inside each function makes that safe. The two rules this row carried as prose are enforced. **New containment SQL goes in `repositories/resolution.py` or nowhere** — `tests/unit/test_containment_sql_placement.py` parses every module's string literals (docstrings excluded, since the services explain the operators in theirs) and fails on `>>=`, `<<=`, `&&` or a resolver-function call anywhere else. **A new resolver function copies the guard verbatim** — `test_resolver_boundary.py` now requires the set of definer functions in `public` (and everything `recon_resolver` owns) to equal `RESOLVER_FUNCTIONS`, so no new one escapes the file's other tests, and counts at least one verbatim guard per table read, so a `UNION` branch that drops it fails. Each was proven against a mutation: a `.op(">>=")` in `repositories/target.py`, a rogue definer function, a stripped guard. Kept as a row because the boundary itself stays a thing to read before touching. |
 | ~~**Two migrations drop a contrib extension they may not have created**~~ — **closed 2026-09-29** | Took the first of the two fixes this row offered: `0001` and `0008` now **leave `citext` and `btree_gist` installed** on downgrade, with the reason in each. The alternative — recording at upgrade whether the extension was created — is more precise and needs somewhere to record it; leaving a contrib extension behind costs nothing, and the re-upgrade's `IF NOT EXISTS` adopts it. The round-trip test now asserts both are present at base, so a returning drop fails it. Reversible in two lines if a person prefers the other fix. |
+| **Emails are dispatched before the transaction that makes them true commits** | Found beside the commit-ordering fix (2026-09-30). Registration, resend and reset send their message inside the handler; the commit follows. A failed commit now reaches the client as an error, but a confirmation or reset link already sent points at a token that was never stored. **Fix**: an outbox — insert the message in the same transaction and deliver it after commit — so a message exists if and only if what it refers to does. A design change to three flows, not a patch. |
 | **`password_changed_at` is written but never read** | `password_reset.py` opens by claiming it "invalidates refresh tokens by comparison". Nothing compares it — revocation is explicit, so nothing is broken. Either wire it as the belt-and-braces check the docstring describes, or delete the column and the claim. Belongs with US5's session work; **decide, don't leave a third state.** |
 | **Two stale labels** | The styleguide's `<h1>` reads "Specimen", naming the direction reversed on 2026-08-04; the Account nav lands on a page titled "Settings". Both are one-word changes and both were outside the 2026-08-06 ruling, which answered the other four decisions. **D5 in `DESIGN-REVIEW.md`** — the wording is the product owner's. |
 | **`ConfirmDelete` is a dialog primitive under another name** | The 2026-08-06 modal work put a correct focus trap, focus restore, scroll lock and Escape handler inside one component. Extract it when the second dialog arrives — **from the working one**, not by writing a second copy of the trap. |
