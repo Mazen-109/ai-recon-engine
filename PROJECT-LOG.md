@@ -6334,6 +6334,55 @@ morning rather than on the next unrelated PR — a CI change for a person to dec
 
 ---
 
+## 2026-09-30 — The last warning, and the reasoning that kept it was backwards
+
+The 2026-09-29 warnings entry kept httpx's per-request `cookies=` deprecation, arguing that an
+explicit `Cookie` header "is not equivalent" because the shared client's jar could add a second
+`refresh_token`. **Measured, it is the other way round.** A probe against httpx with a jar
+populated by a sign-in response:
+
+| Request | `Cookie` sent |
+|---|---|
+| `cookies={"refresh_token": X}` | `refresh_token=<jar>; refresh_token=X` |
+| `headers={"Cookie": "refresh_token=X"}` | `refresh_token=X` |
+
+Per-request `cookies=` *adds* to the jar, so every refresh test since Spec 001 has sent two
+values; an explicit header replaces the jar for that request. The tests were right only because
+Starlette's `cookie_parser` keeps the **last** duplicate, which happened to be the one each test
+named. A parser that kept the first would have made the replay tests exercise the jar's token
+instead — silently, and still green.
+
+So the rewrite is the unambiguous one, and it preserves exactly what the server was already
+reading. `tests/conftest.py` gains `refresh_cookie(token)`, and the 22 call sites across the four
+refresh-token test files use it. **A full backend run now prints no warnings at all** — 1582
+tests, 0 skipped, coverage 96.06%.
+
+The earlier entry is left as written; this one is its correction. It is the same lesson this file
+records most often, from the inside: the reasoning was plausible, it was written down as a
+finding, and one measurement would have reversed it.
+
+## 2026-09-30 — A daily dependency scan, and the last dev advisory
+
+Two items the 2026-09-29 summary left "for a person", taken on the owner's instruction to keep
+going. Both are one-line reversals if unwanted.
+
+**The scan now also runs daily** (`cron: "17 6 * * *"`, plus `workflow_dispatch`). pyjwt on
+2026-09-29 and urllib3 on 2026-09-30 each turned an unchanged commit red and were found by the
+next unrelated push; a scheduled run finds such a change on its own. Only the scan job runs on the
+schedule — backend and frontend carry `if: github.event_name != 'schedule'`, since nothing they
+test has changed — and scheduled runs get their own concurrency group, so the daily scan and a
+push to `master` cannot cancel each other. GitHub only schedules from the default branch, so this
+takes effect once merged.
+
+**nanoid is pinned to `^3.3.18` for postcss only**, via a scoped `overrides` entry. A top-level
+override would force every nanoid in the tree onto 3.x; postcss is the only consumer today, and
+the scope keeps it that way if a v5 consumer arrives. The full-tree `npm audit` reports **0
+vulnerabilities** for the first time since the gate existed. postcss processes every CSS module,
+so the change was checked with a production build as well as the gates: eslint 0 errors, `tsc`
+clean, build clean, 831 tests.
+
+---
+
 ## Open items
 
 Carried deliberately. **The npm advisories no longer hold CI red** — the scan job is green
@@ -6346,7 +6395,7 @@ release gate, which had been true of a run that never executed.
 |---|---|
 | ~~**Local backend coverage overstates CI's by ~9 points, and nobody knows why**~~ — **closed 2026-09-27** | It was the reverse: CI **under**-measured. coverage.py's 3.12 tracer loses every line run after an `await` through SQLAlchemy's greenlet bridge; the Windows venv is 3.14, where `sys.monitoring` sees them. `concurrency = ["greenlet", "thread"]` in `pyproject.toml` makes both runs measure the same set — 86.85% → 96.06% on one Linux checkout with nothing else changed. See the Phase 10 entry. |
 | ~~**The target list index cannot order the target list**~~ — **closed 2026-09-29** | Migration `0012` adds `ix_targets_project_listing` on `(project_id, created_at DESC, id DESC)` partial on `status <> 'retired'`. At 10,000 rows on analyzed statistics, with sequential scans *allowed*, the first page, a cursor page and `order=asc` are all index reads with no Sort node. The pinned test failed on cue and was rewritten to assert the new plan. |
-| **`npm audit` (full tree): one dev-only advisory left** — *narrowed 2026-09-29* | Was eleven, then six by 2026-09-29. `npm audit fix` cleared brace-expansion and js-yaml; **vitest 2 → 5** cleared vitest, `@vitest/mocker` and `@vitest/coverage-v8`. Left: **nanoid 3.3.16** (GHSA-2v37-7h3g-55p8, fixed in 3.3.18), reached only through vite → postcss, dev-only. npm will not move it past the `"vite": "$vite"` override, and forcing it means an `overrides` entry — a dependency-policy decision not taken unattended. The production gate (`audit:ci`) is green and was throughout. The threshold question below it stands. |
+| ~~**`npm audit` (full tree): dev-only advisories**~~ — **closed 2026-09-30** | Eleven, then six, then one; now **0**. vitest 2 → 5 and `npm audit fix` cleared five (2026-09-29); a postcss-scoped `overrides` entry pins nanoid to `^3.3.18` for the last. The dependency scan also runs daily now, so the next feed-driven advisory surfaces on its own rather than on an unrelated push. The threshold question — a gate at `high` that once fired on test tooling while an auth-relevant moderate passed — is moot while the tree is clean, and should be reopened with the next advisory rather than argued in the abstract. |
 | **D7 is ruled, and its two rules are now tests** — *mechanised 2026-09-29* | Containment goes through migration `0009`'s `SECURITY DEFINER` functions, a **trusted boundary**: `recon_resolver` reads four tables across every organization, and only the tenant-context check inside each function makes that safe. The two rules this row carried as prose are enforced. **New containment SQL goes in `repositories/resolution.py` or nowhere** — `tests/unit/test_containment_sql_placement.py` parses every module's string literals (docstrings excluded, since the services explain the operators in theirs) and fails on `>>=`, `<<=`, `&&` or a resolver-function call anywhere else. **A new resolver function copies the guard verbatim** — `test_resolver_boundary.py` now requires the set of definer functions in `public` (and everything `recon_resolver` owns) to equal `RESOLVER_FUNCTIONS`, so no new one escapes the file's other tests, and counts at least one verbatim guard per table read, so a `UNION` branch that drops it fails. Each was proven against a mutation: a `.op(">>=")` in `repositories/target.py`, a rogue definer function, a stripped guard. Kept as a row because the boundary itself stays a thing to read before touching. |
 | ~~**Two migrations drop a contrib extension they may not have created**~~ — **closed 2026-09-29** | Took the first of the two fixes this row offered: `0001` and `0008` now **leave `citext` and `btree_gist` installed** on downgrade, with the reason in each. The alternative — recording at upgrade whether the extension was created — is more precise and needs somewhere to record it; leaving a contrib extension behind costs nothing, and the re-upgrade's `IF NOT EXISTS` adopts it. The round-trip test now asserts both are present at base, so a returning drop fails it. Reversible in two lines if a person prefers the other fix. |
 | **`password_changed_at` is written but never read** | `password_reset.py` opens by claiming it "invalidates refresh tokens by comparison". Nothing compares it — revocation is explicit, so nothing is broken. Either wire it as the belt-and-braces check the docstring describes, or delete the column and the claim. Belongs with US5's session work; **decide, don't leave a third state.** |
