@@ -49,6 +49,9 @@
     "vitest": "^5.0.2"
   },
   "overrides": {
-    "vite": "$vite"
+    "vite": "$vite",
+    "postcss": {
+      "nanoid": "^3.3.18"
+    }
   }
 }
