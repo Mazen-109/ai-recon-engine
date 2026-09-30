@@ -107,6 +107,65 @@ async def _function_rows(session: AsyncSession) -> dict[str, dict[str, object]]:
     }
 
 
+#: `0009`'s guard, verbatim, whitespace-normalized. Repeated rather than imported from the
+#: migration for the reason the migrations give for not importing each other: this pins what
+#: the boundary *must* say, and a copy read from the migration would move with it.
+TENANT_GUARD = (
+    "p_organization_id IS NOT NULL AND p_organization_id = NULLIF("
+    " pg_catalog.current_setting('app.current_org_id', true), '')::uuid"
+)
+
+
+def _normalized(sql: str) -> str:
+    return " ".join(sql.replace("(", "( ").split()).replace("( ", "(")
+
+
+class TestNoDefinerFunctionEscapesTheseTests:
+    """D7's standing obligation, made a mechanism (2026-09-29).
+
+    `PROJECT-LOG.md` carried two rules for this boundary as prose, "neither enforceable by a
+    test that does not yet exist". Every test in this file iterates `RESOLVER_FUNCTIONS`, a
+    fixed tuple — so a fifth definer function added by a future migration would be checked by
+    none of them, and one omitted guard line is a cross-tenant read. These two tests close
+    that: the catalogue must equal the tuple, and every function in it must carry the guard.
+    The other rule, that containment SQL lives only in `repositories/resolution.py`, is the
+    static half in `tests/unit/test_containment_sql_placement.py`.
+    """
+
+    async def test_every_definer_function_and_everything_the_role_owns_is_listed(
+        self, owner_session: AsyncSession
+    ) -> None:
+        rows = await owner_session.execute(
+            text(
+                "SELECT p.proname FROM pg_proc p JOIN pg_roles r ON r.oid = p.proowner"
+                " WHERE p.pronamespace = CAST('public' AS regnamespace)"
+                "   AND (p.prosecdef OR r.rolname = :role)"
+            ),
+            {"role": RESOLVER_ROLE},
+        )
+        found = set(rows.scalars().all())
+        assert found == set(RESOLVER_FUNCTIONS), (
+            f"definer functions in public: {sorted(found)}; listed: {sorted(RESOLVER_FUNCTIONS)}. "
+            "A new one must be added to RESOLVER_FUNCTIONS so every boundary test here "
+            "reaches it — and must copy the tenant guard verbatim."
+        )
+
+    @pytest.mark.parametrize("name", RESOLVER_FUNCTIONS)
+    async def test_every_table_read_is_behind_the_tenant_guard(
+        self, owner_session: AsyncSession, name: str
+    ) -> None:
+        """At least one guard per table read — `resolve_target_matches` reads twice.
+
+        Counted rather than merely searched for: a function with a `UNION` whose second
+        branch forgot the guard still *contains* it once.
+        """
+        source = _normalized(str((await _function_rows(owner_session))[name]["source"]))
+        reads = source.count("FROM public.")
+        guards = source.count(_normalized(TENANT_GUARD))
+        assert reads > 0, f"{name} reads no table; the count below would pass on nothing"
+        assert guards >= reads, f"{name} reads {reads} table(s) behind {guards} guard(s)"
+
+
 class TestTheResolverRoleIsNarrow:
     async def test_the_role_cannot_log_in_and_cannot_bypass_rls(
         self, owner_session: AsyncSession

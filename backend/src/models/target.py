@@ -179,18 +179,23 @@ class Target(Base):
         ),
         CheckConstraint("cardinality(labels) <= 16", name="ck_targets_label_count"),
         CheckConstraint("'' <> ALL(labels)", name="ck_targets_label_non_empty"),
-        # Reaches the list view's rows. It does **not** order them, which is what this
-        # comment claimed until T052a measured it: the stable ordering is `(created_at
-        # DESC, id DESC)` and `id` is not in the index, so PostgreSQL cannot read it in
-        # place of a sort — and the default filter is an inequality on `status`, which
-        # would disqualify it a second time. The list therefore sorts on every page.
-        # Fixing that is an index on `(project_id, created_at DESC, id DESC)` and a
-        # migration; see `tests/integration/test_target_lifecycle.py` and the open item.
+        # Reaches the rows a status filter asks for. It does **not** order the list, which
+        # is what this comment claimed until T052a measured it: `id` is not in it and the
+        # default filter is an inequality on `status`. The index below does that.
         Index(
             "ix_targets_project_status_created",
             "project_id",
             "status",
             text("created_at DESC"),
+        ),
+        # The list's `ORDER BY` exactly, partial on its default filter (FR-016, FR-031), so
+        # a page is an ordered index read rather than a sort of every matching row (0012).
+        Index(
+            "ix_targets_project_listing",
+            "project_id",
+            text("created_at DESC"),
+            text("id DESC"),
+            postgresql_where=text("status <> 'retired'"),
         ),
         # Resolver ancestry (R4). `texteq` is leakproof, so this one indexes normally for
         # the application role — the two below do not, which is what D7 exists to answer.

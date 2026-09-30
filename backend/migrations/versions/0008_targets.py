@@ -656,18 +656,12 @@ def downgrade() -> None:
     op.drop_index("gix_targets_address", table_name="targets")
     op.drop_index("gix_targets_network", table_name="targets")
     op.drop_index("ix_targets_org_normalized", table_name="targets")
-    # Dropped after the four GiST indexes that depend on it, mirroring `0001`'s handling
-    # of `citext`.
-    #
-    # **`IF EXISTS` does not do what it is easy to read it as doing.** It guards the case
-    # where the extension is *absent* — it does not skip one an operator installed first,
-    # because that one exists. The upgrade's `CREATE EXTENSION IF NOT EXISTS` is silent
-    # about which of the two happened, so this line cannot tell "mine" from "theirs" and
-    # removes it either way. On a database shared with objects that use `btree_gist` the
-    # drop is refused outright (no CASCADE), which fails the rollback rather than breaking
-    # them — the loud direction, but still a rollback that will not run. `0001` carries the
-    # same shape for `citext`; see the open item in `PROJECT-LOG.md`.
-    op.execute("DROP EXTENSION IF EXISTS btree_gist")
+    # `btree_gist` is deliberately left installed (decided 2026-09-29, as `0001` does for
+    # `citext`). The upgrade's `CREATE EXTENSION IF NOT EXISTS` is silent about whether it
+    # created the extension or found one an operator installed first, so a drop here could
+    # not tell "mine" from "theirs": it would remove theirs, or — where another schema's
+    # objects use it — be refused and fail the rollback. Leaving a contrib extension behind
+    # costs nothing, and the re-upgrade adopts it.
     op.drop_index("ix_derived_org_normalized", table_name="derived_targets")
     op.drop_index("ux_derived_parent_value", table_name="derived_targets")
     op.drop_table("derived_targets")

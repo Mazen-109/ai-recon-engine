@@ -13,7 +13,7 @@ import { StrictMode } from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
 import { ConfirmEmailPage } from '../src/pages/auth/ConfirmEmail';
 import { RegisterPage } from '../src/pages/auth/Register';
@@ -33,7 +33,9 @@ vi.mock('../src/services/auth', async () => {
 
 const mocked = auth as unknown as {
   register: ReturnType<typeof vi.fn>;
-  confirmEmail: ReturnType<typeof vi.fn>;
+  // Typed from the function it replaces: one test gives it a Promise-returning
+  // implementation, and vitest 5's bare `vi.fn` type expects that to return void.
+  confirmEmail: Mock<typeof auth.confirmEmail>;
   resendConfirmation: ReturnType<typeof vi.fn>;
   useAuth: ReturnType<typeof vi.fn>;
 };
@@ -311,7 +313,7 @@ describe('email confirmation', () => {
     // Still confirmed: the answer replayed from the map rather than a second redemption.
     expect(await screen.findByText(/email confirmed/i)).toBeInTheDocument();
     expect(mocked.confirmEmail).toHaveBeenCalledTimes(2);
-    expect(mocked.confirmEmail.mock.calls.map((call) => String(call[0]))).toEqual([first, second]);
+    expect(mocked.confirmEmail.mock.calls.map((call) => call[0])).toEqual([first, second]);
   });
 });
 

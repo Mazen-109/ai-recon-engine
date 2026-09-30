@@ -17,7 +17,9 @@ from src.core.config import get_settings
 from src.core.security import is_expired, is_not_yet_valid
 from tests.conftest import OTHER_VALID_PASSWORD
 
-pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
+# No `asyncio` mark: `asyncio_mode = "auto"` runs the async tests, and a module-level mark
+# also lands on the sync ones, which pytest-asyncio warns about on every run.
+pytestmark = [pytest.mark.integration]
 
 
 class TestLeewayBounds:
