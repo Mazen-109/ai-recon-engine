@@ -6457,6 +6457,21 @@ deliver after commit — which is a design decision, not a line.
 
 ---
 
+## 2026-09-30 — CI was running vitest 5 on a Node it does not support
+
+The vitest 2 → 5 upgrade (2026-09-29) raised the frontend's real Node floor to `^22.12`, and every
+CI job still pinned `node-version: "20"`. `npm ci` said so on each run — three `EBADENGINE`
+warnings, for vitest and two of its coverage packages — and passed anyway, because npm treats an
+engine mismatch as a warning. The tests happened to work on an engine their runner does not
+promise to support.
+
+Node now has one declaration, `frontend/.nvmrc` (`22`, the current LTS), read by all three CI
+jobs through `node-version-file`, and `package.json` states `engines.node: ">=22.12"` — vitest's
+actual floor — so a local install on an older Node says so up front. The local container was
+already on 22; your Windows machine should be too before its next `npm ci`.
+
+---
+
 ## Open items
 
 Carried deliberately. **The npm advisories no longer hold CI red** — the scan job is green

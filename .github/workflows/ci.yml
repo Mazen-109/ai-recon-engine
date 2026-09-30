@@ -84,7 +84,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version-file: frontend/.nvmrc
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
@@ -153,7 +153,7 @@ jobs:
         working-directory: backend
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version-file: frontend/.nvmrc
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
@@ -224,7 +224,7 @@ jobs:
         working-directory: backend
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version-file: frontend/.nvmrc
       # Production dependencies only, with a per-advisory allowlist in
       # frontend/scripts/audit-ci.mjs. `npm audit --audit-level=high` was the original
       # step and it was permanently red: nine of its eleven findings were dev-only
