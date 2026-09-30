@@ -6384,6 +6384,31 @@ clean, build clean, 831 tests.
 
 ---
 
+## 2026-09-30 — The sweep runs in CI
+
+`npm run sweep` was a script a person had to remember. It is now a fourth CI job, **Live-DOM
+sweep**, on every push and pull request (not the daily schedule, which only scans dependencies).
+
+It needs a real stack, and each piece is the production path rather than a shortcut:
+
+- **Postgres and Redis** as service containers, migrated to head, as the backend job does.
+- **The API on `EMAIL_ADAPTER=filesystem`**, the adapter that already existed "for when a test
+  needs the link back". The seed reads its confirmation link from `MAIL_OUTPUT_DIR` and follows
+  it, so the account is confirmed the way a user's is — not by a database write, which is what
+  the scratch version of this seed did until Mailpit was available.
+- **`frontend/scripts/sweep-seed.mjs`**, dependency-free (Node's `fetch`): one confirmed account,
+  a project, a domain, a 90-character domain for wrapping at 375px, an address, an IPv4 and an
+  IPv6 range, a target exclusion, a grant and a grant exclusion. It prints `RECON_SWEEP_*` lines
+  in `$GITHUB_ENV`'s shape; the job masks the throwaway password before appending them.
+- **The runner's preinstalled Chrome** — `playwright-core` downloads no browser.
+
+Its first draft used `statement_version` from `GET /attestation-statement`; the field is
+`version`, and the API said so in a 400 naming the missing field, which is the problem document
+doing its job. Locally the seed then ran clean and the sweep reported **96 checks, 0 findings**
+against the seeded account.
+
+---
+
 ## Open items
 
 Carried deliberately. **The npm advisories no longer hold CI red** — the scan job is green
@@ -6403,7 +6428,7 @@ release gate, which had been true of a run that never executed.
 | **Two stale labels** | The styleguide's `<h1>` reads "Specimen", naming the direction reversed on 2026-08-04; the Account nav lands on a page titled "Settings". Both are one-word changes and both were outside the 2026-08-06 ruling, which answered the other four decisions. **D5 in `DESIGN-REVIEW.md`** — the wording is the product owner's. |
 | **`ConfirmDelete` is a dialog primitive under another name** | The 2026-08-06 modal work put a correct focus trap, focus restore, scroll lock and Escape handler inside one component. Extract it when the second dialog arrives — **from the working one**, not by writing a second copy of the trap. |
 | **No lint rule points new effects at `useOncePerKey`** | The hook exists and `ConfirmEmail` uses it, so the shape is no longer unowned — but nothing *stops* the next single-use mutation being written as a raw effect. A rule would have to recognise "this effect performs a single-use mutation", which is not statically decidable; the realistic substitute is review. Downgraded from the ⚠️ it carried, not closed. |
-| **Gates cover screens, and this spec ships primitives before screens** — *narrowed 2026-09-29* | Closed for axe on 2026-08-07 (`/_styleguide` as a tenth surface). Closed for the live-DOM checks on 2026-09-29: `npm run sweep` measures overflow, the 24px floor and axe `color-contrast` in a real browser over the styleguide, the public screens and — given credentials — the Spec 003 screens, at 3 widths × 2 appearances × 2 densities. Its first styleguide run found the token grid 9px wider than a 375px screen. **Still open: nothing runs it automatically.** It needs the full stack, and adding that to CI is a job with services, a seeded account and a browser — worth doing, and a decision about CI time for a person to make. `contrast.test.ts` still computes from tokens, which is the right tool for what it checks. |
+| ~~**Gates cover screens, and this spec ships primitives before screens**~~ — **closed 2026-09-30** | Closed for axe on 2026-08-07 (`/_styleguide` as a surface); for the live-DOM checks on 2026-09-29 (`npm run sweep`); and now **run by CI** as its own job on every push and pull request. The job starts the real stack — Postgres and Redis services, the API on the `filesystem` mail adapter, vite — seeds an account through the real confirmation link (`scripts/sweep-seed.mjs`), and sweeps the styleguide, the public screens and the Spec 003 screens in the runner's Chrome. `contrast.test.ts` still computes from tokens, which is the right tool for what it checks. |
 | ~~**No test asks whether a route is reachable**~~ — **closed 2026-09-29** | `tests/route-reachability.test.ts`: every path `routes.tsx` declares must be the target of a link somewhere else in `src/`, and every link must land on a declared path. Two exemptions carry stated reasons — `/confirm-email` (reached from the email, and the test asserts the backend template still links there) and `/_styleguide` (dev-only). Proven against the original bug: removing `Settings.tsx`'s one link to `/settings/sessions` fails it by name. |
 | ~~**`auth.py` module docstring still carries the disproved pre-auth claim**~~ — **closed 2026-09-29** | Rewritten against the code: all five unscoped paths bind the tenant context themselves before touching a row, and the docstring now says why that binding is load-bearing (bug #1). |
 | ~~**`Retry-After ≈ 900` in T064/T143 task text**~~ — **closed 2026-09-29** | Both now state the asserted bounds. |
