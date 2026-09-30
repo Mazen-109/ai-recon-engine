@@ -7,14 +7,24 @@ on:
   push:
     branches: ["**"]
   pull_request:
+  # The dependency scan gates on advisory feeds that move while the code does not: pyjwt on
+  # 2026-09-29 and urllib3 on 2026-09-30 each turned an unchanged commit red, and each was
+  # found by the next unrelated push. A daily run finds them on their own. Only the scan
+  # job runs on the schedule; the build jobs skip it, since nothing they test has changed.
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # Scheduled runs get a group of their own, so the daily scan and a push to the default
+  # branch never cancel each other. Push and pull_request grouping is unchanged.
+  group: ${{ github.workflow }}-${{ github.event_name == 'schedule' && 'schedule' || github.ref }}
   cancel-in-progress: true
 
 jobs:
   backend:
     name: Backend — lint, types, tests, coverage
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -68,6 +78,7 @@ jobs:
 
   frontend:
     name: Frontend — lint, types, tests, coverage
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
