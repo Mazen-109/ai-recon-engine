@@ -51,6 +51,7 @@ transaction as the thing it refers to, and delivered only after that transaction
 - Q: Which ports should the reachability probe try on each address by default? → A: 80 and 443 only. The set stays operator configuration, never tenant preference; port discovery is Spec 005's.
 - Q: When a hostname covered by an authorized target resolves to a public address, which checks must that resolved address pass before the probe connects to it? → A: The denylist **and** the organization's exclusions, always. Beyond that it depends on the hostname's basis: under **ownership verification** the name's basis covers its resolved addresses; under a **grant** alone, each resolved address must itself be covered by a live grant, or it is skipped as `no_authorization_basis`. (Ownership proves control of where a name points; a program naming a domain does not prove it owns the infrastructure behind it.)
 - Q: Should every transactional email go through the outbox, not only the three that carry a token? → A: Yes. The duplicate-registration and password-changed notices use the outbox too, so no request sends email inline and response timing cannot reveal whether an account exists.
+- Q: What is the largest number of hosts one scan may cover before it is refused at launch? → A: 4,096 hosts (operator-configurable default). A larger scope is refused at launch with its host count, before anything is queued.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -317,6 +318,8 @@ recovery, and that the registration response is indistinguishable from the succe
   provider): only resolved addresses a live grant also covers are probed; the rest are skipped as
   `no_authorization_basis` (FR-009). A program naming a domain is not consent from its hosting
   provider. An ownership-verified domain on the same infrastructure *is* probed.
+- **A project scan's scope exceeds the per-scan host cap**: refused at launch with the count and the
+  cap (FR-007a); nothing is queued, and the user can scan targets individually or narrow ranges.
 - **A hostname does not resolve**: the job succeeds with the result "did not resolve". That is an
   observation about the target, not a failure of the scan.
 - **A hostname resolves to a very large number of addresses**: only the first N in a stable order
@@ -359,6 +362,10 @@ recovery, and that the registration response is indistinguishable from the succe
   its addresses within the Spec 003 range cap. An IPv6 range is not enumerated and MUST be refused or
   skipped with a reason that names the limitation. A host covered more than once in one scan is
   probed once.
+- **FR-007a**: A scan whose expanded scope exceeds the per-scan host cap (4,096 by default, operator
+  configuration) MUST be refused at launch, before anything is queued, with a message stating the
+  scope's host count and the cap, so the user can narrow or split it. The cap counts hosts after
+  de-duplication (FR-007) and before dispatch-time refusals.
 
 **Enforcement at dispatch**
 
@@ -561,9 +568,9 @@ recovery, and that the registration response is indistinguishable from the succe
   (confirmation, resend, reset, duplicate-registration notice, password-changed notice), the token
   or record it refers to (none for a notice), delivery state, attempt count and last failure. Never
   carries a plaintext token in any field that is logged.
-- **Scan policy**: Operator-set limits — concurrent scans per organization, scans per hour, attempt
-  rates per organization and per host, probe port set, timeouts, retry limit and backoff, and the
-  cancellation bound.
+- **Scan policy**: Operator-set limits — hosts per scan, concurrent scans per organization, scans
+  per hour, attempt rates per organization and per host, probe port set, timeouts, retry limit and
+  backoff, and the cancellation bound.
 
 ## Success Criteria *(mandatory)*
 
@@ -601,10 +608,10 @@ recovery, and that the registration response is indistinguishable from the succe
   specification defines none: name resolution is performed only as part of a probe that is already
   authorized, so every job in this specification is treated as traffic-generating.
 - **Policy defaults** (operator configuration, assumed until the plan sets them): 3 concurrently
-  running scans per organization; 30 scans created per organization per hour; 10 connection attempts
-  per second per organization; 1 per second per host; 8 addresses probed per host; 5-second
-  connection timeout; 2-minute job wall-clock limit; 3 automatic retries with exponential backoff;
-  30-second cancellation bound.
+  running scans per organization; 4,096 hosts per scan; 30 scans created per organization per hour;
+  10 connection attempts per second per organization; 1 per second per host; 8 addresses probed per
+  host; 5-second connection timeout; 2-minute job wall-clock limit; 3 automatic retries with
+  exponential backoff; 30-second cancellation bound.
 - **Range expansion**: IPv4 ranges expand up to Spec 003's cap of 1,024 addresses; IPv6 ranges are
   not enumerated, consistent with Spec 003.
 - **Live status**: "Without a manual reload" may be met by periodic refresh; push delivery is not
