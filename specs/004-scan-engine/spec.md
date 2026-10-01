@@ -44,6 +44,12 @@ research R7 sends confirmation and password-reset email synchronously inside the
 moves onto the same queue here, built as an **outbox**: the message is recorded in the same
 transaction as the thing it refers to, and delivered only after that transaction commits.
 
+## Clarifications
+
+### Session 2026-10-01
+
+- Q: Which ports should the reachability probe try on each address by default? → A: 80 and 443 only. The set stays operator configuration, never tenant preference; port discovery is Spec 005's.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Launch a scan against an authorized target and watch it finish (Priority: P1)
@@ -379,8 +385,8 @@ recovery, and that the registration response is indistinguishable from the succe
 **The reachability probe**
 
 - **FR-020**: For each host, the reachability probe MUST resolve the name (when it is a name) and
-  make one connection attempt to each port of a fixed, small, operator-configured port set on each
-  permitted address, recording per address and port whether it accepted, refused, or timed out,
+  make one connection attempt to each port of a fixed port set — **80 and 443 by default**, changeable
+  only by operator configuration, never by the tenant — on each permitted address, recording per address and port whether it accepted, refused, or timed out,
   with the time taken. It MUST NOT send application payloads, follow redirects, or fetch content.
 - **FR-021**: The probe MUST bound its work: a maximum number of addresses probed per host, a
   per-connection timeout, and a per-job wall-clock limit. Addresses beyond the maximum MUST be
@@ -549,8 +555,8 @@ recovery, and that the registration response is indistinguishable from the succe
 
 ## Assumptions
 
-- **Scan types**: The reachability probe is the only scan type. Its port set defaults to 80 and 443,
-  operator-configurable; no payload is sent beyond what establishing a connection requires.
+- **Scan types**: The reachability probe is the only scan type. Its port set (80 and 443, see
+  Clarifications) sends no payload beyond what establishing a connection requires.
 - **Passive enrichment**: The constitution allows passive-only enrichment without a basis. This
   specification defines none: name resolution is performed only as part of a probe that is already
   authorized, so every job in this specification is treated as traffic-generating.
