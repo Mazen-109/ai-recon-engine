@@ -31,7 +31,7 @@ types on the same engine.
 | Check | When | What it answers | What it decides |
 |---|---|---|---|
 | **Launch check** | When the user requests the scan | "Is anything here authorized, and what will be skipped?" | Whether the scan is accepted, and what the user is shown before confirming |
-| **Dispatch check** | Immediately before each job sends traffic | "Is *this host, right now*, authorized — and not reserved?" | Whether *that* job's traffic is sent. **This is the enforcement point.** |
+| **Dispatch check** | Immediately before each job sends traffic | "Is *this host, right now*, authorized — and is each address it resolves to permitted?" | Whether *that* job's traffic is sent. **This is the enforcement point.** |
 
 The launch check is a courtesy. The dispatch check is the control. Between the two, a grant can
 expire, a target can be retired, an exclusion can be added, and a name can start resolving into
@@ -49,7 +49,7 @@ transaction as the thing it refers to, and delivered only after that transaction
 ### Session 2026-10-01
 
 - Q: Which ports should the reachability probe try on each address by default? → A: 80 and 443 only. The set stays operator configuration, never tenant preference; port discovery is Spec 005's.
-- Q: When a hostname covered by an authorized target resolves to a public address, which checks must that resolved address pass before the probe connects to it? → A: The denylist **and** the organization's exclusions. The hostname's basis authorizes its resolved addresses unless the tenant excluded them; a resolved address does not need its own basis.
+- Q: When a hostname covered by an authorized target resolves to a public address, which checks must that resolved address pass before the probe connects to it? → A: The denylist **and** the organization's exclusions, always. Beyond that it depends on the hostname's basis: under **ownership verification** the name's basis covers its resolved addresses; under a **grant** alone, each resolved address must itself be covered by a live grant, or it is skipped as `no_authorization_basis`. (Ownership proves control of where a name points; a program naming a domain does not prove it owns the infrastructure behind it.)
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -121,6 +121,11 @@ traffic is sent to the affected host and the job records the matching refusal re
 7. **Given** an authorized hostname resolving to an address the organization has excluded, **When**
    its job runs, **Then** no connection is made to that address, it is recorded as skipped with
    reason `excluded`, and any other permitted addresses are probed.
+8. **Given** a domain authorized only by a grant, resolving to one address inside the grant's scope
+   and one outside it (for example, a CDN), **When** its job runs, **Then** only the in-scope address
+   is probed, and the other is recorded as skipped with reason `no_authorization_basis`.
+9. **Given** an ownership-verified domain resolving to addresses no target or grant covers, **When**
+   its job runs, **Then** those addresses are probed, subject to the denylist and exclusions.
 5. **Given** an address was checked against the denylist, **When** the connection is made, **Then**
    it is made to that same checked address and not to a fresh resolution of the name.
 6. **Given** the eligibility answer cannot be computed (it returns `resolution_failed`), **When** a
@@ -304,6 +309,10 @@ recovery, and that the registration response is indistinguishable from the succe
   conflict naming the active scan — one active scan per target is a rate limit, not a preference.
 - **The organization is at its concurrency limit**: the new scan is accepted and stays `queued`
   until capacity frees; the user is told it is waiting on capacity, not that it is stuck.
+- **A grant-authorized domain served from shared infrastructure** (a CDN, shared hosting, a SaaS
+  provider): only resolved addresses a live grant also covers are probed; the rest are skipped as
+  `no_authorization_basis` (FR-009). A program naming a domain is not consent from its hosting
+  provider. An ownership-verified domain on the same infrastructure *is* probed.
 - **A hostname does not resolve**: the job succeeds with the result "did not resolve". That is an
   observation about the target, not a failure of the scan.
 - **A hostname resolves to a very large number of addresses**: only the first N in a stable order
@@ -357,9 +366,12 @@ recovery, and that the registration response is indistinguishable from the succe
   resolves to**. A resolved address in denylisted space MUST NOT be contacted. Every resolved
   address MUST also be checked against the organization's exclusions (organization-wide, as in
   Spec 003); an excluded resolved address MUST NOT be contacted and is recorded as skipped with
-  reason `excluded`. A resolved address does not need an authorization basis of its own: the
-  hostname's basis covers the addresses it resolves to unless the denylist or an exclusion removes
-  them.
+  reason `excluded`. Whether a resolved address also needs an authorization basis of its own
+  depends on the hostname's deciding basis: under **ownership**, the hostname's basis covers the addresses it
+  resolves to unless the denylist or an exclusion removes them; under a **grant** alone, a resolved
+  address MAY be contacted only if a fresh eligibility answer for **that address** is eligible (a
+  live grant covering it), and is otherwise recorded as skipped with reason `no_authorization_basis`
+  while the hostname's other permitted addresses proceed.
 - **FR-010**: Traffic for a host MUST be sent only to addresses that passed FR-009 in that same job.
   The job MUST NOT re-resolve the name between the check and the connection.
 - **FR-011**: A host refused at dispatch MUST end in state `refused` with the eligibility reason,
@@ -506,7 +518,8 @@ recovery, and that the registration response is indistinguishable from the succe
   authorization grant; an attestation alone is refused as `no_authorization_basis`. The denylist is
   re-applied at dispatch to the host and to every resolved address, regardless of basis, and is not
   overridable by tenant configuration; the organization's exclusions are applied to every resolved
-  address too (FR-009, FR-010). Rate limits are enforced by the worker per
+  address too, and a name authorized only by a grant reaches only those resolved addresses a live
+  grant also covers (FR-009, FR-010). Rate limits are enforced by the worker per
   organization, per target and per host (FR-013 to FR-016). The basis, its form, and its grant
   travel with each job and its audit entry (FR-012). The probe itself is bounded to name resolution
   and single connection attempts on a small fixed port set (FR-020, FR-021).
@@ -554,7 +567,8 @@ recovery, and that the registration response is indistinguishable from the succe
 - **SC-005**: After a cancellation is recorded, no new traffic is sent, and in-flight work stops
   within 30 seconds.
 - **SC-006**: In a dispatch truth table covering every Spec 003 eligibility reason and every way
-  eligibility can change between launch and dispatch, **zero** connections are made to a host or
+  eligibility can change between launch and dispatch, plus a grant-authorized name resolving outside
+  its grant, **zero** connections are made to a host or
   address that is ineligible or denylisted at the moment of dispatch.
 - **SC-007**: For 100% of dispatched jobs, the scan record and the audit log can answer who started
   it, for which organization, on which authorization basis, and under which correlation ID.
