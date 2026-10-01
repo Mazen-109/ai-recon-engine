@@ -82,6 +82,18 @@ def _baseline_env() -> Iterator[None]:
     yield
 
 
+def refresh_cookie(token: str) -> dict[str, str]:
+    """The `Cookie` header a browser would send with exactly this refresh token.
+
+    Not httpx's per-request `cookies=`, which is deprecated and was ambiguous here: it
+    *adds* to the client's jar, and the jar already holds the refresh cookie from sign-in,
+    so the request carried two `refresh_token` values and the test's meaning depended on
+    Starlette keeping the last. An explicit header replaces the jar for that request —
+    one value, the one the test names (2026-09-30).
+    """
+    return {"Cookie": f"refresh_token={token}"}
+
+
 def _require_docker() -> None:
     """Skip on a developer machine without Docker; **fail** in CI.
 

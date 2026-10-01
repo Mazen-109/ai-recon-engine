@@ -16,6 +16,9 @@
     "audit:ci": "node scripts/audit-ci.mjs",
     "sweep": "node scripts/sweep-live-dom.mjs"
   },
+  "engines": {
+    "node": ">=22.12"
+  },
   "dependencies": {
     "@hookform/resolvers": "^3.9.1",
     "@tanstack/react-query": "^5.62.0",
@@ -49,6 +52,9 @@
     "vitest": "^5.0.2"
   },
   "overrides": {
-    "vite": "$vite"
+    "vite": "$vite",
+    "postcss": {
+      "nanoid": "^3.3.18"
+    }
   }
 }

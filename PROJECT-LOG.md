@@ -55,7 +55,7 @@ developer machine. The distinction was not available before 2026-07-31; see
 
 | Check | Result | Verified by |
 |---|---|---|
-| Backend tests | **1582 passed, 0 failed, 0 skipped** — 1497 before D7's two rules became tests (80 static placement checks, one per module, and five boundary tests), 1496 before the 2026-09-29 open-items pass (one plan test rewritten, one added), 1475 before Phase 10's twenty-one (the Phase 9 figure), 1461 before T116–T120's fourteen, 1390 before T105–T115's seventy-one, 1335 before T095–T104's fifty-five, 1269 before T077–T094's sixty-six, 1216 before T062–T076's fifty-three, 1180 before T051–T056's thirty-six, 1115 before Phase 3's sixty-five, 1059 before T028–T030's fifty-six, 1045 before T026's fourteen, 1038 before T025's seven, 1032 before T020's six (603 before Spec 003) | CI ✅ |
+| Backend tests | **1584 passed, 0 failed, 0 skipped** — 1582 before the commit-ordering test's two, 1497 before D7's two rules became tests (80 static placement checks, one per module, and five boundary tests), 1496 before the 2026-09-29 open-items pass (one plan test rewritten, one added), 1475 before Phase 10's twenty-one (the Phase 9 figure), 1461 before T116–T120's fourteen, 1390 before T105–T115's seventy-one, 1335 before T095–T104's fifty-five, 1269 before T077–T094's sixty-six, 1216 before T062–T076's fifty-three, 1180 before T051–T056's thirty-six, 1115 before Phase 3's sixty-five, 1059 before T028–T030's fifty-six, 1045 before T026's fourteen, 1038 before T025's seven, 1032 before T020's six (603 before Spec 003) | CI ✅ |
 | Frontend tests | **831 passed** in 33 files — 819 before the route-reachability test's twelve, 803 before Phase 10's sixteen (four new a11y surfaces among them), 794 before T121–T122's nine, 777 before T115's seventeen, 755 before T103–T104's twenty-two, 689 before T091–T093's sixty-six, 667 before T062–T076's twenty-two, 629 before T057–T061's thirty-eight, 597 before T046–T050's thirty-two, 565 before Spec 003 | CI ✅ |
 | Frontend coverage on `src/` | **93.29%** lines, 90.96% statements, 88.63% functions, 87.89% branches (each floor 80%) — **measured by vitest 5's v8 reporter, which counts executable lines only**. Under vitest 2 the same tree read 94.85%: that reporter counted every physical line, 5,579 of them against 1,446 executable, and comments and type-only lines always read as covered. The drop is the measurement becoming accurate, not tests lost; see the 2026-09-29 vitest entry. Measured from an **unpiped** `npm run test:coverage` | CI ✅ |
 | `ruff check` / `ruff format --check` | clean — 184 files | CI ✅ |
@@ -6334,6 +6334,144 @@ morning rather than on the next unrelated PR — a CI change for a person to dec
 
 ---
 
+## 2026-09-30 — The last warning, and the reasoning that kept it was backwards
+
+The 2026-09-29 warnings entry kept httpx's per-request `cookies=` deprecation, arguing that an
+explicit `Cookie` header "is not equivalent" because the shared client's jar could add a second
+`refresh_token`. **Measured, it is the other way round.** A probe against httpx with a jar
+populated by a sign-in response:
+
+| Request | `Cookie` sent |
+|---|---|
+| `cookies={"refresh_token": X}` | `refresh_token=<jar>; refresh_token=X` |
+| `headers={"Cookie": "refresh_token=X"}` | `refresh_token=X` |
+
+Per-request `cookies=` *adds* to the jar, so every refresh test since Spec 001 has sent two
+values; an explicit header replaces the jar for that request. The tests were right only because
+Starlette's `cookie_parser` keeps the **last** duplicate, which happened to be the one each test
+named. A parser that kept the first would have made the replay tests exercise the jar's token
+instead — silently, and still green.
+
+So the rewrite is the unambiguous one, and it preserves exactly what the server was already
+reading. `tests/conftest.py` gains `refresh_cookie(token)`, and the 23 call sites across the four
+refresh-token test files use it (commit `77286da` says 22; one call, which also carried an
+`Authorization` header, was merged by hand and missed the count). **A full backend run now prints no warnings at all** — 1582
+tests, 0 skipped, coverage 96.06%.
+
+The earlier entry is left as written; this one is its correction. It is the same lesson this file
+records most often, from the inside: the reasoning was plausible, it was written down as a
+finding, and one measurement would have reversed it.
+
+## 2026-09-30 — A daily dependency scan, and the last dev advisory
+
+Two items the 2026-09-29 summary left "for a person", taken on the owner's instruction to keep
+going. Both are one-line reversals if unwanted.
+
+**The scan now also runs daily** (`cron: "17 6 * * *"`, plus `workflow_dispatch`). pyjwt on
+2026-09-29 and urllib3 on 2026-09-30 each turned an unchanged commit red and were found by the
+next unrelated push; a scheduled run finds such a change on its own. Only the scan job runs on the
+schedule — backend and frontend carry `if: github.event_name != 'schedule'`, since nothing they
+test has changed — and scheduled runs get their own concurrency group, so the daily scan and a
+push to `master` cannot cancel each other. GitHub only schedules from the default branch, so this
+takes effect once merged.
+
+**nanoid is pinned to `^3.3.18` for postcss only**, via a scoped `overrides` entry. A top-level
+override would force every nanoid in the tree onto 3.x; postcss is the only consumer today, and
+the scope keeps it that way if a v5 consumer arrives. The full-tree `npm audit` reports **0
+vulnerabilities** for the first time since the gate existed. postcss processes every CSS module,
+so the change was checked with a production build as well as the gates: eslint 0 errors, `tsc`
+clean, build clean, 831 tests.
+
+---
+
+## 2026-09-30 — The sweep runs in CI
+
+`npm run sweep` was a script a person had to remember. It is now a fourth CI job, **Live-DOM
+sweep**, on every push and pull request (not the daily schedule, which only scans dependencies).
+
+It needs a real stack, and each piece is the production path rather than a shortcut:
+
+- **Postgres and Redis** as service containers, migrated to head, as the backend job does.
+- **The API on `EMAIL_ADAPTER=filesystem`**, the adapter that already existed "for when a test
+  needs the link back". The seed reads its confirmation link from `MAIL_OUTPUT_DIR` and follows
+  it, so the account is confirmed the way a user's is — not by a database write, which is what
+  the scratch version of this seed did until Mailpit was available.
+- **`frontend/scripts/sweep-seed.mjs`**, dependency-free (Node's `fetch`): one confirmed account,
+  a project, a domain, a 90-character domain for wrapping at 375px, an address, an IPv4 and an
+  IPv6 range, a target exclusion, a grant and a grant exclusion. It prints `RECON_SWEEP_*` lines
+  in `$GITHUB_ENV`'s shape; the job masks the throwaway password before appending them.
+- **The runner's preinstalled Chrome** — `playwright-core` downloads no browser.
+
+**Its first CI run swept clean and still failed.** All 96 checks passed, and then setup-uv's
+post-job cache prune waited five minutes and exited 2: the API had been started with `uv run`,
+and a long-lived `uv run` holds uv's cache lock. The job now starts the venv's `uvicorn`
+directly and stops both servers in an `always()` step before any post-job cleanup — nothing
+background outlives the steps that started it.
+
+Its first draft used `statement_version` from `GET /attestation-statement`; the field is
+`version`, and the API said so in a 400 naming the missing field, which is the problem document
+doing its job. Locally the seed then ran clean and the sweep reported **96 checks, 0 findings**
+against the seeded account.
+
+---
+
+## 2026-09-30 — The API answered before it committed
+
+**Found by the CI sweep job's seed, on its second run.** `POST /register` returned 202, the seed
+read the confirmation link from the filesystem mailbox and followed it about 70 ms later, and
+`POST /confirm-email` answered *"That link is invalid, expired, or has already been used"*. The
+token did not exist yet. The first run had passed; 30 immediate confirms in a row locally all
+passed. It was a race, and the window was the commit.
+
+**The cause is FastAPI's default dependency scope.** Since 0.121, a `yield` dependency's exit code
+runs *after* the response is sent unless the dependency declares `scope="function"`. The exit code
+of `tenant_session` and `unscoped_session` is the transaction's `COMMIT`. Measured under a real
+uvicorn with a teardown made deliberately slow: the client held its response **500 ms before** the
+teardown finished; with `scope="function"`, the response waited for it.
+
+Two consequences, and the second is why this is a correctness fix rather than a test fix:
+
+1. **Read-your-writes breaks.** Anything that acts on a 2xx at once — a fast user on an emailed
+   link, the frontend reading back what it just created — can race the commit and find nothing.
+2. **A failed commit was reported as a success.** The client already had its 201 when the
+   `COMMIT` ran; had it raised, the write was gone and the only record was a server log line after
+   the fact.
+
+Both session aliases in `src/api/dependencies.py` now declare `scope="function"`.
+`tests/integration/test_commit_before_response.py` pins it for each, and was red before the change
+(`['response 200', 'commit']`) and green after.
+
+**The first probe of this bug said there was no bug.** Driven through `httpx.ASGITransport` — the
+transport every API test here uses — the ordering looked right, because the transport returns
+only once the whole application call has finished, teardown included. So the new test drives raw
+ASGI and records the `send` of `http.response.start` against SQLAlchemy's `after_commit`, which is
+what a socket sees. The suite's 1,582 other tests could not have caught this, and no amount of
+them would have: they all observe through that transport.
+
+**Left open, deliberately:** the confirmation email is still *sent* inside the handler, before the
+commit. The client now learns of a failed commit, but a message already dispatched for it points
+at a token that never existed. The fix is an outbox — write the message in the transaction,
+deliver after commit — which is a design decision, not a line.
+
+1584 backend tests, 0 skipped, no warnings, coverage 96.06%.
+
+---
+
+## 2026-09-30 — CI was running vitest 5 on a Node it does not support
+
+The vitest 2 → 5 upgrade (2026-09-29) raised the frontend's real Node floor to `^22.12`, and every
+CI job still pinned `node-version: "20"`. `npm ci` said so on each run — three `EBADENGINE`
+warnings, for vitest and two of its coverage packages — and passed anyway, because npm treats an
+engine mismatch as a warning. The tests happened to work on an engine their runner does not
+promise to support.
+
+Node now has one declaration, `frontend/.nvmrc` (`22`, the current LTS), read by all three CI
+jobs through `node-version-file`, and `package.json` states `engines.node: ">=22.12"` — vitest's
+actual floor — so a local install on an older Node says so up front. The local container was
+already on 22; your Windows machine should be too before its next `npm ci`.
+
+---
+
 ## Open items
 
 Carried deliberately. **The npm advisories no longer hold CI red** — the scan job is green
@@ -6346,14 +6484,15 @@ release gate, which had been true of a run that never executed.
 |---|---|
 | ~~**Local backend coverage overstates CI's by ~9 points, and nobody knows why**~~ — **closed 2026-09-27** | It was the reverse: CI **under**-measured. coverage.py's 3.12 tracer loses every line run after an `await` through SQLAlchemy's greenlet bridge; the Windows venv is 3.14, where `sys.monitoring` sees them. `concurrency = ["greenlet", "thread"]` in `pyproject.toml` makes both runs measure the same set — 86.85% → 96.06% on one Linux checkout with nothing else changed. See the Phase 10 entry. |
 | ~~**The target list index cannot order the target list**~~ — **closed 2026-09-29** | Migration `0012` adds `ix_targets_project_listing` on `(project_id, created_at DESC, id DESC)` partial on `status <> 'retired'`. At 10,000 rows on analyzed statistics, with sequential scans *allowed*, the first page, a cursor page and `order=asc` are all index reads with no Sort node. The pinned test failed on cue and was rewritten to assert the new plan. |
-| **`npm audit` (full tree): one dev-only advisory left** — *narrowed 2026-09-29* | Was eleven, then six by 2026-09-29. `npm audit fix` cleared brace-expansion and js-yaml; **vitest 2 → 5** cleared vitest, `@vitest/mocker` and `@vitest/coverage-v8`. Left: **nanoid 3.3.16** (GHSA-2v37-7h3g-55p8, fixed in 3.3.18), reached only through vite → postcss, dev-only. npm will not move it past the `"vite": "$vite"` override, and forcing it means an `overrides` entry — a dependency-policy decision not taken unattended. The production gate (`audit:ci`) is green and was throughout. The threshold question below it stands. |
+| ~~**`npm audit` (full tree): dev-only advisories**~~ — **closed 2026-09-30** | Eleven, then six, then one; now **0**. vitest 2 → 5 and `npm audit fix` cleared five (2026-09-29); a postcss-scoped `overrides` entry pins nanoid to `^3.3.18` for the last. The dependency scan also runs daily now, so the next feed-driven advisory surfaces on its own rather than on an unrelated push. The threshold question — a gate at `high` that once fired on test tooling while an auth-relevant moderate passed — is moot while the tree is clean, and should be reopened with the next advisory rather than argued in the abstract. |
 | **D7 is ruled, and its two rules are now tests** — *mechanised 2026-09-29* | Containment goes through migration `0009`'s `SECURITY DEFINER` functions, a **trusted boundary**: `recon_resolver` reads four tables across every organization, and only the tenant-context check inside each function makes that safe. The two rules this row carried as prose are enforced. **New containment SQL goes in `repositories/resolution.py` or nowhere** — `tests/unit/test_containment_sql_placement.py` parses every module's string literals (docstrings excluded, since the services explain the operators in theirs) and fails on `>>=`, `<<=`, `&&` or a resolver-function call anywhere else. **A new resolver function copies the guard verbatim** — `test_resolver_boundary.py` now requires the set of definer functions in `public` (and everything `recon_resolver` owns) to equal `RESOLVER_FUNCTIONS`, so no new one escapes the file's other tests, and counts at least one verbatim guard per table read, so a `UNION` branch that drops it fails. Each was proven against a mutation: a `.op(">>=")` in `repositories/target.py`, a rogue definer function, a stripped guard. Kept as a row because the boundary itself stays a thing to read before touching. |
 | ~~**Two migrations drop a contrib extension they may not have created**~~ — **closed 2026-09-29** | Took the first of the two fixes this row offered: `0001` and `0008` now **leave `citext` and `btree_gist` installed** on downgrade, with the reason in each. The alternative — recording at upgrade whether the extension was created — is more precise and needs somewhere to record it; leaving a contrib extension behind costs nothing, and the re-upgrade's `IF NOT EXISTS` adopts it. The round-trip test now asserts both are present at base, so a returning drop fails it. Reversible in two lines if a person prefers the other fix. |
+| **Emails are dispatched before the transaction that makes them true commits** | Found beside the commit-ordering fix (2026-09-30). Registration, resend and reset send their message inside the handler; the commit follows. A failed commit now reaches the client as an error, but a confirmation or reset link already sent points at a token that was never stored. **Fix**: an outbox — insert the message in the same transaction and deliver it after commit — so a message exists if and only if what it refers to does. **Already planned**: `_send`'s docstring defers delivery to "a queue Spec 004 supplies (research.md R7)", so this belongs to that work rather than to a `BackgroundTasks` stopgap, which would also change the timing these endpoints are designed around (FR-006). Recorded so R7's queue is built as an outbox, not only as asynchrony. |
 | **`password_changed_at` is written but never read** | `password_reset.py` opens by claiming it "invalidates refresh tokens by comparison". Nothing compares it — revocation is explicit, so nothing is broken. Either wire it as the belt-and-braces check the docstring describes, or delete the column and the claim. Belongs with US5's session work; **decide, don't leave a third state.** |
 | **Two stale labels** | The styleguide's `<h1>` reads "Specimen", naming the direction reversed on 2026-08-04; the Account nav lands on a page titled "Settings". Both are one-word changes and both were outside the 2026-08-06 ruling, which answered the other four decisions. **D5 in `DESIGN-REVIEW.md`** — the wording is the product owner's. |
 | **`ConfirmDelete` is a dialog primitive under another name** | The 2026-08-06 modal work put a correct focus trap, focus restore, scroll lock and Escape handler inside one component. Extract it when the second dialog arrives — **from the working one**, not by writing a second copy of the trap. |
 | **No lint rule points new effects at `useOncePerKey`** | The hook exists and `ConfirmEmail` uses it, so the shape is no longer unowned — but nothing *stops* the next single-use mutation being written as a raw effect. A rule would have to recognise "this effect performs a single-use mutation", which is not statically decidable; the realistic substitute is review. Downgraded from the ⚠️ it carried, not closed. |
-| **Gates cover screens, and this spec ships primitives before screens** — *narrowed 2026-09-29* | Closed for axe on 2026-08-07 (`/_styleguide` as a tenth surface). Closed for the live-DOM checks on 2026-09-29: `npm run sweep` measures overflow, the 24px floor and axe `color-contrast` in a real browser over the styleguide, the public screens and — given credentials — the Spec 003 screens, at 3 widths × 2 appearances × 2 densities. Its first styleguide run found the token grid 9px wider than a 375px screen. **Still open: nothing runs it automatically.** It needs the full stack, and adding that to CI is a job with services, a seeded account and a browser — worth doing, and a decision about CI time for a person to make. `contrast.test.ts` still computes from tokens, which is the right tool for what it checks. |
+| ~~**Gates cover screens, and this spec ships primitives before screens**~~ — **closed 2026-09-30** | Closed for axe on 2026-08-07 (`/_styleguide` as a surface); for the live-DOM checks on 2026-09-29 (`npm run sweep`); and now **run by CI** as its own job on every push and pull request. The job starts the real stack — Postgres and Redis services, the API on the `filesystem` mail adapter, vite — seeds an account through the real confirmation link (`scripts/sweep-seed.mjs`), and sweeps the styleguide, the public screens and the Spec 003 screens in the runner's Chrome. `contrast.test.ts` still computes from tokens, which is the right tool for what it checks. |
 | ~~**No test asks whether a route is reachable**~~ — **closed 2026-09-29** | `tests/route-reachability.test.ts`: every path `routes.tsx` declares must be the target of a link somewhere else in `src/`, and every link must land on a declared path. Two exemptions carry stated reasons — `/confirm-email` (reached from the email, and the test asserts the backend template still links there) and `/_styleguide` (dev-only). Proven against the original bug: removing `Settings.tsx`'s one link to `/settings/sessions` fails it by name. |
 | ~~**`auth.py` module docstring still carries the disproved pre-auth claim**~~ — **closed 2026-09-29** | Rewritten against the code: all five unscoped paths bind the tenant context themselves before touching a row, and the docstring now says why that binding is load-bearing (bug #1). |
 | ~~**`Retry-After ≈ 900` in T064/T143 task text**~~ — **closed 2026-09-29** | Both now state the asserted bounds. |

@@ -5,7 +5,7 @@ description = "AI Recon Engine — Spec 001 Project Foundation"
 requires-python = ">=3.12"
 
 dependencies = [
-    "fastapi>=0.115",
+    "fastapi>=0.121",
     "uvicorn[standard]>=0.32",
     "pydantic[email]>=2.9",
     "pydantic-settings>=2.6",
