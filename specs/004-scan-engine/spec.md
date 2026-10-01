@@ -49,6 +49,7 @@ transaction as the thing it refers to, and delivered only after that transaction
 ### Session 2026-10-01
 
 - Q: Which ports should the reachability probe try on each address by default? → A: 80 and 443 only. The set stays operator configuration, never tenant preference; port discovery is Spec 005's.
+- Q: When a hostname covered by an authorized target resolves to a public address, which checks must that resolved address pass before the probe connects to it? → A: The denylist **and** the organization's exclusions. The hostname's basis authorizes its resolved addresses unless the tenant excluded them; a resolved address does not need its own basis.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -117,6 +118,9 @@ traffic is sent to the affected host and the job records the matching refusal re
 4. **Given** a hostname resolving to several addresses of which one is denylisted, **When** its job
    runs, **Then** only the permitted addresses are probed and the skipped address is recorded with
    its reason.
+7. **Given** an authorized hostname resolving to an address the organization has excluded, **When**
+   its job runs, **Then** no connection is made to that address, it is recorded as skipped with
+   reason `excluded`, and any other permitted addresses are probed.
 5. **Given** an address was checked against the denylist, **When** the connection is made, **Then**
    it is made to that same checked address and not to a fresh resolution of the name.
 6. **Given** the eligibility answer cannot be computed (it returns `resolution_failed`), **When** a
@@ -281,6 +285,10 @@ recovery, and that the registration response is indistinguishable from the succe
 - **A target is retired, its project archived, or its grant expires while the scan is queued**:
   every not-yet-dispatched job is refused at dispatch with the current reason; jobs already
   finished keep their results. The scan finishes `partially_succeeded` or `refused` accordingly.
+- **An authorized hostname resolves to an address the tenant excluded**: that address is skipped
+  with reason `excluded` (FR-009); the hostname's other permitted addresses are still probed. If
+  every resolved address is skipped, no connection is made and the job ends `refused` with the
+  skip reason (as for an all-denylisted name, Story 2 scenario 3).
 - **Every host is refused at dispatch**: the scan ends `refused` — distinct from `failed`, because
   nothing went wrong with the engine; the authority to proceed was gone.
 - **A domain with derived hosts recorded beneath it**: a target scan covers the domain and its
@@ -346,7 +354,12 @@ recovery, and that the registration response is indistinguishable from the succe
   An answer obtained at launch, or for an earlier job, MUST NOT be reused.
 - **FR-009**: The system MUST apply the reserved and critical-infrastructure denylist at dispatch,
   regardless of authorization basis, both to the host as entered and to **every address a hostname
-  resolves to**. A resolved address in denylisted space MUST NOT be contacted.
+  resolves to**. A resolved address in denylisted space MUST NOT be contacted. Every resolved
+  address MUST also be checked against the organization's exclusions (organization-wide, as in
+  Spec 003); an excluded resolved address MUST NOT be contacted and is recorded as skipped with
+  reason `excluded`. A resolved address does not need an authorization basis of its own: the
+  hostname's basis covers the addresses it resolves to unless the denylist or an exclusion removes
+  them.
 - **FR-010**: Traffic for a host MUST be sent only to addresses that passed FR-009 in that same job.
   The job MUST NOT re-resolve the name between the check and the connection.
 - **FR-011**: A host refused at dispatch MUST end in state `refused` with the eligibility reason,
@@ -492,7 +505,8 @@ recovery, and that the registration response is indistinguishable from the succe
   eligibility answer (FR-008), which admits only an ownership verification or a live, in-scope
   authorization grant; an attestation alone is refused as `no_authorization_basis`. The denylist is
   re-applied at dispatch to the host and to every resolved address, regardless of basis, and is not
-  overridable by tenant configuration (FR-009, FR-010). Rate limits are enforced by the worker per
+  overridable by tenant configuration; the organization's exclusions are applied to every resolved
+  address too (FR-009, FR-010). Rate limits are enforced by the worker per
   organization, per target and per host (FR-013 to FR-016). The basis, its form, and its grant
   travel with each job and its audit entry (FR-012). The probe itself is bounded to name resolution
   and single connection attempts on a small fixed port set (FR-020, FR-021).
