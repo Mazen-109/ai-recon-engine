@@ -6510,6 +6510,67 @@ spec that are low-cost to revisit at the plan gate:
 
 The quality checklist stays 16/16. Next: `/speckit-plan`.
 
+## 2026-10-01 — Spec 004 plan: the dispatch check is a table, and email tokens no longer exist until they are sent
+
+`/speckit-plan` produced the following for `specs/004-scan-engine/`:
+- `plan.md`;
+- `research.md` (R1–R16);
+- `data-model.md` (six tables);
+- three contracts: `openapi.yaml` (8 operations), `dispatch.md` (the enforcement point and a
+  32-row truth table) and `queue.md` (message bodies and the scheduler tick);
+- `quickstart.md` (ten scenarios).
+
+The Constitution Check passes. Gate V is in scope for the first time, and Gate II is enforced in
+code for the first time rather than recorded. The plan has one Complexity Tracking entry.
+
+The decisions worth knowing before reading the plan:
+
+- **Postgres holds the state and Celery carries wake-up calls (R1).** Every job, scan and message
+  is claimed with one fenced conditional update, so a duplicate, late or redelivered message is a
+  claim that finds nothing. Celery's own retry state lives in the message, which is lost exactly
+  when a worker dies, so it is not used.
+- **Email tokens are minted at delivery (R10). This changed the spec.** FR-038 said a message is
+  recorded "with the token it carries". Taken literally, the outbox would hold a plaintext token
+  until delivery, undoing Spec 001 R8's hashing at rest. Minting at delivery commits the token
+  before the send, so the 2026-09-30 defect (a link to a token not yet committed) cannot happen by
+  construction, and no plaintext token is ever stored. FR-038, FR-042 and the Outbound message
+  entity are amended to match. A side effect: a link's lifetime now starts when it is sent.
+- **The scheduler gets one cross-tenant read, and it returns identifiers only (R3).** "Which
+  organizations have work due?" cannot be asked under one tenant's context. `recon_dispatch` is a
+  login role with **no table privileges**. It calls five `LANGUAGE sql` definer functions, four of
+  which return `(organization_id, id)` and one of which returns counts with no organization. This
+  is migration 0009's pattern and 0007's, combined. Because it deviates from Principle III's
+  "all access tenant-scoped" (which is not NON-NEGOTIABLE), it is recorded in Complexity Tracking
+  with three rejected alternatives.
+- **Per-address authorization is a six-row table** (`contracts/dispatch.md`), which is
+  Clarification Q2 written as code. Each resolved address gets its own resolver call. That call
+  applies the denylist and exclusions in the contract's order, so the worker does not re-implement
+  them.
+- **The dispatch audit entry is committed before the first connection.** If it were written
+  after the probe, a worker dying mid-probe would leave traffic that was sent but never
+  attributed.
+- **The launch check is per target, with early exit (R4).** SC-002 bounds creation at one second
+  regardless of scope, and resolving 4,096 hosts in the request cannot meet that. Per-host
+  authorization is the dispatch check's job anyway.
+- **Two fixes found while writing the design:**
+  - the scheduler would have re-published a waiting job on every tick, growing the queue without
+    bound; it now stamps `enqueued_at` and waits 60 s before republishing;
+  - the `failed` job state had no path to it, until `observation_invalid` (probe output that fails
+    validation, which no retry fixes) gave it one.
+- **A kill switch, `SCANS_ENABLED` (R16)**, which also serves as workflow gate 6's feature flag.
+  The worker re-checks it after claiming a job, so it also stops messages already sitting in Redis.
+
+**Consequence outside the spec directory:** registration email will be delivered by a worker, so
+CI's sweep job, whose seed confirms an account through the emailed link, must start a worker and
+scheduler. This is in the plan's source tree so that it becomes a task rather than a red build.
+About 40 test files reach email through the `outbox` fixture, which will drain the real outbox
+before returning. Their assertions should not change.
+
+The two open items about email (the 2026-09-30 commit-ordering defect and the reset and resend
+timing oracle) stay open until the code lands. R10 and R11 are their designed fixes.
+
+Next: `/speckit-tasks`.
+
 ---
 
 ## Open items

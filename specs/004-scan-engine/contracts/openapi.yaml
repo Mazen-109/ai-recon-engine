@@ -1,0 +1,646 @@
+openapi: 3.1.0
+
+info:
+  title: AI Recon Engine API — Scan Engine
+  version: 1.0.0-spec004
+  description: |
+    Contract for Spec 004, the Scan Engine. It is additive to `1.0.0-spec003`: no operation,
+    schema or status code defined there changes, with two documented exceptions:
+    - `DELETE /projects/{project_id}/targets/{target_id}` gains a `409 target_has_active_scan`
+      (data-model, `scan_targets`).
+    - `GET /ready` gains a `queue` dependency (research R15).
+
+    This is the first version at which the platform sends traffic. Every operation that can cause
+    traffic (create, retry) is gated at **launch** here, and again at **dispatch** by
+    `contracts/dispatch.md`. The launch answer is never reused as authorization.
+
+    ## Conventions inherited and binding here
+
+    - **Cross-tenant access returns `404`, never `403`.** Every operation below is id-addressed
+      under a project and joins the cross-tenant test matrix (CR-Authorization).
+    - Every response carries `X-Request-ID`. **The `X-Request-ID` of a create or retry becomes the
+      scan's `correlation_id`** (FR-035), and appears on every job, log line and audit entry the
+      scan produces.
+    - Errors use RFC 9457 `application/problem+json`, with a machine-readable `rule` where the
+      user can act on the category.
+    - List endpoints are cursor-paginated with stable ordering.
+
+    ## Conventions new at this version
+
+    - **Preview is not authorization.** `POST …/scan-previews` writes nothing and returns
+      nothing that `POST …/scans` accepts. The confirm request carries the scope again (R4).
+    - **Creation returns before any traffic** (FR-005), as `201` with the scan in `queued`.
+    - **Polling is the live-status mechanism** (R13): clients re-read a non-terminal scan every
+      2 s and stop once `state` is terminal.
+
+servers:
+  - url: https://api.example.com/api/v1
+    description: Versioned application API
+
+tags:
+  - name: scans
+    description: Launch, observe, cancel and retry scans (authenticated)
+
+security:
+  - bearerAuth: []
+
+paths:
+
+  /projects/{project_id}/scan-previews:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    post:
+      tags: [scans]
+      operationId: previewScan
+      summary: Show what a scan would cover, before anything is queued
+      description: |
+        FR-003. Built from the Spec 003 eligibility answer, evaluated **per target** and with the
+        organization's exclusions applied to the expanded host set (research R4). Writes nothing
+        and audits nothing. It is not authorization, and nothing it returns is accepted by
+        `POST …/scans`.
+
+        Refusals that creation would also make (project archived, scope over the host cap,
+        target with an active scan, nothing eligible) are returned **in the body** with
+        `can_create: false` and a `blocking` reason, not as an error. The user is looking at a
+        preview, and an explanation is the preview's job.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ScanRequest' }
+      responses:
+        '200':
+          description: The preview.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ScanPreview' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFoundOrForbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /projects/{project_id}/scans:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    post:
+      tags: [scans]
+      operationId: createScan
+      summary: Create and queue a scan
+      description: |
+        FR-001, FR-004 to FR-007a, FR-013, FR-016, FR-044. Returns once the scan, its scope
+        snapshot and its jobs are committed in `queued`. No reconnaissance happens in this
+        request.
+
+        The checks, in order:
+        1. the project is not archived;
+        2. the queue is reachable;
+        3. the hourly creation cap;
+        4. expansion and the host cap;
+        5. at least one eligible target;
+        6. one active scan per target.
+
+        The first check that fails decides the response.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ScanRequest' }
+      responses:
+        '201':
+          description: The scan, in `queued`.
+          headers:
+            Location:
+              schema: { type: string }
+              description: '`/api/v1/projects/{project_id}/scans/{scan_id}`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Scan' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFoundOrForbidden' }
+        '409':
+          description: |
+            One of:
+            - `rule: scan_already_active`: a covered target already has an active scan, named by
+              `active_scan_id` (FR-013);
+            - `rule: project_archived`: Story 3 scenario 5;
+            - `rule: target_retired`: the scope target is retired (Story 1 scenario 6).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ScanProblem' }
+        '422':
+          description: |
+            One of:
+            - `rule: nothing_eligible`: FR-004. `reasons` groups the eligibility refusals.
+            - `rule: scan_too_large`: FR-007a. Carries `host_count` and `host_cap`.
+            - `rule: ipv6_range_not_enumerated`: a target scan of an IPv6 range (FR-007).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ScanProblem' }
+        '429':
+          description: '`rule: scan_rate_limited`. FR-016. `Retry-After` states when creation may be tried again.'
+          headers:
+            Retry-After: { schema: { type: integer, minimum: 1 } }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ScanProblem' }
+        '503':
+          description: |
+            `rule: queue_unavailable` (FR-044) or `rule: scans_disabled` (the operator kill switch,
+            research R16). Nothing was recorded.
+          headers:
+            Retry-After: { schema: { type: integer, minimum: 1 } }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+    get:
+      tags: [scans]
+      operationId: listScans
+      summary: A project's scan history, newest first
+      description: |
+        FR-031. The ordering is `created_at DESC, id DESC`, which is stable across pages. Every
+        filter is a query parameter, so the UI can mirror it in its own address and a reload or a
+        shared link reproduces the view.
+      parameters:
+        - name: state
+          in: query
+          style: form
+          explode: true
+          schema:
+            type: array
+            items: { $ref: '#/components/schemas/ScanState' }
+        - name: scope
+          in: query
+          schema: { type: string, enum: [target, project] }
+        - name: created_from
+          in: query
+          description: Inclusive. An ISO 8601 date or date-time.
+          schema: { type: string, format: date-time }
+        - name: created_to
+          in: query
+          description: Exclusive.
+          schema: { type: string, format: date-time }
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Scans.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/ScanSummary' }
+                  next_cursor: { type: [string, 'null'] }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFoundOrForbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /projects/{project_id}/scans/{scan_id}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/ScanId'
+    get:
+      tags: [scans]
+      operationId: getScan
+      summary: A scan, its progress and its timeline
+      description: |
+        FR-030, FR-033. This is the resource the UI polls (R13). It holds aggregates and the
+        scan-level timeline only. Per-host detail is paged separately, because a scan can hold
+        4,096 hosts.
+      responses:
+        '200':
+          description: The scan.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Scan' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFoundOrForbidden' }
+
+  /projects/{project_id}/scans/{scan_id}/hosts:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/ScanId'
+    get:
+      tags: [scans]
+      operationId: listScanHosts
+      summary: Per-host outcomes, reasons, results and the basis that applied
+      description: FR-033, Story 6 scenario 3. Ordered by `host`, tie-broken by job id.
+      parameters:
+        - name: state
+          in: query
+          style: form
+          explode: true
+          schema:
+            type: array
+            items: { $ref: '#/components/schemas/JobState' }
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Hosts.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/ScanHost' }
+                  next_cursor: { type: [string, 'null'] }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFoundOrForbidden' }
+
+  /projects/{project_id}/scans/{scan_id}/cancellation:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/ScanId'
+    put:
+      tags: [scans]
+      operationId: cancelScan
+      summary: Cancel a queued or running scan
+      description: |
+        FR-028, FR-029, research R9. A `queued` scan becomes `cancelled` at once. A `running`
+        scan becomes `cancelling`: its pending jobs are cancelled in this request, and in-flight
+        jobs stop within the cancellation bound (SC-005).
+
+        `PUT` on a sub-resource, matching Spec 003's `…/retirement`. Repeating a cancel of a
+        `cancelling` scan returns `200` with the scan unchanged, so the operation is idempotent
+        while it is in progress. Once the scan is terminal, a cancel returns `409`.
+      responses:
+        '200':
+          description: The scan, now `cancelling` or `cancelled`.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Scan' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFoundOrForbidden' }
+        '409':
+          description: '`rule: scan_not_cancellable`. The scan is terminal; nothing changed.'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ScanProblem' }
+
+  /projects/{project_id}/scans/{scan_id}/retries:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/ScanId'
+    post:
+      tags: [scans]
+      operationId: retryFailedHosts
+      summary: Create a new scan over this scan's failed and dead-lettered hosts
+      description: |
+        FR-027. The original is not modified. `refused` hosts are never included, because a
+        refusal is not a failure (Story 5 scenario 5). The new scan passes the same creation checks
+        as `createScan`, except that FR-004's eligibility early-exit is applied to the original
+        scope's targets. Each host is checked afresh at dispatch (Story 5 scenario 4).
+      responses:
+        '201':
+          description: The retry scan, in `queued`, with `retry_of_scan_id` set.
+          headers:
+            Location: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Scan' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFoundOrForbidden' }
+        '409':
+          description: |
+            One of:
+            - `rule: scan_not_terminal`;
+            - `rule: nothing_to_retry` (no `failed` or `dead_lettered` hosts);
+            - `rule: scan_already_active`.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ScanProblem' }
+        '422':
+          description: '`rule: nothing_eligible`.'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ScanProblem' }
+        '429':
+          description: '`rule: scan_rate_limited`.'
+          headers:
+            Retry-After: { schema: { type: integer, minimum: 1 } }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ScanProblem' }
+        '503':
+          description: '`rule: queue_unavailable`.'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /projects/{project_id}/targets/{target_id}/scans:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/TargetId'
+    get:
+      tags: [scans]
+      operationId: listTargetScans
+      summary: Scans that covered this target, newest first
+      description: |
+        FR-032, Story 6 scenario 4. Includes project scans that covered the target. It is
+        answered from the scope snapshot, so a scan that covered the target still lists here
+        after the target is retired.
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Scans.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/ScanSummary' }
+                  next_cursor: { type: [string, 'null'] }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFoundOrForbidden' }
+
+components:
+
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+
+  parameters:
+    ProjectId:
+      name: project_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    TargetId:
+      name: target_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    ScanId:
+      name: scan_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    Cursor:
+      name: cursor
+      in: query
+      description: Opaque. Encodes a position, carries no tenant identity.
+      schema: { type: string }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+
+  schemas:
+
+    ScanType:
+      type: string
+      enum: [reachability]
+      description: FR-002. The only type at this version; Spec 005 adds values.
+
+    ScanState:
+      type: string
+      enum: [queued, running, cancelling, succeeded, partially_succeeded, failed, refused, cancelled]
+
+    JobState:
+      type: string
+      enum: [pending, running, retrying, succeeded, refused, failed, dead_lettered, cancelled]
+
+    ScanRequest:
+      type: object
+      additionalProperties: false
+      required: [scan_type, scope]
+      properties:
+        scan_type: { $ref: '#/components/schemas/ScanType' }
+        scope:
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [kind, target_id]
+              properties:
+                kind: { const: target }
+                target_id: { type: string, format: uuid }
+            - type: object
+              additionalProperties: false
+              required: [kind]
+              properties:
+                kind: { const: project }
+
+    BasisSummary:
+      type: object
+      required: [basis]
+      properties:
+        basis: { type: string, enum: [ownership, grant] }
+        grant_id: { type: [string, 'null'], format: uuid }
+        grant_name: { type: [string, 'null'] }
+
+    ScanPreview:
+      type: object
+      required: [can_create, hosts_total, host_cap, included, skipped]
+      properties:
+        can_create: { type: boolean }
+        blocking:
+          type: [string, 'null']
+          enum: [project_archived, scan_too_large, nothing_eligible, scan_already_active, ipv6_range_not_enumerated, scan_rate_limited, null]
+          description: Set iff `can_create` is false.
+        active_scan_id: { type: [string, 'null'], format: uuid }
+        hosts_total:
+          type: integer
+          minimum: 0
+          description: |
+            Hosts after de-duplication and after subtracting known exclusions. When the scope
+            exceeds the cap, counting stops at `host_cap + 1`, and `hosts_total_is_lower_bound`
+            is true.
+        hosts_total_is_lower_bound: { type: boolean, default: false }
+        host_cap: { type: integer }
+        included:
+          type: array
+          description: Targets whose hosts will be probed, each with the basis that applies **now**.
+          items:
+            type: object
+            required: [target_id, value, kind, hosts, basis]
+            properties:
+              target_id: { type: string, format: uuid }
+              value: { type: string }
+              kind: { type: string, enum: [domain, address, range] }
+              hosts: { type: integer, minimum: 1 }
+              basis: { $ref: '#/components/schemas/BasisSummary' }
+        skipped:
+          type: array
+          description: Ineligible targets grouped by reason (Story 3 scenario 1).
+          items:
+            type: object
+            required: [reason, targets]
+            properties:
+              reason: { type: string, description: A Spec 003 eligibility reason, or `ipv6_range_not_enumerated` }
+              targets:
+                type: array
+                items:
+                  type: object
+                  required: [target_id, value]
+                  properties:
+                    target_id: { type: string, format: uuid }
+                    value: { type: string }
+
+    ScanSummary:
+      type: object
+      required: [id, project_id, scan_type, scope_kind, scope_label, state, created_at, created_by, hosts_total, counts]
+      properties:
+        id: { type: string, format: uuid }
+        project_id: { type: string, format: uuid }
+        scan_type: { $ref: '#/components/schemas/ScanType' }
+        scope_kind: { type: string, enum: [target, project] }
+        scope_target_id: { type: [string, 'null'], format: uuid }
+        scope_label: { type: string, description: The target's value or project's name **at creation** }
+        state: { $ref: '#/components/schemas/ScanState' }
+        created_at: { type: string, format: date-time }
+        started_at: { type: [string, 'null'], format: date-time }
+        finished_at: { type: [string, 'null'], format: date-time }
+        created_by:
+          type: [object, 'null']
+          description: Null if the user has since been removed (the scan outlives them).
+          properties:
+            user_id: { type: string, format: uuid }
+            display_name: { type: [string, 'null'] }
+        hosts_total: { type: integer, minimum: 0 }
+        counts:
+          type: object
+          description: Hosts by job state. The keys are every `JobState`, always present, zero included.
+          additionalProperties: { type: integer, minimum: 0 }
+
+    Scan:
+      allOf:
+        - $ref: '#/components/schemas/ScanSummary'
+        - type: object
+          required: [correlation_id, updated_at, transitions, targets_skipped]
+          properties:
+            correlation_id: { type: string, format: uuid }
+            retry_of_scan_id: { type: [string, 'null'], format: uuid }
+            origin_correlation_id: { type: [string, 'null'], format: uuid }
+            updated_at:
+              type: string
+              format: date-time
+              description: Changes whenever anything visible on this resource changes. A poll can compare it.
+            waiting_for:
+              type: [string, 'null']
+              enum: [organization_capacity, null]
+              description: |
+                FR-014. `organization_capacity` while the scan is `queued` and the organization is
+                at its running-scan cap, so the UI can say the scan is waiting, not stuck.
+            cancel_requested_at: { type: [string, 'null'], format: date-time }
+            targets_skipped: { type: integer, minimum: 0 }
+            incomplete:
+              type: boolean
+              description: True for `cancelled`. Results shown are partial (Story 4 scenario 3).
+            transitions:
+              type: array
+              description: The scan's own state changes, in order (FR-017).
+              items: { $ref: '#/components/schemas/Transition' }
+
+    Transition:
+      type: object
+      required: [to_state, occurred_at]
+      properties:
+        from_state: { type: [string, 'null'] }
+        to_state: { type: string }
+        reason: { type: [string, 'null'] }
+        occurred_at: { type: string, format: date-time }
+        actor_user_id: { type: [string, 'null'], format: uuid }
+
+    ScanHost:
+      type: object
+      required: [job_id, host, state, attempts]
+      properties:
+        job_id: { type: string, format: uuid }
+        host: { type: string }
+        state: { $ref: '#/components/schemas/JobState' }
+        reason:
+          type: [string, 'null']
+          description: A `JobReason` from `contracts/dispatch.md`. Set iff the state is terminal.
+        last_failure: { type: [string, 'null'] }
+        attempts: { type: integer, minimum: 0 }
+        authorization:
+          type: [object, 'null']
+          description: |
+            The decision recorded **at dispatch** (FR-012), not the target's current state. Null
+            until the job is dispatched.
+          properties:
+            eligible: { type: boolean }
+            reason: { type: string }
+            basis: { type: [string, 'null'], enum: [ownership, grant, null] }
+            grant_id: { type: [string, 'null'], format: uuid }
+            deciding_target_id: { type: [string, 'null'], format: uuid }
+        result:
+          type: [object, 'null']
+          description: The `ProbeObservation` (data-model). `complete` is false for a cancelled job.
+          properties:
+            resolved: { type: boolean }
+            complete: { type: boolean }
+            addresses:
+              type: array
+              items:
+                type: object
+                required: [address, disposition]
+                properties:
+                  address: { type: string }
+                  disposition: { type: string, enum: [probed, skipped, not_probed] }
+                  skip_reason: { type: [string, 'null'], enum: [denylisted, excluded, no_authorization_basis, address_limit, null] }
+                  ports:
+                    type: array
+                    items:
+                      type: object
+                      required: [port, outcome, elapsed_ms]
+                      properties:
+                        port: { type: integer, minimum: 1, maximum: 65535 }
+                        outcome: { type: string, enum: [accepted, refused, timed_out, unreachable] }
+                        elapsed_ms: { type: integer, minimum: 0 }
+
+    Problem:
+      type: object
+      required: [type, title, status]
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+
+    ScanProblem:
+      allOf:
+        - $ref: '#/components/schemas/Problem'
+        - type: object
+          required: [rule]
+          properties:
+            rule: { type: string }
+            active_scan_id: { type: [string, 'null'], format: uuid }
+            host_count: { type: [integer, 'null'] }
+            host_cap: { type: [integer, 'null'] }
+            reasons:
+              type: [object, 'null']
+              description: For `nothing_eligible`, the number of targets per eligibility reason.
+              additionalProperties: { type: integer }
+
+  responses:
+    Unauthenticated:
+      description: Missing or invalid credentials.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NotFoundOrForbidden:
+      description: |
+        No such resource **in this organization**. Returned for cross-tenant access as well,
+        because a `403` would confirm the resource exists.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    ValidationError:
+      description: The request body or a query parameter failed validation.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ScanProblem' }

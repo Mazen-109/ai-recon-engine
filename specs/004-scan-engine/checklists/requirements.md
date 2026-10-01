@@ -51,3 +51,8 @@
   keep their drafted defaults rather than a ruling: a mostly-ineligible project scan is warned,
   not refused, and a finished scan sends no notification. Every item above was re-checked after
   the edits; none changed state.
+- **`/speckit-plan` (2026-10-01) amended three spec passages**, and none of the checklist items
+  changed state. FR-038 and FR-042 and the Outbound message entity now describe tokens minted at
+  delivery (plan research R10), because the original wording required storing a plaintext token
+  until delivery, which Spec 001 R8's hashing at rest exists to prevent. Story 2's scenarios were
+  also put back in numeric order (7–9 had been inserted between 4 and 5).

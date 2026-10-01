@@ -120,6 +120,11 @@ traffic is sent to the affected host and the job records the matching refusal re
 4. **Given** a hostname resolving to several addresses of which one is denylisted, **When** its job
    runs, **Then** only the permitted addresses are probed and the skipped address is recorded with
    its reason.
+5. **Given** an address was checked against the denylist, **When** the connection is made, **Then**
+   it is made to that same checked address and not to a fresh resolution of the name.
+6. **Given** the eligibility answer cannot be computed (it returns `resolution_failed`), **When** a
+   job is dispatched, **Then** it is treated as ineligible: no traffic, and the job is retried under
+   the retry policy rather than recorded as a tenant authorization failure.
 7. **Given** an authorized hostname resolving to an address the organization has excluded, **When**
    its job runs, **Then** no connection is made to that address, it is recorded as skipped with
    reason `excluded`, and any other permitted addresses are probed.
@@ -128,11 +133,6 @@ traffic is sent to the affected host and the job records the matching refusal re
    is probed, and the other is recorded as skipped with reason `no_authorization_basis`.
 9. **Given** an ownership-verified domain resolving to addresses no target or grant covers, **When**
    its job runs, **Then** those addresses are probed, subject to the denylist and exclusions.
-5. **Given** an address was checked against the denylist, **When** the connection is made, **Then**
-   it is made to that same checked address and not to a fresh resolution of the name.
-6. **Given** the eligibility answer cannot be computed (it returns `resolution_failed`), **When** a
-   job is dispatched, **Then** it is treated as ineligible: no traffic, and the job is retried under
-   the retry policy rather than recorded as a tenant authorization failure.
 
 ---
 
@@ -482,9 +482,11 @@ recovery, and that the registration response is indistinguishable from the succe
 
 - **FR-038**: **Every** transactional email — confirmation, resend, password reset, the
   duplicate-registration notice and the password-changed notice — MUST be recorded in the same
-  transaction as the state it refers to (the token it carries, or for a notice the event it reports),
-  and MUST be delivered only after that transaction commits. A message MUST NOT be delivered for a
-  transaction that did not commit, and no request MAY send email inline.
+  transaction as the state that makes it true (the account or request it concerns, or for a notice
+  the event it reports), and MUST be delivered only after that transaction commits. A message MUST
+  NOT be delivered for a transaction that did not commit, and no request MAY send email inline. A
+  link's token MUST exist, committed, before the email carrying it is sent, and MUST NOT be stored
+  in plaintext anywhere, the outbox included (plan research R10: the token is minted at delivery).
 - **FR-039**: Email delivery MUST happen outside the request, MUST be delivered at most once per
   recorded message under normal operation, and MUST tolerate a delivery worker being restarted
   mid-delivery without losing the message.
@@ -498,8 +500,9 @@ recovery, and that the registration response is indistinguishable from the succe
   address) records nothing. Neither path's work MAY make response timing reveal which one ran —
   today's synchronous send does exactly that, since a reset for an existing account waits on the
   provider and one for an unknown address does not.
-- **FR-042**: A message whose token has been consumed, superseded or expired before delivery MUST
-  be discarded rather than delivered, and the discard recorded.
+- **FR-042**: A message that no longer applies at delivery MUST be discarded rather than delivered,
+  and the discard recorded: its recipient is gone, a newer message of the same purpose supersedes
+  it, the confirmation it asks for has already happened, or it is older than its link's lifetime.
 
 **Operations**
 
@@ -565,9 +568,9 @@ recovery, and that the registration response is indistinguishable from the succe
 - **State transition**: An ordered, timestamped record of a scan's or job's change of state, with
   the reason; the source for the scan timeline.
 - **Outbound message**: A transactional email recorded for later delivery: recipient, purpose
-  (confirmation, resend, reset, duplicate-registration notice, password-changed notice), the token
-  or record it refers to (none for a notice), delivery state, attempt count and last failure. Never
-  carries a plaintext token in any field that is logged.
+  (confirmation, resend, reset, duplicate-registration notice, password-changed notice), the user it
+  is for, delivery state, attempt count and last failure. Carries no body and no token: a link's
+  token is created when the message is delivered.
 - **Scan policy**: Operator-set limits — hosts per scan, concurrent scans per organization, scans
   per hour, attempt rates per organization and per host, probe port set, timeouts, retry limit and
   backoff, and the cancellation bound.
