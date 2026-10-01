@@ -50,6 +50,7 @@ transaction as the thing it refers to, and delivered only after that transaction
 
 - Q: Which ports should the reachability probe try on each address by default? → A: 80 and 443 only. The set stays operator configuration, never tenant preference; port discovery is Spec 005's.
 - Q: When a hostname covered by an authorized target resolves to a public address, which checks must that resolved address pass before the probe connects to it? → A: The denylist **and** the organization's exclusions, always. Beyond that it depends on the hostname's basis: under **ownership verification** the name's basis covers its resolved addresses; under a **grant** alone, each resolved address must itself be covered by a live grant, or it is skipped as `no_authorization_basis`. (Ownership proves control of where a name points; a program naming a domain does not prove it owns the infrastructure behind it.)
+- Q: Should every transactional email go through the outbox, not only the three that carry a token? → A: Yes. The duplicate-registration and password-changed notices use the outbox too, so no request sends email inline and response timing cannot reveal whether an account exists.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -282,6 +283,9 @@ recovery, and that the registration response is indistinguishable from the succe
    requester.
 4. **Given** any of these requests, **When** delivery is moved onto the queue, **Then** the response
    still does not reveal whether the account exists (Spec 001 FR-006).
+5. **Given** a registration for an address that already has an account, **When** the request is
+   handled, **Then** the duplicate-registration notice is recorded on the outbox exactly as a new
+   account's confirmation would be, and nothing is sent inside the request.
 
 ---
 
@@ -364,10 +368,10 @@ recovery, and that the registration response is indistinguishable from the succe
 - **FR-009**: The system MUST apply the reserved and critical-infrastructure denylist at dispatch,
   regardless of authorization basis, both to the host as entered and to **every address a hostname
   resolves to**. A resolved address in denylisted space MUST NOT be contacted. Every resolved
-  address MUST also be checked against the organization's exclusions (organization-wide, as in
-  Spec 003); an excluded resolved address MUST NOT be contacted and is recorded as skipped with
-  reason `excluded`. Whether a resolved address also needs an authorization basis of its own
-  depends on the hostname's deciding basis: under **ownership**, the hostname's basis covers the addresses it
+  address MUST also be checked against the organization's exclusions (organization-wide, as in Spec
+  003); an excluded resolved address MUST NOT be contacted and is recorded as skipped with reason
+  `excluded`. Whether a resolved address also needs an authorization basis of its own depends on the
+  hostname's deciding basis: under **ownership**, the hostname's basis covers the addresses it
   resolves to unless the denylist or an exclusion removes them; under a **grant** alone, a resolved
   address MAY be contacted only if a fresh eligibility answer for **that address** is eligible (a
   live grant covering it), and is otherwise recorded as skipped with reason `no_authorization_basis`
@@ -410,9 +414,10 @@ recovery, and that the registration response is indistinguishable from the succe
 **The reachability probe**
 
 - **FR-020**: For each host, the reachability probe MUST resolve the name (when it is a name) and
-  make one connection attempt to each port of a fixed port set — **80 and 443 by default**, changeable
-  only by operator configuration, never by the tenant — on each permitted address, recording per address and port whether it accepted, refused, or timed out,
-  with the time taken. It MUST NOT send application payloads, follow redirects, or fetch content.
+  make one connection attempt to each port of a fixed port set — **80 and 443 by default**,
+  changeable only by operator configuration, never by the tenant — on each permitted address,
+  recording per address and port whether it accepted, refused, or timed out, with the time taken. It
+  MUST NOT send application payloads, follow redirects, or fetch content.
 - **FR-021**: The probe MUST bound its work: a maximum number of addresses probed per host, a
   per-connection timeout, and a per-job wall-clock limit. Addresses beyond the maximum MUST be
   recorded as not probed, with that reason.
@@ -468,9 +473,11 @@ recovery, and that the registration response is indistinguishable from the succe
 
 **Transactional email via the outbox**
 
-- **FR-038**: Confirmation, resend and password-reset email MUST be recorded in the same transaction
-  as the token it carries, and MUST be delivered only after that transaction commits. A message
-  MUST NOT be delivered for a transaction that did not commit.
+- **FR-038**: **Every** transactional email — confirmation, resend, password reset, the
+  duplicate-registration notice and the password-changed notice — MUST be recorded in the same
+  transaction as the state it refers to (the token it carries, or for a notice the event it reports),
+  and MUST be delivered only after that transaction commits. A message MUST NOT be delivered for a
+  transaction that did not commit, and no request MAY send email inline.
 - **FR-039**: Email delivery MUST happen outside the request, MUST be delivered at most once per
   recorded message under normal operation, and MUST tolerate a delivery worker being restarted
   mid-delivery without losing the message.
@@ -479,7 +486,11 @@ recovery, and that the registration response is indistinguishable from the succe
   requester received.
 - **FR-041**: Moving email onto the queue MUST NOT change Spec 001 FR-006: responses to
   registration, resend and reset requests MUST remain indistinguishable whether or not the account
-  exists.
+  exists. No path of these requests MAY send email inside the request: a path with a message to send
+  records it through the outbox, and a path with nothing to send (a reset or resend for an unknown
+  address) records nothing. Neither path's work MAY make response timing reveal which one ran —
+  today's synchronous send does exactly that, since a reset for an existing account waits on the
+  provider and one for an unknown address does not.
 - **FR-042**: A message whose token has been consumed, superseded or expired before delivery MUST
   be discarded rather than delivered, and the discard recorded.
 
@@ -546,9 +557,10 @@ recovery, and that the registration response is indistinguishable from the succe
   per address and port the outcome and time taken.
 - **State transition**: An ordered, timestamped record of a scan's or job's change of state, with
   the reason; the source for the scan timeline.
-- **Outbound message**: A transactional email recorded for later delivery: recipient, purpose, the
-  token or record it refers to, delivery state, attempt count and last failure. Never carries a
-  plaintext token in any field that is logged.
+- **Outbound message**: A transactional email recorded for later delivery: recipient, purpose
+  (confirmation, resend, reset, duplicate-registration notice, password-changed notice), the token
+  or record it refers to (none for a notice), delivery state, attempt count and last failure. Never
+  carries a plaintext token in any field that is logged.
 - **Scan policy**: Operator-set limits — concurrent scans per organization, scans per hour, attempt
   rates per organization and per host, probe port set, timeouts, retry limit and backoff, and the
   cancellation bound.
