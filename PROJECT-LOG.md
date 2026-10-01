@@ -6571,6 +6571,35 @@ timing oracle) stay open until the code lands. R10 and R11 are their designed fi
 
 Next: `/speckit-tasks`.
 
+## 2026-10-01 — Spec 004 tasks: 89 tasks, and US2 is built before US1
+
+`/speckit-tasks` produced `specs/004-scan-engine/tasks.md`: 89 tasks across ten phases. Ten are
+test-first (⚠️) and 29 can run in parallel. Every task line was checked mechanically for its
+checkbox, sequential ID and story label, and every file path it names either exists or is one the
+task creates.
+
+**One deliberate departure from priority order.** US1 (launch and watch) and US2 (re-check at
+dispatch) are both P1, and the spec says US2 "ships with Story 1 or Story 1 does not ship".
+US2 is the dispatch check, so it is Phase 3 and US1 is Phase 4. The 32-row truth table is
+therefore written and reviewed as a table before a worker, a lease or a race exists to hide a
+mistake behind it. That is plan Phase C before Phase D, restated as task order.
+
+Other ordering decisions:
+- **The outbox table is created in Foundational (0015)**, although its behavior is US7's.
+  Migration 0016's dispatch functions read it, so the table has to exist first.
+- **US7 depends on no scan story.** It needs only the worker plumbing, so it can run in parallel
+  with Phases 3–8.
+- **US4 and US5 are sequential** despite being independent stories, because both edit
+  `lifecycle.py` and `runner.py`.
+- **`NOT_YET_IMPLEMENTED` is seeded once (T034) and only shrinks.** That is how the contract
+  harness tracks which of the eight operations are still owed, and it is empty after US6.
+
+T080 sets the bar for the email change: the `outbox` test fixture drains through the real
+delivery function, and **no existing assertion may change**. If one has to, that is a finding
+to log, not a test to edit.
+
+Next: `/speckit-analyze`, then `/speckit-implement`.
+
 ---
 
 ## Open items
