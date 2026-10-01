@@ -45,6 +45,9 @@
 - **Carried to the plan gate**: whether email messages for a registration that has not yet created
   an organization need a table without `organization_id` (CR-Tenancy) — a Complexity Tracking
   question, not a specification one.
-- **Candidates for `/speckit-clarify`** (defaults chosen, but worth a ruling): the probe's default
-  port set; whether a project scan should be refused or merely warned when most of its targets are
-  ineligible; and whether a finished scan should notify the user.
+- **`/speckit-clarify` (2026-10-01)** asked four questions, all recorded under the spec's
+  Clarifications: the probe port set (80 and 443), resolved-address checks per authorization
+  basis, all email through the outbox, and a 4,096-host cap per scan (FR-007a). Two candidates
+  keep their drafted defaults rather than a ruling: a mostly-ineligible project scan is warned,
+  not refused, and a finished scan sends no notification. Every item above was re-checked after
+  the edits; none changed state.

@@ -6470,6 +6470,46 @@ jobs through `node-version-file`, and `package.json` states `engines.node: ">=22
 actual floor — so a local install on an older Node says so up front. The local container was
 already on 22; your Windows machine should be too before its next `npm ci`.
 
+## 2026-10-01 — Spec 004 Scan Engine: specified, then clarified in four rulings
+
+`specs/004-scan-engine/spec.md` (9159fc1) defines the engine Spec 005's recon tools will run
+on: a scan, its jobs, their state machines, dispatch-time re-checks against Spec 003's
+eligibility answer, rate limits, cancellation, retry, history, and the email outbox research R7
+planned. `/speckit-clarify` then asked four questions; each answer is in the spec's
+Clarifications section and in the requirements it changed.
+
+1. **The probe tries ports 80 and 443 only** (09948c1). This is operator configuration, never a
+   tenant preference. Port discovery is Spec 005's job, so a wider default here would be port
+   scanning under another name.
+2. **Every resolved address must clear the denylist and the organization's exclusions. A grant
+   alone does not stretch to the infrastructure behind a name** (66657fd, 4d29808). Ownership
+   verification proves control of where a name points; a bounty program naming
+   `shop.example` proves nothing about the shared CDN it resolves to. Under a grant, each
+   resolved address therefore needs its own grant coverage, or it is skipped as
+   `no_authorization_basis`. The first ruling ("also check exclusions") and the second
+   ("grant-only names need covered addresses") were combined at the product owner's request
+   rather than one replacing the other. As literally stated, the second would have made
+   ownership-verified domains unprobeable.
+3. **All transactional email goes through the outbox, not just the three token-bearing messages**
+   (4ee3953). The reasoning surfaced a live defect: Spec 001's reset and resend endpoints send
+   inline only for known accounts, which is an enumeration timing oracle. It is now an open
+   item. FR-041 also requires that a path with nothing to send records nothing, and that neither
+   path's timing reveals which one ran.
+4. **A scan may cover at most 4,096 hosts** (9a9b2e9, FR-007a). A larger scope is refused at
+   launch with its count, before anything is queued. The count is taken after de-duplication and
+   before dispatch-time refusals, so the cap bounds what a launch *asks for*, not what survives.
+   The product owner answered "continue", which was taken as accepting the recommended value.
+   Like every other policy number, it is an operator default and can be changed in one place.
+
+The fifth allowed question was not asked. The remaining candidates already have defaults in the
+spec that are low-cost to revisit at the plan gate:
+
+- whether a mostly-ineligible project scan is refused or only warned (it is warned, and the
+  ineligible targets are recorded as skipped);
+- whether a finished scan notifies the user (it does not, per Assumptions).
+
+The quality checklist stays 16/16. Next: `/speckit-plan`.
+
 ---
 
 ## Open items
