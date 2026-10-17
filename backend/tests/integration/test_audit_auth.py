@@ -12,7 +12,7 @@ import pytest
 from sqlalchemy import text
 
 from src.models.audit_entry import IDENTITY_ACTIONS, AuditAction
-from tests.conftest import OTHER_VALID_PASSWORD, VALID_PASSWORD
+from tests.conftest import OTHER_VALID_PASSWORD, VALID_PASSWORD, refresh_cookie
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 
@@ -45,15 +45,17 @@ async def _exercise_every_identity_path(api_client, owner_session, outbox, email
     refresh = signed_in.cookies["refresh_token"]
 
     # 11 refresh-token reuse detected (also revokes the family)
-    rotated = await api_client.post("/api/v1/auth/refresh", cookies={"refresh_token": refresh})
-    await api_client.post("/api/v1/auth/refresh", cookies={"refresh_token": refresh})
+    rotated = await api_client.post("/api/v1/auth/refresh", headers=refresh_cookie(refresh))
+    await api_client.post("/api/v1/auth/refresh", headers=refresh_cookie(refresh))
 
     # 5 sign-out, 10 session revoked
     fresh = await api_client.post(login, json={"email": email, "password": VALID_PASSWORD})
     await api_client.post(
         "/api/v1/auth/logout",
-        headers={"Authorization": f"Bearer {fresh.json()['access_token']}"},
-        cookies={"refresh_token": fresh.cookies["refresh_token"]},
+        headers={
+            "Authorization": f"Bearer {fresh.json()['access_token']}",
+            **refresh_cookie(fresh.cookies["refresh_token"]),
+        },
     )
 
     # 8 password reset requested, 9 password reset completed, 7 password changed

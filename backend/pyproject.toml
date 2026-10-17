@@ -5,7 +5,7 @@ description = "AI Recon Engine — Spec 001 Project Foundation"
 requires-python = ">=3.12"
 
 dependencies = [
-    "fastapi>=0.115",
+    "fastapi>=0.121",
     "uvicorn[standard]>=0.32",
     "pydantic[email]>=2.9",
     "pydantic-settings>=2.6",
@@ -120,12 +120,11 @@ markers = [
 source = ["src"]
 branch = true
 omit = ["src/__init__.py"]
-# SQLAlchemy's asyncio layer runs each query inside a greenlet. Without this, the
-# settrace-based tracer coverage uses on Python 3.12 (CI) loses its place at every
-# greenlet switch and drops lines that did execute: CI read 86.85% where the
-# sys.monitoring tracer on 3.14 read 95.90% for the same 1,498 tests. Measured on one
-# file under each tracer: 124 lines missed by ctrace, 79 by ctrace with this setting,
-# 79 by sys.monitoring. See PROJECT-LOG.md, 2026-10-17.
+# SQLAlchemy's async session resumes coroutines through greenlets. Without this, the
+# settrace tracer coverage uses on Python 3.12 (CI) loses every line after such an
+# `await`: CI read ~87% where the lines had run. Found independently on both Spec 003
+# lines (T130 on master; PROJECT-LOG.md 2026-10-17 here), where one file measured 124
+# missed lines under ctrace, 79 with this setting, and 79 under sys.monitoring.
 concurrency = ["greenlet", "thread"]
 
 [tool.coverage.report]

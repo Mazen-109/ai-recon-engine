@@ -82,17 +82,40 @@ def _baseline_env() -> Iterator[None]:
     yield
 
 
+def refresh_cookie(token: str) -> dict[str, str]:
+    """The `Cookie` header a browser would send with exactly this refresh token.
+
+    Not httpx's per-request `cookies=`, which is deprecated and was ambiguous here: it
+    *adds* to the client's jar, and the jar already holds the refresh cookie from sign-in,
+    so the request carried two `refresh_token` values and the test's meaning depended on
+    Starlette keeping the last. An explicit header replaces the jar for that request —
+    one value, the one the test names (2026-09-30).
+    """
+    return {"Cookie": f"refresh_token={token}"}
+
+
 def _require_docker() -> None:
+    """Skip on a developer machine without Docker; **fail** in CI.
+
+    A skip exits 0. A run with no daemon therefore passes with the whole integration and
+    security tiers unexecuted, and its coverage figure describes a different suite — the
+    2026-09-27 run in a fresh container read 54.55% that way before anyone counted skips.
+    Locally that is a convenience; in CI (GitHub sets `CI=true`) it is a green check that
+    tested nothing that touches a database.
+    """
     try:
         subprocess.run(["docker", "info"], capture_output=True, check=True, timeout=20)
     except (subprocess.CalledProcessError, FileNotFoundError, subprocess.TimeoutExpired):
-        pytest.skip("Docker is required for database-backed tests", allow_module_level=True)
+        reason = "Docker is required for database-backed tests"
+        if os.environ.get("CI"):
+            pytest.fail(f"{reason}, and CI must not skip them", pytrace=False)
+        pytest.skip(reason, allow_module_level=True)
 
 
 @pytest.fixture(scope="session")
 def postgres_container() -> Iterator[object]:
     _require_docker()
-    from testcontainers.postgres import PostgresContainer
+    from testcontainers.community.postgres import PostgresContainer
 
     with PostgresContainer("postgres:16-alpine", driver="asyncpg") as container:
         yield container
@@ -101,7 +124,7 @@ def postgres_container() -> Iterator[object]:
 @pytest.fixture(scope="session")
 def redis_container() -> Iterator[object]:
     _require_docker()
-    from testcontainers.redis import RedisContainer
+    from testcontainers.community.redis import RedisContainer
 
     with RedisContainer("redis:7-alpine") as container:
         yield container

@@ -22,7 +22,7 @@ enabled. `relrowsecurity` reporting true while the owner bypasses the policy is 
 `migrations/helpers/rls.py` documents, and it looks identical to success from the application.
 
 ```bash
-docker compose exec postgres psql -U postgres -d recon -c "SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class WHERE relkind = 'r' AND (relname LIKE 'target%' OR relname LIKE 'verification%' OR relname LIKE 'derived%' OR relname LIKE '%grant%');"
+docker compose exec postgres psql -U postgres -d recon -c "SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace AND (relname LIKE 'target%' OR relname LIKE 'verification%' OR relname LIKE 'derived%' OR relname LIKE '%grant%');"
 ```
 
 Both boolean columns must be `t` on every row.

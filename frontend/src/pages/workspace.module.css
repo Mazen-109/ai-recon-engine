@@ -478,6 +478,9 @@
   margin-inline-end: var(--space-2);
   margin-block-end: var(--space-1);
   padding: 0 var(--space-2);
+  /* SC 2.5.8. The line box plus hairlines rendered 22px tall in every appearance and
+   * density — found by the T128 live-DOM sweep, which the jsdom axe run cannot measure. */
+  min-block-size: 1.5rem;
 
   border: var(--rule-hairline) solid var(--border-default);
   background-color: transparent;

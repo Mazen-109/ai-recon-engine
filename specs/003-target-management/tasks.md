@@ -358,6 +358,8 @@ Web app layout per plan.md: `backend/src/`, `backend/tests/`, `frontend/src/`, `
 - [X] T131 Add the Spec 003 entry to `PROJECT-LOG.md`: what was decided, what measurement contradicted, and what the constitution amendment changed — **Done**: the 2026-10-17 Phase 10 entry, §Spec 003 as a whole
 - [X] T132 Push and confirm the workflow in `.github/workflows/` is green on a clean Linux checkout — every figure until then is local and unwitnessed — **Done**: run `39027792782` on `c3912c6`, all three jobs green. Backend 1498 tests at 86.85% (local 95.90%), frontend 829. The run before it (`39014174912`) was red on the scan job only, cleared by the pyjwt/urllib3 lock bump
 
+> **Two lines completed T128–T132.** Spec 003's Phase 10 ran twice in parallel after `ed585aa`: once on `003-target-management-qtlxop`, merged to `master` through PRs #1–#3, and once on this branch. They were merged on 2026-10-17; the notes above are this branch's evidence, and `PROJECT-LOG.md` carries both.
+
 ---
 
 ## Dependencies & Execution Order

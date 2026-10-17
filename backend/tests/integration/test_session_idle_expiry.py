@@ -10,7 +10,7 @@ from __future__ import annotations
 import pytest
 from sqlalchemy import text
 
-from tests.conftest import VALID_PASSWORD
+from tests.conftest import VALID_PASSWORD, refresh_cookie
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 
@@ -48,7 +48,7 @@ class TestIdleWindow:
     ) -> None:
         token = await _login(api_client, confirmed_user)
         await _age_sessions(owner_session, minutes=31)
-        response = await api_client.post(REFRESH, cookies={"refresh_token": token})
+        response = await api_client.post(REFRESH, headers=refresh_cookie(token))
         assert response.status_code == 401
 
     async def test_session_idle_for_29_minutes_still_can(
@@ -57,7 +57,7 @@ class TestIdleWindow:
         """The half a one-sided test would miss."""
         token = await _login(api_client, confirmed_user)
         await _age_sessions(owner_session, minutes=29)
-        response = await api_client.post(REFRESH, cookies={"refresh_token": token})
+        response = await api_client.post(REFRESH, headers=refresh_cookie(token))
         assert response.status_code == 200, (
             "a 29-minute-idle session was rejected — the idle window is firing early"
         )
@@ -68,13 +68,13 @@ class TestIdleWindow:
         token = await _login(api_client, confirmed_user)
         await _age_sessions(owner_session, minutes=29)
 
-        rotated = await api_client.post(REFRESH, cookies={"refresh_token": token})
+        rotated = await api_client.post(REFRESH, headers=refresh_cookie(token))
         assert rotated.status_code == 200
 
         # Another 29 minutes: still inside the window, because activity moved it.
         await _age_sessions(owner_session, minutes=29)
         again = await api_client.post(
-            REFRESH, cookies={"refresh_token": rotated.cookies["refresh_token"]}
+            REFRESH, headers=refresh_cookie(rotated.cookies["refresh_token"])
         )
         assert again.status_code == 200
 
@@ -87,5 +87,5 @@ class TestAbsoluteCap:
         session alive indefinitely."""
         token = await _login(api_client, confirmed_user)
         await _age_sessions(owner_session, days=31)
-        response = await api_client.post(REFRESH, cookies={"refresh_token": token})
+        response = await api_client.post(REFRESH, headers=refresh_cookie(token))
         assert response.status_code == 401

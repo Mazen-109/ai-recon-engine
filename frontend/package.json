@@ -13,7 +13,11 @@
     "lint": "eslint . && node scripts/check-direction.mjs",
     "check:direction": "node scripts/check-direction.mjs",
     "format": "prettier --write .",
-    "audit:ci": "node scripts/audit-ci.mjs"
+    "audit:ci": "node scripts/audit-ci.mjs",
+    "sweep": "node scripts/sweep-live-dom.mjs"
+  },
+  "engines": {
+    "node": ">=22.12"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.9.1",
@@ -33,20 +37,24 @@
     "@types/react": "^18.3.17",
     "@types/react-dom": "^18.3.5",
     "@vitejs/plugin-react": "^4.3.4",
-    "@vitest/coverage-v8": "^2.1.8",
+    "@vitest/coverage-v8": "^5.0.2",
     "axe-core": "^4.12.1",
     "eslint": "^9.17.0",
     "eslint-plugin-react-hooks": "^5.1.0",
     "eslint-plugin-react-refresh": "^0.4.16",
     "globals": "^15.13.0",
     "jsdom": "^25.0.1",
+    "playwright-core": "^1.56.1",
     "prettier": "^3.4.2",
     "typescript": "^5.7.2",
     "typescript-eslint": "^8.18.0",
     "vite": "^6.0.3",
-    "vitest": "^2.1.8"
+    "vitest": "^5.0.2"
   },
   "overrides": {
-    "vite": "$vite"
+    "vite": "$vite",
+    "postcss": {
+      "nanoid": "^3.3.18"
+    }
   }
 }

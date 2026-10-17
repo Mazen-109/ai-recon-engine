@@ -7,10 +7,14 @@ Cross-cutting rules applied throughout:
 * The refresh token travels as an `HttpOnly`, `Secure`, `SameSite=Strict` cookie and
   never appears in a response body — a token readable by JavaScript is a token
   stealable by any XSS on the page.
-* Registration and reset use the unscoped session: registration *creates* the
-  organization a tenant context would refer to, and a user resetting a password cannot
-  authenticate to establish one. Neither is a way around isolation — RLS still matches
-  nothing, so these paths address rows by primary key only.
+* Registration, confirmation, resend, sign-in and reset use the unscoped session, because
+  no principal exists yet to derive a tenant from. Each binds the tenant context itself
+  before touching a row: registration to the organization id it is about to create, the
+  others to the organization the pre-authentication lookup resolves for the address or
+  token (an unresolved one binds nothing, and finds nothing).
+  That binding is load-bearing, not a formality — `WITH CHECK` on a `FORCE`d table
+  refuses an insert made with no context at all (the first real test run's bug #1), so
+  an unscoped path that skipped it would fail, not see "zero rows".
 """
 
 from __future__ import annotations

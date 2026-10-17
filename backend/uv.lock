@@ -1162,7 +1162,7 @@ requires-dist = [
     { name = "argon2-cffi", specifier = ">=23.1" },
     { name = "asyncpg", specifier = ">=0.30" },
     { name = "dnspython", specifier = ">=2.7" },
-    { name = "fastapi", specifier = ">=0.115" },
+    { name = "fastapi", specifier = ">=0.121" },
     { name = "httpx", specifier = ">=0.28" },
     { name = "idna", specifier = ">=3.10" },
     { name = "publicsuffixlist", specifier = ">=1.0.2" },

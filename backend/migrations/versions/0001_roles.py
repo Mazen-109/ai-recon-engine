@@ -103,4 +103,8 @@ def downgrade() -> None:
     # Roles may own nothing at this point; DROP is safe and keeps downgrade honest.
     op.execute(f"DROP ROLE IF EXISTS {APP_ROLE}")
     op.execute(f"DROP ROLE IF EXISTS {AUTH_ROLE}")
-    op.execute("DROP EXTENSION IF EXISTS citext")
+    # `citext` is deliberately left installed. The upgrade's `CREATE EXTENSION IF NOT EXISTS`
+    # cannot say whether it created the extension or found it, so a drop here would remove
+    # one an operator installed first — or be refused, failing the rollback, where another
+    # schema depends on it. A contrib extension outliving this schema costs nothing, and
+    # the re-upgrade adopts it. Decided 2026-09-29; `0008` does the same for `btree_gist`.
