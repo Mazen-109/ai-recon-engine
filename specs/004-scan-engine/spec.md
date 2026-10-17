@@ -425,9 +425,10 @@ time rise; start a worker and confirm they fall; stop the queue and confirm read
 
 **Messages through the outbox**
 
-- **FR-035**: Account emails — registration confirmation, confirmation resend, and password reset —
-  MUST be recorded in the same transaction as the token they carry and delivered only after that
-  transaction commits.
+- **FR-035**: Every account email Spec 001 sends — registration confirmation, confirmation resend,
+  password reset, the duplicate-registration notice, and the password-changed notice — MUST be
+  recorded in the same transaction as the change it reports or the token it carries, and delivered
+  only after that transaction commits.
 - **FR-036**: Email delivery MUST be retried with bounded exponential backoff; a message whose
   retries are exhausted MUST be recorded as undelivered and visible to an operator. The message
   body, which carries a single-use link, MUST NOT be logged.
@@ -572,7 +573,9 @@ time rise; start a worker and confirm they fall; stop the queue and confirm read
 - **Stack**: The constitution mandates Redis and Celery for the queue and workers. The outbox sits in
   front of them; it does not replace them.
 - **Email migration scope** *(ruled 2026-10-17)*: The migration belongs to this specification. Only
-  the three Spec 001 account emails move, and no new email is introduced. Because US6 changes code
+  the account emails Spec 001 already sends move — five, not the three the first draft named; the
+  plan's code survey found the duplicate-registration and password-changed notices on the same
+  inline path — and no new email is introduced. Because US6 changes code
   on the authentication path, its tests are written first and its change takes the constitution's
   security review, as Spec 001's own authentication work did.
 

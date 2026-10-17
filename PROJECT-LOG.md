@@ -6857,6 +6857,37 @@ per organization) remain operator configuration and were left to the plan.
 
 ---
 
+## 2026-10-17 — Spec 004 planned: the guard is the load-bearing piece, and the spec miscounted its emails
+
+`/speckit-plan` wrote `plan.md`, `research.md` (R1–R10), `data-model.md`, `contracts/openapi.yaml`,
+`contracts/component-states.md` and `quickstart.md`. The Constitution Check passes on six gates
+(VII is N/A) with Complexity Tracking empty. **Gate V gets its first non-N/A verdict in this
+project.** The decisions most likely to be questioned later:
+
+- **The outbox is a Postgres table, and a separate relay publishes it to Celery (R1).** Delayed
+  work also goes through it: retry backoff, capacity waits, and the 15-minute deadline. It does
+  not use Celery's ETA, which on Redis holds the timing in worker memory where no query can see it.
+- **The relay gets a new role, `recon_relay`, that can read one table (R4).** The rule `0007`
+  documented for `recon_maint` applies again: cross-tenant work gets a narrow, policy-scoped role,
+  never `BYPASSRLS`, and never a wider existing role. The worker gets **no** cross-tenant privilege.
+  It binds the organization from its instruction, and a test runs a step with a session that raises
+  on any unbound tenant read.
+- **Resolved addresses clear the denylist, not the eligibility resolver (R5).** Asking eligibility
+  about each address would refuse almost every domain scan, because a verified name does not
+  authorize its hosting provider's IP. It would also quietly redefine Spec 003's answer, which this
+  spec promised not to do.
+- **Outbound messages are sealed and scrubbed (R7).** An outbox row holding a confirmation link
+  holds a working credential. `one_time_tokens` was built to store only hashes, and a plaintext
+  outbox column would have undone that design one table over.
+
+**The spec was corrected at the plan gate.** FR-035 named three account emails. `api/v1/auth.py`
+has five `_send` call sites. One of the two the spec missed is the duplicate-registration notice,
+the branch Spec 001's anti-enumeration timing guarantee exists for. Moving only the new-account
+branch onto the outbox would have created the timing difference FR-037 forbids. FR-035 and its
+assumption now say five.
+
+---
+
 ## Open items
 
 Carried deliberately. **The npm advisories no longer hold CI red** — the scan job is green
