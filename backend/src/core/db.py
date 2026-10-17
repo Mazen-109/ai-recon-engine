@@ -60,6 +60,11 @@ TENANT_TABLES: Final[tuple[str, ...]] = (
     "verification_challenges",
     "verification_attempts",
     "derived_targets",
+    # Spec 004 — the scan engine (migration 0013, T012)
+    "scans",
+    "scan_transitions",
+    "scan_attempts",
+    "outbox_instructions",
 )
 
 #: Transaction-local GUC compared against ``organization_id`` by every RLS policy.
@@ -197,6 +202,18 @@ async def assert_row_level_security(engine: AsyncEngine | None = None) -> None:
         )
 
     log.info("rls_assertion_passed", tables=len(TENANT_TABLES))
+
+
+def forget_engines() -> None:
+    """Drop references to engines without closing them — for a freshly forked process.
+
+    A forked child shares the parent's sockets; closing them from the child would close
+    the parent's connections too. Forgetting them lets the child build its own on first
+    use, on its own event loop (`src/workers/app.py`).
+    """
+    global _engine, _auth_engine, _sessionmaker, _auth_sessionmaker
+    _engine = _auth_engine = None
+    _sessionmaker = _auth_sessionmaker = None
 
 
 async def dispose_engines() -> None:

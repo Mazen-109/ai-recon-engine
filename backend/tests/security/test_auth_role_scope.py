@@ -34,6 +34,10 @@ FORBIDDEN_TABLES = (
     "verification_challenges",
     "verification_attempts",
     "derived_targets",
+    "scans",
+    "scan_transitions",
+    "scan_attempts",
+    "outbox_instructions",
 )
 
 #: The only columns of ``users`` sign-in needs before an org context exists.

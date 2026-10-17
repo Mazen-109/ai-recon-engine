@@ -36,10 +36,11 @@ from src.core.ids import new_id
 
 
 class AuditAction(enum.StrEnum):
-    """The 30 auditable actions.
+    """The 37 auditable actions.
 
-    Items 1-16 are Spec 001's CR-Audit table, in its order. The remaining fourteen are
-    Spec 003's, in the order `data-model.md` §Audit actions lists them.
+    Items 1-16 are Spec 001's CR-Audit table, in its order. The next fourteen are Spec
+    003's and the last seven Spec 004's, each in the order its `data-model.md` §Audit
+    actions lists them.
     """
 
     # Identity — CR-Audit items 1-11
@@ -79,6 +80,15 @@ class AuditAction(enum.StrEnum):
     GRANT_REVOKED = "grant.revoked"
     GRANT_TARGET_ATTACHED = "grant.target_attached"
     GRANT_TARGET_DETACHED = "grant.target_detached"
+
+    # Scans — Spec 004, data-model.md §Audit actions
+    SCAN_CREATED = "scan.created"
+    SCAN_REFUSED = "scan.refused"
+    SCAN_CANCELLED = "scan.cancelled"
+    SCAN_RETRIED = "scan.retried"
+    SCAN_SUCCEEDED = "scan.succeeded"
+    SCAN_FAILED = "scan.failed"
+    SCAN_BLOCKED = "scan.blocked"
 
 
 #: The subset surfaced by `GET /me/security-activity` and asserted by T066.
@@ -134,10 +144,24 @@ GRANT_ACTIONS: frozenset[AuditAction] = frozenset(
     }
 )
 
-#: The four groups, for the partition assertion. Named here so a fifth group added later
+#: Spec 004. The four terminal outcomes are written by `lifecycle.apply_transition`, in the
+#: transaction that makes them true, so no terminal path can skip its entry (T023).
+SCAN_ACTIONS: frozenset[AuditAction] = frozenset(
+    {
+        AuditAction.SCAN_CREATED,
+        AuditAction.SCAN_REFUSED,
+        AuditAction.SCAN_CANCELLED,
+        AuditAction.SCAN_RETRIED,
+        AuditAction.SCAN_SUCCEEDED,
+        AuditAction.SCAN_FAILED,
+        AuditAction.SCAN_BLOCKED,
+    }
+)
+
+#: The groups, for the partition assertion. Named here so a fifth group added later
 #: has one place to register rather than three tests to remember.
 ACTION_GROUPS: frozenset[frozenset[AuditAction]] = frozenset(
-    {IDENTITY_ACTIONS, PROJECT_ACTIONS, TARGET_ACTIONS, GRANT_ACTIONS}
+    {IDENTITY_ACTIONS, PROJECT_ACTIONS, TARGET_ACTIONS, GRANT_ACTIONS, SCAN_ACTIONS}
 )
 
 

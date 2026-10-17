@@ -82,7 +82,7 @@ AUTH_ROLE_PW = "recon_auth_pw"
 
 #: Every role the migrations create. `recon_resolver` is `NOLOGIN` and has no password,
 #: which is why it appears here and not in the two constants above.
-MIGRATION_ROLES = ("recon_app", "recon_auth", "recon_resolver")
+MIGRATION_ROLES = ("recon_app", "recon_auth", "recon_resolver", "recon_relay")
 
 RESOLVER_ROLE = "recon_resolver"
 
@@ -344,6 +344,47 @@ async def seed(env: dict[str, str]) -> None:
                 "'subfinder', now(), now())"
             ),
             {"id": uuid4(), "org": org_id, "parent": target_id},
+        )
+        # ── Spec 004 (T015) — one row in each of 0013's four tables ──────────────
+        # The scan is **active** (`running`), so the round trip drops a table while its
+        # partial unique index holds a row, and the transition and attempt reference it
+        # through the CASCADE foreign keys the downgrade must remove in order.
+        scan_id = uuid4()
+        await conn.execute(
+            text(
+                "INSERT INTO scans (id, organization_id, project_id, target_id, target_value, "
+                "target_kind, state, basis, created_by_user_id, correlation_id) VALUES "
+                "(:id, :org, :project, :target, 'round-trip.example.com', 'domain', "
+                "'running', 'ownership', :user, :id)"
+            ),
+            {
+                "id": scan_id,
+                "org": org_id,
+                "project": project_id,
+                "target": target_id,
+                "user": user_id,
+            },
+        )
+        await conn.execute(
+            text(
+                "INSERT INTO scan_transitions (id, organization_id, scan_id, from_state, "
+                "to_state) VALUES (:id, :org, :scan, 'queued', 'running')"
+            ),
+            {"id": uuid4(), "org": org_id, "scan": scan_id},
+        )
+        await conn.execute(
+            text(
+                "INSERT INTO scan_attempts (id, organization_id, scan_id, number, worker) "
+                "VALUES (:id, :org, :scan, 1, 'round-trip')"
+            ),
+            {"id": uuid4(), "org": org_id, "scan": scan_id},
+        )
+        await conn.execute(
+            text(
+                "INSERT INTO outbox_instructions (id, organization_id, kind, subject_id, "
+                "correlation_id) VALUES (:id, :org, 'scan.run', :scan, :scan)"
+            ),
+            {"id": uuid4(), "org": org_id, "scan": scan_id},
         )
     await engine.dispose()
 

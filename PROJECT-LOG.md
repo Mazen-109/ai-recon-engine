@@ -6908,6 +6908,80 @@ as a row plus a metric.
 
 ---
 
+## 2026-10-18 — Spec 004 Phases 1–2: the venv finally ran CI's Python, and it found a bug
+
+Setup and Foundational (T001–T032): the lifecycle table, migration `0013`, the relay role, the
+outbox, the relay, the Celery app, and the preflight resolver. No user story yet; nothing a user
+can see changed.
+
+### The baseline is two numbers, and only one is clean
+
+T005 asked for a pre-change baseline. Adding Celery re-synced the venv, and the sync moved it from
+**Python 3.14 to 3.12**, as `backend/.python-version` has required since 2026-09-29 (the open item
+said it would happen "on the next `uv sync`", and this was that sync). The baseline therefore ran
+on CI's interpreter for the first time locally: **1,669 passed, 4 failed**. The coverage figure
+from that run (85.69%) is **not** a clean baseline, because the new Spec 004 modules were already
+in `src/` at 0% while it ran. The clean pre-change figure stays the merge entry's 95.94% (3.14).
+The run also took about 55 minutes against 20 on 3.14. The settrace tracer, with greenlet
+concurrency switched on, is much slower than `sys.monitoring`, which is the cost of measuring
+what CI measures.
+
+### The four failures were a real bug the precise clock had hidden
+
+All four were `AuthThrottle`'s source tier, and none was flaky. `record_source_failure` added each
+failure to a sorted set under the member `f"{time.time()}:{id(self)}"`. On Windows, Python 3.12's
+`time.time()` advances in steps of about 15 ms (3.13 switched to the precise clock), so five
+failures recorded inside one step were **one member**, and the throttle counted one. `id(self)`
+does not help, because one throttle records all of them. The member is now a `uuid4`; the score
+still carries the time. CI's Linux clock is precise, so CI never saw it. The venv on 3.14 never
+saw it either. The interpreter pin existed to make local runs match CI, and this was the first run
+where they did.
+
+### `celery[redis]` and testcontainers cannot both have their redis extra
+
+`kombu[redis]` caps redis-py below 6.5, while testcontainers 4.15's `redis` extra requires 7 or
+newer. uv satisfied both by **silently downgrading testcontainers to 4.13.3**, which has no
+`testcontainers.community`, and every integration test errored at setup. The extra existed only
+to give `RedisContainer` a client for its readiness probe, so it is gone, and the suite starts
+Redis as a generic container that waits on the server's own ready line. redis-py is 6.4 (from
+8.0); the API's use of it is unchanged.
+
+### Two defects the tests found in code written an hour earlier
+
+- `workers/app.py` read settings **at import**, so importing the task module anywhere without a
+  configured environment (pytest collection, or a CI step) crashed. Celery's `add_defaults` takes
+  a callable it evaluates on first use, so the configuration now waits until it is needed.
+- The first race test had no race. `asyncio.gather` let one cancel commit before the other read
+  the scan, so the second asked for Cancelled → Cancelled and `apply_transition` rightly refused it
+  as an illegal edge. A barrier now makes both sessions read before either writes.
+
+### Measured at the end of Phase 2
+
+Full backend gate on Python 3.12, run exactly as CI runs it: **1,751 passed, 0 failed, 94.91%**.
+Then 6 more tests (the repositories at the index verdict, and the worker's per-process loop),
+added because `repositories/scan.py` read 0%. FR-008's typed conflict should not wait for US2 to
+be proven. Frontend unchanged at **848 passed, 93.35% lines**. Ruff passes both ways and mypy is
+clean on 91 files. Migration `0013` round-trips through `downgrade base` with a row in each new
+table, and `recon_relay` is gone at base.
+
+Three things recorded rather than resolved:
+
+- **The test-first tasks were not watched failing.** T020, T021 and T029 were written before
+  `0013` existed in the tree, but their first execution already had the migration, so nobody saw
+  them red. They do assert the right things: the guard in T029 has a negative control that fails
+  by name, and T021 removes the relay's policy to show the grants alone see nothing. But
+  Principle IV asks for the failure to be *visible*, and it was not. Stated plainly so the
+  security review (T093a) can weigh it.
+- **Frontend timeouts under load are not failures, and look like them.** Run beside the backend
+  suite, `grants.test.tsx` and the styleguide axe test timed out twice (5 s and 20 s). Idle, all
+  848 pass. A red vitest run on a busy machine needs a rerun before anyone reads it.
+- **One order-dependent failure did not reproduce.** A hand-assembled run (new integration files,
+  then `tests/security`, then `tests/unit`) failed `test_target_log_context.py` twice. The log
+  lines it reads from stdout were absent. Every narrower combination passed, and so did the full
+  suite in its real order. Not explained. If it returns, its ordering is the clue.
+
+---
+
 ## Open items
 
 Carried deliberately. **The npm advisories no longer hold CI red** — the scan job is green

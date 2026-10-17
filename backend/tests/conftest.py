@@ -22,6 +22,7 @@ policies, and triggers rather than a ``create_all()`` approximation.
 
 from __future__ import annotations
 
+import functools
 import os
 import re
 import subprocess
@@ -59,6 +60,8 @@ def organization_id_from_token(access_token: str) -> UUID:
 APP_ROLE_PW = "recon_app_pw"
 AUTH_ROLE_PW = "recon_auth_pw"
 MAINT_ROLE_PW = "recon_maint_pw"
+#: Spec 004 (T013) — the outbox relay. Same derivation: 0013 reads it from RELAY_DATABASE_URL.
+RELAY_ROLE_PW = "recon_relay_pw"
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -124,9 +127,20 @@ def postgres_container() -> Iterator[object]:
 @pytest.fixture(scope="session")
 def redis_container() -> Iterator[object]:
     _require_docker()
-    from testcontainers.community.redis import RedisContainer
+    # A generic container rather than testcontainers' `RedisContainer` (Spec 004, T001).
+    # That class lives behind the `redis` extra, which requires redis-py >= 7 for its
+    # readiness probe, while Celery's broker transport (kombu[redis]) caps redis-py
+    # below 6.5. Both cannot be installed; the probe is the one that can go. Waiting on
+    # the server's own ready line is the same signal without a client.
+    from testcontainers.core.container import DockerContainer
+    from testcontainers.core.wait_strategies import LogMessageWaitStrategy
 
-    with RedisContainer("redis:7-alpine") as container:
+    container = (
+        DockerContainer("redis:7-alpine")
+        .with_exposed_ports(6379)
+        .waiting_for(LogMessageWaitStrategy("Ready to accept connections"))
+    )
+    with container:
         yield container
 
 
@@ -158,6 +172,7 @@ def database_urls(postgres_container: object) -> dict[str, str]:
         # T134 — the retention purge role. Present here so migration 0007 derives the
         # same password the tests connect with, exactly as 0001 does for the other two.
         "maintenance": f"postgresql+asyncpg://recon_maint:{MAINT_ROLE_PW}@{host}:{port}/{db}",
+        "relay": f"postgresql+asyncpg://recon_relay:{RELAY_ROLE_PW}@{host}:{port}/{db}",
     }
 
 
@@ -179,6 +194,7 @@ def configured_environment(
             "DATABASE_URL": database_urls["app"],
             "AUTH_DATABASE_URL": database_urls["auth"],
             "MAINTENANCE_DATABASE_URL": database_urls["maintenance"],
+            "RELAY_DATABASE_URL": database_urls["relay"],
             "REDIS_URL": redis_url,
             # Keep the suite fast. Argon2 parameters are exercised for correctness
             # here, not for cost; T136 load-tests the production values separately.
@@ -529,3 +545,136 @@ def grant_payload(routable_domain: Callable[[], str]) -> Callable[..., dict[str,
         return body
 
     return _build
+
+
+# ── Spec 004 (T004) — scan engine factories ───────────────────────────────────
+#
+# Rows written as the **owner**, for tests that are about the schema, the relay, or the
+# worker's binding rather than about how a scan comes to exist. Tests about creation go
+# through the API (US1 onwards), because that is the only path that asks the eligibility
+# resolver — a factory that wrote an `ownership` basis onto a scan of an unverified target
+# would be manufacturing exactly the state FR-002 exists to make unreachable, so these
+# rows are fixtures for mechanism tests and never evidence that a scan was authorized.
+
+
+async def seed_scan_tenant(session: AsyncSession, *, label: str = "scan") -> dict[str, UUID]:
+    """One organization, user, project and domain target. `session` must be the owner's."""
+    from sqlalchemy import text
+
+    ids = {key: uuid4() for key in ("organization_id", "user_id", "project_id", "target_id")}
+    marker = f"{label}-{ids['organization_id'].hex[:8]}"
+    await session.execute(
+        text("INSERT INTO organizations (id, name, slug, owner_user_id) VALUES (:id, :n, :n, :o)"),
+        {"id": ids["organization_id"], "n": marker, "o": ids["user_id"]},
+    )
+    await session.execute(
+        text(
+            "INSERT INTO users (id, organization_id, email, email_normalized,"
+            " password_hash, status, timezone)"
+            " VALUES (:id, :org, :e, :e, 'not-a-real-hash', 'active', 'UTC')"
+        ),
+        {"id": ids["user_id"], "org": ids["organization_id"], "e": f"{marker}@example.com"},
+    )
+    await session.execute(
+        text(
+            "INSERT INTO projects (id, organization_id, name, status,"
+            " created_by_user_id, created_at, updated_at)"
+            " VALUES (:id, :org, :n, 'active', :u, now(), now())"
+        ),
+        {"id": ids["project_id"], "org": ids["organization_id"], "n": marker, "u": ids["user_id"]},
+    )
+    await session.execute(
+        text(
+            "INSERT INTO targets (id, organization_id, project_id, kind, raw_value,"
+            " normalized_value, status, labels, created_by_user_id, created_at, updated_at)"
+            " VALUES (:id, :org, :p, 'domain', :v, :v, 'unverified', '{}', :u, now(), now())"
+        ),
+        {
+            "id": ids["target_id"],
+            "org": ids["organization_id"],
+            "p": ids["project_id"],
+            "v": f"{marker}.example-fixture.com",
+            "u": ids["user_id"],
+        },
+    )
+    return ids
+
+
+async def insert_scan(
+    session: AsyncSession,
+    tenant: dict[str, UUID],
+    *,
+    state: str = "queued",
+    reason: str | None = None,
+) -> UUID:
+    """A scan row in any state. Owner session; see the block comment for what this is not."""
+    from sqlalchemy import text
+
+    scan_id = uuid4()
+    await session.execute(
+        text(
+            "INSERT INTO scans (id, organization_id, project_id, target_id, target_value,"
+            " target_kind, state, reason, basis, created_by_user_id, correlation_id)"
+            " VALUES (:id, :org, :p, :t, 'fixture.example-fixture.com', 'domain', :s, :r,"
+            " 'ownership', :u, :c)"
+        ),
+        {
+            "id": scan_id,
+            "org": tenant["organization_id"],
+            "p": tenant["project_id"],
+            "t": tenant["target_id"],
+            "s": state,
+            "r": reason,
+            "u": tenant["user_id"],
+            "c": uuid4(),
+        },
+    )
+    return scan_id
+
+
+async def insert_instruction(
+    session: AsyncSession,
+    organization_id: UUID,
+    subject_id: UUID,
+    *,
+    kind: str = "scan.run",
+    available_in_seconds: float = 0,
+) -> UUID:
+    from sqlalchemy import text
+
+    instruction_id = uuid4()
+    await session.execute(
+        text(
+            "INSERT INTO outbox_instructions (id, organization_id, kind, subject_id,"
+            " correlation_id, available_at)"
+            " VALUES (:id, :org, :k, :s, :c, now() + make_interval(secs => :d))"
+        ),
+        {
+            "id": instruction_id,
+            "org": organization_id,
+            "k": kind,
+            "s": subject_id,
+            "c": uuid4(),
+            "d": available_in_seconds,
+        },
+    )
+    return instruction_id
+
+
+@functools.cache
+def sessionmaker_for(url: str) -> async_sessionmaker[AsyncSession]:
+    """One engine per URL for the whole session — the event loop is session-scoped too.
+
+    Spec 004's tests connect as three roles (owner, app, relay); building an engine per
+    call would leave one undisposed pool behind every assertion.
+    """
+    return async_sessionmaker(create_async_engine(url), expire_on_commit=False)
+
+
+def role_sessions(setting: str) -> async_sessionmaker[AsyncSession]:
+    """`role_sessions("relay_database_url")` — a sessionmaker for the URL a setting names."""
+    from src.core.config import get_settings
+
+    url = getattr(get_settings(), setting)
+    assert url, f"{setting} is not configured"
+    return sessionmaker_for(url)

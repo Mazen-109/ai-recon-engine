@@ -92,6 +92,38 @@ METADATA_ALLOWLIST: Final[dict[AuditAction, frozenset[str]]] = {
     # would raise here. Worth knowing before someone reaches for the obvious spelling.
     AuditAction.GRANT_TARGET_ATTACHED: frozenset({"grant_id", "target_id"}),
     AuditAction.GRANT_TARGET_DETACHED: frozenset({"grant_id", "target_id", "reason"}),
+    # ── Spec 004 (T019) ────────────────────────────────────────────────────────────
+    #
+    # The basis travels with every scan entry, not only with the creation. FR-034 as
+    # clarified deletes a scan row with its target, and requires the audit entries alone
+    # to say which basis authorized it — so each entry must be able to stand without
+    # its scan. `originating_user_id` names the person behind an outcome the system
+    # recorded (`actor_user_id` is NULL then). No target *value* appears: the target id
+    # is enough to correlate, and `target.deleted` already records the normalized value
+    # once, which is where the permanent record of what was scanned belongs.
+    **{
+        action: frozenset(
+            {
+                "target_id",
+                "project_id",
+                "basis",
+                "basis_grant_id",
+                "reason",
+                "eligibility_reason",
+                "retry_of_scan_id",
+                "originating_user_id",
+            }
+        )
+        for action in (
+            AuditAction.SCAN_CREATED,
+            AuditAction.SCAN_REFUSED,
+            AuditAction.SCAN_CANCELLED,
+            AuditAction.SCAN_RETRIED,
+            AuditAction.SCAN_SUCCEEDED,
+            AuditAction.SCAN_FAILED,
+            AuditAction.SCAN_BLOCKED,
+        )
+    },
 }
 
 #: Belt-and-braces: even an allowlisted key is rejected if it looks credential-shaped.

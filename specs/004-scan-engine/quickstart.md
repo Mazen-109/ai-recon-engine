@@ -80,7 +80,7 @@ Start the worker again.
 ## Scenario 4: The denylist at dispatch (US2 AS6)
 
 Point the development resolver override at a reserved address for the verified domain:
-`RECON_DEV_RESOLVER_OVERRIDES='example.com=192.0.2.10'`. Restart the worker, then scan the domain.
+`DEV_RESOLVER_OVERRIDES='example.com=192.0.2.10'`. Restart the worker, then scan the domain.
 
 - The scan ends **Blocked**, *denied by denylist*, even though its basis is a current ownership proof.
 
@@ -89,7 +89,7 @@ Point the development resolver override at a reserved address for the verified d
 With the worker stopped, start a scan and cancel it. It becomes **Cancelled** at once. Start the
 worker; the scan never runs.
 
-Then set `RECON_DEV_PREFLIGHT_HOLD_SECONDS=20`, restart the worker, start a scan, wait for
+Then set `DEV_PREFLIGHT_HOLD_SECONDS=20`, restart the worker, start a scan, wait for
 **Running**, and cancel.
 
 - The scan shows **Cancelling** at once and **Cancelled** within 10 s (SC-005).
@@ -106,7 +106,7 @@ With the 20 s hold still set, start a scan. When it is **Running**, kill the wor
 
 ## Scenario 7: Retries, exhaustion and a user retry (US4)
 
-Set `RECON_DEV_RESOLVER_FAIL=servfail` and restart the worker. Start a scan.
+Set `DEV_RESOLVER_FAIL=servfail` and restart the worker. Start a scan.
 
 - Four attempts are recorded, with waits that grow between them. The scan ends **Failed**,
   *retries exhausted*, and the instruction appears as `dead`:

@@ -75,10 +75,11 @@ relay poll plus 2 s client poll. A Running scan reaches Cancelled within 10 s of
 
 All of these come from operator configuration and are never tenant preference.
 
-**Dev-only switches** (quickstart scenarios 4–7) are `RECON_DEV_RESOLVER_OVERRIDES`,
-`RECON_DEV_RESOLVER_FAIL` and `RECON_DEV_PREFLIGHT_HOLD_SECONDS`. Settings validation **refuses
-to start** if any of them is set while `environment` is `production`, the same guard Spec 001
-put on the console email adapter.
+**Dev-only switches** (quickstart scenarios 4–7) are `DEV_RESOLVER_OVERRIDES`,
+`DEV_RESOLVER_FAIL` and `DEV_PREFLIGHT_HOLD_SECONDS`. Settings validation **refuses
+to start** if any of them is set while `environment` is `production`. (This plan first called that
+"the same guard Spec 001 put on the console email adapter". No such guard exists; T002 found
+that, and the dev switches are the first settings this project refuses in production.)
 
 **Scale/Scope**: Designed for a few hundred scans per organization per day and history in the tens
 of thousands per project. The history indexes copy `0012`'s measured shape. Fleet sizing is

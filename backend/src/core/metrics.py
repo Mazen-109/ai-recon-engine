@@ -169,3 +169,14 @@ GRANT_EXPIRY_HORIZON = "grant_expiry_horizon_seconds"
 #: Counter: every eligibility answer by `eligible` and `reason`. The refusal reasons are
 #: `contracts/eligibility.md`'s fixed list, so the label set is closed.
 ELIGIBILITY_DECISIONS = "eligibility_decisions_total"
+
+# ── Spec 004 (T027) ───────────────────────────────────────────────────────────
+
+#: Gauge: pending outbox instructions across every organization, sampled once per relay
+#: pass. The relay is the only process that can count them (research R4), which is why
+#: queue depth comes from there rather than from the workers that drain it.
+OUTBOX_QUEUE_DEPTH = "outbox_queue_depth"
+
+#: Counter: instructions published by the relay, by `kind`. A relay publishing nothing
+#: while depth rises is a stalled relay; depth rising while this rises is slow workers.
+OUTBOX_PUBLISHED = "outbox_published_total"

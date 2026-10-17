@@ -43,6 +43,7 @@ DATA_MODEL_MD = SPEC_DIR / "data-model.md"
 #: it fail — correctly, and for the reason this file exists: an action nobody wrote down
 #: is an action nobody agreed to. The fix is a second authority, not a looser assertion.
 SPEC_003_DATA_MODEL_MD = BACKEND_ROOT.parent / "specs" / "003-target-management" / "data-model.md"
+SPEC_004_DATA_MODEL_MD = BACKEND_ROOT.parent / "specs" / "004-scan-engine" / "data-model.md"
 
 #: The CR-Audit table in `spec.md` names actions in prose; the enum names them as
 #: machine values. Neither is derivable from the other, so the correspondence is
@@ -115,6 +116,20 @@ def parse_spec_003_actions() -> set[str]:
     return set(re.findall(r"^([a-z_]+\.[a-z_]+)", section, flags=re.MULTILINE))
 
 
+def parse_spec_004_actions() -> set[str]:
+    """Return the seven scan actions from Spec 004's `## Audit actions` table.
+
+    A third shape: a Markdown table whose first column backticks the action. Parsed from
+    the first column only, because the table's other columns name actions too (`scan.retried`
+    "names both scans"), and a looser match would count a mention as a definition.
+    """
+    text_content = SPEC_004_DATA_MODEL_MD.read_text(encoding="utf-8")
+    start = text_content.index("## Audit actions")
+    following = text_content.find("\n## ", start + 1)
+    section = text_content[start : following if following != -1 else None]
+    return set(re.findall(r"^\| `([a-z_]+\.[a-z_]+)` \|", section, flags=re.MULTILINE))
+
+
 class TestTheEnumMatchesTheSpecification:
     """The documents are the authority; the enum is the implementation of them."""
 
@@ -148,7 +163,11 @@ class TestTheEnumMatchesTheSpecification:
         not either one, because the enum spans both specs and checking it against one
         would either fail on the other's members or have to stop checking.
         """
-        authorised = {a.value for a in SPEC_LABEL_TO_ACTION.values()} | parse_spec_003_actions()
+        authorised = (
+            {a.value for a in SPEC_LABEL_TO_ACTION.values()}
+            | parse_spec_003_actions()
+            | parse_spec_004_actions()
+        )
         orphaned = {a.value for a in AuditAction} - authorised
 
         assert not orphaned, (
@@ -157,7 +176,9 @@ class TestTheEnumMatchesTheSpecification:
         )
 
     def test_data_model_lists_the_same_actions_as_the_enum(self) -> None:
-        documented = parse_data_model_actions() | parse_spec_003_actions()
+        documented = (
+            parse_data_model_actions() | parse_spec_003_actions() | parse_spec_004_actions()
+        )
         implemented = {a.value for a in AuditAction}
 
         assert documented == implemented, (
@@ -178,6 +199,14 @@ class TestTheEnumMatchesTheSpecification:
             f"parsed {len(actions)} actions out of {SPEC_003_DATA_MODEL_MD}, expected 14: "
             f"{sorted(actions)}. Fix this parser rather than the number — two assertions "
             "above rest on it and both go quiet if it returns nothing."
+        )
+
+    def test_spec_004_still_enumerates_its_seven(self) -> None:
+        """Same guard as Spec 003's: an empty third authority would weaken two assertions."""
+        actions = parse_spec_004_actions()
+        assert len(actions) == 7, (
+            f"parsed {len(actions)} actions out of {SPEC_004_DATA_MODEL_MD}, expected 7: "
+            f"{sorted(actions)}"
         )
 
     def test_the_mapping_is_one_to_one(self) -> None:
