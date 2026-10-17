@@ -6017,8 +6017,8 @@ hand, and CI.
 
 ## 2026-10-17 — Phase 10 (T128–T131) and Spec 003 closed locally: the walk-through found what four reconciliations had not
 
-T128's sweeps, T129's browser half, the six gates, and this entry. T132 — CI on a clean
-checkout — is the one task left, and every figure below is local until it runs.
+T128's sweeps, T129's browser half, the six gates, this entry, and T132's CI run. Backend and
+frontend are now witnessed on a clean checkout; the scan job's dependency fix is below.
 
 **Backend 1498 tests, coverage 95.90%** (T005 baseline: 603 tests, 94.39%). **Frontend 829
 tests in 32 files, coverage 94.86%** (baseline: 565 in 23, 95.79%) — down 0.93 points across the
@@ -6026,6 +6026,24 @@ whole spec, still fourteen above the floor. Ruff both ways, mypy strict on 80
 files, eslint 0 errors and the same 8 pre-existing warnings, `check-direction` clean over 23
 stylesheets. Each delta is read against the baseline on the same instrument; the open item about
 local backend coverage overstating CI's applies to both ends of it.
+
+### T132: CI on the pushed commit, and what it had already said three weeks ago
+
+Run `39014174912` on `1396a9e`: **Backend green and Frontend green on a clean Linux checkout** —
+the first CI witness of Spec 003 Phases 8 to 10. **The scan job was red**: `pip-audit --strict`
+found 17 advisories published since the last green scan, fourteen against **pyjwt 2.13.0** — the
+library that signs this service's access tokens — and three against urllib3 2.7.0. Both were
+lock-only pins under open constraints (`pyjwt>=2.10`), so the fix is `uv lock --upgrade-package`
+for those two and nothing else: pyjwt 2.15.1, urllib3 2.8.0, and a local `pip-audit --strict`
+over the same export CI audits reports no known vulnerabilities. One pyjwt advisory listed no fix
+version and cleared at 2.15.1 anyway, which is why the audit was re-run rather than inferred.
+
+The more uncomfortable finding is the run before it. `36339913022`, on the T123–T127 commit, had
+**already failed** — on `test_no_credential_shaped_key_appears_in_any_line`, the exact test this
+phase found red locally and fixed. CI named it on 2026-09-27 and the branch sat red for three
+weeks, because nobody read the result. That is the closed item "CI has not run green since
+2026-08-04" arriving a second time in a new shape: the pipeline was running, and **a gate whose
+result nobody reads is the same as no gate**. A push is not done until its run has been looked at.
 
 ### The fresh database would not take a registration
 
