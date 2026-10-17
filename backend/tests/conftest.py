@@ -127,8 +127,14 @@ def configured_environment(
     database_urls: dict[str, str], redis_container: object
 ) -> Iterator[None]:
     """Point settings at real containers, then migrate exactly as production does."""
+    # `localhost` becomes 127.0.0.1 because redis-py connects to the first address a name
+    # resolves to, which on Windows is ::1, and Docker Desktop can accept on the IPv6 side
+    # of a published port and then hang: every database-backed test errored on a Redis
+    # timeout until this line. asyncpg tries each address in turn, which is why the
+    # database URLs below never needed it. See PROJECT-LOG.md, Phase 10.
+    redis_host = redis_container.get_container_host_ip()  # type: ignore[attr-defined]
     redis_url = (
-        f"redis://{redis_container.get_container_host_ip()}:"  # type: ignore[attr-defined]
+        f"redis://{'127.0.0.1' if redis_host == 'localhost' else redis_host}:"
         f"{redis_container.get_exposed_port(6379)}/0"  # type: ignore[attr-defined]
     )
 

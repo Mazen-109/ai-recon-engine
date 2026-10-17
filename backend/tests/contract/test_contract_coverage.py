@@ -7,9 +7,11 @@ test in the suite rather than after a container spins up.
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
-from tests.contract.conftest import NOT_YET_IMPLEMENTED, normalize
+from tests.contract.conftest import HTTP_METHODS, NOT_YET_IMPLEMENTED, normalize
 
 
 @pytest.mark.contract
@@ -125,3 +127,110 @@ def test_every_validation_rule_is_asserted_by_a_contract_test() -> None:
 
     assert len(documented) >= 30, "the enum did not parse — the check would be vacuous"
     assert not unasserted, f"documented and asserted by no contract test: {sorted(unasserted)}"
+
+
+# ── T129 — the response bodies, not only the routes ───────────────────────────────────
+
+
+def _shape(schema: dict[str, Any], components: dict[str, Any], depth: int = 0) -> object:
+    """A schema reduced to what a client can rely on: field names, nesting, and kinds.
+
+    Formats, descriptions and `required` are left out on purpose — this asks whether a
+    client written from the contract would read the body it is sent, and `attested_by.id`
+    against a documented string is exactly the kind of answer it exists to give. `null` is
+    stripped from unions because both generators spell optionality differently.
+    """
+    if depth > 40:  # pragma: no cover — only a reference cycle gets this deep
+        raise AssertionError("schema nesting too deep to be anything but a cycle")
+    if "$ref" in schema:
+        return _shape(components[schema["$ref"].rsplit("/", 1)[-1]], components, depth + 1)
+    if "allOf" in schema:
+        merged: dict[str, object] = {}
+        for part in schema["allOf"]:
+            inner = _shape(part, components, depth + 1)
+            if isinstance(inner, dict):
+                merged.update(inner)
+            else:
+                return inner
+        return merged
+    for union in ("anyOf", "oneOf"):
+        if union in schema:
+            kinds = [
+                _shape(s, components, depth + 1) for s in schema[union] if s.get("type") != "null"
+            ]
+            return kinds[0] if len(kinds) == 1 else repr(kinds)
+    if "enum" in schema:
+        return "enum"
+    kind = schema.get("type")
+    if isinstance(kind, list):
+        kind = next(k for k in kind if k != "null")
+    if kind == "array":
+        return ["array", _shape(schema.get("items", {}), components, depth + 1)]
+    if kind == "object" or "properties" in schema:
+        return {
+            name: _shape(prop, components, depth + 1)
+            for name, prop in schema.get("properties", {}).items()
+        }
+    return kind
+
+
+def _differences(contract: object, served: object, at: str = "") -> list[str]:
+    if isinstance(contract, dict) and isinstance(served, dict):
+        found = [
+            f"{at}.{k}: served, not documented" for k in sorted(served.keys() - contract.keys())
+        ]
+        found += [
+            f"{at}.{k}: documented, not served" for k in sorted(contract.keys() - served.keys())
+        ]
+        for key in sorted(contract.keys() & served.keys()):
+            found += _differences(contract[key], served[key], f"{at}.{key}")
+        return found
+    if isinstance(contract, list) and isinstance(served, list):
+        return _differences(contract[1], served[1], f"{at}[]")
+    if contract != served:
+        return [f"{at or '.'}: documented {contract!r}, served {served!r}"]
+    return []
+
+
+def _success_bodies(document: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    bodies: dict[str, dict[str, Any]] = {}
+    for route, methods in document.get("paths", {}).items():
+        for method, operation in methods.items():
+            if method.lower() not in HTTP_METHODS:
+                continue
+            for status, response in operation.get("responses", {}).items():
+                body = response.get("content", {}).get("application/json", {}).get("schema")
+                if str(status).startswith("2") and body is not None:
+                    bodies[normalize(f"{method.upper()} {route}")] = body
+    return bodies
+
+
+@pytest.mark.contract
+def test_spec_003_success_bodies_have_the_documented_shape() -> None:
+    """T127 reconciled the routes and the refusal rules; nobody had compared the bodies.
+
+    Found by hand at T129: the target detail screen rendered "Affirmed by" from
+    `attested_by.id`, the API sends `{id}`, and the contract documented a bare UUID string.
+    All three were internally consistent and the contract was the odd one out — a client
+    generated from it would have read a string and been handed an object.
+    """
+    from src.main import create_app
+    from tests.contract.conftest import CONTRACT_PATHS, _load
+
+    contract = _load(CONTRACT_PATHS[1])
+    generated = create_app(run_startup_checks=False).openapi()
+    documented = _success_bodies(contract)
+    served = _success_bodies(generated)
+
+    assert len(documented) >= 15, "too few success bodies parsed — the check would be vacuous"
+    drift: list[str] = []
+    for operation, body in sorted(documented.items()):
+        assert operation in served, f"{operation} documents a body the app does not declare"
+        drift += [
+            f"{operation} {d}"
+            for d in _differences(
+                _shape(body, contract["components"]["schemas"]),
+                _shape(served[operation], generated["components"]["schemas"]),
+            )
+        ]
+    assert not drift, "contract and served bodies disagree:\n" + "\n".join(drift)

@@ -200,7 +200,7 @@ export function TargetList({
         // rather than what exists: the cursor exposes no total, and `Filter` renders an
         // unknown one as absent rather than inventing a number to sit beside.
         resultCount={rows.length}
-        noun="targets"
+        noun={['target', 'targets']}
         placeholder="exact label, e.g. prod"
         facets={targetStatuses.map((status) => ({
           value: status,
@@ -303,7 +303,7 @@ export function TargetList({
 
           <Pager
             shown={rows.length}
-            noun="targets"
+            noun={['target', 'targets']}
             hasMore={cursor !== null}
             loading={loadingMore}
             {...(pageError !== null ? { error: pageError } : {})}

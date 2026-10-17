@@ -22,7 +22,7 @@ enabled. `relrowsecurity` reporting true while the owner bypasses the policy is 
 `migrations/helpers/rls.py` documents, and it looks identical to success from the application.
 
 ```bash
-docker compose exec db psql -U postgres -d recon -c "SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname LIKE 'target%' OR relname LIKE 'verification%' OR relname LIKE 'derived%' OR relname LIKE '%grant%';"
+docker compose exec postgres psql -U postgres -d recon -c "SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class WHERE relkind = 'r' AND (relname LIKE 'target%' OR relname LIKE 'verification%' OR relname LIKE 'derived%' OR relname LIKE '%grant%');"
 ```
 
 Both boolean columns must be `t` on every row.
@@ -42,7 +42,7 @@ Sign in, open a project, add `example.com`.
 Then confirm the claim is not optional anywhere, which is SC-003 and is a query, not a form check:
 
 ```bash
-docker compose exec db psql -U postgres -d recon -c "SELECT count(*) FROM targets t LEFT JOIN target_attestations a ON a.target_id = t.id WHERE a.id IS NULL;"
+docker compose exec postgres psql -U postgres -d recon -c "SELECT count(*) FROM targets t LEFT JOIN target_attestations a ON a.target_id = t.id WHERE a.id IS NULL;"
 ```
 
 Must be `0`.
@@ -166,7 +166,7 @@ What SQL *can* check is the stored invariant underneath it — that nothing clai
 without a live grant behind it:
 
 ```bash
-docker compose exec db psql -U postgres -d recon -c "SELECT count(*) FROM targets t LEFT JOIN authorization_grants g ON g.id = t.authorization_grant_id WHERE t.status = 'authorized' AND (g.id IS NULL OR g.revoked_at IS NOT NULL OR g.expires_at <= now());"
+docker compose exec postgres psql -U postgres -d recon -c "SELECT count(*) FROM targets t LEFT JOIN authorization_grants g ON g.id = t.authorization_grant_id WHERE t.status = 'authorized' AND (g.id IS NULL OR g.revoked_at IS NOT NULL OR g.expires_at <= now());"
 ```
 
 Must be `0`. If it is not, a target is advertising an authority no live grant backs — which is the
@@ -220,7 +220,7 @@ point).
 - Delete → confirmed through the modal, target gone, **audit entries remain**:
 
 ```bash
-docker compose exec db psql -U postgres -d recon -c "SELECT action, occurred_at FROM audit_entries WHERE action LIKE 'target.%' ORDER BY occurred_at;"
+docker compose exec postgres psql -U postgres -d recon -c "SELECT action, occurred_at FROM audit_entries WHERE action::text LIKE 'target.%' ORDER BY occurred_at;"
 ```
 
 ---

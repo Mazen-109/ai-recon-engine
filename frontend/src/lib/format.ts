@@ -30,6 +30,20 @@ export function formatWhen(iso: string): string {
   return Number.isNaN(parsed.getTime()) ? iso : parsed.toLocaleString();
 }
 
+/** A countable noun in both forms — `['target', 'targets']`. */
+export type Noun = readonly [one: string, other: string];
+
+const englishPlural = new Intl.PluralRules('en');
+
+/**
+ * The form of `noun` that agrees with `count`. Counts were rendered with a plural noun
+ * alone, so a one-row page read "1 targets shown" — on every list, the first time a user
+ * had exactly one of anything, which is the first thing every user has.
+ */
+export function nounFor(count: number, noun: Noun): string {
+  return englishPlural.select(count) === 'one' ? noun[0] : noun[1];
+}
+
 /**
  * `auth.login_succeeded` → `Login succeeded`.
  *

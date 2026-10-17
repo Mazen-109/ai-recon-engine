@@ -182,7 +182,7 @@ export function GrantList({ refreshToken = 0, onOpen }: GrantListProps): JSX.Ele
 
           <Pager
             shown={rows.length}
-            noun="authorizations"
+            noun={['authorization', 'authorizations']}
             hasMore={cursor !== null}
             loading={loadingMore}
             {...(pageError !== null ? { error: pageError } : {})}

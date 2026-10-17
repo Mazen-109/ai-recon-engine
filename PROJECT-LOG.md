@@ -6015,6 +6015,158 @@ hand, and CI.
 
 ---
 
+## 2026-10-17 — Phase 10 (T128–T131) and Spec 003 closed locally: the walk-through found what four reconciliations had not
+
+T128's sweeps, T129's browser half, the six gates, and this entry. T132 — CI on a clean
+checkout — is the one task left, and every figure below is local until it runs.
+
+**Backend 1498 tests, coverage 95.90%** (T005 baseline: 603 tests, 94.39%). **Frontend 829
+tests in 32 files, coverage 94.86%** (baseline: 565 in 23, 95.79%) — down 0.93 points across the
+whole spec, still fourteen above the floor. Ruff both ways, mypy strict on 80
+files, eslint 0 errors and the same 8 pre-existing warnings, `check-direction` clean over 23
+stylesheets. Each delta is read against the baseline on the same instrument; the open item about
+local backend coverage overstating CI's applies to both ends of it.
+
+### The fresh database would not take a registration
+
+T129 asks for `docker compose down -v` first, and the first request against the empty stack was a
+**500 on register**. Not a schema problem: `redis.exceptions.TimeoutError`. Redis was healthy and
+answered `PONG` inside its container; from the host, `redis://localhost:6379` timed out and
+`redis://127.0.0.1:6379` answered at once. SMTP to `localhost:1025` did the same thing — a 6.3s
+connect timeout, then a 202 to the user and no mail.
+
+It is the **third arrival of one hazard** in this file — `:8000` held on IPv6 by another project,
+vite binding only `::1` — and the one that hurts most, because it fails *inside* a request rather
+than at startup. `localhost` resolves to `::1` first on Windows, Docker Desktop accepts on the
+IPv6 side of a published port and then hangs, and the clients differ in what they do next:
+**asyncpg tries every address `localhost` resolves to; redis-py and aiosmtplib try only the first.**
+That is the whole reason the database URLs in the same `.env` worked and these two did not.
+
+`/ready` reported it correctly — `503`, `cache: failing` — which is the gate `dev.ps1` checks, so
+the launcher would have refused loudly. Running the API by hand skips that, and a skipped readiness
+check is how a 500 on registration becomes the first symptom. The shipped defaults in `config.py`
+and `.env.example` are now `127.0.0.1` for both, with the reason beside them. **A local `.env`
+copied from the old example keeps `localhost`** and keeps the failure; it needs the same two-line
+edit by hand.
+
+**The fourth arrival was in the test suite.** The backend gate then errored on every
+database-backed test, and overriding `REDIS_URL` changed nothing — because the suite starts its own
+Redis with testcontainers and builds the URL from `get_container_host_ip()`, which on Docker
+Desktop returns `localhost`. The suite had been green here at Phase 9 on the same code, so what
+moved was the machine — a Docker Desktop that now answers on `::1` and hangs — and the project had
+been one environment change from an entirely red local gate. `conftest.py` now maps that host to
+`127.0.0.1`. CI is unaffected either way: Linux answers `localhost` on IPv4.
+
+### The previous commit's logging failed a security test nobody ran
+
+The full backend run, once Docker stayed up for it, failed exactly one test of 1,497:
+`test_no_credential_shaped_key_appears_in_any_line`. T125 — in the commit before this one — made
+`AuditService.record` emit an `audit_recorded` line per action, and a sign-in's audit metadata is
+`auth_factors: ["password"]`: the *name* of the factor used. The test's docstring says it forbids
+credential-shaped **keys**; its body was a substring search for `"password"` anywhere in the output,
+so it fired on a value. That commit's message records the API walk and the new tests, not a full
+backend run, which is how the red got committed.
+
+The value is correct and is the thing an operator reading a sign-in wants. The test now parses
+each JSON line and collects keys at every depth, keeping the old substring check for any line that
+is not JSON; a new self-test shows it catching a nested `Password` key and not firing on the value.
+Nothing was weakened that the docstring promised — but the lesson is the one §Running it already
+states in bold: **run all six**, and the backend suite is the slow one people skip.
+
+### Scenario 6, by hand, with no DNS anywhere
+
+Recorded a bug-bounty grant for `example.org` and `1.1.1.0/24`; added `example.org`, `example.net`
+and `1.1.1.1`. The address target offered no challenge and said why. Attaching the grant made
+`1.1.1.1` and `example.org` **Authorized / Scannable** with the grant named as the basis;
+`example.net` was refused with the out-of-scope sentence. A reserved `10.0.0.0/24` in the scope was
+refused with the target vocabulary. Revocation stated its cost first — *"2 attached targets
+scan-ineligible immediately"* — and both targets were ineligible on the next read. The SC-013
+invariant query returned `0`. Five things surfaced.
+
+**The grant form's test proved one field of four.** It filled name, scope, link and expiry *in
+that order* and asserted disabled-then-enabled. Every step before the last is disabled by the
+expiry still missing, so a form that ignored the evidence link — FR-040's whole point — passed it
+unchanged. Rewritten to remove each field from a complete form; deleting the `evidenceRef` check
+from `complete` now fails exactly the artifact case and nothing else. Its comment had said "one
+field at a time, so the assertion is about *that* field", which was the intent and not the
+mechanism.
+
+**"1 authorizations shown."** `Pager` and `Filter` took a plural noun and printed it after any
+number, so every list read wrong at exactly one row — the first state every user's list is in, and
+the state no fixture uses, because fixtures are built with two of everything. `noun` is now a
+`[singular, plural]` pair resolved by `Intl.PluralRules` against the number the sentence is about:
+the total when there is one, so *"1 of 40 targets"*. Forcing the helper to always pick the plural
+fails the four singular cases and none of the plural ones.
+
+**The contract had the wrong type for `attested_by`.** The detail screen read `attested_by.id`,
+the API sent `{id}`, and `contracts/openapi.yaml` documented a bare UUID string — all three
+consistent except the document. T127 reconciled routes both ways and every refusal rule; nobody had
+compared the **bodies**. A new contract test reduces each documented success response and the app's
+generated one to field names, nesting and kinds, and diffs them. Its first run found four drifts:
+that one; `scope_statement` served on every grant but documented only on the detail; `total_count`
+served on the grant list and undocumented; and `target_status` typed as a free string where the API
+sends the status enum or null. All four were the contract lagging deliberate code, and the contract
+is what changed. The same comparison over **Spec 001's** contract reports nineteen entries, mostly
+enums the code serves as plain strings — carried below, not fixed here.
+
+**The quickstart's own SQL did not run.** Every command said `docker compose exec db`; the service
+is `postgres`. Once it ran, the RLS check matched **indexes** as well as tables, printing `f | f`
+rows under an instruction that both columns must be `t` on every row; and the audit query used
+`LIKE` on the `audit_action` enum, which PostgreSQL refuses. Fixed with `relkind = 'r'` and
+`action::text`. The scenario checks nobody had executed were the ones that were wrong.
+
+**A revoked grant is invisible on the target it authorized.** The resolver answers
+`grant_revoked`, and an integration test pins it. The target detail says *"You hold no
+authorization that is in force"* — word for word what a target that never had a grant says —
+because the target response nulls `authorization_basis` once the grant is not live, leaving the
+screen nothing to render the difference from. Scenario 6 says the target "reports ineligible … with
+reason `grant_revoked`": the API's reader does, the screen does not. That is a response-shape
+decision rather than a fix, so it is an open item rather than an edit made mid-walk.
+
+### T128's measurements, and checking the instrument first
+
+Contrast, target size and overflow were measured in the page rather than reasoned about: text
+contrast against the composited background (4.5:1, 3:1 for large text), every interactive box
+against WCAG 2.5.8's 24×24 with checkboxes and radios measured at their label, and horizontal
+overflow of anything not inside a clipping container. Surfaces: the project screen with the
+add-target form, the target list and a target detail open together; a range target; the ownership
+method chooser; an **issued DNS challenge**, where an unbroken token would overflow if anything
+did; the grants screen with a revoked grant's detail; and the delete dialog. Each in light and dark,
+comfortable and compact, at 375px and desktop width.
+
+**All clean** — 24 to 55 controls per surface. All-clean is the result that most needs its
+instrument checked, so before trusting it a 12×12 button, a 1.13:1 span and a 3,000px div were
+injected; the sweep reported all three. The axe coverage for these surfaces landed with the previous
+commit.
+
+### Spec 003, as a whole
+
+**What was decided.** A target carries an affirmed claim, stored verbatim and *never* a basis. A
+target becomes scannable through one of two bases: a proven ownership challenge (DNS TXT or an HTTP
+file) for a domain, or a recorded **authorization grant** — scope, evidence artifact and expiry all
+mandatory — for anything, including assets the tenant cannot control. Exclusions outrank
+everything, organization-wide. Eligibility is computed by one resolver, never stored, and fails
+closed.
+
+**What the constitution amendment changed.** Principle II v1.0.0 required *ownership*, which the
+product's two primary personas structurally cannot prove for the assets they are hired to test.
+v1.1.0 replaced it with *authorization* and made the control stricter while doing so: an attestation
+alone authorizes nothing (SC-013), a grant without evidence or an expiry cannot be recorded,
+revocation and expiry bite with no grace period, and every authorized target must trace to a live
+grant or a proof — the invariant the query above checks.
+
+**What measurement contradicted.** The index named for the list's ordering could not order the
+list (still open); the resolver authorized **retired** targets for three phases (Phase 8); a stored
+range covered **none** of its addresses (Phase 9); the contract counted 22 operations when the code
+served 23, and one documented refusal was returned by no endpoint (T127); and here, a form test
+that proved one field of four, a count wrong at one, a body type the contract had wrong, and a
+quickstart whose queries did not run. The pattern is the one Phases 8 and 9 named: **in every case
+the visible product was right and a reader nobody looked at was wrong** — the resolver, the
+contract, the scenario's SQL. Reconciliations caught what they were pointed at; running the thing
+caught the rest.
+
+---
+
 ## Open items
 
 Carried deliberately. **The npm advisories no longer hold CI red** — the scan job is green
@@ -6025,6 +6177,9 @@ release gate, which had been true of a run that never executed.
 
 | Item | Note |
 |---|---|
+| **A revoked or expired grant is invisible on the target it authorized** ⚠️ | Found at T129. The resolver answers `grant_revoked` / `grant_expired` and the target keeps its attachment, but `TargetResponse.authorization_basis` is null once the grant is not live, so the detail screen says *"You hold no authorization that is in force"* — identical to a target that never had one — and the list says "No authorization basis". Quickstart Scenario 6 expects the target to report the reason. **Fix**: decide the response shape first — e.g. keep the basis with the grant's `state`, or add a `lapsed_basis` — then the contract, the resolver-agreement test, and the copy. A shape decision, so not made mid-walk. |
+| **Spec 001's contract bodies have drifted from the code** | The body-shape comparison T129 added for Spec 003 (`test_spec_003_success_bodies_have_the_documented_shape`) reports nineteen entries when pointed at Spec 001's contract: mostly enums documented in the contract and served as plain `str` (`token_type`, `organization.role`, the dashboard panel `state`/`reason`, `status` on the auth acknowledgements), plus `/health`, `/ready` and three `SimpleMessage` routes whose documented bodies the app does not declare. **Fix**: decide per field whether the code tightens to a `Literal` or the contract loosens, then extend the test to both contracts. |
+| **A refused grant scope does not say which line** | Recording a grant with `10.0.0.0/24` on line three of the scope returned the private-use sentence with no indication of which entry it was about. Harmless at three lines, real at forty. The refusal could carry the offending entry, as target validation does for its single value. |
 | **Local backend coverage overstates CI's by ~9 points, and nobody knows why** ⛔ | Run `31974939345` measured 86.87% on the commit whose local run said 95.78%; in July the pair was 87.10% vs 94.27%. Frontend agrees to the decimal in both places, so it is specific to the backend invocation. Both figures clear the 80% floor, which is why this has survived two discoveries: **no gate has ever been wrong, only the dashboard**. The likely suspects are the two runs not measuring the same set — CI runs the cross-tenant suite as a second, separate step, and the local `.venv` tree differs from a clean checkout's — but neither has been checked, and guessing is what produced the note that failed to stop the second occurrence. **Fix**: diff the two `coverage.xml` files file-by-file, then either make the local command reproduce CI's number or delete the local coverage gate from §Running it so there is one figure rather than two. A note is not a mechanism; this is the third time this file has written that sentence. |
 | **The target list index cannot order the target list** ⛔ | `ix_targets_project_status_created` is `(project_id, status, created_at DESC)` and `0008` introduces it as serving "the list view and its stable ordering (FR-016)". It cannot: the stable ordering is `(created_at DESC, id DESC)` and **`id` is not in the index**, so PostgreSQL will not read it in place of a sort — and the default filter is an inequality on the middle column (`status <> 'retired'`, FR-031), which disqualifies it a second time. Measured at T052a: every list page sorts, and at ten thousand rows the plan is a sequential scan of the project's targets feeding a top-N sort. SC-004's 500-target budget is met with room; the shape is what does not scale. **Fix**: a migration adding `(project_id, created_at DESC, id DESC)`, partial on `status <> 'retired'`, plus the model declaration, the index test's expectations, and a downgrade. Not folded into T052a — that task measures the query, and a schema change belongs in a task that also verifies its rollback, which is the lesson T019 records. `test_the_ordering_cannot_come_from_the_index_and_says_so` fails the day the index lands, so this cannot be closed silently. |
 | **`npm audit` is red: 11 advisories, 9 of them dev-only** ⛔ | The only two that reach production (`react-router` open redirect and constructor injection) are rated moderate and do **not** trip `--audit-level=high`; the nine that do trip it never ship. All eleven need major bumps — vitest 2→4, eslint 9→10, react-router 6→7. Needs a task of its own — Phase 8 came and went without one, and the item is carried forward rather than quietly re-dated — and the gate's threshold needs rethinking alongside it: a gate that fires on test tooling while ignoring an auth-relevant open redirect is miscalibrated, not strict. |

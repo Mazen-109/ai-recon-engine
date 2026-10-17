@@ -946,7 +946,7 @@ function FilterHarness(): JSX.Element {
       onChange={setValue}
       resultCount={2}
       totalCount={12}
-      noun="assets"
+      noun={['asset', 'assets']}
       facets={[
         { value: 'verified', label: 'Verified' },
         { value: 'archived', label: 'Archived', disabled: true },
@@ -968,6 +968,27 @@ describe('Filter', () => {
     const input = screen.getByLabelText('Filter assets');
     expect(input).toHaveAttribute('aria-describedby', 'assets-count');
     expect(document.getElementById('assets-count')).toHaveTextContent('2 of 12 assets');
+  });
+
+  it.each([
+    [1, undefined, '1 asset'],
+    [0, undefined, '0 assets'],
+    [1, 1, '1 of 1 asset'],
+    [1, 12, '1 of 12 assets'],
+  ])('agrees in number: %s of %s reads "%s"', (resultCount, totalCount, sentence) => {
+    render(
+      <Filter
+        id="n"
+        label="Filter assets"
+        value=""
+        onChange={vi.fn()}
+        resultCount={resultCount}
+        {...(totalCount !== undefined ? { totalCount } : {})}
+        noun={['asset', 'assets']}
+      />,
+    );
+
+    expect(document.getElementById('n-count')).toHaveTextContent(new RegExp(`^${sentence}$`));
   });
 
   it('reports the count politely rather than interrupting', () => {

@@ -158,24 +158,24 @@ async function fillTheForm(user: ReturnType<typeof userEvent.setup>): Promise<vo
 }
 
 describe('recording a grant', () => {
-  it('will not submit without a scope, an artifact, or an expiry', async () => {
+  // Each field is removed from an otherwise complete form. Adding fields one by one with the
+  // expiry last only ever proves the expiry: every earlier step is disabled by the fields
+  // still missing, so a form that ignored the artifact passed that version unchanged.
+  it.each([
+    ['a name', /^name$/i],
+    ['a scope', /in scope/i],
+    ['an artifact', /link to the authorization/i],
+    ['an expiry', /^expires$/i],
+  ])('will not submit without %s', async (_field, label) => {
     const user = userEvent.setup();
     render(<RecordGrant />);
     const submit = screen.getByRole('button', { name: /record authorization/i });
 
-    // One field at a time, so the assertion is about *that* field rather than about the
-    // form being incomplete in general.
-    await user.type(screen.getByLabelText(/^name$/i), 'Acme');
-    expect(submit).toBeDisabled();
-
-    await user.type(screen.getByLabelText(/in scope/i), 'acme-fixture.com');
-    expect(submit).toBeDisabled();
-
-    await user.type(screen.getByLabelText(/link to the authorization/i), 'https://acme.example');
-    expect(submit).toBeDisabled();
-
-    await user.type(screen.getByLabelText(/^expires$/i), '2026-11-01');
+    await fillTheForm(user);
     expect(submit).toBeEnabled();
+
+    await user.clear(screen.getByLabelText(label));
+    expect(submit).toBeDisabled();
   });
 
   it('sends the entered lines as scope, not the published statement', async () => {
