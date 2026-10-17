@@ -7,6 +7,8 @@ one. FR-006 makes the registration endpoint an enumeration oracle if it does not
 
 from __future__ import annotations
 
+from uuid import uuid4
+
 import pytest
 
 from tests.conftest import VALID_PASSWORD
@@ -27,6 +29,22 @@ class TestRegister:
         body = response.json()
         assert body["status"] == "accepted"
         assert "message" in body
+
+    async def test_two_organizations_may_share_a_name(self, api_client) -> None:
+        """Found by hand on 2026-10-17: the slug suffix was the id's first eight hex
+        digits, which in a UUIDv7 are timestamp bits that change about once a minute, so
+        the second "Acme" registered inside that minute hit `organizations_slug_key` and
+        got a 500. Names are not unique; the suffix is what has to be."""
+        for _ in range(2):
+            response = await api_client.post(
+                REGISTER,
+                json={
+                    "email": f"user-{uuid4().hex[:12]}@example.com",
+                    "password": VALID_PASSWORD,
+                    "organization_name": "Same Name Security",
+                },
+            )
+            assert response.status_code == 202, response.text
 
     async def test_response_never_contains_a_token(self, api_client, unique_email) -> None:
         """The confirmation token exists only in the email (research.md R8)."""
