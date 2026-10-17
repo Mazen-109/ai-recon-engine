@@ -6844,10 +6844,16 @@ markers. The decisions that shape it, and why:
   the retry passes a fresh eligibility check, because the grant that allowed the first attempt may
   have lapsed since.
 
-What is assumed rather than ruled, and should be put to `/speckit-clarify` before the plan: one
-active scan per target; deleting a target deletes its scans while keeping their audit entries; the
-defaults (3 retries, 15-minute ceiling, 5 running per organization); and US6's email migration
-belonging here rather than in a spec of its own.
+`/speckit-clarify` then ruled four questions the same day. Three confirmed what the draft assumed:
+deleting a target deletes its scans and keeps their audit entries; one active scan per target, with
+a second request refused; and US6's email migration stays in this spec, with test-first and
+security review because it touches the authentication path. **One changed the state machine**: a
+scan stopped for lost eligibility, the denylist or a changed target now ends **Blocked**, a fifth
+terminal state, not **Failed**. "Authorization stopped this" and "this broke" were different
+answers sharing one state and told apart only by a reason code, which is how the more important of
+the two gets lost in a failure count. An edit to a target's value blocks its active scan as *target
+changed* rather than being refused. The numeric defaults (3 retries, 15-minute ceiling, 5 running
+per organization) remain operator configuration and were left to the plan.
 
 ---
 

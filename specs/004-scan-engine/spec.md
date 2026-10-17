@@ -39,6 +39,16 @@ mechanism carries the account emails that Spec 001 sends inline today (Spec 001 
 project log's open item *"Emails are dispatched before the transaction that makes them true
 commits"*), so a confirmation or reset link is sent if and only if the token it names was stored.
 
+## Clarifications
+
+### Session 2026-10-17
+
+- Q: When a target or project with scan history is permanently deleted, what happens to its scans? → A: Active scans are stopped and the scan records are deleted; their audit entries, which carry the authorization basis and correlation ID, remain.
+- Q: Does a scan stopped for lost eligibility, the denylist, or a changed target end Failed, or in a state of its own? → A: A separate terminal state, **Blocked**, never retried automatically and counted apart from failures.
+- Q: Does moving the three account emails onto the outbox belong in this specification? → A: Yes; US6 stays, with test-first and security review because it touches the authentication path.
+- Q: What happens to a queued or running scan when its target's value is edited? → A: It ends Blocked as *target changed* before its next step; the edit is not refused, and labels or notes edits do not count.
+- Q: How many active scans may one target have? → A: One; a second request is refused and names the active scan, and the user interface does not offer to start one while it is active.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Launch a scan against an eligible target and watch it finish (Priority: P1)
@@ -99,13 +109,13 @@ the scan is queued, and confirm the scan ends without running its step, with the
 3. **Given** a target that is retired, or in an archived project, **When** the user starts a scan,
    **Then** it is refused with that reason.
 4. **Given** a queued scan, **When** its target loses eligibility before a worker takes it, **Then**
-   the scan ends **Failed** with the reason *target no longer eligible* and the eligibility answer's
+   the scan ends **Blocked** with the reason *target no longer eligible* and the eligibility answer's
    own reason attached, and its preflight step never runs.
 5. **Given** a running scan, **When** its target loses eligibility, **Then** the scan performs no
-   further step and ends **Failed** with that reason.
+   further step and ends **Blocked** with that reason.
 6. **Given** a domain target that is eligible but now resolves to an address on the reserved or
    critical-infrastructure denylist, **When** the scan's preflight step runs, **Then** the scan ends
-   **Failed** with the denylist named, regardless of the target's authorization basis.
+   **Blocked** with the denylist named, regardless of the target's authorization basis.
 7. **Given** a refused or ineligibility-failed scan, **When** an operator inspects the audit log,
    **Then** the refusal is recorded with the actor, organization, target, and the reason.
 
@@ -161,14 +171,14 @@ Failed after the retry ceiling, then retry it from the page and confirm a linked
 2. **Given** a scan that has exhausted its automatic retries, **When** the last attempt fails,
    **Then** the scan ends **Failed** with the last failure's reason, and is never attempted again
    automatically.
-3. **Given** a failure that is not transient — ineligibility, the denylist, a cancellation —
-   **When** it occurs, **Then** no automatic retry is made.
+3. **Given** a scan that is Blocked or Cancelled, **When** that happens, **Then** no automatic
+   retry is made.
 4. **Given** a worker that stops responding while a scan is running, **When** its hold on the scan
    lapses, **Then** another worker takes the scan, and the preflight step's effect is the same as if
    it had run once.
 5. **Given** a scan that ran longer than the maximum scan duration, **When** that limit passes,
    **Then** it ends **Failed** with the reason *timed out*.
-6. **Given** a **Failed** scan, **When** the user retries it, **Then** a new scan is created through
+6. **Given** a **Failed** or **Blocked** scan, **When** the user retries it, **Then** a new scan is created through
    the same eligibility check as US1, linked to the failed one, and the failed scan is unchanged.
 7. **Given** a **Succeeded** or **Cancelled** scan, **When** the user asks to retry it, **Then**
    retry is not offered; the user may start a new scan instead.
@@ -267,16 +277,17 @@ time rise; start a worker and confirm they fall; stop the queue and confirm read
   (FR-018) catches it; creation-time eligibility is never trusted past the step it was asked for.
 - **A grant expires while a scan is running**: the scan stops before its next step (US2 #5). This
   is the case Spec 003's edge case *"A grant expires mid-scan-window"* anticipated.
-- **The target is edited while a scan is queued**: the scan runs against the value recorded when it
-  was created; an edit to a target's value makes queued scans of it fail as *target changed* rather
-  than silently scanning something the user did not ask about.
+- **The target is edited while a scan is queued or running**: an edit to the target's value makes
+  its active scan end **Blocked** as *target changed* before its next step, rather than scanning
+  something the user did not ask about or a value they have withdrawn. The edit itself is not
+  refused; the user starts a new scan of the new value. Edits to labels or notes do not affect it.
 - **The target is retired or its project archived while a scan is queued or running**: it loses
   eligibility, so US2 #4 and #5 apply.
 - **The target or project is permanently deleted**: its scans are deleted with it, after active
   ones are stopped; the audit entries for their creation, refusal, and outcome remain.
 - **The domain does not resolve at all**: the preflight step fails as *unresolvable*. That is not
   transient after the retry ceiling, and it is not a denylist failure.
-- **A domain resolves to several addresses, one on the denylist**: the scan fails — one reserved
+- **A domain resolves to several addresses, one on the denylist**: the scan is Blocked — one reserved
   address is enough, because Spec 005's tools cannot be trusted to avoid it.
 - **Cancellation arrives as the scan succeeds**: whichever transition is recorded first wins; the
   other request is answered with the scan's actual terminal state, never by changing it.
@@ -313,24 +324,29 @@ time rise; start a worker and confirm they fall; stop the queue and confirm read
 - **FR-007**: Creation MUST accept a client-supplied idempotency key, so that a repeated request
   with the same key returns the scan the first request created rather than creating another.
 - **FR-008**: A target MUST NOT have more than one scan that is Queued, Running, or Cancelling at a
-  time; a request for a second MUST be refused, naming the active scan.
+  time; a request for a second MUST be refused, naming the active scan, and the user interface MUST
+  NOT offer to start a scan of a target while it has one active.
 
 **The lifecycle**
 
 - **FR-009**: A scan MUST be in exactly one of these states: **Queued**, **Running**,
-  **Cancelling**, **Succeeded**, **Failed**, **Cancelled**. The last three are terminal.
+  **Cancelling**, **Succeeded**, **Failed**, **Blocked**, **Cancelled**. The last four are terminal.
+  **Blocked** means the scan was stopped because it was not, or was no longer, allowed to run;
+  **Failed** means it was allowed and could not complete. The two MUST NOT be conflated.
 - **FR-010**: Only these transitions MUST be possible: Queued → Running, Queued → Cancelled,
-  Queued → Failed, Running → Succeeded, Running → Failed, Running → Cancelling, Running → Queued
-  (an automatic retry, FR-024), Cancelling → Cancelled, Cancelling → Failed. Any other transition
+  Queued → Blocked, Queued → Failed, Running → Succeeded, Running → Failed, Running → Blocked,
+  Running → Cancelling, Running → Queued (an automatic retry, FR-024), Cancelling → Cancelled,
+  Cancelling → Failed. A scan that is Cancelling when it would be Blocked ends Cancelled. Any other transition
   MUST be refused and MUST NOT change the scan.
 - **FR-011**: Every transition MUST be recorded with its time, the state before and after, and —
-  for Failed, Cancelled, and a retry — a machine-readable reason drawn from a closed set.
+  for Failed, Blocked, Cancelled, and a retry — a machine-readable reason drawn from a closed set.
 - **FR-012**: A scan in a terminal state MUST NOT change state again. A late result from a worker
   MUST be discarded rather than applied.
 - **FR-013**: Concurrent attempts to change one scan's state MUST be resolved so that exactly one
   succeeds and the others observe its result.
-- **FR-014**: The reasons a scan fails MUST include at least: *target no longer eligible* (with the
-  eligibility answer's own reason), *denied by denylist*, *target changed*, *unresolvable*,
+- **FR-014**: The reasons a scan is **Blocked** MUST be exactly: *target no longer eligible* (with
+  the eligibility answer's own reason), *denied by denylist*, and *target changed*. The reasons a
+  scan **Failed** MUST include at least: *unresolvable*,
   *timed out*, *retries exhausted* (with the last attempt's reason), and *internal error*.
 
 **Execution**
@@ -343,16 +359,16 @@ time rise; start a worker and confirm they fall; stop the queue and confirm read
 - **FR-017**: Every step a worker performs MUST be safe to repeat: running it twice MUST leave the
   same recorded outcome as running it once.
 - **FR-018**: Immediately before a worker begins any step of a scan, it MUST ask the eligibility
-  answer again, and MUST end the scan as *target no longer eligible* if the answer is no. It MUST
+  answer again, and MUST end the scan **Blocked** as *target no longer eligible* if the answer is no. It MUST
   also confirm the target's value is unchanged since creation (FR-003), ending the scan as *target
-  changed* if not.
+  changed* (also **Blocked**) if not.
 - **FR-019**: Workers MUST enforce a per-organization limit on concurrently Running scans and a
   per-target limit of one. A scan above the organization limit MUST remain Queued until capacity
   frees, and MUST NOT be refused or failed for waiting.
 - **FR-020**: The scan's work in this specification MUST be one **preflight step**: resolve the
   target to the addresses it denotes at that moment, and check every one of them against the
-  reserved and critical-infrastructure denylist. Any address on the denylist MUST end the scan as
-  *denied by denylist*, regardless of authorization basis. The step MUST NOT send traffic to the
+  reserved and critical-infrastructure denylist. Any address on the denylist MUST end the scan **Blocked**
+  as *denied by denylist*, regardless of authorization basis. The step MUST NOT send traffic to the
   target itself.
 - **FR-021**: The denylist checked in FR-020 MUST be the same one Spec 003 applies at creation, MUST
   NOT be overridable by tenant configuration, and MUST be applied by the worker rather than only at
@@ -368,12 +384,12 @@ time rise; start a worker and confirm they fall; stop the queue and confirm read
   conflict; cancelling an already-Cancelling scan MUST succeed without effect.
 - **FR-024**: A step that fails transiently MUST be retried automatically, up to a fixed ceiling,
   with waits that grow exponentially between attempts and are bounded above. Each attempt MUST be
-  recorded. Ineligibility, the denylist, a changed target, and cancellation MUST NOT be retried.
+  recorded. A Blocked or Cancelled scan MUST NOT be retried automatically.
 - **FR-025**: When the ceiling is reached the scan MUST end **Failed** with *retries exhausted* and
   MUST NOT be attempted again automatically. The instruction MUST be retained in a dead-letter
   record that an operator can inspect.
-- **FR-026**: Users MUST be able to retry a **Failed** scan. A retry MUST create a new scan through
-  FR-001 to FR-008 — including a fresh eligibility check — linked to the scan it retries. The failed
+- **FR-026**: Users MUST be able to retry a **Failed** or **Blocked** scan. A retry MUST create a new scan through
+  FR-001 to FR-008 — including a fresh eligibility check — linked to the scan it retries. The retried
   scan MUST remain unchanged.
 
 **Visibility and history**
@@ -387,7 +403,8 @@ time rise; start a worker and confirm they fall; stop the queue and confirm read
 - **FR-030**: A target's list entry and page MUST show its active scan, if any, and the outcome of
   its last scan.
 - **FR-031**: The dashboard's scan area MUST show the organization's count of active scans and its
-  most recent scans, and MUST state plainly when there are none.
+  most recent scans, counting Blocked scans apart from Failed ones, and MUST state plainly when
+  there are none.
 
 **Attribution and audit**
 
@@ -403,7 +420,8 @@ time rise; start a worker and confirm they fall; stop the queue and confirm read
 
 - **FR-034**: Retiring a target or archiving its project MUST leave its scans viewable. Deleting a
   target or project MUST first stop its active scans and then delete its scans; the audit entries
-  for those scans MUST remain.
+  for those scans MUST remain, and MUST by themselves be enough to answer which basis authorized
+  each deleted scan (FR-033).
 
 **Messages through the outbox**
 
@@ -466,7 +484,7 @@ time rise; start a worker and confirm they fall; stop the queue and confirm read
     tool traffic belong to Spec 005, which introduces the traffic they would limit.
 
 - **CR-Audit**: Scan creation, scan refusal (with the eligibility reason), cancellation, user retry,
-  and every terminal outcome — including ineligibility, denylist, and time-out failures — each with
+  and every terminal outcome — including every Blocked outcome and time-out failures — each with
   actor, organization, target, scan, authorization basis, and correlation ID (FR-033). Scan dispatch
   is named in the constitution's own list of security-relevant events.
 
@@ -503,7 +521,7 @@ time rise; start a worker and confirm they fall; stop the queue and confirm read
   across every ineligibility reason Spec 003 defines.
 - **SC-003**: A change in a scan's state is visible on its open page within 5 seconds.
 - **SC-004**: 100% of scans whose target loses eligibility while Queued or Running perform no step
-  after the loss is checked, and end Failed with the reason — verified for expiry, revocation,
+  after the loss is checked, and end Blocked with the reason — verified for expiry, revocation,
   retirement, project archival, and denylist resolution.
 - **SC-005**: A running scan that is cancelled reaches Cancelled within 10 seconds of the request.
 - **SC-006**: Zero scans are lost or duplicated when the request that creates them fails, when a
@@ -553,7 +571,10 @@ time rise; start a worker and confirm they fall; stop the queue and confirm read
   built, as Spec 003 did for sorting and pagination.
 - **Stack**: The constitution mandates Redis and Celery for the queue and workers. The outbox sits in
   front of them; it does not replace them.
-- **Email migration scope**: Only the three Spec 001 account emails move. No new email is introduced.
+- **Email migration scope** *(ruled 2026-10-17)*: The migration belongs to this specification. Only
+  the three Spec 001 account emails move, and no new email is introduced. Because US6 changes code
+  on the authentication path, its tests are written first and its change takes the constitution's
+  security review, as Spec 001's own authentication work did.
 
 ## Out of Scope
 
