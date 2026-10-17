@@ -6469,6 +6469,352 @@ Node now has one declaration, `frontend/.nvmrc` (`22`, the current LTS), read by
 jobs through `node-version-file`, and `package.json` states `engines.node: ">=22.12"` — vitest's
 actual floor — so a local install on an older Node says so up front. The local container was
 already on 22; your Windows machine should be too before its next `npm ci`.
+## 2026-10-17 — Merge: two Spec 003 lines meet
+
+Phase 10 ran twice after `ed585aa`: on `003-target-management-qtlxop`, merged to `master` through
+PRs #1–#3 (the 2026-09-27 to 09-30 entries above), and on `003-target-management` (the 2026-10-17
+entries below). The second line did not know the first had landed, so several findings below were
+**made twice, independently**: the greenlet coverage tracer (master's T130 entry, 2026-09-27, is
+the earlier one), the leakage test reading values instead of keys, the urllib3 2.8.0 lock bump, and
+the quickstart's RLS query matching indexes. Where an entry below calls something "still open" — the
+target list index, the full-tree npm advisories, the contrib extensions — master had already closed
+it; the open-items table reflects the merged state. What the second line added that master did not
+have: the lapsed-grant field, the org-slug collision fix, IPv4 loopback for every test container
+(the 21-second connects), the body-shape contract test, `Pager`/`Filter` pluralisation, and CI's
+first witness of the merged coverage setting at 96.11%.
+
+The merge itself kept both sides' intent in five conflicts: the leakage test now has master's
+vacuity guard *and* this line's non-JSON fallback and self-test; `pyproject.toml` carried the same
+`concurrency` setting on both sides and keeps one comment; the quickstart takes master's stricter
+RLS query (it also filters to the `public` schema); `tasks.md` keeps this line's evidence notes.
+
+**Measured on the merged tree** (local, Python 3.14): backend **1,588 passed, 95.94%**, one warning;
+frontend **848 passed in 33 files, 93.35% lines** under vitest 5 (master's last push run read
+93.29%, so the drop from this line's 94.92% is the reporter change master documented, not lost
+tests); ruff both ways, mypy on 80 files, eslint 0 errors with the same 8 warnings, tsc clean.
+`pip-audit --strict` clean and the production `npm audit` gate clean. Two things the merge surfaced
+that neither line had recorded:
+
+- **Master's daily scan has been red every day since 2026-10-03** — and not on dependencies. The
+  scheduled run scans the whole history with gitleaks, and finds 22 `generic-api-key` matches, all
+  in `89ae3d1` (the Spec 001 commit): one is the fake `token=abcdef…012345` URL in
+  `test_log_redaction.py`'s redaction cases, and 21 are file-content hashes in a
+  `graphify-out/cache/stat-index.json` that was committed then and deleted since. All 22 are false
+  positives; push-triggered runs never see them because they scan only new commits. Nobody read
+  fifteen red runs — the third time this file has recorded a gate whose result nobody looked at.
+- **Full-tree `npm audit` is no longer 0.** `source-map-js` 1.2.1 (GHSA-68fv-2mgg-jv7q, high,
+  event-loop DoS) arrives through `vite`/`postcss` and `@vitest/coverage-v8`; dev-only, not shipped,
+  and the production gate CI enforces passes. Master's line recorded 0 on 2026-09-30.
+
+---
+
+## 2026-10-17 — Phase 10 (T128–T131) and Spec 003 closed locally: the walk-through found what four reconciliations had not
+
+T128's sweeps, T129's browser half, the six gates, this entry, and T132's CI run. Backend and
+frontend are now witnessed on a clean checkout; the scan job's dependency fix is below.
+
+**Backend 1498 tests, coverage 95.90%** (T005 baseline: 603 tests, 94.39%). **Frontend 829
+tests in 32 files, coverage 94.86%** (baseline: 565 in 23, 95.79%) — down 0.93 points across the
+whole spec, still fourteen above the floor. Ruff both ways, mypy strict on 80
+files, eslint 0 errors and the same 8 pre-existing warnings, `check-direction` clean over 23
+stylesheets. Each delta is read against the baseline on the same instrument; the open item about
+local backend coverage overstating CI's applies to both ends of it.
+
+### T132: CI on the pushed commit, and what it had already said three weeks ago
+
+Run `39014174912` on `1396a9e`: **Backend green and Frontend green on a clean Linux checkout** —
+the first CI witness of Spec 003 Phases 8 to 10. **The scan job was red**: `pip-audit --strict`
+found 17 advisories published since the last green scan, fourteen against **pyjwt 2.13.0** — the
+library that signs this service's access tokens — and three against urllib3 2.7.0. Both were
+lock-only pins under open constraints (`pyjwt>=2.10`), so the fix is `uv lock --upgrade-package`
+for those two and nothing else: pyjwt 2.15.1, urllib3 2.8.0, and a local `pip-audit --strict`
+over the same export CI audits reports no known vulnerabilities. One pyjwt advisory listed no fix
+version and cleared at 2.15.1 anyway, which is why the audit was re-run rather than inferred.
+
+The more uncomfortable finding is the run before it. `36339913022`, on the T123–T127 commit, had
+**already failed** — on `test_no_credential_shaped_key_appears_in_any_line`, the exact test this
+phase found red locally and fixed. CI named it on 2026-09-27 and the branch sat red for three
+weeks, because nobody read the result. That is the closed item "CI has not run green since
+2026-08-04" arriving a second time in a new shape: the pipeline was running, and **a gate whose
+result nobody reads is the same as no gate**. A push is not done until its run has been looked at.
+
+**Then it was looked at.** Run `39027792782` on `c3912c6`: **all three jobs green** — backend
+1,498 tests at **86.85%**, frontend 829, the scan job clean. Spec 003 is complete. The backend
+figure is 9.05 points under the local 95.90%, the same gap the open item records, now measured on
+a third commit; and the suite that took over an hour here ran in **3m14s** on the runner, which
+is worth knowing the next time a local run looks hung.
+
+### The fresh database would not take a registration
+
+T129 asks for `docker compose down -v` first, and the first request against the empty stack was a
+**500 on register**. Not a schema problem: `redis.exceptions.TimeoutError`. Redis was healthy and
+answered `PONG` inside its container; from the host, `redis://localhost:6379` timed out and
+`redis://127.0.0.1:6379` answered at once. SMTP to `localhost:1025` did the same thing — a 6.3s
+connect timeout, then a 202 to the user and no mail.
+
+It is the **third arrival of one hazard** in this file — `:8000` held on IPv6 by another project,
+vite binding only `::1` — and the one that hurts most, because it fails *inside* a request rather
+than at startup. `localhost` resolves to `::1` first on Windows, Docker Desktop accepts on the
+IPv6 side of a published port and then hangs, and the clients differ in what they do next:
+**asyncpg tries every address `localhost` resolves to; redis-py and aiosmtplib try only the first.**
+That is the whole reason the database URLs in the same `.env` worked and these two did not.
+
+`/ready` reported it correctly — `503`, `cache: failing` — which is the gate `dev.ps1` checks, so
+the launcher would have refused loudly. Running the API by hand skips that, and a skipped readiness
+check is how a 500 on registration becomes the first symptom. The shipped defaults in `config.py`
+and `.env.example` are now `127.0.0.1` for both, with the reason beside them. **A local `.env`
+copied from the old example keeps `localhost`** and keeps the failure; it needs the same two-line
+edit by hand.
+
+**The fourth arrival was in the test suite.** The backend gate then errored on every
+database-backed test, and overriding `REDIS_URL` changed nothing — because the suite starts its own
+Redis with testcontainers and builds the URL from `get_container_host_ip()`, which on Docker
+Desktop returns `localhost`. The suite had been green here at Phase 9 on the same code, so what
+moved was the machine — a Docker Desktop that now answers on `::1` and hangs — and the project had
+been one environment change from an entirely red local gate. `conftest.py` now maps that host to
+`127.0.0.1`. CI is unaffected either way: Linux answers `localhost` on IPv4.
+
+### The previous commit's logging failed a security test nobody ran
+
+The full backend run, once Docker stayed up for it, failed exactly one test of 1,497:
+`test_no_credential_shaped_key_appears_in_any_line`. T125 — in the commit before this one — made
+`AuditService.record` emit an `audit_recorded` line per action, and a sign-in's audit metadata is
+`auth_factors: ["password"]`: the *name* of the factor used. The test's docstring says it forbids
+credential-shaped **keys**; its body was a substring search for `"password"` anywhere in the output,
+so it fired on a value. That commit's message records the API walk and the new tests, not a full
+backend run, which is how the red got committed.
+
+The value is correct and is the thing an operator reading a sign-in wants. The test now parses
+each JSON line and collects keys at every depth, keeping the old substring check for any line that
+is not JSON; a new self-test shows it catching a nested `Password` key and not firing on the value.
+Nothing was weakened that the docstring promised — but the lesson is the one §Running it already
+states in bold: **run all six**, and the backend suite is the slow one people skip.
+
+### Scenario 6, by hand, with no DNS anywhere
+
+Recorded a bug-bounty grant for `example.org` and `1.1.1.0/24`; added `example.org`, `example.net`
+and `1.1.1.1`. The address target offered no challenge and said why. Attaching the grant made
+`1.1.1.1` and `example.org` **Authorized / Scannable** with the grant named as the basis;
+`example.net` was refused with the out-of-scope sentence. A reserved `10.0.0.0/24` in the scope was
+refused with the target vocabulary. Revocation stated its cost first — *"2 attached targets
+scan-ineligible immediately"* — and both targets were ineligible on the next read. The SC-013
+invariant query returned `0`. Five things surfaced.
+
+**The grant form's test proved one field of four.** It filled name, scope, link and expiry *in
+that order* and asserted disabled-then-enabled. Every step before the last is disabled by the
+expiry still missing, so a form that ignored the evidence link — FR-040's whole point — passed it
+unchanged. Rewritten to remove each field from a complete form; deleting the `evidenceRef` check
+from `complete` now fails exactly the artifact case and nothing else. Its comment had said "one
+field at a time, so the assertion is about *that* field", which was the intent and not the
+mechanism.
+
+**"1 authorizations shown."** `Pager` and `Filter` took a plural noun and printed it after any
+number, so every list read wrong at exactly one row — the first state every user's list is in, and
+the state no fixture uses, because fixtures are built with two of everything. `noun` is now a
+`[singular, plural]` pair resolved by `Intl.PluralRules` against the number the sentence is about:
+the total when there is one, so *"1 of 40 targets"*. Forcing the helper to always pick the plural
+fails the four singular cases and none of the plural ones.
+
+**The contract had the wrong type for `attested_by`.** The detail screen read `attested_by.id`,
+the API sent `{id}`, and `contracts/openapi.yaml` documented a bare UUID string — all three
+consistent except the document. T127 reconciled routes both ways and every refusal rule; nobody had
+compared the **bodies**. A new contract test reduces each documented success response and the app's
+generated one to field names, nesting and kinds, and diffs them. Its first run found four drifts:
+that one; `scope_statement` served on every grant but documented only on the detail; `total_count`
+served on the grant list and undocumented; and `target_status` typed as a free string where the API
+sends the status enum or null. All four were the contract lagging deliberate code, and the contract
+is what changed. The same comparison over **Spec 001's** contract reports nineteen entries, mostly
+enums the code serves as plain strings — carried below, not fixed here.
+
+**The quickstart's own SQL did not run.** Every command said `docker compose exec db`; the service
+is `postgres`. Once it ran, the RLS check matched **indexes** as well as tables, printing `f | f`
+rows under an instruction that both columns must be `t` on every row; and the audit query used
+`LIKE` on the `audit_action` enum, which PostgreSQL refuses. Fixed with `relkind = 'r'` and
+`action::text`. The scenario checks nobody had executed were the ones that were wrong.
+
+**A revoked grant is invisible on the target it authorized.** The resolver answers
+`grant_revoked`, and an integration test pins it. The target detail says *"You hold no
+authorization that is in force"* — word for word what a target that never had a grant says —
+because the target response nulls `authorization_basis` once the grant is not live, leaving the
+screen nothing to render the difference from. Scenario 6 says the target "reports ineligible … with
+reason `grant_revoked`": the API's reader does, the screen does not. That is a response-shape
+decision rather than a fix, so it is an open item rather than an edit made mid-walk. *(Closed the
+same day — see the entry below.)*
+
+### T128's measurements, and checking the instrument first
+
+Contrast, target size and overflow were measured in the page rather than reasoned about: text
+contrast against the composited background (4.5:1, 3:1 for large text), every interactive box
+against WCAG 2.5.8's 24×24 with checkboxes and radios measured at their label, and horizontal
+overflow of anything not inside a clipping container. Surfaces: the project screen with the
+add-target form, the target list and a target detail open together; a range target; the ownership
+method chooser; an **issued DNS challenge**, where an unbroken token would overflow if anything
+did; the grants screen with a revoked grant's detail; and the delete dialog. Each in light and dark,
+comfortable and compact, at 375px and desktop width.
+
+**All clean** — 24 to 55 controls per surface. All-clean is the result that most needs its
+instrument checked, so before trusting it a 12×12 button, a 1.13:1 span and a 3,000px div were
+injected; the sweep reported all three. The axe coverage for these surfaces landed with the previous
+commit.
+
+### Spec 003, as a whole
+
+**What was decided.** A target carries an affirmed claim, stored verbatim and *never* a basis. A
+target becomes scannable through one of two bases: a proven ownership challenge (DNS TXT or an HTTP
+file) for a domain, or a recorded **authorization grant** — scope, evidence artifact and expiry all
+mandatory — for anything, including assets the tenant cannot control. Exclusions outrank
+everything, organization-wide. Eligibility is computed by one resolver, never stored, and fails
+closed.
+
+**What the constitution amendment changed.** Principle II v1.0.0 required *ownership*, which the
+product's two primary personas structurally cannot prove for the assets they are hired to test.
+v1.1.0 replaced it with *authorization* and made the control stricter while doing so: an attestation
+alone authorizes nothing (SC-013), a grant without evidence or an expiry cannot be recorded,
+revocation and expiry bite with no grace period, and every authorized target must trace to a live
+grant or a proof — the invariant the query above checks.
+
+**What measurement contradicted.** The index named for the list's ordering could not order the
+list (still open); the resolver authorized **retired** targets for three phases (Phase 8); a stored
+range covered **none** of its addresses (Phase 9); the contract counted 22 operations when the code
+served 23, and one documented refusal was returned by no endpoint (T127); and here, a form test
+that proved one field of four, a count wrong at one, a body type the contract had wrong, and a
+quickstart whose queries did not run. The pattern is the one Phases 8 and 9 named: **in every case
+the visible product was right and a reader nobody looked at was wrong** — the resolver, the
+contract, the scenario's SQL. Reconciliations caught what they were pointed at; running the thing
+caught the rest.
+
+## 2026-10-17 — A lapsed grant is named on the target it authorized
+
+Closes the T129 open item. **The shape is a separate nullable `lapsed_grant` on `Target`** —
+`{grant_id, grant_name, state: expired | revoked, expires_at, revoked_at}` — set while the attached
+grant is not live and null otherwise.
+
+The alternative was to keep `authorization_basis` populated and add the grant's `state` to it. It
+was rejected because a non-null basis has meant *"something authorizes traffic"* since FR-046, and
+readers rely on that without saying so: `TargetLifecycle`'s `hasBasis`, `AttachGrant`'s `attached`,
+and eleven backend assertions that the basis is null once nothing authorizes. A revoked grant in
+that field would turn each of them into a reader that treats it as authority — the
+attestation-as-basis failure FR-046 exists to prevent, arriving through the response instead of the
+resolver. An additive field changes nobody's meaning. And the basis is not the only thing that can
+lapse, so naming it `lapsed_basis` would have promised an ownership case it does not carry: an
+expired proof is already reported by `verification`.
+
+`state` is read from `AuthorizationGrant.state`, the property the resolver uses, so revocation
+outranks the window on the screen exactly as `grant_revoked` outranks `grant_expired` in eligibility
+— the two cannot disagree about which. It is independent of ownership (a proof standing in for a
+revoked grant does not un-revoke it), and detaching clears it, because the attachment is the only
+link. The integration tests that pin `grant_revoked` and `grant_expired` now also read the target
+detail and assert the same state, which is the agreement the open item asked for.
+
+On screen: the eligibility pill says *Grant revoked* / *Grant expired* in both the list and the
+detail, from one `describeEligibility` that replaced the two copies of that ternary; *Authorized by*
+and the list's basis column name the grant and the date; the attach panel says the lapsed grant is
+still attached and offers Detach. The server also calls a grant whose window has not opened
+`expired`, so the UI says *"not yet in force"* when `expires_at` is still ahead rather than
+announcing an expiry that has not happened.
+
+**The browser found one thing the tests had not.** The first copy ended *"Attach one that is, or
+prove ownership"* — on an address, which cannot hold an ownership proof (FR-026). It is now
+kind-aware, with a test for each kind. Visible there and not new: an expired grant's target still
+reads **Authorized** in the status column beside *Grant expired*, the lag
+`test_an_expired_grant_leaves_the_status_lagging_and_nothing_eligible` pins until a maintenance sweep
+exists; and a never-granted address still says *"prove ownership, or attach a grant"*, the same
+kind-blindness in older copy.
+
+The contract test was checked by breaking it: renaming `revoked_at` in the contract made
+`test_spec_003_success_bodies_have_the_documented_shape` report the drift on the operations that
+return a target, list and detail both, and the screen tests fail when `describeEligibility` ignores a
+revocation. One process note: running prettier over `src/pages/targets/*.tsx` reflowed files this
+change never touched, because the tree is **not** prettier-clean (`TargetDetail.tsx` and
+`AttachGrant.tsx` were not at HEAD) and no gate checks it. The reflow was reverted and the edits
+reapplied by hand; format only the files you changed.
+
+**Numbers, local.** Backend coverage **95.94%**; frontend **836 tests in 32 files, coverage
+94.92%** (829 and 94.86% before). ruff, ruff format, mypy, eslint (0 errors, the same 8 warnings)
+and typecheck clean. The first full backend run reported 76 security-suite failures, every one a
+refused connection: those tests use the compose Postgres, which was stopped mid-run to free the
+machine. Rerun with it up, they pass. The first frontend run timed out 18 tests on a machine at
+100% CPU; rerun quiet, all pass.
+
+---
+
+## 2026-10-17 — The nine-point coverage gap was the tracer, and the hour was 21-second connects
+
+Three things the open items had carried, measured rather than guessed, plus a 500 found on the way.
+
+### Local coverage did not overstate; CI's tracer under-counted
+
+The item said local backend coverage "overstates CI's by ~9 points, and nobody knows why", and
+named two suspects: the cross-tenant suite running as a separate CI step, and the local `.venv`
+differing from a clean checkout. **Neither.** Both runs execute the same 1,498 tests with the same
+`[tool.coverage]` block, and the per-file tables have identical statement and branch totals
+(4,622 and 738). What differs is *missed* lines — 485 in CI, 147 locally — and they cluster in
+service code that runs after a database call: `services/targets/lifecycle.py` 57% vs 92%,
+`services/projects.py` 48% vs 98%.
+
+CI runs **Python 3.12**, where coverage 7.15 traces with `sys.settrace`; the local venv is
+**Python 3.14**, where it uses `sys.monitoring`. SQLAlchemy's asyncio layer runs every query
+inside a **greenlet**, and the settrace tracer loses its place at each greenlet switch, so lines
+that executed are recorded as missed. Measured on the same two test files under each tracer:
+`lifecycle.py` missed **124** lines under `ctrace`, **79** under `ctrace` with
+`concurrency = ["greenlet", "thread"]`, and **79** under `sys.monitoring` — and the lines only
+`ctrace` missed are the ones CI lists. `pyproject.toml` now declares the concurrency. That is a
+correction to the instrument, not to the tests or the floor: nothing is omitted, the 80% gate is
+unchanged, and the local figure does not move. **Witnessed:** run `39035418333` on `31fe26d` read
+**96.11%** on the same 1,500 tests (86.85% before), against 95.94% locally.
+
+### The hour was mostly one number: 21 seconds
+
+The local suite took over an hour where CI takes 3m14s. `--durations` on one file showed the
+shape: three tests at **21.2s each** while their neighbours took under half a second, and 82.8s
+of session setup. All three slow tests used `owner_session`, which builds a fresh engine per
+test from testcontainers' URL — and that URL says `localhost`. Windows tries `::1` first, Docker
+Desktop accepts on the IPv6 side and never answers, and Windows gives up on a TCP connect after
+**21 seconds** (SYN retries at 3, 6 and 12). asyncpg *does* fall back to IPv4, which is why the
+suite passed — but only after paying the timeout on every new connection. Pooled connections paid
+it once; anything that built an engine paid it every time.
+
+`tests/conftest.py` now maps `localhost` to `127.0.0.1` for every container URL, not just Redis.
+The same file reran in **22s instead of 126s**: the three tests under half a second each, session
+setup 82.8s → 20.7s. This also corrects the comment the Phase 10 Redis fix added, which said
+asyncpg's fallback meant the database URLs "never needed it" — they needed it 21 seconds at a
+time.
+
+The full gate, run exactly as CI runs it with nothing overridden, then took **19m52s**, down from
+over an hour: **1,500 passed, 95.94%**. That is still six times CI's 3m14s, and the remainder is
+**not diagnosed** — Docker Desktop's VM, the OneDrive-synced working tree and per-test teardown
+are the suspects, none of them measured. A slow local run is a slow local run, not a hang; read
+its progress line before stopping it.
+
+### Two organizations with the same name inside a minute: a 500
+
+Registering twice in a row with one organization name returned **202 then 500** —
+`organizations_slug_key`. The slug suffix was `str(org_id)[:8]`, and the first eight hex digits of
+a UUIDv7 are the top of its millisecond timestamp, which changes about every 65 seconds. Names are
+not unique by design; the suffix was supposed to make the slug unique and did so only across
+minutes. The suffix now comes from the id's random tail (`org_id.hex[-12:]`).
+`test_two_organizations_may_share_a_name` registers two "Same Name Security" organizations back to
+back; it failed on the old code in two runs and passes on the new. A first run passed on the old
+code too, which this entry cannot explain — the plausible cause is the two ids straddling a
+timestamp boundary, unverified. Existing slugs are untouched; only new ones change shape.
+
+### The `.env` change, verified
+
+`REDIS_URL` and `SMTP_HOST` in the local `.env` now name `127.0.0.1` (the file is ignored; only
+those two hosts changed). Measured before the change on the running stack: Redis on `localhost`
+timed out at 4s and SMTP `EHLO` took 4.15s, against 0.01s each on `127.0.0.1`. After it, the API
+started from `.env` alone reported `/ready` 200 with the cache healthy — the same check that read
+`503, cache: failing` under `localhost` — and a registration's confirmation email arrived in
+Mailpit and confirmed.
+
+### A commit that carries another session's log entry
+
+`c920210` was committed by path with `PROJECT-LOG.md` while the lapsed-grant session had already
+written its entry into that file, so the commit holds that entry (57 changed lines where the T132
+note was seven) ahead of the code it describes. It is unpushed and left as is rather than rewritten;
+the feature commit that follows it makes the branch tip consistent again. The lesson is the one
+the commit-by-path habit was meant to enforce and did not: a path is not a hunk, and a file two
+sessions are writing to cannot be committed by path from one of them.
 
 ---
 
@@ -6482,6 +6828,11 @@ release gate, which had been true of a run that never executed.
 
 | Item | Note |
 |---|---|
+| ~~**A revoked or expired grant is invisible on the target it authorized**~~ — **closed 2026-10-17** | Found at T129; closed by a separate `lapsed_grant` field on `Target` rather than a `state` on the basis. See the entry *"A lapsed grant is named on the target it authorized"* for why. |
+| **Spec 001's contract bodies have drifted from the code** | The body-shape comparison T129 added for Spec 003 (`test_spec_003_success_bodies_have_the_documented_shape`) reports nineteen entries when pointed at Spec 001's contract: mostly enums documented in the contract and served as plain `str` (`token_type`, `organization.role`, the dashboard panel `state`/`reason`, `status` on the auth acknowledgements), plus `/health`, `/ready` and three `SimpleMessage` routes whose documented bodies the app does not declare. **Fix**: decide per field whether the code tightens to a `Literal` or the contract loosens, then extend the test to both contracts. |
+| **A refused grant scope does not say which line** | Recording a grant with `10.0.0.0/24` on line three of the scope returned the private-use sentence with no indication of which entry it was about. Harmless at three lines, real at forty. The refusal could carry the offending entry, as target validation does for its single value. |
+| **The daily history scan is red on 22 false positives** ⛔ | Every scheduled CI run since 2026-10-03 fails gitleaks on `89ae3d1`: a fake credential-shaped URL in `backend/tests/unit/test_log_redaction.py:72` and 21 content hashes in the since-deleted `graphify-out/cache/stat-index.json`. Verified false positives (2026-10-17 merge entry). **Fix**: a `.gitleaksignore` listing those fingerprints, or a gitleaks config allowlisting the path and the test — a change to a security gate, so it is the owner's call and is not made inside a merge. Until then the daily signal is noise, which is worse than no signal. |
+| **Full-tree `npm audit`: `source-map-js` 1.2.1, high, dev-only** | GHSA-68fv-2mgg-jv7q via `vite`/`postcss` and `@vitest/coverage-v8`. Not shipped; the production gate passes. Fix is an override or upstream bumps, in its own change with the frontend gates rerun. |
 | ~~**Local backend coverage overstates CI's by ~9 points, and nobody knows why**~~ — **closed 2026-09-27** | It was the reverse: CI **under**-measured. coverage.py's 3.12 tracer loses every line run after an `await` through SQLAlchemy's greenlet bridge; the Windows venv is 3.14, where `sys.monitoring` sees them. `concurrency = ["greenlet", "thread"]` in `pyproject.toml` makes both runs measure the same set — 86.85% → 96.06% on one Linux checkout with nothing else changed. See the Phase 10 entry. |
 | ~~**The target list index cannot order the target list**~~ — **closed 2026-09-29** | Migration `0012` adds `ix_targets_project_listing` on `(project_id, created_at DESC, id DESC)` partial on `status <> 'retired'`. At 10,000 rows on analyzed statistics, with sequential scans *allowed*, the first page, a cursor page and `order=asc` are all index reads with no Sort node. The pinned test failed on cue and was rewritten to assert the new plan. |
 | ~~**`npm audit` (full tree): dev-only advisories**~~ — **closed 2026-09-30** | Eleven, then six, then one; now **0**. vitest 2 → 5 and `npm audit fix` cleared five (2026-09-29); a postcss-scoped `overrides` entry pins nanoid to `^3.3.18` for the last. The dependency scan also runs daily now, so the next feed-driven advisory surfaces on its own rather than on an unrelated push. The threshold question — a gate at `high` that once fired on test tooling while an auth-relevant moderate passed — is moot while the tree is clean, and should be reopened with the next advisory rather than argued in the abstract. |

@@ -28,7 +28,7 @@ from src.api.dependencies import (
 )
 from src.api.pagination import Page, SortCursor, normalize_limit
 from src.core.config import get_settings
-from src.models.authorization_grant import AuthorizationGrant
+from src.models.authorization_grant import AuthorizationGrant, GrantState
 from src.models.target import Target, TargetAttestation
 from src.models.target_exclusion import TargetExclusion
 from src.models.target_verification import VerificationMethod
@@ -46,6 +46,7 @@ from src.schemas.target import (
     ChallengeRequest,
     ChallengeResponse,
     ExclusionResponse,
+    LapsedGrant,
     TargetCreateRequest,
     TargetDetailResponse,
     TargetEditRequest,
@@ -178,6 +179,23 @@ def _basis(target: Target, grant: AuthorizationGrant | None) -> AuthorizationBas
     return None
 
 
+def _lapsed(grant: AuthorizationGrant | None) -> LapsedGrant | None:
+    """The attached grant, named, once it no longer authorizes this target.
+
+    Independent of ownership on purpose: a proof can stand in for a revoked grant, and the
+    grant was still revoked. Detaching clears it — the attachment is the only link.
+    """
+    if grant is None or grant.state is GrantState.LIVE:
+        return None
+    return LapsedGrant(
+        grant_id=grant.id,
+        grant_name=grant.name,
+        state="revoked" if grant.state is GrantState.REVOKED else "expired",
+        expires_at=grant.expires_at,
+        revoked_at=grant.revoked_at,
+    )
+
+
 def _render(
     target: Target, grant: AuthorizationGrant | None = None, exclusion_count: int = 0
 ) -> TargetResponse:
@@ -203,6 +221,7 @@ def _render(
         ),
         status=target.status.value,
         authorization_basis=_basis(target, grant),
+        lapsed_grant=_lapsed(grant),
         scan_eligible=scan_eligible(target, grant),
         address_count=address_count(target),
         exclusion_count=exclusion_count,

@@ -130,13 +130,29 @@ def redis_container() -> Iterator[object]:
         yield container
 
 
+def _ipv4_loopback(host: str) -> str:
+    """`localhost` as 127.0.0.1, for every container URL the suite builds.
+
+    testcontainers reports `localhost` on Docker Desktop, which Windows resolves to ::1
+    first, and Docker Desktop can accept on the IPv6 side of a published port and then
+    never answer. redis-py stops there and times out. asyncpg does fall back to IPv4 —
+    but only after Windows' 21-second TCP connect timeout, so every *new* database
+    connection cost 21s: measured as three `owner_session` tests at 21.2s each while their
+    neighbours took under half a second. See PROJECT-LOG.md, 2026-10-17.
+    """
+    return "127.0.0.1" if host == "localhost" else host
+
+
 @pytest.fixture(scope="session")
 def database_urls(postgres_container: object) -> dict[str, str]:
-    host = postgres_container.get_container_host_ip()  # type: ignore[attr-defined]
+    from sqlalchemy.engine import make_url
+
+    host = _ipv4_loopback(postgres_container.get_container_host_ip())  # type: ignore[attr-defined]
     port = postgres_container.get_exposed_port(5432)  # type: ignore[attr-defined]
     db = postgres_container.dbname  # type: ignore[attr-defined]
+    owner = make_url(postgres_container.get_connection_url()).set(host=host)  # type: ignore[attr-defined]
     return {
-        "owner": postgres_container.get_connection_url(),  # type: ignore[attr-defined]
+        "owner": owner.render_as_string(hide_password=False),
         "app": f"postgresql+asyncpg://recon_app:{APP_ROLE_PW}@{host}:{port}/{db}",
         "auth": f"postgresql+asyncpg://recon_auth:{AUTH_ROLE_PW}@{host}:{port}/{db}",
         # T134 — the retention purge role. Present here so migration 0007 derives the
@@ -150,8 +166,10 @@ def configured_environment(
     database_urls: dict[str, str], redis_container: object
 ) -> Iterator[None]:
     """Point settings at real containers, then migrate exactly as production does."""
+    # Without the IPv4 loopback every database-backed test errored on a Redis timeout.
+    redis_host = _ipv4_loopback(redis_container.get_container_host_ip())  # type: ignore[attr-defined]
     redis_url = (
-        f"redis://{redis_container.get_container_host_ip()}:"  # type: ignore[attr-defined]
+        f"redis://{redis_host}:"
         f"{redis_container.get_exposed_port(6379)}/0"  # type: ignore[attr-defined]
     )
 

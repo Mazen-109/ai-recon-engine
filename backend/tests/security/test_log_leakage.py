@@ -59,6 +59,37 @@ def _keys(value: object) -> Iterator[str]:
             yield from _keys(inner)
 
 
+def _log_keys(out: str) -> tuple[set[str], int]:
+    """Every key of every JSON log line, lower-cased, and how many JSON lines there were.
+
+    Keys, not substrings: a substring check also matches *values*, and fails on a sign-in's
+    audit line naming the factor used (`["password"]`), which is what an operator needs to
+    read. A line that is not JSON keeps the stricter check — every quoted forbidden word in
+    it counts as a key, because there is no structure to tell the two apart. The count is
+    returned so a caller can refuse to pass on an empty capture.
+    """
+    keys: set[str] = set()
+    parsed = 0
+    for line in out.splitlines():
+        try:
+            record = json.loads(line)
+        except ValueError:
+            keys |= {k for k in FORBIDDEN_KEYS if f'"{k}"' in line.lower()}
+            continue
+        parsed += 1
+        keys |= {key.lower() for key in _keys(record)}
+    return keys, parsed
+
+
+def test_the_key_scan_sees_a_nested_key_and_not_a_value() -> None:
+    """The scan must catch a forbidden key at depth and must not fire on a value."""
+    nested = '{"event": "x", "meta": {"Password": "***"}}'
+    value_only = '{"event": "audit_recorded", "meta_auth_factors": ["password"]}'
+    assert "password" in _log_keys(nested)[0]
+    assert "password" not in _log_keys(value_only)[0]
+    assert "password" in _log_keys('not json "password" here')[0]
+
+
 def _assert_absent(haystack: str, needle: str, what: str) -> None:
     assert needle not in haystack, (
         f"{what} appeared in the log output. SC-008 permits zero occurrences; the "
@@ -234,13 +265,10 @@ class TestForbiddenKeys:
         headers = {"Authorization": f"Bearer {signed_in.json()['access_token']}"}
         await api_client.get("/api/v1/me", headers=headers)
 
-        # Keys, not substrings: sign-in's audit line carries `meta_factors: ["password"]`
-        # (T125), which names the factor used and is not a credential field.
-        lines = [json.loads(line) for line in _capture(capsys).splitlines() if line.startswith("{")]
-        assert lines, "no log line was captured, so this test would pass vacuously"
-        keys = {key.lower() for line in lines for key in _keys(line)}
+        emitted, parsed = _log_keys(_capture(capsys))
+        assert parsed, "no log line was captured, so this test would pass vacuously"
         for key in FORBIDDEN_KEYS:
-            assert key not in keys, f"a log line carries a {key!r} field"
+            assert key not in emitted, f"a log line carries a {key!r} field"
 
     async def test_bearer_tokens_never_appear_in_any_form(
         self, api_client, confirmed_user, clean_redis, capsys

@@ -51,7 +51,8 @@ class Settings(BaseSettings):
     db_pool_size: int = 10
     db_max_overflow: int = 5
 
-    redis_url: str = "redis://localhost:6379/0"
+    # 127.0.0.1 rather than localhost: see the Redis note in .env.example.
+    redis_url: str = "redis://127.0.0.1:6379/0"
 
     secret_key: SecretStr
 
@@ -193,7 +194,7 @@ class Settings(BaseSettings):
     email_adapter: EmailAdapter = "console"
     email_from: str = "no-reply@recon.local"
     email_from_name: str = "AI Recon Engine"
-    smtp_host: str = "localhost"
+    smtp_host: str = "127.0.0.1"
     smtp_port: int = 1025
     smtp_username: str = ""
     smtp_password: SecretStr = SecretStr("")

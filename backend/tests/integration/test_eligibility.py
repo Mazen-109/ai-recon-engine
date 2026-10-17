@@ -511,6 +511,7 @@ class TestAttachingInsideAndOutsideTheScope:
             "grant_name": grant["name"],
             "expires_at": attached.json()["authorization_basis"]["expires_at"],
         }
+        assert attached.json()["lapsed_grant"] is None
 
         decision = await _resolve(tenant["organization_id"], target["value"])
         assert decision.eligible is True
@@ -593,6 +594,17 @@ class TestRevocationAndExpiryBiteImmediately:
         decision = await _resolve(tenant["organization_id"], target["value"])
         assert decision.eligible is False
         assert decision.reason is Reason.GRANT_REVOKED
+        # The screen must be able to say what the resolver says. Before `lapsed_grant`
+        # this target read exactly like one that never had a grant (quickstart Scenario 6).
+        detail = await api_client.get(
+            f"{tenant['targets_path']}/{target['id']}", headers=tenant["headers"]
+        )
+        assert detail.json()["authorization_basis"] is None
+        lapsed = detail.json()["lapsed_grant"]
+        assert lapsed["grant_id"] == grant["id"]
+        assert lapsed["grant_name"] == grant["name"]
+        assert lapsed["state"] == "revoked"
+        assert lapsed["revoked_at"] is not None
 
     async def test_expiry_makes_an_attached_target_ineligible_at_once(
         self, api_client, tenant, target_payload, grant_payload
@@ -629,6 +641,13 @@ class TestRevocationAndExpiryBiteImmediately:
         decision = await _resolve(tenant["organization_id"], target["value"])
         assert decision.eligible is False
         assert decision.reason is Reason.GRANT_EXPIRED
+        detail = await api_client.get(
+            f"{tenant['targets_path']}/{target['id']}", headers=tenant["headers"]
+        )
+        lapsed = detail.json()["lapsed_grant"]
+        assert lapsed["grant_id"] == grant["id"]
+        assert lapsed["state"] == "expired"
+        assert lapsed["revoked_at"] is None
 
     async def test_narrowing_the_scope_orphans_the_target_without_detaching_it(
         self, api_client, tenant, target_payload, grant_payload, routable_domain

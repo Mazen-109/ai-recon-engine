@@ -54,14 +54,16 @@ import type { JSX } from 'react';
 
 import { Button } from './Button';
 import { Notice } from './Notice';
+import { nounFor } from '../lib/format';
+import type { Noun } from '../lib/format';
 import { cx } from '../lib/ui';
 import styles from './Pager.module.css';
 
 export interface PagerProps {
   /** Rows currently rendered above this control. Supplied by the caller, never counted here. */
   shown: number;
-  /** The noun being counted, plural — "targets", "findings". */
-  noun: string;
+  /** The noun being counted, both forms — `['target', 'targets']`. It agrees with the total when there is one. */
+  noun: Noun;
   /**
    * The collection's size, when the endpoint returns one. `Page.total_count` is optional, and
    * an absent total renders absent rather than as `0`.
@@ -130,7 +132,7 @@ export function Pager({
       >
         <span className={styles.countValue}>{shown}</span>
         {total !== undefined ? <span className={styles.countTotal}>{` of ${String(total)}`}</span> : null}
-        <span className={styles.countNoun}>{` ${noun} shown`}</span>
+        <span className={styles.countNoun}>{` ${nounFor(total ?? shown, noun)} shown`}</span>
       </p>
 
       {hasMore ? (

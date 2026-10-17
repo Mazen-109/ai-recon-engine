@@ -35,6 +35,7 @@ import type { JSX } from 'react';
 
 import { Button } from '../../components/Button';
 import { Notice } from '../../components/Notice';
+import { describeLapse } from '../../lib/format';
 import styles from '../workspace.module.css';
 import {
   attachGrant,
@@ -115,6 +116,26 @@ export function AttachGrant({ projectId, target, onChanged }: AttachGrantProps):
           This is how an address or range becomes scannable. It is not a fallback for a
           failed verification — there is no verification for this kind to fail.
         </p>
+      )}
+
+      {!attached && target.lapsed_grant && (
+        // Still attached, so detaching is meaningful — and attaching a live grant replaces it.
+        <>
+          <p className={styles.prose}>
+            {target.lapsed_grant.grant_name} is still attached, and was{' '}
+            {describeLapse(target.lapsed_grant)}. It authorizes nothing now.
+          </p>
+          <div className={styles.actions}>
+            <Button
+              disabled={busy}
+              onClick={() => {
+                void handleDetach();
+              }}
+            >
+              {busy ? 'Detaching…' : 'Detach grant'}
+            </Button>
+          </div>
+        </>
       )}
 
       {attached ? (

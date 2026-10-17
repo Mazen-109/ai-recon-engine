@@ -513,6 +513,10 @@ paths:
                     type: array
                     items: { $ref: '#/components/schemas/Grant' }
                   next_cursor: { type: [string, 'null'] }
+                  total_count:
+                    type: [integer, 'null']
+                    minimum: 0
+                    description: Null when not computed — rendered as absent, never as zero.
         '401': { $ref: '#/components/responses/Unauthenticated' }
     post:
       tags: [grants]
@@ -844,6 +848,24 @@ components:
             grant_id: { type: [string, 'null'], format: uuid }
             grant_name: { type: [string, 'null'] }
             expires_at: { type: [string, 'null'], format: date-time }
+        lapsed_grant:
+          type: [object, 'null']
+          description: |
+            The grant still attached to this target once it is revoked or expired - the
+            attachment outlives the grant, so "it lapsed" can be told apart from "there
+            never was one" (quickstart Scenario 6). Null while the attached grant is live,
+            and when none is attached. Independent of `authorization_basis`: a current
+            ownership proof does not un-revoke a grant. A separate field rather than a
+            `state` on the basis, because a non-null `authorization_basis` means something
+            authorizes traffic, and a lapsed grant does not. `state` mirrors the resolver's
+            `grant_revoked` / `grant_expired`, revocation outranking the window.
+          required: [grant_id, grant_name, state, expires_at]
+          properties:
+            grant_id: { type: string, format: uuid }
+            grant_name: { type: string }
+            state: { type: string, enum: [expired, revoked] }
+            expires_at: { type: string, format: date-time }
+            revoked_at: { type: [string, 'null'], format: date-time }
         scan_eligible:
           type: boolean
           description: |
@@ -904,7 +926,15 @@ components:
       type: object
       required: [attested_by, attested_at, statement_text, statement_version]
       properties:
-        attested_by: { type: string, format: uuid }
+        attested_by:
+          type: object
+          required: [id]
+          description: |
+            Who affirmed it. An id alone — the name is the account service's to render. An
+            object rather than a bare id so a name can be added without breaking a client.
+            (Documented as a bare UUID until T129 found the API had never sent one.)
+          properties:
+            id: { type: string, format: uuid }
         attested_at: { type: string, format: date-time }
         statement_text:
           type: string
@@ -954,8 +984,12 @@ components:
             for internal pages (research R6).
         attempted_at: { type: string, format: date-time }
         target_status:
-          type: string
-          description: The target's status after this attempt.
+          type: [string, 'null']
+          enum: [unverified, verified, verification_failed, authorized, retired, null]
+          description: |
+            The target's status after this attempt. Null on the historical attempts in a
+            target's `recent_attempts` — stamping today's status onto a past attempt would
+            state a fact about now as a fact about then.
 
     Grant:
       type: object
@@ -981,13 +1015,15 @@ components:
           description: Derived from the window and revocation, never stored.
         scope_count: { type: integer, minimum: 1 }
         attached_target_count: { type: integer, minimum: 0 }
+        scope_statement:
+          type: [string, 'null']
+          description: The program's own wording, verbatim. Context only — never enforced.
 
     GrantDetail:
       allOf:
         - $ref: '#/components/schemas/Grant'
         - type: object
           properties:
-            scope_statement: { type: [string, 'null'] }
             scope:
               type: array
               items:

@@ -48,7 +48,7 @@ function Collection({
       </ul>
       <Pager
         shown={rows.length}
-        noun="targets"
+        noun={['target', 'targets']}
         hasMore={hasMore}
         loading={loading}
         {...(total !== undefined ? { total } : {})}
@@ -84,6 +84,18 @@ describe('the shown-count', () => {
     render(<Collection rows={PAGE_ONE} hasMore total={40} />);
 
     expect(count()).toHaveTextContent('2 of 40 targets shown');
+  });
+
+  // Found by hand at T129: the first grant a user records announced "1 authorizations shown".
+  // The noun agrees with the number the sentence is about — the total when there is one.
+  it.each([
+    [['only.example.com'], undefined, '1 target shown'],
+    [['only.example.com'], 1, '1 of 1 target shown'],
+    [['only.example.com'], 40, '1 of 40 targets shown'],
+  ])('agrees in number with %j of %s', (rows, total, sentence) => {
+    render(<Collection rows={rows} hasMore={false} {...(total !== undefined ? { total } : {})} />);
+
+    expect(count()).toHaveTextContent(new RegExp(`^${sentence}$`));
   });
 
   it('renders an unknown total as absent, never as zero', () => {

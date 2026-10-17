@@ -23,6 +23,8 @@
 import type { JSX } from 'react';
 
 import { IconSearch } from './icons';
+import { nounFor } from '../lib/format';
+import type { Noun } from '../lib/format';
 import { cx } from '../lib/ui';
 import type { DemoState } from '../lib/ui';
 import styles from './Filter.module.css';
@@ -56,8 +58,8 @@ export interface FilterProps {
    * contract already rules on, in numeric form.
    */
   totalCount?: number;
-  /** The noun being counted, plural — "projects", "sessions". */
-  noun: string;
+  /** The noun being counted, both forms — `['project', 'projects']`. */
+  noun: Noun;
   placeholder?: string;
   disabled?: boolean;
   facets?: FilterFacet[];
@@ -114,7 +116,9 @@ export function Filter({
         <p className={styles.count} id={countId} aria-live="polite">
           <span className={styles.countValue}>{resultCount}</span>
           <span className={styles.countOf}>
-            {totalCount === undefined ? ` ${noun}` : ` of ${String(totalCount)} ${noun}`}
+            {totalCount === undefined
+              ? ` ${nounFor(resultCount, noun)}`
+              : ` of ${String(totalCount)} ${nounFor(totalCount, noun)}`}
           </span>
         </p>
       </div>

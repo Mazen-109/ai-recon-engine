@@ -39,7 +39,7 @@ import { Button } from '../../components/Button';
 import { Notice } from '../../components/Notice';
 import { Skeleton } from '../../components/Skeleton';
 import { StatusPill } from '../../components/StatusPill';
-import { describeTargetStatus } from '../../lib/format';
+import { describeEligibility, describeLapse, describeTargetStatus } from '../../lib/format';
 import styles from '../workspace.module.css';
 import { AttachGrant } from './AttachGrant';
 import { Exclusions } from './Exclusions';
@@ -126,17 +126,25 @@ export function TargetDetailPanel({
               <StatusPill {...describeTargetStatus(target.status)} />
             </Row>
             <Row label="Scan eligibility">
-              {target.scan_eligible ? (
-                <StatusPill tone="verified" label="Scannable" />
-              ) : (
-                <StatusPill tone="warning" label="No authorization basis" />
-              )}
+              <StatusPill {...describeEligibility(target)} />
             </Row>
             <Row label="Authorized by">
               {/* FR-044 — which basis, and when it stops. Null is the answer for
                   everything creation can produce, and it is said in a sentence that names
                   the two things that would change it. */}
-              {target.authorization_basis === null ? (
+              {target.authorization_basis === null && target.lapsed_grant ? (
+                // Named, because "it was revoked" is a different next step from "there never
+                // was one" — and the resolver already says which (quickstart Scenario 6).
+                <>
+                  Nothing in force. {target.lapsed_grant.grant_name} is still attached, and
+                  was {describeLapse(target.lapsed_grant)}.
+                  <p className={styles.rowNote}>
+                    {/* Only a domain can hold an ownership proof (FR-026). */}
+                    A grant that is no longer in force authorizes nothing. Attach one that is
+                    {target.kind === 'domain' ? ', or prove ownership.' : '.'}
+                  </p>
+                </>
+              ) : target.authorization_basis === null ? (
                 'Nothing. An affirmed claim is not an authorization — prove ownership, or attach a grant.'
               ) : target.authorization_basis.form === 'ownership' ? (
                 <>

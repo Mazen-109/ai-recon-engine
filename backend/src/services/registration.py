@@ -85,10 +85,14 @@ class RegistrationService:
         org_id = organization_id
         local_part = normalized.partition("@")[0]
 
+        # The suffix comes from the id's random tail. Its first eight hex digits are the
+        # high bits of a UUIDv7's millisecond timestamp and change only about once a
+        # minute, so two organizations given the same name inside that minute collided on
+        # `organizations_slug_key` and the second registration was a 500.
         organization = Organization(
             id=org_id,
             name=organization_name or local_part,
-            slug=f"{_slugify(organization_name or local_part)}-{str(org_id)[:8]}",
+            slug=f"{_slugify(organization_name or local_part)}-{org_id.hex[-12:]}",
             owner_user_id=user_id,
         )
         user = User(

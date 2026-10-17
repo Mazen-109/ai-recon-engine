@@ -1277,7 +1277,7 @@ export function Styleguide(): JSX.Element {
           onChange={setQuery}
           resultCount={SPECIMEN_ROWS.length}
           totalCount={SPECIMEN_ROWS.length}
-          noun="assets"
+          noun={['asset', 'assets']}
           placeholder="domain, address, or range"
           facets={[
             { value: 'verified', label: 'Verified' },
@@ -1499,7 +1499,7 @@ export function Styleguide(): JSX.Element {
         </p>
         <Pager
           shown={pagerShown}
-          noun="targets"
+          noun={['target', 'targets']}
           total={12}
           hasMore={pagerShown < 12}
           onLoadMore={() => {
@@ -1509,18 +1509,18 @@ export function Styleguide(): JSX.Element {
 
         <div className={styles.matrix}>
           <Specimen state="more available">
-            <Pager shown={40} noun="targets" total={512} hasMore onLoadMore={noop} />
+            <Pager shown={40} noun={['target', 'targets']} total={512} hasMore onLoadMore={noop} />
           </Specimen>
           <Specimen state="loading next page">
-            <Pager shown={40} noun="targets" total={512} hasMore loading onLoadMore={noop} />
+            <Pager shown={40} noun={['target', 'targets']} total={512} hasMore loading onLoadMore={noop} />
           </Specimen>
           <Specimen state="exhausted">
-            <Pager shown={512} noun="targets" total={512} hasMore={false} onLoadMore={noop} />
+            <Pager shown={512} noun={['target', 'targets']} total={512} hasMore={false} onLoadMore={noop} />
           </Specimen>
           <Specimen state="error loading next">
             <Pager
               shown={40}
-              noun="targets"
+              noun={['target', 'targets']}
               total={512}
               hasMore
               error="Could not load the next page. The rows already loaded are unaffected."
@@ -1528,7 +1528,7 @@ export function Styleguide(): JSX.Element {
             />
           </Specimen>
           <Specimen state="no total returned">
-            <Pager shown={40} noun="targets" hasMore onLoadMore={noop} />
+            <Pager shown={40} noun={['target', 'targets']} hasMore onLoadMore={noop} />
           </Specimen>
         </div>
       </Section>
@@ -1648,7 +1648,7 @@ export function Styleguide(): JSX.Element {
               onChange={setTargetQuery}
               resultCount={SPECIMEN_ROWS.length}
               totalCount={SPECIMEN_ROWS.length}
-              noun="targets"
+              noun={['target', 'targets']}
               placeholder="domain, address, or range"
             />
             <Table

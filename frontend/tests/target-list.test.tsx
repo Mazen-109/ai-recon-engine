@@ -19,6 +19,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { describeLapse } from '../src/lib/format';
 import { NARROW_QUERY } from '../src/lib/useNarrow';
 import { TargetDetailPanel } from '../src/pages/targets/TargetDetail';
 import { TargetList } from '../src/pages/targets/TargetList';
@@ -584,5 +585,114 @@ describe('the detail screen', () => {
     renderDetail();
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/could not be loaded/i);
+  });
+});
+
+/* ------------------------------------------------------------------ *
+ * A grant that lapsed — quickstart Scenario 6.
+ * ------------------------------------------------------------------ */
+
+describe('a target whose grant lapsed', () => {
+  const REVOKED: targetsApi.LapsedGrant = {
+    grant_id: '88888888-8888-8888-8888-888888888888',
+    grant_name: 'Acme Public Bug Bounty',
+    state: 'revoked',
+    expires_at: '2026-12-01T00:00:00Z',
+    revoked_at: '2026-10-17T09:30:00Z',
+  };
+  const EXPIRED: targetsApi.LapsedGrant = {
+    ...REVOKED,
+    state: 'expired',
+    expires_at: '2026-09-01T00:00:00Z',
+    revoked_at: null,
+  };
+
+  function renderDetail() {
+    return render(
+      <TargetDetailPanel projectId={PROJECT_ID} targetId={target().id} onClose={() => undefined} />,
+    );
+  }
+
+  /** The "Authorized by" row, which is where the lapse is named. */
+  async function basisRow(): Promise<HTMLElement> {
+    return (await screen.findByText('Authorized by')).closest('div') as HTMLElement;
+  }
+
+  it('names the revoked grant on the detail, rather than reading as never authorized', async () => {
+    mocked.fetchTarget.mockResolvedValue(detail({ status: 'authorized', lapsed_grant: REVOKED }));
+    renderDetail();
+
+    const row = await basisRow();
+    expect(row).toHaveTextContent(
+      /Acme Public Bug Bounty is still attached, and was revoked 2026-10-17/,
+    );
+    // The fixture is a domain, so proving ownership is a real alternative here.
+    expect(row).toHaveTextContent(/Attach one that is, or prove ownership\./);
+    expect(screen.getByText('Grant revoked')).toBeInTheDocument();
+    expect(screen.queryByText('No authorization basis')).toBeNull();
+  });
+
+  it('does not offer an address an ownership proof it cannot hold', async () => {
+    mocked.fetchTarget.mockResolvedValue(
+      detail({ kind: 'address', value: '1.0.0.1', raw_value: '1.0.0.1', lapsed_grant: REVOKED }),
+    );
+    renderDetail();
+
+    const row = await basisRow();
+    expect(row).toHaveTextContent(/Attach one that is\.$/);
+    expect(row).not.toHaveTextContent(/ownership/);
+  });
+
+  it('says expired, and when, for a grant whose window closed', async () => {
+    mocked.fetchTarget.mockResolvedValue(detail({ status: 'authorized', lapsed_grant: EXPIRED }));
+    renderDetail();
+
+    expect(await basisRow()).toHaveTextContent(/was expired 2026-09-01/);
+    expect(screen.getByText('Grant expired')).toBeInTheDocument();
+  });
+
+  it('keeps "no basis" for a target that never had a grant', async () => {
+    // The control: without it, a screen that said "revoked" for everything would pass.
+    renderDetail();
+
+    expect(await basisRow()).toHaveTextContent(/^Authorized byNothing\. An affirmed claim/);
+    expect(screen.getByText('No authorization basis')).toBeInTheDocument();
+  });
+
+  it('shows the lapse in the list’s basis and eligibility columns', async () => {
+    mocked.listTargets.mockResolvedValue({
+      items: [
+        target({ lapsed_grant: REVOKED }),
+        target({ id: '66666666-6666-6666-6666-666666666666', value: 'never.example-fixture.com' }),
+      ],
+      next_cursor: null,
+    });
+    // Wide, explicitly: the breakpoint tests above leave a narrow `matchMedia` installed,
+    // and this asserts the table's columns rather than the cards' fields.
+    Object.defineProperty(window, 'matchMedia', {
+      writable: true,
+      configurable: true,
+      value: vi.fn((query: string) => ({
+        matches: false,
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    });
+    renderList();
+
+    const lapsed = (await screen.findByText('app.example-fixture.com')).closest('tr') as HTMLElement;
+    expect(within(lapsed).getByText('Acme Public Bug Bounty')).toBeInTheDocument();
+    expect(within(lapsed).getByText('grant, revoked 2026-10-17')).toBeInTheDocument();
+    expect(within(lapsed).getByText('Grant revoked')).toBeInTheDocument();
+    const never = screen.getByText('never.example-fixture.com').closest('tr') as HTMLElement;
+    expect(within(never).getByText('No authorization basis')).toBeInTheDocument();
+  });
+
+  it('calls a grant whose window has not opened "not yet in force", not expired', () => {
+    // The server reports both as `expired`; only one of them has an expiry in the past.
+    const opensLater = { ...EXPIRED, expires_at: '2027-01-01T00:00:00Z' };
+
+    expect(describeLapse(opensLater, new Date('2026-10-17T00:00:00Z'))).toBe('not yet in force');
   });
 });

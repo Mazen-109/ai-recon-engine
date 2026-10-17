@@ -226,6 +226,41 @@ class TestDetaching:
         assert detached.json()["authorization_basis"] is None
         assert detached.json()["scan_eligible"] is False
 
+    async def test_detaching_a_revoked_grant_clears_the_lapse_too(
+        self, api_client, tenant, target_payload, grant_payload
+    ) -> None:
+        """`lapsed_grant` is read off the attachment, so detaching is what retires it.
+
+        Otherwise a target the user has already dealt with would keep announcing a
+        revocation, and "you were authorized once" would outlive anyone needing to know.
+        """
+        headers = tenant["headers"]
+        target = await api_client.post(
+            tenant["targets_path"], headers=headers, json=target_payload()
+        )
+        target_id = str(target.json()["id"])
+        grant = await api_client.post(
+            GRANTS, headers=headers, json=grant_payload(scope=[target.json()["value"]])
+        )
+        authorization = f"{tenant['targets_path']}/{target_id}/authorization"
+        await api_client.put(
+            authorization,
+            headers={**headers, "If-Match": str(target.json()["version"])},
+            json={"grant_id": grant.json()["id"]},
+        )
+        await api_client.request("DELETE", f"{GRANTS}/{grant.json()['id']}", headers=headers)
+        lapsed = await api_client.get(f"{tenant['targets_path']}/{target_id}", headers=headers)
+        assert lapsed.json()["lapsed_grant"]["state"] == "revoked"
+
+        detached = await api_client.request(
+            "DELETE",
+            authorization,
+            headers={**headers, "If-Match": str(lapsed.json()["version"])},
+        )
+
+        assert detached.status_code == 200, detached.text
+        assert detached.json()["lapsed_grant"] is None
+
     async def test_detaching_a_target_that_has_no_grant_is_not_an_error(
         self, api_client, tenant, target_payload
     ) -> None:
@@ -329,3 +364,6 @@ class TestNoTargetIsAuthorizedWithoutAGrantBehindIt:
         # …and every answer that can authorize traffic does not.
         assert detail.json()["scan_eligible"] is False
         assert detail.json()["authorization_basis"] is None
+        # …and the grant that lapsed is still named, so the reader can tell why.
+        assert detail.json()["lapsed_grant"]["state"] == "expired"
+        assert detail.json()["lapsed_grant"]["grant_id"] == grant_id

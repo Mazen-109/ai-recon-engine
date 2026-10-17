@@ -121,8 +121,10 @@ source = ["src"]
 branch = true
 omit = ["src/__init__.py"]
 # SQLAlchemy's async session resumes coroutines through greenlets. Without this, the
-# 3.12 tracer loses every line after such an `await` — CI measured ~87% where the
-# lines had run (Spec 003 T130).
+# settrace tracer coverage uses on Python 3.12 (CI) loses every line after such an
+# `await`: CI read ~87% where the lines had run. Found independently on both Spec 003
+# lines (T130 on master; PROJECT-LOG.md 2026-10-17 here), where one file measured 124
+# missed lines under ctrace, 79 with this setting, and 79 under sys.monitoring.
 concurrency = ["greenlet", "thread"]
 
 [tool.coverage.report]
