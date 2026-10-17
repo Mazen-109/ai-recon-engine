@@ -13,7 +13,7 @@
 
 import type { StatusTone } from '../components/StatusPill';
 import type { SecurityActivityEntry } from '../services/account';
-import type { TargetStatus } from '../services/targets';
+import type { LapsedGrant, Target, TargetStatus } from '../services/targets';
 
 /** The closed set the server sends. Widening it here would hide a contract change. */
 type AuditOutcome = SecurityActivityEntry['outcome'];
@@ -108,4 +108,36 @@ export function describeTargetStatus(status: TargetStatus): { tone: StatusTone; 
     case 'unverified':
       return { tone: 'warning', label: 'unverified' };
   }
+}
+
+/**
+ * Whether a target may be scanned, as a tone and a word — shared by the list and the detail.
+ *
+ * A lapsed grant gets its own word because "it was revoked" and "there never was one" send
+ * the reader to different places: the first to whoever pulled the engagement, the second to
+ * the verify or attach controls. The resolver already tells them apart (`grant_revoked`,
+ * `grant_expired`, `no_authorization_basis`); a pill that did not would contradict it.
+ */
+export function describeEligibility(target: Pick<Target, 'scan_eligible' | 'lapsed_grant'>): {
+  tone: StatusTone;
+  label: string;
+} {
+  if (target.scan_eligible) return { tone: 'verified', label: 'Scannable' };
+  if (target.lapsed_grant?.state === 'revoked') return { tone: 'warning', label: 'Grant revoked' };
+  if (target.lapsed_grant?.state === 'expired') return { tone: 'warning', label: 'Grant expired' };
+  return { tone: 'warning', label: 'No authorization basis' };
+}
+
+/**
+ * When a lapsed grant stopped authorizing, as a short phrase: "revoked 2026-10-17".
+ *
+ * The server calls a grant whose window has not opened yet `expired` too, so a future
+ * `expires_at` is said as "not yet in force" rather than as an expiry that has not happened.
+ */
+export function describeLapse(lapsed: LapsedGrant, now: Date = new Date()): string {
+  if (lapsed.state === 'revoked') {
+    return lapsed.revoked_at ? `revoked ${lapsed.revoked_at.slice(0, 10)}` : 'revoked';
+  }
+  if (new Date(lapsed.expires_at) > now) return 'not yet in force';
+  return `expired ${lapsed.expires_at.slice(0, 10)}`;
 }

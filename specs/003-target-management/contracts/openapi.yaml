@@ -848,6 +848,24 @@ components:
             grant_id: { type: [string, 'null'], format: uuid }
             grant_name: { type: [string, 'null'] }
             expires_at: { type: [string, 'null'], format: date-time }
+        lapsed_grant:
+          type: [object, 'null']
+          description: |
+            The grant still attached to this target once it is revoked or expired - the
+            attachment outlives the grant, so "it lapsed" can be told apart from "there
+            never was one" (quickstart Scenario 6). Null while the attached grant is live,
+            and when none is attached. Independent of `authorization_basis`: a current
+            ownership proof does not un-revoke a grant. A separate field rather than a
+            `state` on the basis, because a non-null `authorization_basis` means something
+            authorizes traffic, and a lapsed grant does not. `state` mirrors the resolver's
+            `grant_revoked` / `grant_expired`, revocation outranking the window.
+          required: [grant_id, grant_name, state, expires_at]
+          properties:
+            grant_id: { type: string, format: uuid }
+            grant_name: { type: string }
+            state: { type: string, enum: [expired, revoked] }
+            expires_at: { type: string, format: date-time }
+            revoked_at: { type: [string, 'null'], format: date-time }
         scan_eligible:
           type: boolean
           description: |

@@ -6236,6 +6236,13 @@ change never touched, because the tree is **not** prettier-clean (`TargetDetail.
 `AttachGrant.tsx` were not at HEAD) and no gate checks it. The reflow was reverted and the edits
 reapplied by hand; format only the files you changed.
 
+**Numbers, local.** Backend coverage **95.94%**; frontend **836 tests in 32 files, coverage
+94.92%** (829 and 94.86% before). ruff, ruff format, mypy, eslint (0 errors, the same 8 warnings)
+and typecheck clean. The first full backend run reported 76 security-suite failures, every one a
+refused connection: those tests use the compose Postgres, which was stopped mid-run to free the
+machine. Rerun with it up, they pass. The first frontend run timed out 18 tests on a machine at
+100% CPU; rerun quiet, all pass.
+
 ---
 
 ## Open items

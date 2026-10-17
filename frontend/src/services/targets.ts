@@ -36,6 +36,20 @@ export const authorizationBasisSchema = z.object({
   expires_at: z.string().nullable().optional(),
 });
 
+/**
+ * The attached grant once it is revoked or expired. A separate field rather than a state on
+ * the basis: a non-null `authorization_basis` means something authorizes traffic, and every
+ * reader that tests it for null relies on that. `.nullish()` because responses written
+ * before this field existed omit it, and absent and null both mean "nothing lapsed".
+ */
+export const lapsedGrantSchema = z.object({
+  grant_id: z.string().uuid(),
+  grant_name: z.string(),
+  state: z.enum(['expired', 'revoked']),
+  expires_at: z.string(),
+  revoked_at: z.string().nullable().optional(),
+});
+
 export const targetSchema = z.object({
   id: z.string().uuid(),
   project_id: z.string().uuid(),
@@ -43,6 +57,7 @@ export const targetSchema = z.object({
   value: z.string(),
   status: z.enum(['unverified', 'verified', 'verification_failed', 'authorized', 'retired']),
   authorization_basis: authorizationBasisSchema.nullable(),
+  lapsed_grant: lapsedGrantSchema.nullish(),
   scan_eligible: z.boolean(),
   /**
    * How many addresses a range covers. **Null for every other kind, and null for an IPv6
@@ -61,6 +76,7 @@ export const targetSchema = z.object({
 
 export type Target = z.infer<typeof targetSchema>;
 export type AuthorizationBasis = z.infer<typeof authorizationBasisSchema>;
+export type LapsedGrant = z.infer<typeof lapsedGrantSchema>;
 
 export const targetStatuses = [
   'unverified',

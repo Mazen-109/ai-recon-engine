@@ -44,7 +44,7 @@ import { StatusPill } from '../../components/StatusPill';
 import { Table } from '../../components/Table';
 import type { Column, SortState } from '../../components/Table';
 import { ValueCard } from '../../components/ValueCard';
-import { describeTargetStatus } from '../../lib/format';
+import { describeEligibility, describeLapse, describeTargetStatus } from '../../lib/format';
 import { useNarrow } from '../../lib/useNarrow';
 import styles from '../workspace.module.css';
 import { listTargets, targetStatuses } from '../../services/targets';
@@ -355,15 +355,10 @@ function buildTargetColumns(onFilterByLabel: (label: string) => void): Column<Ta
     {
       key: 'scan_eligible',
       header: 'Scan eligibility',
-      render: (target) =>
-        target.scan_eligible ? (
-          <StatusPill tone="verified" label="Scannable" />
-        ) : (
-          // `warning`, not `unavailable`: the capability exists and the user can supply what
-          // is missing. `unavailable` means "this cannot be measured yet", which is a
-          // different sentence and the one the dashboard's empty panels speak.
-          <StatusPill tone="warning" label="No authorization basis" />
-        ),
+      // `warning`, not `unavailable`: the capability exists and the user can supply what is
+      // missing. `unavailable` means "this cannot be measured yet", which is a different
+      // sentence and the one the dashboard's empty panels speak.
+      render: (target) => <StatusPill {...describeEligibility(target)} />,
     },
     {
       // T092, FR-044, SC-012 — **which** basis, readable without opening the row.
@@ -380,6 +375,14 @@ function buildTargetColumns(onFilterByLabel: (label: string) => void): Column<Ta
         // Null is the answer for every target creation can produce: an attestation is never
         // a basis (FR-046). Said in words rather than left blank, because an empty cell in
         // a security inventory reads as a value that failed to load.
+        if (basis === null && target.lapsed_grant) {
+          return (
+            <>
+              {target.lapsed_grant.grant_name}
+              <p className={styles.rowNote}>grant, {describeLapse(target.lapsed_grant)}</p>
+            </>
+          );
+        }
         if (basis === null) return <span className={styles.rowNote}>None</span>;
         if (basis.form === 'ownership') {
           return (

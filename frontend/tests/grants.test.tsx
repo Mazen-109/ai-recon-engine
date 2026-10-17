@@ -593,6 +593,32 @@ describe('attaching a grant to a target (T092a)', () => {
   });
 });
 
+describe('a grant that lapsed while attached', () => {
+  it('names it, says it authorizes nothing, and still offers to detach it', async () => {
+    const user = userEvent.setup();
+    const lapsed = target({
+      status: 'authorized',
+      lapsed_grant: {
+        grant_id: GRANT_ID,
+        grant_name: 'Acme Public Bug Bounty',
+        state: 'revoked',
+        expires_at: '2026-12-01T00:00:00Z',
+        revoked_at: '2026-10-17T09:30:00Z',
+      },
+    });
+    render(<AttachGrant projectId={PROJECT_ID} target={lapsed} onChanged={vi.fn()} />);
+
+    expect(
+      await screen.findByText(/Acme Public Bug Bounty is still attached, and was revoked 2026-10-17/),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /detach grant/i }));
+
+    await waitFor(() => {
+      expect(mocked.detachGrant).toHaveBeenCalledWith(PROJECT_ID, TARGET_ID, 1);
+    });
+  });
+});
+
 describe('the authorizations page', () => {
   it('opens a grant from the list and closes it again', async () => {
     const user = userEvent.setup();

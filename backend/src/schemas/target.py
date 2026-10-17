@@ -120,6 +120,22 @@ class AuthorizationBasis(BaseModel):
     expires_at: datetime | None = None
 
 
+class LapsedGrant(BaseModel):
+    """The grant still attached to this target that no longer authorizes it.
+
+    A field of its own rather than a ``state`` on `AuthorizationBasis`, because a non-null
+    basis has always meant "this authorizes traffic", and every reader that tests it for
+    null would start treating a revoked grant as one. Revoked outranks expired, exactly as
+    `AuthorizationGrant.state` and the eligibility resolver order them.
+    """
+
+    grant_id: UUID
+    grant_name: str
+    state: Literal["expired", "revoked"]
+    expires_at: datetime
+    revoked_at: datetime | None = None
+
+
 class TargetResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -131,6 +147,9 @@ class TargetResponse(BaseModel):
     value: str
     status: TargetStatusLiteral
     authorization_basis: AuthorizationBasis | None
+    #: Set while an attached grant is revoked or expired — the attachment outlives the
+    #: grant, and "it lapsed" is a different next action from "there never was one".
+    lapsed_grant: LapsedGrant | None = None
     scan_eligible: bool
     #: How many addresses a range covers — **null for every other kind, and null for an
     #: IPv6 range** (research R8). Derived from `network` on read rather than stored; see
