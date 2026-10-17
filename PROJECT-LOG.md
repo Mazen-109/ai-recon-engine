@@ -6893,6 +6893,19 @@ Two ordering choices are deliberate. The state tests are **generated from the tr
 (T009), so a transition cannot exist without its test. US6, the email outbox, depends only on the
 foundational queue, so a second developer can build it alongside the scan path.
 
+**`/speckit-analyze` then found one critical and four high issues, all fixed in the artifacts on
+2026-10-18 (97 tasks now).** The critical: constitution gate 7 requires a security review for
+changes to scan dispatch, and only US6's review had a task; T093a adds it. The high issue worth
+remembering is **H2: nothing re-ran a scan whose whole worker had died.** The plan leaned on
+Celery's `acks_late` redelivery, which on Redis waits for `visibility_timeout` (an hour by default)
+before returning the message. The lease would lapse, but nothing was watching it. A
+`scan.lease_check` outbox instruction now re-arms itself with each lease (T041a). The other three:
+lease takeover recorded a Running → Running edge that FR-010 does not have; terminal audit entries
+had no task (they now live in `apply_transition`, so no path can skip them); and live status had no
+test. The mediums fixed with them: target deletion used a non-existent Running → Cancelled edge;
+the spec's *unresolvable* edge case contradicted R5; and "visible to an operator" is now defined
+as a row plus a metric.
+
 ---
 
 ## Open items

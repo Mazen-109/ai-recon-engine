@@ -285,8 +285,9 @@ time rise; start a worker and confirm they fall; stop the queue and confirm read
   eligibility, so US2 #4 and #5 apply.
 - **The target or project is permanently deleted**: its scans are deleted with it, after active
   ones are stopped; the audit entries for their creation, refusal, and outcome remain.
-- **The domain does not resolve at all**: the preflight step fails as *unresolvable*. That is not
-  transient after the retry ceiling, and it is not a denylist failure.
+- **The domain does not resolve at all**: the scan ends **Failed** as *unresolvable* at once,
+  without automatic retry, because a name with no records will not gain them between attempts. A
+  resolver timeout is different: it is transient and is retried. Neither is a denylist outcome.
 - **A domain resolves to several addresses, one on the denylist**: the scan is Blocked — one reserved
   address is enough, because Spec 005's tools cannot be trusted to avoid it.
 - **Cancellation arrives as the scan succeeds**: whichever transition is recorded first wins; the
@@ -387,7 +388,8 @@ time rise; start a worker and confirm they fall; stop the queue and confirm read
   recorded. A Blocked or Cancelled scan MUST NOT be retried automatically.
 - **FR-025**: When the ceiling is reached the scan MUST end **Failed** with *retries exhausted* and
   MUST NOT be attempted again automatically. The instruction MUST be retained in a dead-letter
-  record that an operator can inspect.
+  record that an operator can inspect: a row in the dead-letter state, counted in the operating
+  metrics (FR-038). No operator screen is part of this specification.
 - **FR-026**: Users MUST be able to retry a **Failed** or **Blocked** scan. A retry MUST create a new scan through
   FR-001 to FR-008 — including a fresh eligibility check — linked to the scan it retries. The retried
   scan MUST remain unchanged.
@@ -430,7 +432,8 @@ time rise; start a worker and confirm they fall; stop the queue and confirm read
   recorded in the same transaction as the change it reports or the token it carries, and delivered
   only after that transaction commits.
 - **FR-036**: Email delivery MUST be retried with bounded exponential backoff; a message whose
-  retries are exhausted MUST be recorded as undelivered and visible to an operator. The message
+  retries are exhausted MUST be recorded as undelivered and visible to an operator, in the same
+  sense as FR-025. The message
   body, which carries a single-use link, MUST NOT be logged.
 - **FR-037**: Moving email delivery to the outbox MUST NOT change the response body, status code, or
   timing behavior of any Spec 001 endpoint (Spec 001 FR-006 included).

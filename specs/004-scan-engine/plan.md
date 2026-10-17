@@ -268,7 +268,7 @@ it, and the per-step guard in `execution.py` already runs before each one.
 | **E — Cancel, retry, history (US3–US5)** | Remaining operations, delete-stops-active | Cancel races resolve once; retry links and re-checks eligibility; pagination stable under concurrent creation |
 | **F — Email outbox (US6)** | `0014`, `services/email/outbox.py`, the five call sites | Test-first: no email on rolled-back transaction; one email after provider recovery; body sealed and scrubbed; response bodies, codes and timing parity unchanged (FR-037) |
 | **G — Frontend patterns, then screens** | `ScanState`, `ScanTimeline`, `Dialog` on `/_styleguide`, then pages | Patterns reviewed in every state before any page uses them; a11y matrix and live-DOM sweep cover the new screens; Blocked and Failed distinguishable without color |
-| **H — Operate + handoff** | Metrics, readiness, compose services, quickstart, PROJECT-LOG | Quickstart passes against an empty database; six local gates and CI green; SC-008 traced by test |
+| **H — Operate + handoff** | Metrics, readiness, compose services, quickstart, security review, PROJECT-LOG | Quickstart passes against an empty database; six local gates and CI green; SC-008 traced by test; **constitution gate 7 security review of the dispatch path passed** (US6 has its own in Phase F) |
 
 **A before B** follows Spec 003's reasoning about putting validation first. The transition table is
 the part most likely to be subtly wrong and cheapest to test exhaustively, and writing it after the

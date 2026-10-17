@@ -62,7 +62,8 @@ One request to perform reconnaissance against one target (spec: Key Entities →
 | `cancelled` | `cancelled_by_user`, `target_deleted` |
 
 `target_deleted` exists for the instant between FR-034's stop and the cascade, so the audit entry
-written for that stop names the cause. The row itself is then deleted.
+written for that stop names the cause. The row itself is then deleted. The stop uses only FR-010
+edges: a Running scan passes through Cancelling, inside the deleting transaction.
 
 ## `scan_transitions`
 
@@ -103,7 +104,7 @@ A unit of work written with what it concerns, and published only after commit (r
 |---|---|---|
 | `id` | uuid (v7) | PK |
 | `organization_id` | uuid | NOT NULL |
-| `kind` | text | CHECK in `scan.run`, `scan.deadline`, `message.deliver` |
+| `kind` | text | CHECK in `scan.run`, `scan.lease_check`, `scan.deadline`, `message.deliver` |
 | `subject_id` | uuid | The scan or message. **No FK**: an instruction may outlive its subject, and the worker must find a deleted scan and do nothing |
 | `correlation_id` | uuid | NOT NULL. Copied from the originating request (FR-032) |
 | `available_at` | timestamptz | NOT NULL, default `now()`. Future for retries, capacity waits and deadlines |
@@ -159,15 +160,15 @@ FR-009 and FR-010. Terminal states are boxed, and the clarified **Blocked** stat
 | From → To | Trigger | Reason recorded |
 |---|---|---|
 | Queued → Running | Worker take (R3) | — |
-| Queued → Cancelled | User cancel | `cancelled_by_user` |
+| Queued → Cancelled | User cancel, or target/project deletion (FR-034) | `cancelled_by_user` / `target_deleted` |
 | Queued → Blocked | Eligibility no, or target value changed, at take | `target_no_longer_eligible` / `target_changed` |
-| Queued → Failed | Deadline instruction fires on a scan that never ran, or `internal_error` | as named |
+| Queued → Failed | `internal_error` only. The deadline is set at take, so it never fails a scan that has not started | `internal_error` |
 | Running → Succeeded | Preflight completes clean | — |
 | Running → Failed | `unresolvable`, `timed_out`, `retries_exhausted`, `internal_error` | as named |
 | Running → Blocked | Eligibility no, denylist hit, target changed | as named |
-| Running → Cancelling | User cancel | `cancelled_by_user` |
-| Running → Queued | Transient step error with retries left, or lease lapse | `retry_scheduled` / `worker_lost` |
-| Cancelling → Cancelled | Worker observes the request before its next step | `cancelled_by_user` |
+| Running → Cancelling | User cancel, or deletion | `cancelled_by_user` / `target_deleted` |
+| Running → Queued | Transient step error with retries left; or a lapsed lease, found by `scan.lease_check` or by a take of an expired lease (followed at once by Queued → Running) | `retry_scheduled` / `worker_lost` |
+| Cancelling → Cancelled | Worker observes the request before its next step; or deletion completes it in the same transaction | `cancelled_by_user` / `target_deleted` |
 | Cancelling → Failed | Deadline passes while Cancelling | `timed_out` |
 
 A scan that is **Cancelling** and would be Blocked ends **Cancelled**. The user asked first, and a

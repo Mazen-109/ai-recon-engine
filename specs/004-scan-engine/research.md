@@ -23,7 +23,7 @@ a relay crash between the two republishes the row. FR-016 already requires worke
 duplicates, so that costs nothing.
 
 **Delayed work goes through the outbox too.** That covers retry backoff (FR-024), waiting for
-organization capacity (FR-019) and the scan deadline (FR-022). Each is an outbox row with a future
+organization capacity (FR-019), lease checks (R3) and the scan deadline (FR-022). Each is an outbox row with a future
 `available_at`. Celery's `countdown`/`eta` was rejected for these: on the Redis transport, ETA
 tasks sit in worker memory until due and are redelivered when the visibility timeout elapses. A
 15-minute deadline would be exposed to that window, and the timing would live in a place no
@@ -61,7 +61,7 @@ stack, which is a Complexity Tracking entry this plan does not need to make.
 
 **Decision**: A worker takes a scan with one conditional `UPDATE`. It sets `state='running'`,
 `lease_owner` and `lease_expires_at = now() + lease`, under the condition that the scan is
-`queued`, or `running` with an expired lease. Zero rows updated means another worker holds the
+`queued`. Zero rows updated means another worker holds the
 scan, or it is terminal, and the task returns without acting. Every later state change of that
 attempt is conditional on `lease_owner` still matching. Every transition is the same kind of
 conditional update, guarded on the expected current state.
@@ -71,8 +71,19 @@ one succeeds), FR-016 (a duplicate delivery does nothing; a lost worker's hold l
 FR-012 (a late result from an attempt whose lease was taken over is discarded). Each of those is a
 property of a single row, so each can be tested by racing two sessions.
 
+**Taking over a lapsed lease is two transitions, not one.** Running → Queued `worker_lost`, then
+Queued → Running, in one transaction. A direct Running → Running would be an edge FR-010 does not
+list, and the transitions log would not show that a worker was lost.
+
 **Lease length**: 45 s, renewed every 15 s while a step runs. The spec's assumption puts the
 lapse under a minute.
+
+**Who notices a lapse.** A `scan.lease_check` outbox instruction is due shortly after each lease
+expiry and re-arms itself while the lease is renewed. Celery's own redelivery is not the recovery
+path: on the Redis transport an unacknowledged message returns only after `visibility_timeout`,
+which is set above the scan deadline precisely so that it never races a legitimate attempt. Found
+by `/speckit-analyze`. Before that, nothing re-ran a scan whose whole worker had died until the
+15-minute deadline failed it.
 
 **Alternatives considered**: *A Redis lock*. It sits outside the transaction that records the
 transition, so lock and state can disagree. *An advisory lock*: it is held only for the
