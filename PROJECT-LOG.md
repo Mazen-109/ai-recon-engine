@@ -6818,6 +6818,39 @@ sessions are writing to cannot be committed by path from one of them.
 
 ---
 
+## 2026-10-17 — Spec 003 lands on master; Spec 004 is specified
+
+PR #4 merged as `32f6b3a`, and master's run `39066292724` on the merge commit was green on all four
+jobs: backend, frontend, scanning and the live-DOM sweep. Both Spec 003 lines are now on master,
+and `004-scan-engine` branches from that commit.
+
+`specs/004-scan-engine/spec.md` is written: seven stories, 40 FRs, 12 SCs, no clarification
+markers. The decisions that shape it, and why:
+
+- **It asks Spec 003's eligibility question and never answers it.** At creation, then again before
+  every step a worker takes, so a grant that expires mid-scan stops the scan rather than being
+  checked once at the door. Spec 003 left two obligations for this spec, and both are now
+  requirements: the denylist re-applied at dispatch (FR-020/021), and the basis recorded *per scan*
+  (FR-003), which the constitution requires and which outlives the grant it names.
+- **The work in a scan is a real preflight step, not a no-op.** The scan resolves the target and
+  checks every address against the denylist. That sends nothing to the target. It is the check
+  Spec 003 deferred with *"a name that resolves into reserved space is caught at scan dispatch"*,
+  and Spec 005's tools run after it. A literal no-op would have proved the state machine while
+  shipping nothing a user could use, which is what Principle I rules out.
+- **The outbox carries both scans and the account emails.** That closes the open item on emails
+  sent before their token commits, by the mechanism R7 deferred to this spec, and it is what makes
+  SC-006 (*zero scans lost or duplicated*) testable rather than hoped for.
+- **A user retry is a new scan, not a reopened one.** Terminal states stay terminal (FR-012), and
+  the retry passes a fresh eligibility check, because the grant that allowed the first attempt may
+  have lapsed since.
+
+What is assumed rather than ruled, and should be put to `/speckit-clarify` before the plan: one
+active scan per target; deleting a target deletes its scans while keeping their audit entries; the
+defaults (3 retries, 15-minute ceiling, 5 running per organization); and US6's email migration
+belonging here rather than in a spec of its own.
+
+---
+
 ## Open items
 
 Carried deliberately. **The npm advisories no longer hold CI red** — the scan job is green
@@ -6838,7 +6871,7 @@ release gate, which had been true of a run that never executed.
 | ~~**`npm audit` (full tree): dev-only advisories**~~ — **closed 2026-09-30** | Eleven, then six, then one; now **0**. vitest 2 → 5 and `npm audit fix` cleared five (2026-09-29); a postcss-scoped `overrides` entry pins nanoid to `^3.3.18` for the last. The dependency scan also runs daily now, so the next feed-driven advisory surfaces on its own rather than on an unrelated push. The threshold question — a gate at `high` that once fired on test tooling while an auth-relevant moderate passed — is moot while the tree is clean, and should be reopened with the next advisory rather than argued in the abstract. |
 | **D7 is ruled, and its two rules are now tests** — *mechanised 2026-09-29* | Containment goes through migration `0009`'s `SECURITY DEFINER` functions, a **trusted boundary**: `recon_resolver` reads four tables across every organization, and only the tenant-context check inside each function makes that safe. The two rules this row carried as prose are enforced. **New containment SQL goes in `repositories/resolution.py` or nowhere** — `tests/unit/test_containment_sql_placement.py` parses every module's string literals (docstrings excluded, since the services explain the operators in theirs) and fails on `>>=`, `<<=`, `&&` or a resolver-function call anywhere else. **A new resolver function copies the guard verbatim** — `test_resolver_boundary.py` now requires the set of definer functions in `public` (and everything `recon_resolver` owns) to equal `RESOLVER_FUNCTIONS`, so no new one escapes the file's other tests, and counts at least one verbatim guard per table read, so a `UNION` branch that drops it fails. Each was proven against a mutation: a `.op(">>=")` in `repositories/target.py`, a rogue definer function, a stripped guard. Kept as a row because the boundary itself stays a thing to read before touching. |
 | ~~**Two migrations drop a contrib extension they may not have created**~~ — **closed 2026-09-29** | Took the first of the two fixes this row offered: `0001` and `0008` now **leave `citext` and `btree_gist` installed** on downgrade, with the reason in each. The alternative — recording at upgrade whether the extension was created — is more precise and needs somewhere to record it; leaving a contrib extension behind costs nothing, and the re-upgrade's `IF NOT EXISTS` adopts it. The round-trip test now asserts both are present at base, so a returning drop fails it. Reversible in two lines if a person prefers the other fix. |
-| **Emails are dispatched before the transaction that makes them true commits** | Found beside the commit-ordering fix (2026-09-30). Registration, resend and reset send their message inside the handler; the commit follows. A failed commit now reaches the client as an error, but a confirmation or reset link already sent points at a token that was never stored. **Fix**: an outbox — insert the message in the same transaction and deliver it after commit — so a message exists if and only if what it refers to does. **Already planned**: `_send`'s docstring defers delivery to "a queue Spec 004 supplies (research.md R7)", so this belongs to that work rather than to a `BackgroundTasks` stopgap, which would also change the timing these endpoints are designed around (FR-006). Recorded so R7's queue is built as an outbox, not only as asynchrony. |
+| **Emails are dispatched before the transaction that makes them true commits** | Found beside the commit-ordering fix (2026-09-30). Registration, resend and reset send their message inside the handler; the commit follows. A failed commit now reaches the client as an error, but a confirmation or reset link already sent points at a token that was never stored. **Fix**: an outbox — insert the message in the same transaction and deliver it after commit — so a message exists if and only if what it refers to does. **Already planned**: `_send`'s docstring defers delivery to "a queue Spec 004 supplies (research.md R7)", so this belongs to that work rather than to a `BackgroundTasks` stopgap, which would also change the timing these endpoints are designed around (FR-006). Recorded so R7's queue is built as an outbox, not only as asynchrony. **Scheduled 2026-10-17**: Spec 004's US6 and FR-035–FR-037 take it; closes when that story ships. |
 | **`password_changed_at` is written but never read** | `password_reset.py` opens by claiming it "invalidates refresh tokens by comparison". Nothing compares it — revocation is explicit, so nothing is broken. Either wire it as the belt-and-braces check the docstring describes, or delete the column and the claim. Belongs with US5's session work; **decide, don't leave a third state.** |
 | **Two stale labels** | The styleguide's `<h1>` reads "Specimen", naming the direction reversed on 2026-08-04; the Account nav lands on a page titled "Settings". Both are one-word changes and both were outside the 2026-08-06 ruling, which answered the other four decisions. **D5 in `DESIGN-REVIEW.md`** — the wording is the product owner's. |
 | **`ConfirmDelete` is a dialog primitive under another name** | The 2026-08-06 modal work put a correct focus trap, focus restore, scroll lock and Escape handler inside one component. Extract it when the second dialog arrives — **from the working one**, not by writing a second copy of the trap. |
