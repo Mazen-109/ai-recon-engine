@@ -6886,6 +6886,13 @@ the branch Spec 001's anti-enumeration timing guarantee exists for. Moving only 
 branch onto the outbox would have created the timing difference FR-037 forbids. FR-035 and its
 assumption now say five.
 
+**Tasks generated the same day**: 95 tasks in ten phases (US1 17, US2 9, US3 6, US4 7, US5 8,
+US6 7, US7 3, plus setup, foundational and polish). The MVP is **US1 and US2 together**, because a
+scan engine that can launch before it can refuse has already sent traffic it should not have.
+Two ordering choices are deliberate. The state tests are **generated from the transition table**
+(T009), so a transition cannot exist without its test. US6, the email outbox, depends only on the
+foundational queue, so a second developer can build it alongside the scan path.
+
 ---
 
 ## Open items

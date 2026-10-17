@@ -1,0 +1,341 @@
+# Tasks: Scan Engine
+
+**Input**: Design documents from `/specs/004-scan-engine/`
+
+**Prerequisites**: [plan.md](./plan.md) (required), [spec.md](./spec.md) (7 user stories, 40 FRs,
+4 clarifications), [research.md](./research.md) (R1–R10), [data-model.md](./data-model.md)
+(5 tables, 7 audit actions), [contracts/](./contracts/) (openapi.yaml · component-states.md),
+[quickstart.md](./quickstart.md)
+
+**Tests**: Required, and tiered by risk under Constitution Principle IV.
+
+- **Test-first (NON-NEGOTIABLE)** covers the eligibility gate at creation **and before every step**,
+  tenant scoping of every route and of the worker's session, the `recon_relay` policy, and US6's
+  change to the authentication path. Each such task is marked ⚠️ and **MUST be written and
+  observed failing before** its implementation task.
+- **Required before merge**: a contract test per operation (six in `openapi.yaml`, five
+  id-addressed); an integration test per tenant-isolation boundary; **a state test per
+  scan-lifecycle transition, including failure and cancellation paths**. T009 generates those from
+  the transition table, so a transition without a test cannot exist.
+- **No test touches a real host.** DNS goes through the resolver port's fake adapter (research R5),
+  and email through the existing filesystem adapter.
+- CI enforces ≥80% line coverage on `src/`.
+
+## Format: `[ID] [P?] [Story] Description`
+
+- **[P]**: Can run in parallel (different files, no dependencies)
+- **[Story]**: Which user story this task belongs to
+- ⚠️: Test-first and NON-NEGOTIABLE. It must fail before its implementation task
+
+## Path Conventions
+
+Web app layout per plan.md: `backend/src/`, `backend/tests/`, `frontend/src/`, `frontend/tests/`.
+
+---
+
+## Phase 1: Setup (Shared Infrastructure)
+
+**Purpose**: Dependencies, configuration, processes, and a measured baseline.
+
+- [ ] T001 Add `celery[redis]` and `cryptography` (declared directly, research R7) to `backend/pyproject.toml`, refresh `backend/uv.lock`, and confirm `pip-audit --strict` stays clean
+- [ ] T002 [P] Add the scan engine settings to `backend/src/core/config.py`: broker URL, per-organization running limit (5), retry ceiling (3), backoff base and cap (5 s × 3ⁿ, ≤ 5 min), scan deadline (15 min), lease (45 s) and renewal (15 s), relay poll interval (500 ms), message sealing key, and the three dev switches `RECON_DEV_RESOLVER_OVERRIDES`, `RECON_DEV_RESOLVER_FAIL` and `RECON_DEV_PREFLIGHT_HOLD_SECONDS`. **Settings validation refuses to start when any dev switch is set and `environment` is `production`**, the same guard Spec 001 put on the console email adapter. Test it in `backend/tests/unit/test_config.py`
+- [ ] T003 [P] Add `relay` and `worker` services to `docker-compose.yml`. They use the API's image with a different command, run as a non-root user with a read-only root filesystem, and have CPU and memory limits (Principle V)
+- [ ] T004 [P] Add scan, outbox-instruction and outbound-message factories to `backend/tests/conftest.py`. Also add a `scan_eligible_target` fixture that produces a verified domain **and** a grant-covered address through Spec 003's real services, never by writing `status` directly
+- [ ] T005 Record the pre-change baseline (backend and frontend test counts and both coverage figures) in `PROJECT-LOG.md`
+
+---
+
+## Phase 2: Foundational (Blocking Prerequisites)
+
+**Purpose**: The lifecycle core, the schema and roles, the outbox and relay, the Celery app, and the
+resolver port. **No user story can begin until this phase completes.**
+
+### Lifecycle core: pure, written first (plan Phase A)
+
+- [ ] T006 Create `backend/src/models/scan.py`, starting with the enums only: `ScanState` (seven values), `ScanReason` (the closed set in data-model.md §Reason set, plus `retry_scheduled` and `worker_lost`), and `TERMINAL_STATES`
+- [ ] T007 Write the transition table as one frozen mapping in `backend/src/services/scans/lifecycle.py`, exactly FR-010's set, with an `allowed_reasons(from, to)` lookup. It holds no I/O and no database code yet
+- [ ] T008 Write the rule that a scan which is Cancelling and would become Blocked ends **Cancelled** (data-model.md §State machine) in `backend/src/services/scans/lifecycle.py`, as a function of the table, not as a special case at call sites
+- [ ] T009 Generate the state tests in `backend/tests/unit/test_scan_transitions.py` **from the table**. There is one test per allowed transition, one per disallowed `(from, to)` pair over all 49 pairs (refused, nothing changes), and one asserting that every terminal state has no outgoing edge. **Prove they bite**: deleting one edge from the table must fail exactly the test named for it (research R10)
+
+### Schema, roles and audit (plan Phase B)
+
+- [ ] T010 Create `backend/migrations/versions/0013_scan_engine.py` with `scans`, `scan_transitions`, `scan_attempts` and `outbox_instructions`, column for column as in data-model.md. Include the `CHECK`s on state, reason, `basis` and `kind`; the partial unique index `uq_scans_active_target` (FR-008); `uq_scans_idempotency`; the two listing indexes; `ix_scans_org_active`; and `ix_outbox_due`
+- [ ] T011 In `0013`, add the trigger that refuses an `UPDATE` changing `state` on a row whose current state is terminal (FR-012). Make `scan_transitions` append-only: `recon_app` gets `INSERT` and `SELECT` only, as with `audit_entries`
+- [ ] T012 In `0013`, apply `enable_tenant_rls` and `grant_app_crud` to all four tables, and **extend `TENANT_TABLES` in `backend/src/core/db.py`** so the startup assertion covers them. Spec 003's T018 records why the migration half alone is not the task
+- [ ] T013 In `0013`, create role `recon_relay` (research R4). Grant it `SELECT` and a column-level `UPDATE (status, attempts, last_error, dispatched_at)` on `outbox_instructions` **only**, through a dedicated policy that admits every row of that table. It gets no `BYPASSRLS`, following the `0007_maintenance_role.py` precedent. Add the role's DSN to settings
+- [ ] T014 In `0013`, add the seven `audit_action` labels (data-model.md §Audit actions). Write `downgrade()` to rebuild the type the way `0010` does, so it **refuses while any row uses a new label**
+- [ ] T015 Verify `0013` applies from empty and round-trips through `downgrade base` in `backend/tests/integration/test_migration_downgrade.py`. Seed one row in each new table, including an active scan. Assert that `recon_relay` is gone at base, because a role is cluster-wide
+- [ ] T016 [P] Complete `backend/src/models/scan.py` with the `Scan`, `ScanTransition` and `ScanAttempt` mappings. `basis_grant_id` and `basis_target_id` have **no** FK (data-model.md: the snapshot must outlive the grant)
+- [ ] T017 [P] Create `backend/src/models/outbox.py` with `OutboxInstruction`. `subject_id` has no FK
+- [ ] T018 Register both modules in `backend/src/models/__init__.py` and confirm `backend/tests/integration/test_model_metadata.py` passes against the migrated schema: columns in both directions, nullability, every `CHECK` and index, and enum-label parity for `audit_action`
+- [ ] T019 Add the seven `AuditAction` members to `backend/src/models/audit_entry.py`, in a `SCAN_ACTIONS` group that `test_audit_grouping.py` asserts is disjoint from the others. Extend `sanitize_metadata`'s allowlist in `backend/src/services/audit.py` with exactly `target_id`, `project_id`, `basis`, `basis_grant_id`, `reason`, `eligibility_reason`, `retry_of_scan_id` and `originating_user_id`. Add Spec 004's `## Audit actions` block in `data-model.md` as a **third authority** in `backend/tests/integration/test_audit_completeness.py`
+- [ ] T020 ⚠️ Write `backend/tests/integration/test_rls_scan_tables.py`. RLS is **forced** on all four tables, proven by removing `FORCE` from each in turn and watching the startup assertion refuse. A session bound to organization A sees none of B's scans, transitions, attempts or instructions
+- [ ] T021 ⚠️ Write `backend/tests/integration/test_outbox_relay.py`. `recon_relay` reads `outbox_instructions` across two organizations, and is **denied** `SELECT` on `scans`, `targets` and `audit_entries`. It cannot update any column outside the four granted. Removing its policy makes it see zero rows
+- [ ] T022 Create `backend/src/repositories/scan.py`, org-scoped through `OrganizationContext` and mirroring `repositories/target.py`. Write `get` here; the history listing is T075. Map the `uq_scans_active_target` violation to a typed `ScanAlreadyActiveError` carrying the active scan's id
+- [ ] T023 Implement `apply_transition(session, scan, to, reason, *, lease_owner=None)` in `backend/src/services/scans/lifecycle.py`: one conditional `UPDATE … WHERE id = :id AND state = :expected [AND lease_owner = :owner]`, plus the `scan_transitions` insert in the same transaction. Zero rows updated returns `Lost` and never raises (research R3)
+- [ ] T024 Write `backend/tests/integration/test_scan_transitions_db.py`. Two sessions race the same transition and exactly one wins (FR-013). A transition guarded on a stale lease owner does nothing (FR-012). The terminal-state trigger refuses a direct `UPDATE`
+
+### The outbox, the relay and the Celery app
+
+- [ ] T025 Create `backend/src/repositories/outbox.py` with `enqueue(kind, subject_id, available_at=now)` for the app role, which binds `correlation_id` from the current request context, and `claim_due(limit)` for the relay role (`FOR UPDATE SKIP LOCKED` over `ix_outbox_due`)
+- [ ] T026 Create `backend/src/workers/app.py`: the Celery app on the Redis broker, `acks_late=True`, `task_reject_on_worker_lost=True`, and at `worker_process_init` one event loop and one async engine per child process (research R2). Expose `run(coro)` for tasks
+- [ ] T027 Create `backend/src/workers/relay.py` with `run_once()` (claim due rows, publish each to its Celery task, mark `dispatched`; **publish then mark**, research R1) and a polling loop with `__main__`. Each pass records the pending-row count as the `queue_depth` gauge
+- [ ] T028 Extend `test_outbox_relay.py`. A row inserted in a rolled-back transaction is never published (FR-004). A row with a future `available_at` is skipped until due. A crash between publish and mark republishes, and the duplicate is tolerated downstream (T043)
+- [ ] T029 ⚠️ Write `backend/tests/integration/test_worker_tenancy.py`. A task's session runs **no tenant query before** `app.current_org_id` is bound from the instruction. Prove it with a session that raises on any statement touching a `TENANT_TABLES` table while unbound. The same test asserts the correlation ID and organization are bound into structlog context before the first log line (FR-032)
+- [ ] T030 Create `backend/src/workers/tasks.py` with the shared task prologue: load the instruction, bind the organization and the correlation ID, and if the subject is missing, mark the instruction `done` and return (a deleted scan, FR-034). The three task bodies follow in their stories
+- [ ] T031 Create `backend/src/services/scans/resolver.py` with the port (`resolve(name) -> ResolvedSet | Unresolvable | Transient`), the `dnspython` adapter (A and AAAA, 5 s total, at most 64 addresses, answers parsed into `ipaddress` objects), the fake adapter used by every test, and the dev-switch adapter driven by T002's settings
+- [ ] T032 [P] Unit-test the adapter's classification in `backend/tests/unit/test_scan_resolver.py`: NXDOMAIN or NODATA on both families is `Unresolvable`; timeout and SERVFAIL are `Transient`; a 65-address answer is truncated to 64; nothing from the answer text reaches a log line
+
+**Checkpoint**: The schema, roles, relay and worker exist and can be tested without any story.
+
+---
+
+## Phase 3: User Story 1: Launch a scan and watch it finish (P1) 🎯 MVP
+
+**Goal**: An eligible target can be scanned. The scan goes Queued → Running → Succeeded, and every
+change is visible without a reload.
+
+**Independent Test**: With `scan_eligible_target`, start a scan and observe the three states in
+order, with the basis named on the scan.
+
+**US1 and US2 ship together.** The spec makes them inseparable: a scan engine that can launch before
+it can refuse has already sent traffic it should not have. US1 is the first phase only because
+there must be a scan before anything can stop one.
+
+### Tests
+
+- [ ] T033 [P] [US1] ⚠️ Contract tests for `POST /projects/{project_id}/targets/{target_id}/scans` and `GET /scans/{scan_id}` in `backend/tests/contract/test_scans_api.py`: `202` with `Location`, the body shape against `contracts/openapi.yaml`, `401`, and `404` for an unknown or foreign id
+- [ ] T034 [P] [US1] ⚠️ Extend `backend/tests/security/test_cross_tenant.py`. The new id-addressed routes join the matrix automatically; add the case the generator cannot produce: **organization A's project with organization B's target id** on an otherwise valid create request, which must answer `404` and create nothing
+- [ ] T035 [P] [US1] ⚠️ Write `backend/tests/integration/test_scan_dispatch.py`. Creating a scan stores the basis snapshot (`basis`, `basis_grant_id`, `basis_target_id`) from the eligibility decision for **both** an ownership-verified domain and a grant-covered address. Force a failure after the scan is flushed but before commit, and confirm no scan and no instruction exist afterward (FR-004, US1 AS6)
+- [ ] T036 [P] [US1] Write `backend/tests/integration/test_scan_execution.py`, happy path: relay `run_once()` then the task, run inline, takes Queued → Running (sets the lease, `deadline_at` and attempt 1), runs preflight with the fake resolver, and reaches Running → Succeeded. Attempt 1 records the resolved addresses
+
+### Implementation
+
+- [ ] T037 [US1] Implement `create_scan` in `backend/src/services/scans/dispatch.py`. Ask `eligibility.resolve` (refusal is T050), then insert the scan, its creation transition, its `scan.run` outbox row and the `scan.created` audit entry **in one transaction**
+- [ ] T038 [US1] Implement idempotency (FR-007): an `Idempotency-Key` that repeats within 24 h returns the original scan with `200`. Test this in `test_scan_dispatch.py`, including two concurrent requests with one key producing one scan
+- [ ] T039 [US1] Create `backend/src/api/v1/scans.py` with the create and detail operations, registered in `backend/src/main.py`. The detail returns transitions oldest-first and attempts
+- [ ] T040 [US1] Implement the take in `backend/src/services/scans/execution.py`. Use one conditional update (Queued, or Running with an expired lease, → Running) under a transaction-scoped **advisory lock on the organization**. Count Running scans first, and at or above the limit leave the scan Queued and enqueue a deferred `scan.run` 5 s later (FR-019, research R9)
+- [ ] T041 [US1] Implement lease renewal every 15 s while a step runs, guarded on `lease_owner`, in `execution.py`
+- [ ] T042 [US1] Implement `preflight` in `backend/src/services/scans/preflight.py`, happy path: resolve a domain, or take the address or range as its own set, and record the set on the attempt. The denylist and failure branches are T053 and T066
+- [ ] T043 [US1] Implement the `scan.run` task body in `backend/src/workers/tasks.py`: take, then the per-step guard (T056), preflight, then Succeeded. Delivering the same instruction twice produces one attempt and one Succeeded transition, asserted in `test_scan_execution.py`
+- [ ] T044 [US1] Prove the organization limit in `test_scan_execution.py` (SC-011): with the limit at 2, start 6 scans across 6 targets. At most 2 are Running at any observation, and all 6 reach Succeeded
+- [ ] T045 [US1] Write `backend/tests/integration/test_celery_roundtrip.py`, the **one** real-worker test: a Celery worker against the test Redis, the relay loop, and a scan driven from `POST` to Succeeded
+- [ ] T046 [US1] Add `active_scan` and `last_scan` to the `Target` schema and its responses in `backend/src/schemas/target.py` and `backend/src/api/v1/targets.py` (FR-030), additively per the `openapi.yaml` footer, with contract assertions in `backend/tests/contract/test_targets_api.py`
+
+### Frontend: patterns before screens
+
+- [ ] T047 [P] [US1] Build `ScanState` per `contracts/component-states.md` §1 in `frontend/src/components/ScanState.tsx`. Every state carries its word and icon, Blocked and Failed differ without color, there is a polite live region, and a terminal change is announced once. Show every state on `/_styleguide` and cover it in `frontend/tests/scan-state.test.tsx`
+- [ ] T048 [P] [US1] Build `ScanTimeline` per §2 in `frontend/src/components/ScanTimeline.tsx`. It is an ordered list, `aria-current="step"` marks the live item, and times wrap at 375 px. Show it on `/_styleguide` and test it in `frontend/tests/scan-timeline.test.tsx`
+- [ ] T049 [US1] Create `frontend/src/services/scans.ts`, with the client and `useScan(id)` polling every 2 s while non-terminal and stopping once terminal (research R8). Then create `frontend/src/pages/scans/ScanDetail.tsx`, register its route in `frontend/src/routes.tsx`, and add the **Start scan** action and the active and last scan to the target detail page (§3). The route-reachability test must find a link to the new route
+
+**Checkpoint**: A scan can be started and watched to Succeeded. Do not ship it without Phase 4.
+
+---
+
+## Phase 4: User Story 2: Be refused, with a reason (P1)
+
+**Goal**: An ineligible target is refused before a scan exists. A target that loses eligibility
+mid-scan is **Blocked** before its next step, and the denylist is applied to every resolved address.
+
+**Independent Test**: An attestation-only target is refused with `no_authorization_basis`. A grant
+revoked while the scan is Queued ends the scan Blocked with no attempt.
+
+### Tests (all test-first: this is the basis path)
+
+- [ ] T050 [P] [US2] ⚠️ In `test_scan_dispatch.py`, a create against a target is **refused for every ineligible `Reason` Spec 003 defines** (parametrized from that enum, so a reason added later joins automatically). Each refusal returns `422` `scan_target_ineligible` with `eligibility_reason` verbatim, creates no scan and no instruction, and writes `scan.refused` with the reason (FR-002, FR-006, SC-002)
+- [ ] T051 [P] [US2] ⚠️ In `test_scan_execution.py`, test the **per-step guard**. Before the step, for a Queued scan whose grant expired, whose grant was revoked, whose target was retired, whose project was archived, or whose target value changed: the scan ends **Blocked** with `target_no_longer_eligible` (with `eligibility_reason`) or `target_changed`, records **no attempt**, and writes `scan.blocked` (SC-004)
+- [ ] T052 [P] [US2] ⚠️ Same file: a Running scan whose eligibility is lost between take and step performs no step and ends Blocked. An eligibility answer of `resolution_failed` is Blocked and **not retried** (research R6)
+- [ ] T053 [P] [US2] ⚠️ In `backend/tests/unit/test_preflight.py`, the denylist applies per resolved address. One reserved address among several makes the scan Blocked `denied_by_denylist`, **including for a scan with a current ownership basis**. Address and range targets are checked the same way. Assert the module imported is `services/targets/denylist.py` itself (FR-021)
+- [ ] T054 [P] [US2] ⚠️ `409` `scan_already_active` for a second scan of a target, with `active_scan_id`. Two concurrent creates produce exactly one scan, with the database index deciding (FR-008, research R9). Test in `test_scan_dispatch.py`
+
+### Implementation
+
+- [ ] T055 [US2] Implement refusal in `dispatch.py` and its problem mapping in `backend/src/api/errors.py`. The `scan.refused` audit entry has a null `resource_id` and `target_id` in metadata, and it is committed **even though the request fails**, through the same pattern Spec 001 used for failure audits (first-test-run bug #4)
+- [ ] T056 [US2] Implement the per-step guard in `execution.py`: `eligibility.resolve` plus a comparison of `target_value` with the current target value, run before **every** step. Any *no* goes through `apply_transition(→ blocked)`
+- [ ] T057 [US2] Add the denylist branch to `preflight.py` (FR-020)
+- [ ] T058 [US2] On the target page, **Start scan** is disabled when the target is ineligible, with the eligibility sentence beneath it through `aria-describedby`. Show `409` and `422` inline and refetch the target (§3). Add one sentence per `ScanReason` and per Spec 003 `Reason` in `frontend/src/lib/scanReasons.ts`, and test that every enum value has one in `frontend/tests/scan-reasons.test.ts`
+
+**Checkpoint**: The MVP (US1 + US2). Scans run only while authorized, and stop the moment they are not.
+
+---
+
+## Phase 5: User Story 3: Stop a scan (P2)
+
+**Goal**: A Queued scan is cancelled at once. A Running scan goes Cancelling → Cancelled at its next
+check. Deleting a target or project stops its active scans first.
+
+**Independent Test**: Cancel a Queued scan and it never runs. Cancel a held Running scan and it
+reaches Cancelled within 10 s with no further step.
+
+- [ ] T059 [P] [US3] ⚠️ Contract tests for `POST /scans/{scan_id}/cancellation` in `test_scans_api.py`: `200` from Queued, `202` from Running, `202` with no effect from Cancelling, `409` `scan_terminal` naming the actual state, and `404` cross-tenant
+- [ ] T060 [P] [US3] In `test_scan_execution.py`: a Queued scan cancelled after its instruction was already delivered does nothing when the worker receives it. A Running scan cancelled mid-step (fake step held open) records no step after the request and reaches Cancelled. Cancellation racing success leaves exactly one terminal state, and the losing request is answered with it. Cancelling then losing eligibility ends **Cancelled**, not Blocked (T008)
+- [ ] T061 [US3] Implement cancel in `backend/src/services/scans/dispatch.py` and the route in `scans.py`. Record `cancelled_by_user_id` and `scan.cancelled`. A second request writes no second audit entry (US3 AS4)
+- [ ] T062 [US3] Make the worker check for cancellation before every step, and during a held step at the lease-renewal tick, in `execution.py`. Meet SC-005's 10 s with the dev hold
+- [ ] T063 [US3] FR-034: target and project deletion in `backend/src/services/targets/lifecycle.py` and `backend/src/services/projects.py` first moves each active scan to Cancelled `target_deleted` with its audit entry (the basis in metadata), then cascades. Test in `backend/tests/integration/test_scan_deletion.py` that the audit entries alone answer which basis authorized each deleted scan. A worker holding a deleted scan finds it missing and does nothing (T030)
+- [ ] T064 [US3] Extract `Dialog` from `ConfirmDelete` into `frontend/src/components/Dialog.tsx`, the extraction the project log's open item asks for when a second dialog arrives. `ConfirmDelete` becomes a caller, and its existing tests pass unchanged. Then add **Cancel** to the target and scan pages, with confirmation only when Running (§3)
+
+---
+
+## Phase 6: User Story 4: Survive failure (P2)
+
+**Goal**: Transient failures retry with growing waits up to a ceiling. A lost worker's scan is taken
+over. A scan past its deadline fails. A Failed or Blocked scan can be retried by the user as a new
+linked scan.
+
+**Independent Test**: Two transient failures, then success, show three attempts. A permanent failure
+ends Failed `retries_exhausted` with a dead-lettered instruction, and **Retry** creates a linked scan.
+
+- [ ] T065 [P] [US4] In `test_scan_execution.py`: a transient failure goes Running → Queued `retry_scheduled` with a deferred instruction whose delay grows each attempt and is capped. After the ceiling, the scan is Failed `retries_exhausted` with the last attempt's reason, and the instruction is `dead` (FR-024, FR-025). Blocked and Cancelled are never retried automatically
+- [ ] T066 [US4] Implement retry scheduling and dead-lettering in `execution.py`, plus `unresolvable` (Failed, never retried) in `preflight.py`
+- [ ] T067 [P] [US4] In `test_scan_execution.py`: a worker that stops renewing loses its lease. The redelivered instruction lets another worker take the scan, which records `worker_lost` and attempt 1 as `lease_lost`. The first worker's late result is discarded (FR-016, FR-012, SC-006)
+- [ ] T068 [US4] Implement the `scan.deadline` instruction, enqueued at take for `deadline_at` in `backend/src/services/scans/execution.py`, and its task in `backend/src/workers/tasks.py`: a scan still Running or Cancelling past its deadline becomes Failed `timed_out`, and one that is Queued is untouched (FR-022, SC-007)
+- [ ] T069 [P] [US4] ⚠️ Contract tests for `POST /scans/{scan_id}/retry` in `test_scans_api.py`: `202` from Failed and Blocked; `409` `scan_not_retryable` from Succeeded and Cancelled; `422` when the target is now ineligible; `409` when the target has an active scan
+- [ ] T070 [US4] Implement user retry in `dispatch.py` through `create_scan`, with a fresh eligibility check and `retry_of_scan_id`, plus `scan.retried`. The retried scan is unchanged. Expose `retried_by_scan_id` on the detail
+- [ ] T071 [US4] Add **Retry** on Failed and Blocked scans in `frontend/src/pages/scans/ScanDetail.tsx`, the retry links in `frontend/src/components/ScanTimeline.tsx`, and attempt sub-lines ("Attempt 2 of 4")
+
+---
+
+## Phase 7: User Story 5: History per target and per project (P3)
+
+**Goal**: Each target and each project lists its scans, newest first, filterable by state, with
+stable pagination. The dashboard's scan panel is live.
+
+**Independent Test**: Scans across two targets in mixed states. Each list shows only its own scans,
+and paging under concurrent creation repeats and skips nothing.
+
+- [ ] T072 [P] [US5] Contract tests for both list operations in `test_scans_api.py`, including the repeatable `state` filter and `404` cross-tenant
+- [ ] T073 [P] [US5] Extend `backend/tests/integration/test_pagination_stability.py` for both scan lists. Create scans while paging; nothing repeats and nothing is skipped
+- [ ] T074 [P] [US5] Extend the dashboard tests (`backend/tests/contract/test_dashboard.py`, `backend/tests/integration/test_dashboard_counts.py`): the `scans` panel reports the active count, the five most recent, and 30-day Blocked and Failed counts **separately**. With no scans it says so
+- [ ] T075 [US5] Implement the two listings in `backend/src/repositories/scan.py` over `ix_scans_target_listing` and `ix_scans_project_listing`, reusing `api/pagination.py`'s cursor. Include scans of retired targets in the project list (US5 AS2)
+- [ ] T076 [US5] Add the list routes to `scans.py`, and make the `scans` panel live in `backend/src/services/dashboard.py` and `backend/src/schemas/dashboard.py`
+- [ ] T077 [US5] Assert with `EXPLAIN` in `backend/tests/integration/test_scan_list_plan.py` that both lists' first page and a cursor page read their index with no Sort node at 10,000 rows. This is the method `0012`'s pinned test used
+- [ ] T078 [US5] Create `frontend/src/pages/scans/ScanHistory.tsx` on `Table`, `ValueCard` and `Pager` (§4), with the state filter as a `ChoiceGroup` reflected in the URL. Mount it on the target page and the project page. A list with any live scan polls
+- [ ] T079 [US5] Build the dashboard scan panel in `frontend/src/pages/Dashboard.tsx` per §5, with tests in `frontend/tests/dashboard.test.tsx`
+
+---
+
+## Phase 8: User Story 6: Account emails only after commit (P3)
+
+**Goal**: All five Spec 001 account emails are written to the outbox with the change they report,
+delivered after commit with retries, and sealed at rest and scrubbed once used.
+
+**Independent Test**: A registration whose transaction fails delivers nothing. A reset requested
+while Mailpit is down arrives once when Mailpit is back, and its link works.
+
+**This phase changes the authentication path.** Every test below is ⚠️, and the phase requires the
+constitution's security review before merge.
+
+- [ ] T080 [US6] Create `backend/migrations/versions/0014_outbound_messages.py` and `backend/src/models/outbound_message.py` per data-model.md, with RLS forced, `TENANT_TABLES` extended, a round trip in `test_migration_downgrade.py`, and parity in `test_model_metadata.py`
+- [ ] T081 [P] [US6] ⚠️ In `backend/tests/integration/test_email_outbox.py`: for **each of the five** sends (confirmation, resend, reset, duplicate-registration notice, password-changed notice), a transaction forced to fail delivers nothing, and a committed one delivers exactly once through the filesystem adapter (SC-010)
+- [ ] T082 [P] [US6] ⚠️ Same file: `sealed_body` is ciphertext, not the link; it is `NULL` after delivery; it is `NULL` after `expires_at` even when undelivered; no log line and no response contains the body or the token (FR-036)
+- [ ] T083 [P] [US6] ⚠️ Same file: a provider that fails twice and then recovers delivers once. One that keeps failing ends `undelivered` with a machine-readable `last_error`, visible to the operator, and the user can still request a new link
+- [ ] T084 [P] [US6] ⚠️ Extend Spec 001's anti-enumeration timing test (`backend/tests/contract/test_auth_registration.py` or its timing companion): the duplicate-address branch and the new-address branch stay indistinguishable now that neither waits on SMTP, and the bodies and codes of all five endpoints are unchanged (FR-037)
+- [ ] T085 [US6] Implement `backend/src/services/email/outbox.py`: render, seal with AES-GCM, enqueue `message.deliver`, and scrub. Implement the `message.deliver` task with bounded backoff
+- [ ] T086 [US6] Replace `_send` at all five call sites in `backend/src/api/v1/auth.py` with the enqueue. In the duplicate-registration branch, bind the found organization's context first, exactly as `request_password_reset` already does (research R7). Delete `_send` and its "until Spec 004 supplies a queue" docstring
+
+---
+
+## Phase 9: User Story 7: Operate the engine (P3)
+
+**Goal**: Operators can see queue depth, wait and run times, outcomes by reason, retries, dead
+letters, undelivered messages, and Running per organization. Readiness reports the broker.
+
+**Independent Test**: With no worker, queue depth and wait time rise. With a worker, they fall. With
+the broker stopped, `/ready` names it and `/health` stays 200.
+
+- [ ] T087 [P] [US7] Emit the FR-038 metrics through `backend/src/core/metrics.py`'s log-based registry: `scan_wait_ms` and `scan_run_ms` histograms, `scan_outcomes{state,reason}`, `scan_retries`, `outbox_dead`, `messages_undelivered`, and a `scans_running{organization}` gauge. **The organization label is an id, never a name.** Test in `backend/tests/integration/test_scan_metrics.py`
+- [ ] T088 [P] [US7] Add a broker check to `backend/src/services/readiness.py` and extend `backend/tests/integration/test_readiness_degraded.py` and `test_liveness_independent.py` so that `/ready` reports the broker and `/health` does not depend on it (FR-039)
+- [ ] T089 [US7] Write `backend/tests/integration/test_scan_correlation.py` (SC-008). Follow one request's ID onto the scan, its outbox rows, every log line the worker writes for it, and every audit entry, across a retry and a terminal outcome
+
+---
+
+## Phase 10: Polish & Cross-Cutting Concerns
+
+- [ ] T090 Add `specs/004-scan-engine/contracts/openapi.yaml` as an authority in `backend/tests/contract/test_contract_coverage.py`. Extend the body-shape comparison Spec 003 added (`test_spec_003_success_bodies_have_the_documented_shape`) to Spec 004's success bodies
+- [ ] T091 [P] Extend the a11y matrix (`frontend/tests/a11y.test.tsx`) and the live-DOM sweep (`frontend/scripts/` and `scripts/sweep-seed.mjs`) to the scan detail, both histories and the dashboard panel. Seed one scan in each terminal state so Blocked and Failed are swept side by side
+- [ ] T092 [P] Add the `relay` and `worker` processes to CI's sweep job and to `scripts/dev.ps1`, which verifies each stage and fails non-zero on anything it cannot prove, as it does for the API
+- [ ] T093 Run `quickstart.md` by hand against a database created empty. All nine scenarios must pass, and every Definition of Done item must be checked or recorded as an open item with its reason
+- [ ] T094 Run all six local gates listed in `PROJECT-LOG.md` (*Running it*). Push, and confirm CI is green on every job, then read the skip count before trusting the integration numbers (PROJECT-LOG, *Running it*)
+- [ ] T095 In `PROJECT-LOG.md`, close the open item *"Emails are dispatched before the transaction that makes them true commits"*. Record the Spec 004 entry with the baseline delta from T005 and what was measured rather than assumed
+
+---
+
+## Dependencies & Execution Order
+
+### Phase dependencies
+
+- **Setup (Phase 1)**: no dependencies
+- **Foundational (Phase 2)**: depends on Setup. It **blocks every user story**. Within it, T006–T009 (pure) come before T010–T024 (schema), which come before T025–T032 (queue and worker)
+- **US1 (Phase 3)** and **US2 (Phase 4)**: US2 depends on US1's create path and task body. **They ship together** as the MVP
+- **US3, US4 (Phases 5–6)**: depend on US1 + US2 and are independent of each other. They share `execution.py`, so they are sequential for one developer and need coordination for two
+- **US5 (Phase 7)**: depends on US1 only. It can run in parallel with US3 and US4
+- **US6 (Phase 8)**: depends on Foundational's outbox, relay and Celery app only. **It does not need any scan story**, and can be built in parallel with Phases 3–7 by a second developer
+- **US7 (Phase 9)**: depends on US1. It is most meaningful after US4
+- **Polish (Phase 10)**: depends on every story
+
+### Within each story
+
+- ⚠️ tests are written and **failing** before their implementation task (Principle IV)
+- Migration and models, then repositories, services, endpoints, and finally the frontend
+- **Component patterns before the screens that consume them**: T047 and T048 before T049, and T064's `Dialog` before **Cancel**
+
+### The one shared file
+
+`execution.py` is touched by US1 (take, lease, task body), US2 (the per-step guard), US3
+(cancellation check), and US4 (retry, lease takeover, deadline). Each story adds one branch of the
+step loop. The guard (T056) runs before every step from the moment it lands, and nothing added
+later may run before it.
+
+### Parallel opportunities
+
+- T002, T003, T004 in Setup. T016 and T017 in Foundational
+- Every ⚠️ test task marked [P] within a story
+- After the MVP: US5 alongside US3/US4, and US6 alongside everything from Phase 3 on
+
+---
+
+## Parallel Example: the MVP's refusal tests
+
+```bash
+Task: "Refusal for every Spec 003 Reason in backend/tests/integration/test_scan_dispatch.py"
+Task: "Per-step guard: expiry, revocation, retirement, archival, value change in test_scan_execution.py"
+Task: "Denylist per resolved address in backend/tests/unit/test_preflight.py"
+Task: "Second active scan refused, concurrent creates in test_scan_dispatch.py"
+```
+
+## Parallel Example: two developers after Foundational
+
+```bash
+Developer A: Phases 3 → 4 → 5 → 6 (the scan path, which shares execution.py)
+Developer B: Phase 8 (US6, the email outbox), then Phase 7 (US5, history)
+```
+
+---
+
+## Implementation Strategy
+
+### MVP (US1 + US2)
+
+Phase 1 → Phase 2 → Phase 3 → Phase 4, then **stop and validate** quickstart scenarios 1–4. The
+result: a user can start a scan of an authorized target and watch it finish, cannot start one of an
+unauthorized target, and a scan whose authority lapses stops before its next step. That is the whole
+of Principle II's dispatch obligation, met before any scan can be cancelled or retried.
+
+### Recommended increment order
+
+1. **Setup + Foundational**: lifecycle table, schema, roles, relay, worker
+2. **US1 + US2**: the MVP, together
+3. **US3**: cancellation, before anything in Spec 005 can generate traffic
+4. **US4**: retries, lease takeover, deadline, user retry
+5. **US5** and **US6** in either order. US6 closes a long-carried defect and can start earlier on a
+   second track
+6. **US7**, then **Polish**
+
+### What "done" means here
+
+Not "all boxes ticked". The two claims this spec rests on are:
+
+- **zero scans run a step against a target that was not eligible at that moment** (SC-002, SC-004);
+- **zero scans are lost or duplicated under failure** (SC-006, SC-007).
+
+Everything else supports those two.
