@@ -120,6 +120,13 @@ markers = [
 source = ["src"]
 branch = true
 omit = ["src/__init__.py"]
+# SQLAlchemy's asyncio layer runs each query inside a greenlet. Without this, the
+# settrace-based tracer coverage uses on Python 3.12 (CI) loses its place at every
+# greenlet switch and drops lines that did execute: CI read 86.85% where the
+# sys.monitoring tracer on 3.14 read 95.90% for the same 1,498 tests. Measured on one
+# file under each tracer: 124 lines missed by ctrace, 79 by ctrace with this setting,
+# 79 by sys.monitoring. See PROJECT-LOG.md, 2026-10-17.
+concurrency = ["greenlet", "thread"]
 
 [tool.coverage.report]
 # Constitution Principle IV: >=80% on src/. CI runs with --cov-fail-under=80.

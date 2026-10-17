@@ -6245,6 +6245,86 @@ machine. Rerun with it up, they pass. The first frontend run timed out 18 tests 
 
 ---
 
+## 2026-10-17 — The nine-point coverage gap was the tracer, and the hour was 21-second connects
+
+Three things the open items had carried, measured rather than guessed, plus a 500 found on the way.
+
+### Local coverage did not overstate; CI's tracer under-counted
+
+The item said local backend coverage "overstates CI's by ~9 points, and nobody knows why", and
+named two suspects: the cross-tenant suite running as a separate CI step, and the local `.venv`
+differing from a clean checkout. **Neither.** Both runs execute the same 1,498 tests with the same
+`[tool.coverage]` block, and the per-file tables have identical statement and branch totals
+(4,622 and 738). What differs is *missed* lines — 485 in CI, 147 locally — and they cluster in
+service code that runs after a database call: `services/targets/lifecycle.py` 57% vs 92%,
+`services/projects.py` 48% vs 98%.
+
+CI runs **Python 3.12**, where coverage 7.15 traces with `sys.settrace`; the local venv is
+**Python 3.14**, where it uses `sys.monitoring`. SQLAlchemy's asyncio layer runs every query
+inside a **greenlet**, and the settrace tracer loses its place at each greenlet switch, so lines
+that executed are recorded as missed. Measured on the same two test files under each tracer:
+`lifecycle.py` missed **124** lines under `ctrace`, **79** under `ctrace` with
+`concurrency = ["greenlet", "thread"]`, and **79** under `sys.monitoring` — and the lines only
+`ctrace` missed are the ones CI lists. `pyproject.toml` now declares the concurrency. That is a
+correction to the instrument, not to the tests or the floor: nothing is omitted, the 80% gate is
+unchanged, and the local figure does not move. **CI has not yet run with it**, so "CI will now
+read ~96%" is a prediction until the next push.
+
+### The hour was mostly one number: 21 seconds
+
+The local suite took over an hour where CI takes 3m14s. `--durations` on one file showed the
+shape: three tests at **21.2s each** while their neighbours took under half a second, and 82.8s
+of session setup. All three slow tests used `owner_session`, which builds a fresh engine per
+test from testcontainers' URL — and that URL says `localhost`. Windows tries `::1` first, Docker
+Desktop accepts on the IPv6 side and never answers, and Windows gives up on a TCP connect after
+**21 seconds** (SYN retries at 3, 6 and 12). asyncpg *does* fall back to IPv4, which is why the
+suite passed — but only after paying the timeout on every new connection. Pooled connections paid
+it once; anything that built an engine paid it every time.
+
+`tests/conftest.py` now maps `localhost` to `127.0.0.1` for every container URL, not just Redis.
+The same file reran in **22s instead of 126s**: the three tests under half a second each, session
+setup 82.8s → 20.7s. This also corrects the comment the Phase 10 Redis fix added, which said
+asyncpg's fallback meant the database URLs "never needed it" — they needed it 21 seconds at a
+time.
+
+The full gate, run exactly as CI runs it with nothing overridden, then took **19m52s**, down from
+over an hour: **1,500 passed, 95.94%**. That is still six times CI's 3m14s, and the remainder is
+**not diagnosed** — Docker Desktop's VM, the OneDrive-synced working tree and per-test teardown
+are the suspects, none of them measured. A slow local run is a slow local run, not a hang; read
+its progress line before stopping it.
+
+### Two organizations with the same name inside a minute: a 500
+
+Registering twice in a row with one organization name returned **202 then 500** —
+`organizations_slug_key`. The slug suffix was `str(org_id)[:8]`, and the first eight hex digits of
+a UUIDv7 are the top of its millisecond timestamp, which changes about every 65 seconds. Names are
+not unique by design; the suffix was supposed to make the slug unique and did so only across
+minutes. The suffix now comes from the id's random tail (`org_id.hex[-12:]`).
+`test_two_organizations_may_share_a_name` registers two "Same Name Security" organizations back to
+back; it failed on the old code in two runs and passes on the new. A first run passed on the old
+code too, which this entry cannot explain — the plausible cause is the two ids straddling a
+timestamp boundary, unverified. Existing slugs are untouched; only new ones change shape.
+
+### The `.env` change, verified
+
+`REDIS_URL` and `SMTP_HOST` in the local `.env` now name `127.0.0.1` (the file is ignored; only
+those two hosts changed). Measured before the change on the running stack: Redis on `localhost`
+timed out at 4s and SMTP `EHLO` took 4.15s, against 0.01s each on `127.0.0.1`. After it, the API
+started from `.env` alone reported `/ready` 200 with the cache healthy — the same check that read
+`503, cache: failing` under `localhost` — and a registration's confirmation email arrived in
+Mailpit and confirmed.
+
+### A commit that carries another session's log entry
+
+`c920210` was committed by path with `PROJECT-LOG.md` while the lapsed-grant session had already
+written its entry into that file, so the commit holds that entry (57 changed lines where the T132
+note was seven) ahead of the code it describes. It is unpushed and left as is rather than rewritten;
+the feature commit that follows it makes the branch tip consistent again. The lesson is the one
+the commit-by-path habit was meant to enforce and did not: a path is not a hunk, and a file two
+sessions are writing to cannot be committed by path from one of them.
+
+---
+
 ## Open items
 
 Carried deliberately. **The npm advisories no longer hold CI red** — the scan job is green
@@ -6258,7 +6338,7 @@ release gate, which had been true of a run that never executed.
 | ~~**A revoked or expired grant is invisible on the target it authorized**~~ — **closed 2026-10-17** | Found at T129; closed by a separate `lapsed_grant` field on `Target` rather than a `state` on the basis. See the entry *"A lapsed grant is named on the target it authorized"* for why. |
 | **Spec 001's contract bodies have drifted from the code** | The body-shape comparison T129 added for Spec 003 (`test_spec_003_success_bodies_have_the_documented_shape`) reports nineteen entries when pointed at Spec 001's contract: mostly enums documented in the contract and served as plain `str` (`token_type`, `organization.role`, the dashboard panel `state`/`reason`, `status` on the auth acknowledgements), plus `/health`, `/ready` and three `SimpleMessage` routes whose documented bodies the app does not declare. **Fix**: decide per field whether the code tightens to a `Literal` or the contract loosens, then extend the test to both contracts. |
 | **A refused grant scope does not say which line** | Recording a grant with `10.0.0.0/24` on line three of the scope returned the private-use sentence with no indication of which entry it was about. Harmless at three lines, real at forty. The refusal could carry the offending entry, as target validation does for its single value. |
-| **Local backend coverage overstates CI's by ~9 points, and nobody knows why** ⛔ | Run `31974939345` measured 86.87% on the commit whose local run said 95.78%; in July the pair was 87.10% vs 94.27%. Frontend agrees to the decimal in both places, so it is specific to the backend invocation. Both figures clear the 80% floor, which is why this has survived two discoveries: **no gate has ever been wrong, only the dashboard**. The likely suspects are the two runs not measuring the same set — CI runs the cross-tenant suite as a second, separate step, and the local `.venv` tree differs from a clean checkout's — but neither has been checked, and guessing is what produced the note that failed to stop the second occurrence. **Fix**: diff the two `coverage.xml` files file-by-file, then either make the local command reproduce CI's number or delete the local coverage gate from §Running it so there is one figure rather than two. A note is not a mechanism; this is the third time this file has written that sentence. |
+| **CI's backend coverage under-counts by ~9 points — diagnosed, fix not yet witnessed** | Not a local overstatement: CI's Python 3.12 traces with `sys.settrace`, which loses its place at SQLAlchemy's greenlet switches and records executed lines as missed (`lifecycle.py` 124 missed lines under `ctrace`, 79 with the fix and under `sys.monitoring`). `pyproject.toml` now sets `concurrency = ["greenlet", "thread"]`. **Close when** the next CI run's backend figure matches the local 95.94% within a point; if it does not, this diagnosis was incomplete. See the 2026-10-17 entry. |
 | **The target list index cannot order the target list** ⛔ | `ix_targets_project_status_created` is `(project_id, status, created_at DESC)` and `0008` introduces it as serving "the list view and its stable ordering (FR-016)". It cannot: the stable ordering is `(created_at DESC, id DESC)` and **`id` is not in the index**, so PostgreSQL will not read it in place of a sort — and the default filter is an inequality on the middle column (`status <> 'retired'`, FR-031), which disqualifies it a second time. Measured at T052a: every list page sorts, and at ten thousand rows the plan is a sequential scan of the project's targets feeding a top-N sort. SC-004's 500-target budget is met with room; the shape is what does not scale. **Fix**: a migration adding `(project_id, created_at DESC, id DESC)`, partial on `status <> 'retired'`, plus the model declaration, the index test's expectations, and a downgrade. Not folded into T052a — that task measures the query, and a schema change belongs in a task that also verifies its rollback, which is the lesson T019 records. `test_the_ordering_cannot_come_from_the_index_and_says_so` fails the day the index lands, so this cannot be closed silently. |
 | **`npm audit` is red: 11 advisories, 9 of them dev-only** ⛔ | The only two that reach production (`react-router` open redirect and constructor injection) are rated moderate and do **not** trip `--audit-level=high`; the nine that do trip it never ship. All eleven need major bumps — vitest 2→4, eslint 9→10, react-router 6→7. Needs a task of its own — Phase 8 came and went without one, and the item is carried forward rather than quietly re-dated — and the gate's threshold needs rethinking alongside it: a gate that fires on test tooling while ignoring an auth-relevant open redirect is miscalibrated, not strict. |
 | **D7 is ruled, and leaves one standing obligation** | Containment now goes through migration `0009`'s `SECURITY DEFINER` functions, which is a **trusted boundary**: `recon_resolver` reads four tables across every organization, and the only thing making that safe for a caller is the tenant-context check inside each function. Two rules follow and neither is enforceable by a test that does not yet exist. **New containment SQL goes in `repositories/resolution.py` or nowhere** — a copy written against `targets` is silently the scanning version again. **A new resolver function copies the guard verbatim**; one omitted line turns `EXECUTE` into a cross-tenant read. T101, T120 and T053a are the first callers. |
