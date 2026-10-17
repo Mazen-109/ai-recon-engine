@@ -356,7 +356,7 @@ Web app layout per plan.md: `backend/src/`, `backend/tests/`, `frontend/src/`, `
 - [X] T129 Run the full quickstart by hand against a database created empty by `docker compose down -v`, including Scenario 6 end to end with no DNS control — **Done**: API half 59/59 at T127; Scenario 6 walked in the browser. Found and fixed: Redis/SMTP `localhost` hangs (defaults now `127.0.0.1`, test suite too), a grant-form test that proved one field of four, "1 authorizations shown" in `Pager`/`Filter`, four contract body drifts (new body-shape contract test), and three broken quickstart SQL commands. Carried: a revoked grant is invisible on the target screen (`PROJECT-LOG.md` open items)
 - [X] T130 Run all six local verification gates listed in `PROJECT-LOG.md` §Running it; confirm coverage stays ≥80% and record the delta from the T005 baseline — **Done**: all six green; figures and deltas in the Phase 10 entry
 - [X] T131 Add the Spec 003 entry to `PROJECT-LOG.md`: what was decided, what measurement contradicted, and what the constitution amendment changed — **Done**: the 2026-10-17 Phase 10 entry, §Spec 003 as a whole
-- [ ] T132 Push and confirm the workflow in `.github/workflows/` is green on a clean Linux checkout — every figure until then is local and unwitnessed
+- [X] T132 Push and confirm the workflow in `.github/workflows/` is green on a clean Linux checkout — every figure until then is local and unwitnessed — **Done**: run `39027792782` on `c3912c6`, all three jobs green. Backend 1498 tests at 86.85% (local 95.90%), frontend 829. The run before it (`39014174912`) was red on the scan job only, cleared by the pyjwt/urllib3 lock bump
 
 ---
 

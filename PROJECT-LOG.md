@@ -6045,6 +6045,12 @@ weeks, because nobody read the result. That is the closed item "CI has not run g
 2026-08-04" arriving a second time in a new shape: the pipeline was running, and **a gate whose
 result nobody reads is the same as no gate**. A push is not done until its run has been looked at.
 
+**Then it was looked at.** Run `39027792782` on `c3912c6`: **all three jobs green** — backend
+1,498 tests at **86.85%**, frontend 829, the scan job clean. Spec 003 is complete. The backend
+figure is 9.05 points under the local 95.90%, the same gap the open item records, now measured on
+a third commit; and the suite that took over an hour here ran in **3m14s** on the runner, which
+is worth knowing the next time a local run looks hung.
+
 ### The fresh database would not take a registration
 
 T129 asks for `docker compose down -v` first, and the first request against the empty stack was a
@@ -6139,7 +6145,8 @@ authorization that is in force"* — word for word what a target that never had 
 because the target response nulls `authorization_basis` once the grant is not live, leaving the
 screen nothing to render the difference from. Scenario 6 says the target "reports ineligible … with
 reason `grant_revoked`": the API's reader does, the screen does not. That is a response-shape
-decision rather than a fix, so it is an open item rather than an edit made mid-walk.
+decision rather than a fix, so it is an open item rather than an edit made mid-walk. *(Closed the
+same day — see the entry below.)*
 
 ### T128's measurements, and checking the instrument first
 
@@ -6183,6 +6190,52 @@ the visible product was right and a reader nobody looked at was wrong** — the 
 contract, the scenario's SQL. Reconciliations caught what they were pointed at; running the thing
 caught the rest.
 
+## 2026-10-17 — A lapsed grant is named on the target it authorized
+
+Closes the T129 open item. **The shape is a separate nullable `lapsed_grant` on `Target`** —
+`{grant_id, grant_name, state: expired | revoked, expires_at, revoked_at}` — set while the attached
+grant is not live and null otherwise.
+
+The alternative was to keep `authorization_basis` populated and add the grant's `state` to it. It
+was rejected because a non-null basis has meant *"something authorizes traffic"* since FR-046, and
+readers rely on that without saying so: `TargetLifecycle`'s `hasBasis`, `AttachGrant`'s `attached`,
+and eleven backend assertions that the basis is null once nothing authorizes. A revoked grant in
+that field would turn each of them into a reader that treats it as authority — the
+attestation-as-basis failure FR-046 exists to prevent, arriving through the response instead of the
+resolver. An additive field changes nobody's meaning. And the basis is not the only thing that can
+lapse, so naming it `lapsed_basis` would have promised an ownership case it does not carry: an
+expired proof is already reported by `verification`.
+
+`state` is read from `AuthorizationGrant.state`, the property the resolver uses, so revocation
+outranks the window on the screen exactly as `grant_revoked` outranks `grant_expired` in eligibility
+— the two cannot disagree about which. It is independent of ownership (a proof standing in for a
+revoked grant does not un-revoke it), and detaching clears it, because the attachment is the only
+link. The integration tests that pin `grant_revoked` and `grant_expired` now also read the target
+detail and assert the same state, which is the agreement the open item asked for.
+
+On screen: the eligibility pill says *Grant revoked* / *Grant expired* in both the list and the
+detail, from one `describeEligibility` that replaced the two copies of that ternary; *Authorized by*
+and the list's basis column name the grant and the date; the attach panel says the lapsed grant is
+still attached and offers Detach. The server also calls a grant whose window has not opened
+`expired`, so the UI says *"not yet in force"* when `expires_at` is still ahead rather than
+announcing an expiry that has not happened.
+
+**The browser found one thing the tests had not.** The first copy ended *"Attach one that is, or
+prove ownership"* — on an address, which cannot hold an ownership proof (FR-026). It is now
+kind-aware, with a test for each kind. Visible there and not new: an expired grant's target still
+reads **Authorized** in the status column beside *Grant expired*, the lag
+`test_an_expired_grant_leaves_the_status_lagging_and_nothing_eligible` pins until a maintenance sweep
+exists; and a never-granted address still says *"prove ownership, or attach a grant"*, the same
+kind-blindness in older copy.
+
+The contract test was checked by breaking it: renaming `revoked_at` in the contract made
+`test_spec_003_success_bodies_have_the_documented_shape` report the drift on the operations that
+return a target, list and detail both, and the screen tests fail when `describeEligibility` ignores a
+revocation. One process note: running prettier over `src/pages/targets/*.tsx` reflowed files this
+change never touched, because the tree is **not** prettier-clean (`TargetDetail.tsx` and
+`AttachGrant.tsx` were not at HEAD) and no gate checks it. The reflow was reverted and the edits
+reapplied by hand; format only the files you changed.
+
 ---
 
 ## Open items
@@ -6195,7 +6248,7 @@ release gate, which had been true of a run that never executed.
 
 | Item | Note |
 |---|---|
-| **A revoked or expired grant is invisible on the target it authorized** ⚠️ | Found at T129. The resolver answers `grant_revoked` / `grant_expired` and the target keeps its attachment, but `TargetResponse.authorization_basis` is null once the grant is not live, so the detail screen says *"You hold no authorization that is in force"* — identical to a target that never had one — and the list says "No authorization basis". Quickstart Scenario 6 expects the target to report the reason. **Fix**: decide the response shape first — e.g. keep the basis with the grant's `state`, or add a `lapsed_basis` — then the contract, the resolver-agreement test, and the copy. A shape decision, so not made mid-walk. |
+| ~~**A revoked or expired grant is invisible on the target it authorized**~~ — **closed 2026-10-17** | Found at T129; closed by a separate `lapsed_grant` field on `Target` rather than a `state` on the basis. See the entry *"A lapsed grant is named on the target it authorized"* for why. |
 | **Spec 001's contract bodies have drifted from the code** | The body-shape comparison T129 added for Spec 003 (`test_spec_003_success_bodies_have_the_documented_shape`) reports nineteen entries when pointed at Spec 001's contract: mostly enums documented in the contract and served as plain `str` (`token_type`, `organization.role`, the dashboard panel `state`/`reason`, `status` on the auth acknowledgements), plus `/health`, `/ready` and three `SimpleMessage` routes whose documented bodies the app does not declare. **Fix**: decide per field whether the code tightens to a `Literal` or the contract loosens, then extend the test to both contracts. |
 | **A refused grant scope does not say which line** | Recording a grant with `10.0.0.0/24` on line three of the scope returned the private-use sentence with no indication of which entry it was about. Harmless at three lines, real at forty. The refusal could carry the offending entry, as target validation does for its single value. |
 | **Local backend coverage overstates CI's by ~9 points, and nobody knows why** ⛔ | Run `31974939345` measured 86.87% on the commit whose local run said 95.78%; in July the pair was 87.10% vs 94.27%. Frontend agrees to the decimal in both places, so it is specific to the backend invocation. Both figures clear the 80% floor, which is why this has survived two discoveries: **no gate has ever been wrong, only the dashboard**. The likely suspects are the two runs not measuring the same set — CI runs the cross-tenant suite as a second, separate step, and the local `.venv` tree differs from a clean checkout's — but neither has been checked, and guessing is what produced the note that failed to stop the second occurrence. **Fix**: diff the two `coverage.xml` files file-by-file, then either make the local command reproduce CI's number or delete the local coverage gate from §Running it so there is one figure rather than two. A note is not a mechanism; this is the third time this file has written that sentence. |
