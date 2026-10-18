@@ -219,3 +219,106 @@ async def test_cancelling_an_unknown_scan_is_404(
     )
     unauthenticated = await api_client.post(f"/api/v1/scans/{uuid4()}/cancellation")
     assert (response.status_code, unauthenticated.status_code) == (404, 401)
+
+
+# ── T069 — POST /scans/{scan_id}/retry (test-first) ───────────────────────────────
+
+
+def _retry_path(scan: dict[str, Any]) -> str:
+    return f"/api/v1/scans/{scan['id']}/retry"
+
+
+async def _ended(
+    api_client: Any, target: dict[str, Any], engine: Any, *, answers: list[str] | None
+) -> dict[str, Any]:
+    """A scan that ran to a terminal state: Succeeded, or Failed when `answers` is None."""
+    scan = await _started(api_client, target, engine)
+    if answers is None:
+        engine.resolver.answers.pop(target["value"], None)
+    else:
+        engine.resolver.answers[target["value"]] = answers
+    await engine.drain()
+    return scan
+
+
+async def test_retrying_a_failed_scan_is_202_with_a_linked_new_scan(
+    api_client: Any, scan_eligible_target: Any, engine: Any, schemas: dict[str, Any]
+) -> None:
+    target = await scan_eligible_target()
+    failed = await _ended(api_client, target, engine, answers=None)
+
+    response = await api_client.post(_retry_path(failed), headers=target["headers"])
+
+    assert response.status_code == 202, response.text
+    body = response.json()
+    assert _required(schemas, "Scan") <= set(body)
+    assert body["id"] != failed["id"]
+    assert (body["state"], body["retry_of_scan_id"]) == ("queued", failed["id"])
+    original = await api_client.get(f"/api/v1/scans/{failed['id']}", headers=target["headers"])
+    assert original.json()["state"] == "failed", "the retried scan is unchanged"
+    assert original.json()["retried_by_scan_id"] == body["id"]
+
+
+async def test_retrying_a_blocked_scan_is_202(
+    api_client: Any, scan_eligible_target: Any, engine: Any
+) -> None:
+    target = await scan_eligible_target()
+    blocked = await _ended(api_client, target, engine, answers=["1.0.0.1", "10.0.0.1"])
+    response = await api_client.post(_retry_path(blocked), headers=target["headers"])
+    assert response.status_code == 202, response.text
+
+
+@pytest.mark.parametrize("outcome", ["succeeded", "cancelled"])
+async def test_only_failed_and_blocked_are_retryable(
+    api_client: Any, scan_eligible_target: Any, engine: Any, outcome: str
+) -> None:
+    target = await scan_eligible_target()
+    if outcome == "succeeded":
+        scan = await _ended(api_client, target, engine, answers=["1.0.0.1"])
+    else:
+        scan = await _started(api_client, target, engine)
+        await api_client.post(_cancel_path(scan), headers=target["headers"])
+    response = await api_client.post(_retry_path(scan), headers=target["headers"])
+    assert response.status_code == 409, response.text
+    assert response.json()["rule"] == "scan_not_retryable"
+
+
+async def test_a_retry_of_a_now_ineligible_target_is_422(
+    api_client: Any, scan_eligible_target: Any, engine: Any
+) -> None:
+    """Eligibility is asked again: the retry is a new scan, not a resumption."""
+    target = await scan_eligible_target()
+    failed = await _ended(api_client, target, engine, answers=None)
+    detail_path = target["scans_path"].removesuffix("/scans")
+    current = (await api_client.get(detail_path, headers=target["headers"])).json()
+    retired = await api_client.put(
+        f"{detail_path}/retirement",
+        headers={**target["headers"], "If-Match": str(current["version"])},
+    )
+    assert retired.status_code == 200, retired.text
+
+    response = await api_client.post(_retry_path(failed), headers=target["headers"])
+    assert response.status_code == 422, response.text
+    assert response.json()["rule"] == "scan_target_ineligible"
+    assert response.json()["eligibility_reason"] == "target_retired"
+
+
+async def test_a_retry_while_the_target_has_an_active_scan_is_409(
+    api_client: Any, scan_eligible_target: Any, engine: Any
+) -> None:
+    target = await scan_eligible_target()
+    failed = await _ended(api_client, target, engine, answers=None)
+    active = await api_client.post(target["scans_path"], headers=target["headers"])
+    response = await api_client.post(_retry_path(failed), headers=target["headers"])
+    assert response.status_code == 409, response.text
+    assert response.json()["rule"] == "scan_already_active"
+    assert response.json()["active_scan_id"] == active.json()["id"]
+
+
+async def test_retrying_an_unknown_scan_is_404(
+    api_client: Any, scan_tenant: dict[str, Any]
+) -> None:
+    response = await api_client.post(
+        f"/api/v1/scans/{uuid4()}/retry", headers=scan_tenant["headers"]
+    )
+    assert response.status_code == 404

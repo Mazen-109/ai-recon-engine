@@ -188,3 +188,28 @@ async def cancel_scan(
     scan = result.scan
     users = await user_refs(session, context, [scan.created_by_user_id, scan.cancelled_by_user_id])
     return render_scan(scan, users)
+
+
+@router.post(
+    "/scans/{scan_id}/retry",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=ScanResponse,
+    summary="Retry a Failed or Blocked scan as a new linked scan",
+)
+async def retry_scan(
+    scan_id: UUID,
+    response: Response,
+    session: TenantSession,
+    principal: CurrentPrincipal,
+    idempotency_key: Annotated[
+        str | None, Header(alias="Idempotency-Key", min_length=1, max_length=128)
+    ] = None,
+) -> ScanResponse:
+    context = _context(principal)
+    result = await ScanDispatcher(session, context, actor_user_id=principal.user_id).retry_scan(
+        scan_id, idempotency_key=idempotency_key
+    )
+    scan = result.scan
+    response.headers["Location"] = f"/api/v1/scans/{scan.id}"
+    users = await user_refs(session, context, [scan.created_by_user_id, scan.cancelled_by_user_id])
+    return render_scan(scan, users)

@@ -123,6 +123,21 @@ export async function cancelScan(scanId: string): Promise<Scan> {
   return scanSchema.parse(body);
 }
 
+/**
+ * Spec 004 T070 — retry a Failed or Blocked scan as a **new** scan. Eligibility is asked
+ * again, so a basis that lapsed since is `422`; an active scan on the target is `409`.
+ */
+export async function retryScan(
+  scanId: string,
+  idempotencyKey: string = crypto.randomUUID(),
+): Promise<Scan> {
+  const body = await request<unknown>(`/scans/${encodeURIComponent(scanId)}/retry`, {
+    method: 'POST',
+    headers: { 'Idempotency-Key': idempotencyKey },
+  });
+  return scanSchema.parse(body);
+}
+
 /** The state a refused cancellation reports, or `null` when the error was not that. */
 export function cancelRefusal(error: unknown): string | null {
   if (!(error instanceof ApiError) || error.problem.rule !== 'scan_terminal') return null;

@@ -304,6 +304,15 @@ async def _take(
         available_at=lease_until + LEASE_CHECK_GRACE,
         correlation_id=scan.correlation_id,
     )
+    if number == 1 and scan.deadline_at is not None:
+        # T068. Armed once: the deadline is set at the first take and kept across retries
+        # and takeovers, so later takes would only add duplicates of the same instruction.
+        outbox.enqueue(
+            InstructionKind.SCAN_DEADLINE,
+            scan.id,
+            available_at=scan.deadline_at,
+            correlation_id=scan.correlation_id,
+        )
     await session.flush()
     log.info("scan_taken", scan_id=str(scan.id), attempt=number)
     return Taken(scan.id, number)
@@ -575,4 +584,49 @@ async def handle_lease_check(context: OrganizationContext, instruction: OutboxIn
             return
         if await _recover(session, scans, scan, now):
             outbox.enqueue(InstructionKind.SCAN_RUN, scan.id, correlation_id=scan.correlation_id)
+        await outbox.finish(instruction.id)
+
+
+async def handle_deadline(context: OrganizationContext, instruction: OutboxInstruction) -> None:
+    """The `scan.deadline` task body (T068, FR-022, SC-007).
+
+    A scan still Running or Cancelling past its deadline is Failed `timed_out`, whoever
+    holds it: the transition is not guarded on the lease, because the point is to stop a
+    worker that has not stopped itself. That worker's next renewal finds the scan no longer
+    Running, and its eventual result finds the lease gone and is discarded.
+
+    A Queued scan is left alone. Between retries a scan is Queued, FR-010 has no Queued →
+    Failed `timed_out` edge, and its next take — or the deadline's own re-arm — will meet
+    it Running if it is still going.
+    """
+    async with tenant_transaction(context) as session:
+        scans = ScanRepository(session, context)
+        outbox = OutboxRepository(session, context)
+        now = await _now(session)
+        scan = await scans.get_for_update(instruction.subject_id)
+        live = (ScanState.RUNNING.value, ScanState.CANCELLING.value)
+        if scan is None or scan.state not in live:
+            await outbox.finish(instruction.id)
+            return
+        if scan.deadline_at is not None and scan.deadline_at > now:
+            # Delivered early (a relay clock ahead of this one): wait for the real deadline.
+            outbox.enqueue(
+                InstructionKind.SCAN_DEADLINE,
+                scan.id,
+                available_at=scan.deadline_at,
+                correlation_id=scan.correlation_id,
+            )
+            await outbox.finish(instruction.id)
+            return
+        await _end_attempt(
+            scans, scan, now, AttemptOutcome.FAILED, error_code=ScanReason.TIMED_OUT.value
+        )
+        await apply_transition(
+            session,
+            scan,
+            ScanState.FAILED,
+            ScanReason.TIMED_OUT,
+            attempt=scan.attempt_count or None,
+        )
+        log.warning("scan_timed_out", scan_id=str(scan.id))
         await outbox.finish(instruction.id)

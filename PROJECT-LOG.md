@@ -7103,6 +7103,49 @@ deletion fails its test by name. Not run: CI, and the quickstart by hand.
 
 ---
 
+## 2026-10-18 — Spec 004 US4: retries, a deadline, takeover, and a user's Retry
+
+Phase 6 (T065–T071). Before it, CI run `39124219292` on `0fd7893` (MVP + US3) passed all four jobs
+on Linux: backend **1,847 passed, 0 skipped, 95.75%**, the security suite 266 passed, frontend
+894 passed. That was the first Linux run of the scan engine, the real-Celery-worker test included.
+
+### Test-first, this time watched failing
+
+Unlike Phases 3–5, the two ⚠️-shaped pieces of this phase were written before their code and run
+red: the seven retry contract tests (six failed with `404`; the unknown-id one passed vacuously),
+and the four deadline tests (no `scan.deadline` was ever armed). Then the code, then green.
+
+### What was built and decided
+
+- **`scan.deadline`** is armed once, at the first take, for `deadline_at`. It is deliberately not
+  guarded on the lease: its job is to stop a worker that has not stopped itself. That worker's
+  next renewal fails, and its late result is discarded. A Queued scan is left alone, because
+  FR-010 has no Queued → Failed `timed_out` edge.
+- **User retry** goes through `create_scan`, so eligibility is asked afresh and FR-008 still holds.
+  A retried target that was retired since answers `422` with `target_retired`. `scan.retried` is
+  written only when a new scan is created.
+- **Retry and dead letters were already in the MVP**, and are now tested. Measured from the outbox
+  rows, the waits are 0.02, 0.06 and 0.18 s at a 20 ms base, and the fourth failure dead-letters
+  the instruction with `servfail`.
+
+### A red frontend run that was the machine, not the change
+
+The full vitest run failed ten tests, all timeouts unrelated to scans. Isolated, two `a11y`
+"every surface … dark" tests still timed out at 60 s. **The control settled it**: with this
+phase's changes stashed, the already-committed code (green in CI) failed the same two tests the
+same way. CPU was at 100%, with OneDrive's sync service the top consumer. The repository lives in
+a OneDrive folder and vitest's coverage writes many files. Recorded as an open hazard rather than
+fixed: a red local frontend run here needs a load check before anyone reads it.
+
+### Numbers
+
+Backend, the suites this phase touches (contract, security, unit, the scan, worker, relay and audit
+integration files, and the real-worker test): **1,271 passed, 0 failed, 0 skipped**. Ruff, format
+and mypy clean. Frontend: the new `retry-scan` tests and every test outside the two load-bound
+a11y cases pass; `tsc` clean, eslint at its 8 warnings. Not yet run: CI for this commit.
+
+---
+
 ## Open items
 
 Carried deliberately. **The npm advisories no longer hold CI red** — the scan job is green

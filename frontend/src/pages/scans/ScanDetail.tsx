@@ -21,6 +21,7 @@ import { formatWhen } from '../../lib/format';
 import type { ScanAttempt, ScanDetail as ScanDetailData } from '../../services/scans';
 import { useScan } from '../../services/scans';
 import { CancelScan } from './CancelScan';
+import { RetryScan } from './RetryScan';
 import styles from '../workspace.module.css';
 
 export function ScanDetailPage(): JSX.Element {
@@ -71,6 +72,7 @@ function ScanBody({
         />
         <div className={styles.actions}>
           <CancelScan scanId={scan.id} state={scan.state} onChanged={onChanged} />
+          <RetryScan scanId={scan.id} state={scan.state} />
         </div>
         <dl className={styles.detailList}>
           <Row label="Target">

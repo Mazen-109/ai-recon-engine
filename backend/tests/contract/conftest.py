@@ -55,7 +55,6 @@ NOT_YET_IMPLEMENTED: frozenset[str] = frozenset(
     {
         "GET /projects/{project_id}/targets/{target_id}/scans",
         "GET /projects/{project_id}/scans",
-        "POST /scans/{scan_id}/retry",
     }
 )
 

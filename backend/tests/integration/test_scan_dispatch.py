@@ -263,3 +263,35 @@ class TestOneActiveScanPerTarget:
         [scan] = await _scans_of(target["id"])
         loser = next(r for r in responses if r.status_code == 409)
         assert loser.json()["active_scan_id"] == str(scan["id"])
+
+
+class TestUserRetry:
+    """T070, FR-026 — a retry is a new scan, linked, and audited as one."""
+
+    async def test_a_retry_is_audited_naming_both_scans(
+        self, api_client: Any, scan_eligible_target: Any, engine: Any
+    ) -> None:
+        target = await scan_eligible_target()
+        failed = await api_client.post(target["scans_path"], headers=target["headers"])
+        [row] = await _owner_rows(
+            "SELECT organization_id FROM targets WHERE id = :t", t=UUID(target["id"])
+        )
+        engine.organization_id = row["organization_id"]
+        await engine.drain()  # no resolver answer: Failed `unresolvable`
+
+        retried = await api_client.post(
+            f"/api/v1/scans/{failed.json()['id']}/retry", headers=target["headers"]
+        )
+        assert retried.status_code == 202, retried.text
+        [audit] = await _owner_rows(
+            "SELECT actor_user_id, metadata FROM audit_entries"
+            " WHERE action = 'scan.retried' AND resource_id = :s",
+            s=UUID(retried.json()["id"]),
+        )
+        assert audit["actor_user_id"] is not None
+        assert audit["metadata"]["retry_of_scan_id"] == failed.json()["id"]
+        [created] = await _owner_rows(
+            "SELECT id FROM audit_entries WHERE action = 'scan.created' AND resource_id = :s",
+            s=UUID(retried.json()["id"]),
+        )
+        assert created, "a retry is also an ordinary creation"

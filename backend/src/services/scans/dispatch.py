@@ -58,6 +58,9 @@ from src.services.targets.eligibility import EligibilityResolver
 
 log = structlog.get_logger(__name__)
 
+#: FR-026 — a user may retry a scan that was not allowed to run, or could not finish.
+RETRYABLE_STATES = frozenset({ScanState.FAILED, ScanState.BLOCKED})
+
 #: FR-007 — how long an `Idempotency-Key` names the scan it created.
 IDEMPOTENCY_WINDOW = timedelta(hours=24)
 
@@ -173,6 +176,35 @@ class ScanDispatcher:
         )
         log.info("scan_created", scan_id=str(scan.id), target_id=str(target.id), basis=scan.basis)
         return Created(scan, created=True)
+
+    async def retry_scan(self, scan_id: UUID, *, idempotency_key: str | None = None) -> Created:
+        """T070, FR-026 — a Failed or Blocked scan, tried again as a **new** scan.
+
+        It goes through `create_scan`, so eligibility is asked afresh (a lapsed basis is
+        `422`, not a resumption) and FR-008 still holds (`409 scan_already_active`). The
+        retried scan is not touched; the new one names it in `retry_of_scan_id`, and
+        `scan.retried` records the link.
+        """
+        original = await self._scans.get(scan_id)
+        if original is None:
+            raise NotFoundError("That scan does not exist.")
+        if ScanState(original.state) not in RETRYABLE_STATES:
+            raise ConflictError(
+                "Only a failed or blocked scan can be retried.",
+                error_code="scan_not_retryable",
+                rule="scan_not_retryable",
+            )
+        result = await self.create_scan(
+            project_id=original.project_id,
+            target_id=original.target_id,
+            idempotency_key=idempotency_key,
+            retry_of_scan_id=original.id,
+        )
+        if result.created:
+            await record_scan_audit(
+                self._session, result.scan, AuditAction.SCAN_RETRIED, actor_user_id=self._actor
+            )
+        return result
 
     async def cancel_scan(self, scan_id: UUID) -> Cancellation:
         """FR-023 — Queued ends at once; Running asks the worker to stop.

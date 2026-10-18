@@ -691,3 +691,210 @@ class TestCancellation:
             s=UUID(scan["id"]),
         )
         assert len(terminal_audits) == 1
+
+
+async def _fire(scan_id: str, kind: str) -> None:
+    """Make a scan's pending instruction of `kind` due now. It must already exist."""
+    rows = await _owner(
+        "UPDATE outbox_instructions SET available_at = now() WHERE subject_id = :s"
+        " AND kind = :k AND status = 'pending' RETURNING id",
+        s=UUID(scan_id),
+        k=kind,
+    )
+    assert rows, f"no pending {kind} instruction for the scan"
+
+
+class TestTheDeadline:
+    """T068, FR-022, SC-007 — written before the `scan.deadline` handler existed."""
+
+    async def test_a_running_scan_past_its_deadline_fails_timed_out(
+        self, api_client: Any, engine: InlineEngine, scan_eligible_target: Any
+    ) -> None:
+        target = await scan_eligible_target()
+        scan = await _start(api_client, engine, target)
+        held = await engine.take(UUID(scan["id"]), worker="slow-worker")
+        await _owner(
+            "UPDATE scans SET deadline_at = now() - interval '1 second' WHERE id = :s",
+            s=UUID(scan["id"]),
+        )
+        await _fire(scan["id"], "scan.deadline")
+        await engine.drain()
+
+        detail = await _detail(api_client, target, scan["id"])
+        assert (detail["state"], detail["reason"]) == ("failed", "timed_out")
+        assert detail["attempts"][0]["outcome"] == "failed"
+        assert detail["attempts"][0]["error_code"] == "timed_out"
+        assert len(await _audits(scan["id"], "scan.failed")) == 1
+
+        # The slow worker finishes later; its result is discarded.
+        context = OrganizationContext(engine.organization_id)  # type: ignore[arg-type]
+        async with execution.tenant_transaction(context) as session:
+            await execution._record(
+                session,
+                context,
+                held,
+                UUID(scan["id"]),
+                "slow-worker",
+                execution.Clear((ROUTABLE_IPV4_ADDRESS,)),
+            )
+        assert (await _detail(api_client, target, scan["id"]))["state"] == "failed"
+
+    async def test_a_cancelling_scan_past_its_deadline_fails_timed_out(
+        self, api_client: Any, engine: InlineEngine, scan_eligible_target: Any
+    ) -> None:
+        target = await scan_eligible_target()
+        scan = await _start(api_client, engine, target)
+        await engine.take(UUID(scan["id"]))
+        assert (await _cancel(api_client, target, scan)).status_code == 202
+        await _owner(
+            "UPDATE scans SET deadline_at = now() - interval '1 second' WHERE id = :s",
+            s=UUID(scan["id"]),
+        )
+        await _fire(scan["id"], "scan.deadline")
+        await engine.drain()
+
+        detail = await _detail(api_client, target, scan["id"])
+        assert (detail["state"], detail["reason"]) == ("failed", "timed_out")
+        assert _path(detail)[-1] == ("cancelling", "failed", "timed_out")
+
+    async def test_a_queued_scan_is_untouched_by_its_deadline(
+        self, api_client: Any, engine: InlineEngine, scan_eligible_target: Any
+    ) -> None:
+        """Between retries a scan is Queued, and FR-010 has no Queued → Failed timed_out."""
+        target = await scan_eligible_target()
+        scan = await _start(api_client, engine, target)
+        await engine.take(UUID(scan["id"]))
+        await _owner(
+            "UPDATE scans SET state = 'queued', lease_owner = NULL, lease_expires_at = NULL,"
+            " deadline_at = now() - interval '1 second' WHERE id = :s",
+            s=UUID(scan["id"]),
+        )
+        await _fire(scan["id"], "scan.deadline")
+        for _kind, instruction_id, org in await engine.relay_mine():
+            if _kind == "scan.deadline":
+                await engine.deliver(instruction_id, org)
+
+        [row] = await _owner("SELECT state FROM scans WHERE id = :s", s=UUID(scan["id"]))
+        assert row["state"] == "queued"
+
+    async def test_only_the_first_take_arms_a_deadline(
+        self, api_client: Any, engine: InlineEngine, scan_eligible_target: Any
+    ) -> None:
+        target = await scan_eligible_target()
+        scan = await _start(api_client, engine, target)
+        await engine.take(UUID(scan["id"]))
+        rows = await _owner(
+            "SELECT available_at, (SELECT deadline_at FROM scans WHERE id = :s) AS deadline"
+            " FROM outbox_instructions WHERE subject_id = :s AND kind = 'scan.deadline'",
+            s=UUID(scan["id"]),
+        )
+        assert len(rows) == 1
+        assert rows[0]["available_at"] == rows[0]["deadline"]
+
+
+class TestRetriesAndTheDeadLetter:
+    """T065, FR-024, FR-025 — growing waits, a ceiling, then a dead letter."""
+
+    async def test_every_attempt_failing_ends_retries_exhausted_and_dead(
+        self,
+        api_client: Any,
+        engine: InlineEngine,
+        scan_eligible_target: Any,
+        scan_settings: Callable[..., None],
+    ) -> None:
+        scan_settings(SCAN_RETRY_BASE_SECONDS=0.02, SCAN_MAX_RETRIES=3)
+        from src.services.scans.resolver import set_resolver
+
+        failing = TableResolver(fail="servfail")
+        set_resolver(failing)
+        engine.resolver = failing
+        target = await scan_eligible_target()
+        scan = await _start(api_client, engine, target)
+        for _ in range(60):
+            await engine.drain()
+            [row] = await _owner("SELECT state FROM scans WHERE id = :s", s=UUID(scan["id"]))
+            if row["state"] == "failed":
+                break
+            await asyncio.sleep(0.05)
+
+        detail = await _detail(api_client, target, scan["id"])
+        assert (detail["state"], detail["reason"]) == ("failed", "retries_exhausted")
+        assert [a["outcome"] for a in detail["attempts"]] == ["transient_error"] * 4
+        assert detail["attempts"][-1]["error_code"] == "servfail", "the last attempt's reason"
+
+        runs = await _owner(
+            "SELECT status, last_error,"
+            " extract(epoch FROM available_at - created_at) AS delay"
+            " FROM outbox_instructions WHERE subject_id = :s AND kind = 'scan.run'"
+            " ORDER BY created_at",
+            s=UUID(scan["id"]),
+        )
+        delays = [round(float(r["delay"]), 3) for r in runs[1:]]
+        assert delays == [0.02, 0.06, 0.18], "base * 3^(n-1), growing each attempt"
+        assert (runs[-1]["status"], runs[-1]["last_error"]) == ("dead", "servfail")
+
+    async def test_the_backoff_is_capped(self, scan_settings: Callable[..., None]) -> None:
+        scan_settings(SCAN_RETRY_BASE_SECONDS=5, SCAN_RETRY_CAP_SECONDS=300)
+        seconds = [execution.retry_delay(n).total_seconds() for n in range(1, 7)]
+        assert seconds == [5, 15, 45, 135, 300, 300]
+
+    async def test_a_denylisted_scan_is_never_retried_automatically(
+        self, api_client: Any, engine: InlineEngine, scan_eligible_target: Any
+    ) -> None:
+        target = await scan_eligible_target()
+        scan = await _start(api_client, engine, target)
+        engine.resolver.answers[target["value"]] = ["10.0.0.1"]
+        await engine.drain()
+        pending = await _owner(
+            "SELECT id FROM outbox_instructions WHERE subject_id = :s AND kind = 'scan.run'"
+            " AND status = 'pending'",
+            s=UUID(scan["id"]),
+        )
+        assert pending == []
+
+
+class TestTakeoverOfASilentWorker:
+    """T067, FR-016, FR-012, SC-006 — the lease check, not broker redelivery, recovers it."""
+
+    async def test_another_worker_finishes_and_the_first_result_is_discarded(
+        self, api_client: Any, engine: InlineEngine, scan_eligible_target: Any
+    ) -> None:
+        target = await scan_eligible_target()
+        scan = await _start(api_client, engine, target)
+        silent = await engine.take(UUID(scan["id"]), worker="silent-worker")
+        [timing] = await _owner(
+            "SELECT o.available_at - (s.lease_expires_at - make_interval(secs => :lease))"
+            " AS after_renewal FROM outbox_instructions o JOIN scans s ON s.id = o.subject_id"
+            " WHERE o.subject_id = :s AND o.kind = 'scan.lease_check'",
+            s=UUID(scan["id"]),
+            lease=45,
+        )
+        assert timing["after_renewal"].total_seconds() < 60, "SC-006: within a minute"
+
+        await _owner(
+            "UPDATE scans SET lease_expires_at = now() - interval '1 second' WHERE id = :s",
+            s=UUID(scan["id"]),
+        )
+        await _fire(scan["id"], "scan.lease_check")
+        await engine.drain()
+
+        context = OrganizationContext(engine.organization_id)  # type: ignore[arg-type]
+        async with execution.tenant_transaction(context) as session:
+            await execution._record(
+                session,
+                context,
+                silent,
+                UUID(scan["id"]),
+                "silent-worker",
+                execution.Denied(("10.0.0.1",), "address_private"),
+            )
+
+        detail = await _detail(api_client, target, scan["id"])
+        assert detail["state"] == "succeeded", "the silent worker's late result was discarded"
+        assert _path(detail)[1:] == [
+            ("queued", "running", None),
+            ("running", "queued", "worker_lost"),
+            ("queued", "running", None),
+            ("running", "succeeded", None),
+        ]
+        assert [a["outcome"] for a in detail["attempts"]] == ["lease_lost", "succeeded"]
