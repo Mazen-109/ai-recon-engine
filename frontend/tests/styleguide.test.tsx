@@ -56,6 +56,9 @@ describe('the styleguide', () => {
       'Sortable column',
       'Pager — the large collection',
       'Skeleton',
+      // Spec 004 T047, T048 — on this page before the scan screens consume them.
+      'Scan status',
+      'Scan timeline',
     ]) {
       expect(screen.getByRole('heading', { name: heading, level: 2 })).toBeInTheDocument();
     }
@@ -106,9 +109,8 @@ describe('the styleguide', () => {
       resolve(dirname(fileURLToPath(import.meta.url)), '../src/styles/tokens.css'),
       'utf8',
     );
-    const shipped = /:root\[data-appearance='dark'\][^}]*?--action-primary:\s*(#[0-9a-f]{6})/is.exec(
-      tokens,
-    );
+    const shipped =
+      /:root\[data-appearance='dark'\][^}]*?--action-primary:\s*(#[0-9a-f]{6})/is.exec(tokens);
     expect(shipped).not.toBeNull();
 
     render(<Styleguide />);
@@ -116,8 +118,9 @@ describe('the styleguide', () => {
     const chosen = screen.getByRole('heading', { name: /— chosen$/, level: 3 });
     const candidate = chosen.closest('article');
     expect(candidate).not.toBeNull();
-    expect(within(candidate as HTMLElement).getByText((shipped as RegExpExecArray)[1] as string))
-      .toBeInTheDocument();
+    expect(
+      within(candidate as HTMLElement).getByText((shipped as RegExpExecArray)[1] as string),
+    ).toBeInTheDocument();
 
     // Exactly one. Two chosen accents is the same defect wearing a different shape.
     expect(screen.getAllByRole('heading', { name: /— chosen$/, level: 3 })).toHaveLength(1);

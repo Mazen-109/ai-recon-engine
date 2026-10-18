@@ -1,0 +1,155 @@
+"""T033 — the scan endpoints' contract (Spec 004 `contracts/openapi.yaml`).
+
+Two operations ship in the MVP: creating a scan under its target, and reading it. The
+bodies are checked against the contract's `required` lists rather than against a copy of
+them written here, so a field the contract adds and the app forgets fails by name.
+
+The refusal statuses this file asserts — `422 scan_target_ineligible` and
+`409 scan_already_active` — are asserted once each at the HTTP boundary. Their behaviour
+(which reasons, what gets audited, what is left behind) is `test_scan_dispatch.py`'s.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+from uuid import UUID, uuid4
+
+import pytest
+import yaml
+
+pytestmark = pytest.mark.contract
+
+CONTRACT_PATH = (
+    Path(__file__).resolve().parents[3] / "specs" / "004-scan-engine" / "contracts" / "openapi.yaml"
+)
+
+
+@pytest.fixture(scope="module")
+def schemas() -> dict[str, Any]:
+    with CONTRACT_PATH.open(encoding="utf-8") as fh:
+        return dict(yaml.safe_load(fh)["components"]["schemas"])
+
+
+def _required(schemas: dict[str, Any], name: str) -> set[str]:
+    """`required`, following `allOf` the way the contract composes `ScanDetail`."""
+    schema = schemas[name]
+    required = set(schema.get("required", []))
+    for part in schema.get("allOf", []):
+        if "$ref" in part:
+            required |= _required(schemas, part["$ref"].rsplit("/", 1)[-1])
+        required |= set(part.get("required", []))
+    return required
+
+
+async def test_create_answers_202_with_location_and_a_queued_scan(
+    api_client: Any, scan_eligible_target: Any, schemas: dict[str, Any]
+) -> None:
+    target = await scan_eligible_target()
+    response = await api_client.post(target["scans_path"], headers=target["headers"])
+    assert response.status_code == 202, response.text
+    body = response.json()
+    assert response.headers["Location"] == f"/api/v1/scans/{body['id']}"
+    assert _required(schemas, "Scan") <= set(body)
+    assert body["state"] == "queued"
+    assert body["target_id"] == target["id"]
+    assert body["target_value"] == target["value"]
+    assert body["basis"] == {"form": "ownership", "grant_id": None}
+    assert body["attempt_count"] == 0
+    assert UUID(body["correlation_id"]) == UUID(response.headers["X-Request-ID"])
+
+
+async def test_detail_carries_transitions_and_attempts(
+    api_client: Any, scan_eligible_target: Any, schemas: dict[str, Any]
+) -> None:
+    target = await scan_eligible_target()
+    created = await api_client.post(target["scans_path"], headers=target["headers"])
+    detail = await api_client.get(created.headers["Location"], headers=target["headers"])
+    assert detail.status_code == 200, detail.text
+    body = detail.json()
+    assert _required(schemas, "ScanDetail") <= set(body)
+    assert body["transitions"] == [
+        {
+            "from_state": None,
+            "to_state": "queued",
+            "reason": None,
+            "attempt": None,
+            "occurred_at": body["transitions"][0]["occurred_at"],
+        }
+    ]
+    assert body["attempts"] == []
+    assert body["retried_by_scan_id"] is None
+
+
+async def test_a_repeated_idempotency_key_answers_200_with_the_same_scan(
+    api_client: Any, scan_eligible_target: Any
+) -> None:
+    target = await scan_eligible_target()
+    headers = {**target["headers"], "Idempotency-Key": f"key-{uuid4().hex}"}
+    first = await api_client.post(target["scans_path"], headers=headers)
+    again = await api_client.post(target["scans_path"], headers=headers)
+    assert (first.status_code, again.status_code) == (202, 200)
+    assert again.json()["id"] == first.json()["id"]
+
+
+async def test_an_ineligible_target_is_422_scan_target_ineligible(
+    api_client: Any, scan_tenant: dict[str, Any], target_payload: Any
+) -> None:
+    created = await api_client.post(
+        scan_tenant["targets_path"], headers=scan_tenant["headers"], json=target_payload()
+    )
+    response = await api_client.post(
+        f"{scan_tenant['targets_path']}/{created.json()['id']}/scans",
+        headers=scan_tenant["headers"],
+    )
+    assert response.status_code == 422, response.text
+    assert response.headers["content-type"].startswith("application/problem+json")
+    assert response.json()["rule"] == "scan_target_ineligible"
+    assert response.json()["eligibility_reason"] == "no_authorization_basis"
+
+
+async def test_a_second_active_scan_is_409_naming_the_first(
+    api_client: Any, scan_eligible_target: Any
+) -> None:
+    target = await scan_eligible_target()
+    first = await api_client.post(target["scans_path"], headers=target["headers"])
+    second = await api_client.post(target["scans_path"], headers=target["headers"])
+    assert second.status_code == 409, second.text
+    assert second.json()["rule"] == "scan_already_active"
+    assert second.json()["active_scan_id"] == first.json()["id"]
+
+
+async def test_both_operations_require_authentication(api_client: Any) -> None:
+    project_id, target_id, scan_id = uuid4(), uuid4(), uuid4()
+    create = await api_client.post(f"/api/v1/projects/{project_id}/targets/{target_id}/scans")
+    read = await api_client.get(f"/api/v1/scans/{scan_id}")
+    assert (create.status_code, read.status_code) == (401, 401)
+
+
+async def test_unknown_ids_are_404(api_client: Any, scan_tenant: dict[str, Any]) -> None:
+    headers = scan_tenant["headers"]
+    unknown_target = await api_client.post(
+        f"{scan_tenant['targets_path']}/{uuid4()}/scans", headers=headers
+    )
+    unknown_project = await api_client.post(
+        f"/api/v1/projects/{uuid4()}/targets/{uuid4()}/scans", headers=headers
+    )
+    unknown_scan = await api_client.get(f"/api/v1/scans/{uuid4()}", headers=headers)
+    assert {unknown_target.status_code, unknown_project.status_code, unknown_scan.status_code} == {
+        404
+    }
+
+
+async def test_a_target_under_a_different_project_of_the_same_tenant_is_404(
+    api_client: Any, scan_tenant: dict[str, Any], scan_eligible_target: Any
+) -> None:
+    """The pair is resolved together: a real target named under the wrong project."""
+    target = await scan_eligible_target()
+    other = await api_client.post(
+        "/api/v1/projects", headers=scan_tenant["headers"], json={"name": "Elsewhere"}
+    )
+    response = await api_client.post(
+        f"/api/v1/projects/{other.json()['id']}/targets/{target['id']}/scans",
+        headers=scan_tenant["headers"],
+    )
+    assert response.status_code == 404, response.text

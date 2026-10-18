@@ -49,6 +49,8 @@ import { Filter } from '../../components/Filter';
 import { Notice } from '../../components/Notice';
 import { Pager } from '../../components/Pager';
 import { Readout } from '../../components/Readout';
+import { ScanState } from '../../components/ScanState';
+import { ScanTimeline } from '../../components/ScanTimeline';
 import { Skeleton } from '../../components/Skeleton';
 import { StatusPill } from '../../components/StatusPill';
 import type { StatusTone } from '../../components/StatusPill';
@@ -428,7 +430,13 @@ const SPECIMEN_ROWS: SpecimenRow[] = [
 
 const SPECIMEN_COLUMNS: Column<SpecimenRow>[] = [
   { key: 'source', header: 'Source', render: (row) => row.source },
-  { key: 'target', header: 'Asset', render: (row) => row.target, monumental: true, technical: true },
+  {
+    key: 'target',
+    header: 'Asset',
+    render: (row) => row.target,
+    monumental: true,
+    technical: true,
+  },
   {
     key: 'status',
     header: 'Status',
@@ -444,7 +452,11 @@ const SPECIMEN_COLUMNS: Column<SpecimenRow>[] = [
    * the break. This blueprint rendered a bare string and inherited the cell rule instead —
    * a styleguide that lied about how the real screens behave, which is the one thing a
    * styleguide must never do. */
-  { key: 'when', header: 'Last change', render: (row) => <span className={styles.timestamp}>{row.when}</span> },
+  {
+    key: 'when',
+    header: 'Last change',
+    render: (row) => <span className={styles.timestamp}>{row.when}</span>,
+  },
   { key: 'next', header: 'Next action', render: (row) => row.next },
 ];
 
@@ -913,8 +925,8 @@ export function Styleguide(): JSX.Element {
                   <div>
                     <dt>Hue distance from the destructive action</dt>
                     <dd>
-                      {formatDegrees(hueDistance(value, token('--action-destructive')))} · higher
-                      is further from red
+                      {formatDegrees(hueDistance(value, token('--action-destructive')))} · higher is
+                      further from red
                     </dd>
                   </div>
                 </dl>
@@ -988,7 +1000,11 @@ export function Styleguide(): JSX.Element {
 
       {/* ---------------------------------------------------------------- */}
 
-      <Section id="wordmark" title="Wordmark" lede="Typographic, in the product's own display face.">
+      <Section
+        id="wordmark"
+        title="Wordmark"
+        lede="Typographic, in the product's own display face."
+      >
         <Specimen state="small — workspace shell">
           <Wordmark />
         </Specimen>
@@ -1134,12 +1150,7 @@ export function Styleguide(): JSX.Element {
             />
           </Specimen>
           <Specimen state="disabled">
-            <Choice
-              id="sg-choice-disabled"
-              type="checkbox"
-              label="Include subdomains"
-              disabled
-            />
+            <Choice id="sg-choice-disabled" type="checkbox" label="Include subdomains" disabled />
           </Specimen>
           <Specimen state="error">
             <Choice
@@ -1210,6 +1221,115 @@ export function Styleguide(): JSX.Element {
           </Specimen>
           <Specimen state="unavailable — not a severity">
             <StatusPill tone="unavailable" label="Not available yet" />
+          </Specimen>
+        </div>
+      </Section>
+
+      {/* ---------------------------------------------------------------- */}
+
+      {/* Spec 004 T047 — every state, before any screen consumes the pattern. Blocked and
+          Failed sit side by side because telling them apart is the pattern's whole job. */}
+      <Section
+        id="scan-state"
+        title="Scan status"
+        lede="Seven states, each with its own word and silhouette. Blocked is policy stopped this
+        (shield); Failed is it broke (cross). Live states sit in a polite live region, and a
+        change to a terminal state is announced once."
+      >
+        <div className={styles.matrix}>
+          <Specimen state="queued">
+            <ScanState state="queued" />
+          </Specimen>
+          <Specimen state="running">
+            <ScanState state="running" />
+          </Specimen>
+          <Specimen state="cancelling">
+            <ScanState state="cancelling" reason="cancelled_by_user" />
+          </Specimen>
+          <Specimen state="succeeded">
+            <ScanState state="succeeded" />
+          </Specimen>
+          <Specimen state="blocked — policy">
+            <ScanState
+              state="blocked"
+              reason="target_no_longer_eligible"
+              eligibilityReason="grant_revoked"
+            />
+          </Specimen>
+          <Specimen state="failed — broke">
+            <ScanState state="failed" reason="unresolvable" />
+          </Specimen>
+          <Specimen state="cancelled">
+            <ScanState state="cancelled" reason="cancelled_by_user" />
+          </Specimen>
+        </div>
+      </Section>
+
+      {/* Spec 004 T048. */}
+      <Section
+        id="scan-timeline"
+        title="Scan timeline"
+        lede="Oldest first. While a scan is live its last item is the current step; once it ends,
+        the terminal item closes the list and nothing is drawn as pending."
+      >
+        <div className={styles.matrix}>
+          <Specimen state="live">
+            <ScanTimeline
+              transitions={[
+                { to_state: 'queued', occurred_at: '2026-10-18T09:00:00Z' },
+                {
+                  from_state: 'queued',
+                  to_state: 'running',
+                  attempt: 1,
+                  occurred_at: '2026-10-18T09:00:01Z',
+                },
+              ]}
+            />
+          </Specimen>
+          <Specimen state="retried, then succeeded">
+            <ScanTimeline
+              transitions={[
+                { to_state: 'queued', occurred_at: '2026-10-18T09:00:00Z' },
+                {
+                  from_state: 'queued',
+                  to_state: 'running',
+                  attempt: 1,
+                  occurred_at: '2026-10-18T09:00:01Z',
+                },
+                {
+                  from_state: 'running',
+                  to_state: 'queued',
+                  reason: 'retry_scheduled',
+                  attempt: 1,
+                  occurred_at: '2026-10-18T09:00:03Z',
+                },
+                {
+                  from_state: 'queued',
+                  to_state: 'running',
+                  attempt: 2,
+                  occurred_at: '2026-10-18T09:00:08Z',
+                },
+                {
+                  from_state: 'running',
+                  to_state: 'succeeded',
+                  attempt: 2,
+                  occurred_at: '2026-10-18T09:00:09Z',
+                },
+              ]}
+            />
+          </Specimen>
+          <Specimen state="blocked before it ran">
+            <ScanTimeline
+              transitions={[
+                { to_state: 'queued', occurred_at: '2026-10-18T09:00:00Z' },
+                {
+                  from_state: 'queued',
+                  to_state: 'blocked',
+                  reason: 'target_no_longer_eligible',
+                  occurred_at: '2026-10-18T09:00:01Z',
+                },
+              ]}
+            />
           </Specimen>
         </div>
       </Section>
@@ -1345,7 +1465,9 @@ export function Styleguide(): JSX.Element {
           rowKey={(row) => row.id}
           isSelected={(row) => row.id === selectedRow}
           isBusy={(row) => row.id === 'r3'}
-          onRowActivate={(row) => { setSelectedRow(row.id); }}
+          onRowActivate={(row) => {
+            setSelectedRow(row.id);
+          }}
           rowDemoState={(row) => (row.id === 'r2' ? 'hover' : undefined)}
         />
 
@@ -1473,11 +1595,11 @@ export function Styleguide(): JSX.Element {
 
         <p className={styles.note}>
           Below 640px the header band un-hides and becomes a sort bar above the stack of cards.
-          Found at T046 and not in the contract: the band is normally hidden from sight and kept
-          for assistive technology, which is right for labels the card restates beside every
-          value and wrong the moment the band holds the only control that reorders the
-          collection — the buttons would stay focusable inside a clipped 1px box, invisible to
-          the sighted user and unreachable by touch.
+          Found at T046 and not in the contract: the band is normally hidden from sight and kept for
+          assistive technology, which is right for labels the card restates beside every value and
+          wrong the moment the band holds the only control that reorders the collection — the
+          buttons would stay focusable inside a clipped 1px box, invisible to the sighted user and
+          unreachable by touch.
         </p>
       </Section>
 
@@ -1493,8 +1615,8 @@ export function Styleguide(): JSX.Element {
         renders absent, never as 0."
       >
         <p className={styles.note}>
-          Working — press through to the end. The control is <em>removed</em> when the collection
-          is exhausted rather than left disabled, and focus follows it to the count, which is the
+          Working — press through to the end. The control is <em>removed</em> when the collection is
+          exhausted rather than left disabled, and focus follows it to the count, which is the
           sentence explaining where it went.
         </p>
         <Pager
@@ -1512,10 +1634,23 @@ export function Styleguide(): JSX.Element {
             <Pager shown={40} noun={['target', 'targets']} total={512} hasMore onLoadMore={noop} />
           </Specimen>
           <Specimen state="loading next page">
-            <Pager shown={40} noun={['target', 'targets']} total={512} hasMore loading onLoadMore={noop} />
+            <Pager
+              shown={40}
+              noun={['target', 'targets']}
+              total={512}
+              hasMore
+              loading
+              onLoadMore={noop}
+            />
           </Specimen>
           <Specimen state="exhausted">
-            <Pager shown={512} noun={['target', 'targets']} total={512} hasMore={false} onLoadMore={noop} />
+            <Pager
+              shown={512}
+              noun={['target', 'targets']}
+              total={512}
+              hasMore={false}
+              onLoadMore={noop}
+            />
           </Specimen>
           <Specimen state="error loading next">
             <Pager
@@ -1572,12 +1707,7 @@ export function Styleguide(): JSX.Element {
             />
           </Specimen>
           <Specimen state="loading">
-            <ValueCard
-              id="sg-card-loading"
-              columns={SPECIMEN_COLUMNS}
-              row={SPECIMEN_ROW}
-              loading
-            />
+            <ValueCard id="sg-card-loading" columns={SPECIMEN_COLUMNS} row={SPECIMEN_ROW} loading />
           </Specimen>
           <Specimen state="action in flight">
             <ValueCard id="sg-card-busy" columns={SPECIMEN_COLUMNS} row={SPECIMEN_ROW} busy />
@@ -1591,15 +1721,17 @@ export function Styleguide(): JSX.Element {
         <ValueCard id="sg-card-long" columns={SPECIMEN_COLUMNS} row={SPECIMEN_ROW_LONG} />
 
         <p className={styles.note}>
-          Activatable — the whole card is the target, on Enter and Space as well as a click, matching
-          the table row it collapses from:
+          Activatable — the whole card is the target, on Enter and Space as well as a click,
+          matching the table row it collapses from:
         </p>
         <ValueCard
           id="sg-card-activatable"
           columns={SPECIMEN_COLUMNS}
           row={SPECIMEN_ROW}
           selected={selectedRow === 'card'}
-          onActivate={() => { setSelectedRow(selectedRow === 'card' ? 'r1' : 'card'); }}
+          onActivate={() => {
+            setSelectedRow(selectedRow === 'card' ? 'r1' : 'card');
+          }}
         />
       </Section>
 
@@ -1851,8 +1983,14 @@ export function Styleguide(): JSX.Element {
                 { name: 'What was observed', fills: 'Reserved — first, and given the width' },
                 { name: 'Where', fills: 'Reserved — the asset, carried from the register' },
                 { name: 'When', fills: 'Reserved — timestamp, in the register above' },
-                { name: 'How to reproduce', fills: 'Reserved — the mono register, wrapping visibly' },
-                { name: 'Severity', fills: 'One of the marks above — after the evidence, not before' },
+                {
+                  name: 'How to reproduce',
+                  fills: 'Reserved — the mono register, wrapping visibly',
+                },
+                {
+                  name: 'Severity',
+                  fills: 'One of the marks above — after the evidence, not before',
+                },
               ]}
             />
           </Region>
@@ -1869,10 +2007,7 @@ export function Styleguide(): JSX.Element {
         with a severity donut and a risk score has put two summaries in front of the evidence a
         client is paying to read."
       >
-        <BlueprintScreen
-          title="Reports"
-          action={<Button variant="secondary">Export</Button>}
-        >
+        <BlueprintScreen title="Reports" action={<Button variant="secondary">Export</Button>}>
           <Region label="Content priority — top of the page downward">
             <ol className={styles.priority}>
               {REPORT_PRIORITY.map((item) => (

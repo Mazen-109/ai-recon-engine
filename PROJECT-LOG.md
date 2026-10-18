@@ -6986,6 +6986,86 @@ Three things recorded rather than resolved:
 
 ---
 
+## 2026-10-18 — Spec 004 MVP (US1 + US2): a scan runs only while it is authorized
+
+Phases 3 and 4 (T033–T058). A user can start a scan of an eligible target and watch it reach
+Succeeded; an ineligible target is refused before a scan exists; and a scan whose authority lapses
+is **Blocked** before its next step. Not committed yet.
+
+### What was built
+
+- **Dispatch** (`services/scans/dispatch.py`): eligibility first, then the scan, its creation
+  transition, its `scan.run` instruction and `scan.created` in one transaction. A refusal writes
+  `scan.refused` through `durable_tenant_transaction`, because the request's own transaction rolls
+  back. FR-007 and FR-008 are decided by the two unique indexes inside a savepoint, not by a
+  pre-check.
+- **Execution** (`services/scans/execution.py`): the take under an organization advisory lock and
+  a row lock, the per-step guard (value comparison, then the resolver) at the take and again
+  immediately before the step, lease renewal while the step runs, and `scan.lease_check`, which
+  recovers a scan whose worker died as Running → Queued `worker_lost` → Running.
+- **Preflight** (`services/scans/preflight.py`) imports `services/targets/denylist.py` and checks
+  every resolved address. One reserved address among several blocks the scan, ownership basis or
+  not.
+- **API**: `POST /projects/{p}/targets/{t}/scans` and `GET /scans/{id}`. Targets gain
+  `active_scan` and `last_scan`.
+- **Frontend**: `ScanState` and `ScanTimeline` on `/_styleguide` first, then the scan page and the
+  scan action on the target panel.
+
+### What was measured rather than assumed
+
+- **The ⚠️ tests were written after the code, not before it.** Principle IV asks for them to be
+  seen failing first, and they were not. What stands in is mutation against the finished code:
+  disabling the guard's eligibility check failed exactly the six eligibility-guard tests (the
+  value-change test survived, correctly: it is a separate check); skipping the pre-step guard
+  failed T052 by name; skipping the creation check failed all fifteen T050 cases. The security
+  review (T093a) should weigh this alongside the same gap recorded for Phases 1–2.
+- **FR-019 was observed, not inferred.** Six scans under a limit of two: a resolver counting
+  overlapping lookups peaked at exactly 2, and a poller counting Running rows never saw more.
+- **The real-worker test runs.** A `celery worker --pool=solo` subprocess on the test Redis took a
+  scan from `POST` to Succeeded in about 40 s, including startup. Its resolver is the quickstart's
+  `DEV_RESOLVER_OVERRIDES`, since a test cannot install a fake in another process.
+- **The relay's cross-tenant read reaches into tests.** Two lease-check tests passed alone and
+  failed in the full suite: a relay pass also claimed rows earlier tests left pending, and
+  `[(...)] = await engine.relay_once()` unpacked three. The inline engine now delivers only the
+  test's own organization, and the tests use `relay_mine()`. Re-run in an order that leaves
+  pending rows, they pass.
+
+### Decisions made while building
+
+- **`/scans?id=…`, not `/scans/:id`.** `route-reachability.test.ts` matches links against declared
+  paths by string, and no route in this app has a parameter. A query keeps the scan page one
+  declared path.
+- **No TanStack Query.** R8 names `refetchInterval`, but no page calls `useQuery` and
+  `shell.test.tsx` renders the routes without a client. `useScan` is the service-module shape
+  every page uses, with a 2 s timer cleared on unmount and on a terminal state.
+- **Spec 004's contract joined `CONTRACT_PATHS` at T039, not T090**, with its four unbuilt
+  operations in `NOT_YET_IMPLEMENTED`. Spec 003's body-shape gate accepts exactly `active_scan` and
+  `last_scan` as served-not-documented on target bodies, citing Spec 004's contract footer, rather
+  than Spec 003's contract being edited.
+- **Pulled forward, partly tested.** The step must answer every preflight result, so the
+  `unresolvable` → Failed branch, transient-error retry scheduling and dead-lettering (T066's
+  code), and finishing a Cancelling scan (part of T062) are in `execution.py`. Three tests pin the
+  unresolvable, retry-then-succeed and lease-renewal paths. Their full stories remain T060, T065
+  and T067.
+- **`useId()` cannot be used on the target panel.** The a11y suite asserts identical markup across
+  presentations, and a generated id differs between renders. The scan action's ids derive from the
+  target id.
+
+### Numbers
+
+Backend full run (Python 3.12, with coverage, about 55 minutes): **1,831 passed, 2 failed, 94.78%**.
+The two failures are the order-dependent pair above, fixed after the run, which re-pass with 3 new
+tests added. No backend source changed after it. `execution.py` was 68% in that run, before the
+three outcome tests. Frontend: **884 passed** (848 → 884), **93.26% lines**. Ruff, ruff format and
+mypy (96 files) are clean; `tsc` is clean and eslint has the same 8 pre-existing warnings.
+
+Not done: CI has not run this; nothing is committed; quickstart scenarios 1–4 were not run by hand
+against a database created empty; and the scan screens were checked on `/_styleguide` (no
+horizontal overflow at 375 px, distinct tones and glyphs for Blocked and Failed) but not
+end-to-end in a browser, because port 8000 is held by another project's container here.
+
+---
+
 ## Open items
 
 Carried deliberately. **The npm advisories no longer hold CI red** — the scan job is green

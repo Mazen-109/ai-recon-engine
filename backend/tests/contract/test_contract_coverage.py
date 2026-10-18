@@ -233,4 +233,24 @@ def test_spec_003_success_bodies_have_the_documented_shape() -> None:
                 _shape(served[operation], generated["components"]["schemas"]),
             )
         ]
+    # Spec 004 adds two fields to `Target` and documents them in the footer of its own
+    # contract rather than by editing Spec 003's (FR-030: additive, no version bump). They
+    # are the only served-but-undocumented drift this gate accepts, and only on a target
+    # body; anything else, and anything documented but missing, still fails.
+    drift = [line for line in drift if not _is_spec_004_target_addition(line)]
     assert not drift, "contract and served bodies disagree:\n" + "\n".join(drift)
+
+
+#: `specs/004-scan-engine/contracts/openapi.yaml`, footer: "Target (spec003): +
+#: `active_scan` … + `last_scan` …".
+SPEC_004_TARGET_ADDITIONS: frozenset[str] = frozenset({"active_scan", "last_scan"})
+
+
+def _is_spec_004_target_addition(line: str) -> bool:
+    operation, _, detail = line.partition(" .")
+    field, _, verdict = detail.rpartition(".")[2].partition(": ")
+    return (
+        "/targets" in operation
+        and field in SPEC_004_TARGET_ADDITIONS
+        and verdict == "served, not documented"
+    )

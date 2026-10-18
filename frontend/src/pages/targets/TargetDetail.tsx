@@ -32,7 +32,7 @@
  * thing that cannot succeed.
  */
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { JSX } from 'react';
 
 import { Button } from '../../components/Button';
@@ -43,6 +43,7 @@ import { describeEligibility, describeLapse, describeTargetStatus } from '../../
 import styles from '../workspace.module.css';
 import { AttachGrant } from './AttachGrant';
 import { Exclusions } from './Exclusions';
+import { ScanAction } from './ScanAction';
 import { TargetLifecycle } from './TargetLifecycle';
 import { fetchTarget } from '../../services/targets';
 import type { TargetDetail as TargetDetailData } from '../../services/targets';
@@ -86,6 +87,13 @@ export function TargetDetailPanel({
     return () => {
       live = false;
     };
+  }, [projectId, targetId]);
+
+  /** Re-read in place, without the skeleton: the scan action's state changed under it. */
+  const refresh = useCallback(() => {
+    void fetchTarget(projectId, targetId)
+      .then(setTarget)
+      .catch(() => undefined);
   }, [projectId, targetId]);
 
   return (
@@ -136,11 +144,11 @@ export function TargetDetailPanel({
                 // Named, because "it was revoked" is a different next step from "there never
                 // was one" — and the resolver already says which (quickstart Scenario 6).
                 <>
-                  Nothing in force. {target.lapsed_grant.grant_name} is still attached, and
-                  was {describeLapse(target.lapsed_grant)}.
+                  Nothing in force. {target.lapsed_grant.grant_name} is still attached, and was{' '}
+                  {describeLapse(target.lapsed_grant)}.
                   <p className={styles.rowNote}>
-                    {/* Only a domain can hold an ownership proof (FR-026). */}
-                    A grant that is no longer in force authorizes nothing. Attach one that is
+                    {/* Only a domain can hold an ownership proof (FR-026). */}A grant that is no
+                    longer in force authorizes nothing. Attach one that is
                     {target.kind === 'domain' ? ', or prove ownership.' : '.'}
                   </p>
                 </>
@@ -169,6 +177,10 @@ export function TargetDetailPanel({
             <Row label="Added">{formatWhen(target.created_at)}</Row>
           </dl>
 
+          {/* Spec 004. Directly under the facts that decide it — the status, the
+              eligibility and the basis — and above the record of how it was claimed. */}
+          <ScanAction projectId={projectId} target={target} onChanged={refresh} />
+
           <h3 className={styles.groupTitle}>Authorization claim</h3>
           <dl className={styles.detailList}>
             <Row label="Affirmed by">{target.attestation.attested_by.id}</Row>
@@ -187,13 +199,13 @@ export function TargetDetailPanel({
                puts that route out immediately below rather than leaving the sentence to
                be the whole of the help. */
             <p className={styles.prose}>
-              Not applicable. Ownership challenges are for domains; an address or range
-              reaches scan-eligibility through an authorization grant.
+              Not applicable. Ownership challenges are for domains; an address or range reaches
+              scan-eligibility through an authorization grant.
             </p>
           ) : target.verification === null ? (
             <p className={styles.prose}>
-              Not verified. Proving control of this target is how it gains an authorization
-              basis; nothing has been attempted yet.
+              Not verified. Proving control of this target is how it gains an authorization basis;
+              nothing has been attempted yet.
             </p>
           ) : (
             <dl className={styles.detailList}>

@@ -678,3 +678,204 @@ def role_sessions(setting: str) -> async_sessionmaker[AsyncSession]:
     url = getattr(get_settings(), setting)
     assert url, f"{setting} is not configured"
     return sessionmaker_for(url)
+
+
+# ── Spec 004 (T033, moved from T004) — a target that may really be scanned ────────────
+#
+# **Eligibility is reached through Spec 003's own API**, never by writing `status` or
+# `verified_at` directly: an ownership proof is a challenge issued and checked against a
+# faked TXT answer, and a grant basis is a grant recorded and attached. A fixture that
+# set the columns would manufacture a basis the resolver might not agree with, and every
+# scan test built on it would be proving the scan engine against a state the product
+# cannot produce.
+
+
+class _TxtRecord:
+    def __init__(self, value: str) -> None:
+        self.strings = (value.encode(),)
+
+
+class _ChallengeDns:
+    """Answers the verification checker's TXT lookup with the published challenge."""
+
+    def __init__(self, record: str) -> None:
+        self.record = record
+
+    async def resolve(self, name: str, rdtype: str) -> list[Any]:
+        import dns.resolver
+
+        if rdtype != "TXT":
+            raise dns.resolver.NoAnswer
+        return [_TxtRecord(self.record)]
+
+
+@pytest_asyncio.fixture
+async def scan_tenant(api_client: Any, confirmed_user: str, clean_redis: None) -> dict[str, Any]:
+    """A signed-in user with one project, as the scan tests' starting point."""
+    login = await api_client.post(
+        "/api/v1/auth/login", json={"email": confirmed_user, "password": VALID_PASSWORD}
+    )
+    assert login.status_code == 200, login.text
+    token = str(login.json()["access_token"])
+    headers = {"Authorization": f"Bearer {token}"}
+    created = await api_client.post("/api/v1/projects", headers=headers, json={"name": "Scans"})
+    assert created.status_code == 201, created.text
+    project_id = created.json()["id"]
+    return {
+        "headers": headers,
+        "organization_id": organization_id_from_token(token),
+        "project_id": project_id,
+        "targets_path": f"/api/v1/projects/{project_id}/targets",
+    }
+
+
+@pytest.fixture
+def scan_eligible_target(
+    api_client: Any,
+    scan_tenant: dict[str, Any],
+    target_payload: Callable[..., dict[str, Any]],
+    grant_payload: Callable[..., dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> Callable[..., Any]:
+    """`await scan_eligible_target("ownership" | "grant")` — an eligible target, as JSON.
+
+    ``ownership`` is a verified domain; ``grant`` is an address inside a live grant's
+    scope, attached to it. The returned dict also carries ``scans_path``, the tenant's
+    ``headers`` and, for a grant, ``grant_id``.
+    """
+
+    async def _make(basis: str = "ownership", **target_overrides: Any) -> dict[str, Any]:
+        from src.services.targets import checkers
+
+        headers = scan_tenant["headers"]
+        if basis == "ownership":
+            body = target_payload(**target_overrides)
+            created = await api_client.post(scan_tenant["targets_path"], headers=headers, json=body)
+            assert created.status_code == 201, created.text
+            target = dict(created.json())
+            path = f"{scan_tenant['targets_path']}/{target['id']}/verification"
+            challenge = await api_client.post(path, headers=headers, json={"method": "dns_txt"})
+            assert challenge.status_code == 201, challenge.text
+            monkeypatch.setattr(
+                checkers,
+                "dns_resolver",
+                lambda: _ChallengeDns(challenge.json()["expected_record"]),
+            )
+            checked = await api_client.put(path, headers=headers)
+            assert checked.json().get("outcome") == "succeeded", checked.text
+        elif basis == "grant":
+            grant = await api_client.post(
+                "/api/v1/authorization-grants",
+                headers=headers,
+                json=grant_payload(scope=[ROUTABLE_IPV4_RANGE]),
+            )
+            assert grant.status_code == 201, grant.text
+            body = target_payload(
+                kind="address", value=ROUTABLE_IPV4_ADDRESS_INSIDE_RANGE, **target_overrides
+            )
+            created = await api_client.post(scan_tenant["targets_path"], headers=headers, json=body)
+            assert created.status_code == 201, created.text
+            target = dict(created.json())
+            attached = await api_client.put(
+                f"{scan_tenant['targets_path']}/{target['id']}/authorization",
+                headers={**headers, "If-Match": str(target["version"])},
+                json={"grant_id": grant.json()["id"]},
+            )
+            assert attached.status_code == 200, attached.text
+            target["grant_id"] = grant.json()["id"]
+        else:  # pragma: no cover - a typo in a test
+            raise ValueError(basis)
+
+        detail = await api_client.get(
+            f"{scan_tenant['targets_path']}/{target['id']}", headers=headers
+        )
+        assert detail.json()["scan_eligible"] is True, detail.text
+        return {
+            **detail.json(),
+            **({"grant_id": target["grant_id"]} if "grant_id" in target else {}),
+            "scans_path": f"{scan_tenant['targets_path']}/{target['id']}/scans",
+            "headers": headers,
+        }
+
+    return _make
+
+
+@pytest.fixture
+def scan_settings(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[..., None]]:
+    """Override scan engine settings for one test: `scan_settings(SCAN_LEASE_SECONDS=5)`."""
+    from src.core.config import get_settings
+
+    def _set(**values: Any) -> None:
+        for key, value in values.items():
+            monkeypatch.setenv(key, str(value))
+        get_settings.cache_clear()
+
+    yield _set
+    monkeypatch.undo()
+    get_settings.cache_clear()
+
+
+class InlineEngine:
+    """The relay and the worker, run one pass at a time in the test's own loop.
+
+    `drain()` repeats relay pass → handle every published instruction until nothing is
+    due, which is what a relay and a worker fleet do, minus the broker. Published
+    instructions are kept in `published` so a test can deliver one twice.
+
+    **Only the test's own organization is delivered.** The relay is cross-tenant by
+    design, so a pass also claims rows an earlier test left pending; running those would
+    make one test's outcome depend on another's leftovers.
+    """
+
+    def __init__(self, resolver: Any) -> None:
+        self.resolver = resolver
+        self.published: list[tuple[Any, UUID, UUID]] = []
+        self.organization_id: UUID | None = None
+
+    def publish(self, kind: Any, instruction_id: UUID, organization_id: UUID) -> None:
+        self.published.append((kind, instruction_id, organization_id))
+
+    async def relay_once(self) -> list[tuple[Any, UUID, UUID]]:
+        from src.workers.relay import run_once
+
+        before = len(self.published)
+        await run_once(role_sessions("relay_database_url"), self.publish)
+        return self.published[before:]
+
+    async def relay_mine(self) -> list[tuple[Any, UUID, UUID]]:
+        """One relay pass, keeping only this test's organization's instructions."""
+        return [b for b in await self.relay_once() if b[2] == self.organization_id]
+
+    async def deliver(self, instruction_id: UUID, organization_id: UUID) -> None:
+        from src.workers import tasks
+
+        await tasks.execute(instruction_id, organization_id)
+
+    async def drain(self, *, rounds: int = 20) -> None:
+        for _ in range(rounds):
+            batch = await self.relay_once()
+            if not batch:
+                return
+            mine = [
+                (instruction_id, organization_id)
+                for _kind, instruction_id, organization_id in batch
+                if self.organization_id is None or organization_id == self.organization_id
+            ]
+            for instruction_id, organization_id in mine:
+                await self.deliver(instruction_id, organization_id)
+
+
+@pytest.fixture
+def scan_resolver() -> Iterator[Any]:
+    """A `TableResolver` installed as the preflight resolver. No test reaches real DNS."""
+    from src.services.scans.resolver import TableResolver, set_resolver
+
+    resolver = TableResolver()
+    set_resolver(resolver)
+    yield resolver
+    set_resolver(None)
+
+
+@pytest.fixture
+def engine(scan_resolver: Any, configured_environment: None) -> InlineEngine:
+    return InlineEngine(scan_resolver)

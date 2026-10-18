@@ -27,6 +27,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from src.schemas.scan import ActiveScanSummary, LastScanSummary
+
 TargetKindLiteral = Literal["domain", "address", "range"]
 TargetStatusLiteral = Literal[
     "unverified", "verified", "verification_failed", "authorized", "retired"
@@ -161,6 +163,10 @@ class TargetResponse(BaseModel):
     version: int
     created_at: datetime
     updated_at: datetime
+    #: Spec 004, FR-030 — additive. The Queued, Running or Cancelling scan, if any
+    #: (FR-008 makes it at most one), and the most recent one that has ended.
+    active_scan: ActiveScanSummary | None = None
+    last_scan: LastScanSummary | None = None
 
 
 class AttestationActor(BaseModel):

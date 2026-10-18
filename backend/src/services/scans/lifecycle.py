@@ -226,6 +226,23 @@ async def apply_transition(
     return Applied(from_state=from_state, to_state=to_state)
 
 
+async def record_creation(session: AsyncSession, scan: Scan) -> None:
+    """The first row of a scan's history: no `from_state`, into `INITIAL_STATE`.
+
+    Here rather than in the dispatcher so that every `scan_transitions` row is written by
+    this module — the creation row is the one transition with no edge to check.
+    """
+    session.add(
+        ScanTransition(
+            organization_id=scan.organization_id,
+            scan_id=scan.id,
+            from_state=None,
+            to_state=INITIAL_STATE.value,
+        )
+    )
+    await session.flush()
+
+
 async def record_scan_audit(
     session: AsyncSession,
     scan: Scan,

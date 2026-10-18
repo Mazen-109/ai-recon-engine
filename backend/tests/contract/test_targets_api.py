@@ -894,3 +894,38 @@ class TestTheRuleEnumIsAccountedFor:
         reached = {rule for _, _, rule in REFUSALS} | OTHER_REACHABLE
         both = reached & set(UNREACHABLE_FROM_CREATE)
         assert not both, f"listed as unreachable and reached anyway: {sorted(both)}"
+
+
+# ── Spec 004 (T046) — a target names its active and last scan (FR-030) ────────────────
+
+
+async def test_a_target_names_its_active_scan_then_its_last_one(
+    api_client: Any, scan_eligible_target: Any, engine: Any
+) -> None:
+    """Additive per Spec 004's contract footer; both are null on a target never scanned."""
+    target = await scan_eligible_target()
+    assert (target["active_scan"], target["last_scan"]) == (None, None)
+    detail_path = target["scans_path"].removesuffix("/scans")
+    list_path = detail_path.rsplit("/", 1)[0]
+
+    started = await api_client.post(target["scans_path"], headers=target["headers"])
+    scan_id = started.json()["id"]
+    detail = (await api_client.get(detail_path, headers=target["headers"])).json()
+    listed = (await api_client.get(list_path, headers=target["headers"])).json()["items"]
+    assert detail["active_scan"] == {"id": scan_id, "state": "queued"}
+    assert next(row for row in listed if row["id"] == target["id"])["active_scan"] == {
+        "id": scan_id,
+        "state": "queued",
+    }
+
+    engine.resolver.answers[target["value"]] = [ROUTABLE_IPV4_ADDRESS]
+    engine.organization_id = organization_id_from_token(
+        target["headers"]["Authorization"].removeprefix("Bearer ")
+    )
+    await engine.drain()
+    detail = (await api_client.get(detail_path, headers=target["headers"])).json()
+    assert detail["active_scan"] is None
+    assert detail["last_scan"]["id"] == scan_id
+    assert detail["last_scan"]["state"] == "succeeded"
+    assert detail["last_scan"]["reason"] is None
+    assert detail["last_scan"]["finished_at"] is not None

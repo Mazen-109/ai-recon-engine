@@ -21,34 +21,30 @@ instruction's kind. Each task runs `execute()`, which:
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from collections.abc import Awaitable, Callable
 from uuid import UUID
 
 import structlog
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.correlation import bind_request_context
-from src.core.db import get_sessionmaker, set_org_context
 from src.models.outbox import InstructionKind, InstructionStatus, OutboxInstruction
 from src.repositories.base import OrganizationContext
 from src.repositories.outbox import OutboxRepository
+from src.services.scans.execution import handle_lease_check, handle_run, tenant_transaction
 from src.workers.app import app, run
 
 log = structlog.get_logger(__name__)
 
 Handler = Callable[[OrganizationContext, OutboxInstruction], Awaitable[None]]
 
-#: Filled in by the stories that build each handler.
-HANDLERS: dict[InstructionKind, Handler] = {}
+#: Filled in by the stories that build each handler. `scan.deadline` (US4) and
+#: `message.deliver` (US6) are not here yet, and are dead-lettered if one arrives.
+HANDLERS: dict[InstructionKind, Handler] = {
+    InstructionKind.SCAN_RUN: handle_run,
+    InstructionKind.SCAN_LEASE_CHECK: handle_lease_check,
+}
 
-
-@asynccontextmanager
-async def tenant_transaction(context: OrganizationContext) -> AsyncIterator[AsyncSession]:
-    """One transaction, bound to `context` before its first statement."""
-    async with get_sessionmaker()() as session, session.begin():
-        await set_org_context(session, context.organization_id)
-        yield session
+__all__ = ["HANDLERS", "execute", "tenant_transaction"]
 
 
 async def execute(instruction_id: UUID, organization_id: UUID) -> None:

@@ -111,6 +111,47 @@ export function IconHatch(): JSX.Element {
   );
 }
 
+/**
+ * Spec 004 — work in progress (a Running or Cancelling scan). A three-quarter arc; the
+ * caller decides whether it turns, and it holds still under `prefers-reduced-motion`.
+ */
+export function IconSpinner(): JSX.Element {
+  return (
+    <Glyph>
+      <path d="M8 2.25A5.75 5.75 0 1 1 2.25 8" />
+    </Glyph>
+  );
+}
+
+/** Spec 004 — Failed: it broke. A cross, so it never reads as Blocked's shield. */
+export function IconCross(): JSX.Element {
+  return (
+    <Glyph>
+      <path d="M3.5 3.5 12.5 12.5M12.5 3.5 3.5 12.5" />
+    </Glyph>
+  );
+}
+
+/** Spec 004 — Blocked: policy stopped this. */
+export function IconShield(): JSX.Element {
+  return (
+    <Glyph>
+      <path d="M8 1.6 13.6 3.6v4.1c0 3.3-2.4 5.6-5.6 6.7-3.2-1.1-5.6-3.4-5.6-6.7V3.6Z" />
+      <path d="M5.6 8h4.8" />
+    </Glyph>
+  );
+}
+
+/** Spec 004 — Cancelled: stopped on request. A slashed circle. */
+export function IconSlash(): JSX.Element {
+  return (
+    <Glyph>
+      <circle cx="8" cy="8" r="5.75" />
+      <path d="M3.9 12.1 12.1 3.9" />
+    </Glyph>
+  );
+}
+
 /** Info — a statement, not a state. */
 export function IconInfo(): JSX.Element {
   return (

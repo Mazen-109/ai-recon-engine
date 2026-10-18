@@ -29,6 +29,9 @@ _SPECS = Path(__file__).resolve().parents[3] / "specs"
 CONTRACT_PATHS: tuple[Path, ...] = (
     _SPECS / "001-project-foundation" / "contracts" / "openapi.yaml",
     _SPECS / "003-target-management" / "contracts" / "openapi.yaml",
+    # Spec 004, added with its first two operations (T039) rather than at T090: the
+    # alternative was serving two routes this test would report as undocumented.
+    _SPECS / "004-scan-engine" / "contracts" / "openapi.yaml",
 )
 
 HTTP_METHODS = frozenset({"get", "post", "put", "patch", "delete"})
@@ -44,7 +47,18 @@ HTTP_METHODS = frozenset({"get", "post", "put", "patch", "delete"})
 #: mutations were its last four entries and Phase 8 shipped them. Kept rather than deleted
 #: because `test_documented_operations_are_implemented` reads it and an empty frozenset is
 #: the strongest form of that assertion — every documented operation is served.
-NOT_YET_IMPLEMENTED: frozenset[str] = frozenset()
+#:
+#: **Refilled by Spec 004**, whose MVP ships two of its six operations. The other four
+#: belong to US3 (cancellation), US4 (retry) and US5 (the two history lists), and each
+#: leaves this list when its phase lands.
+NOT_YET_IMPLEMENTED: frozenset[str] = frozenset(
+    {
+        "GET /projects/{project_id}/targets/{target_id}/scans",
+        "GET /projects/{project_id}/scans",
+        "POST /scans/{scan_id}/cancellation",
+        "POST /scans/{scan_id}/retry",
+    }
+)
 
 
 @pytest.fixture(scope="session")
