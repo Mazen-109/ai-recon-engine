@@ -167,3 +167,24 @@ async def get_scan(
         transitions=[_render_transition(row) for row in await scans.transitions_for(scan.id)],
         attempts=[_render_attempt(row) for row in await scans.attempts_for(scan.id)],
     )
+
+
+@router.post(
+    "/scans/{scan_id}/cancellation",
+    response_model=ScanResponse,
+    summary="Cancel a scan",
+    responses={202: {"model": ScanResponse, "description": "Cancelling"}},
+)
+async def cancel_scan(
+    scan_id: UUID, response: Response, session: TenantSession, principal: CurrentPrincipal
+) -> ScanResponse:
+    """`200` Cancelled at once (it was Queued); `202` Cancelling, a worker will stop it."""
+    context = _context(principal)
+    result = await ScanDispatcher(session, context, actor_user_id=principal.user_id).cancel_scan(
+        scan_id
+    )
+    if not result.finished:
+        response.status_code = status.HTTP_202_ACCEPTED
+    scan = result.scan
+    users = await user_refs(session, context, [scan.created_by_user_id, scan.cancelled_by_user_id])
+    return render_scan(scan, users)

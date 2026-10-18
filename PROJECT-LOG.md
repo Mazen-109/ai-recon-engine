@@ -7066,6 +7066,43 @@ end-to-end in a browser, because port 8000 is held by another project's containe
 
 ---
 
+## 2026-10-18 — Spec 004 US3: a scan can be stopped, and deletion stops it first
+
+Phase 5 (T059–T064). A Queued scan is cancelled at once; a Running one goes Cancelling → Cancelled
+at the worker's next check; deleting a target or project stops its active scans before the
+cascade. The **Cancel** control asks for confirmation only when the scan is Running.
+
+### Decisions made while building
+
+- **One lock decides the race.** Cancel takes the scan's row lock, the lock the worker takes
+  before recording an outcome. A cancellation racing a success is settled by whichever commits
+  first, and the loser reads the winner's state: the request gets `409 scan_terminal` naming
+  `succeeded`, or the worker finds Cancelling and completes it. No retry loop. The test runs the
+  two truly concurrently and asserts exactly one terminal audit entry either way.
+- **The lease renewal is the cancellation check, and it had to get faster.** A renewal succeeds
+  only while the scan is Running, so a Cancelling scan's step stops at the next renewal. At the
+  configured 15 s that could outlast SC-005's 10 s, so a held step now renews every
+  `min(renewal interval, 2 s)`. One conditional `UPDATE` every 2 s per running scan.
+- **Who cancelled is the actor even when the worker finishes it.** Running → Cancelling writes no
+  audit entry (it is not terminal); the worker's Cancelling → Cancelled names
+  `cancelled_by_user_id` as the actor of `scan.cancelled`. A deletion's stop is the system's,
+  with the basis in metadata, which is what lets the audit log alone answer what authorized a
+  scan whose row the cascade removed.
+- **`Dialog` is extracted, as the open item asked when a second dialog arrived.** Focus in, trap,
+  return, Escape-cancels and scroll lock moved out of `ConfirmDelete`; the typed-name gate stayed.
+  `ConfirmDelete`'s existing tests pass unchanged (280). The mount-only focus effect reads
+  `initialFocus` through a ref rather than suppressing `exhaustive-deps`.
+
+### Numbers
+
+Backend, every suite this phase touches (contract, security, unit, the scan, target, project and
+audit integration files, and the real-worker test): **1,305 passed, 0 failed**. Not the full
+55-minute run. Ruff, format and mypy clean. Frontend **894 passed** (884 → 894), 93.2% lines;
+`tsc` clean, eslint at the same 8 warnings. Mutation-checked: removing the stop from target
+deletion fails its test by name. Not run: CI, and the quickstart by hand.
+
+---
+
 ## Open items
 
 Carried deliberately. **The npm advisories no longer hold CI red** — the scan job is green

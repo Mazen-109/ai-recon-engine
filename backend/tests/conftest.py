@@ -846,6 +846,36 @@ class InlineEngine:
         """One relay pass, keeping only this test's organization's instructions."""
         return [b for b in await self.relay_once() if b[2] == self.organization_id]
 
+    async def take(self, scan_id: UUID, worker: str = "worker-under-test") -> Any:
+        """Relay, then take `scan_id` as `worker` and stop: a Running scan, held, no step.
+
+        Returns the `scan.run` instruction, so a test can finish the attempt itself.
+        """
+        from src.repositories.base import OrganizationContext
+        from src.services.scans import execution
+
+        assert self.organization_id is not None
+        await self.relay_mine()
+        context = OrganizationContext(self.organization_id)
+        async with execution.tenant_transaction(context) as session:
+            from sqlalchemy import select
+
+            from src.models.outbox import OutboxInstruction
+
+            instruction = (
+                await session.execute(
+                    select(OutboxInstruction).where(
+                        OutboxInstruction.subject_id == scan_id,
+                        OutboxInstruction.kind == "scan.run",
+                        OutboxInstruction.status == "dispatched",
+                    )
+                )
+            ).scalar_one()
+            taken = await execution._take(session, context, instruction, worker)
+            assert taken is not None, "the scan was not taken"
+            session.expunge(instruction)
+        return instruction
+
     async def deliver(self, instruction_id: UUID, organization_id: UUID) -> None:
         from src.workers import tasks
 

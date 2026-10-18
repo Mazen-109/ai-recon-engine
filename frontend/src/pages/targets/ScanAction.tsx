@@ -13,7 +13,7 @@
  * | `409` or `422`           | The reason inline, and the target is re-read, because the   |
  * |                          | condition changed under the user                            |
  *
- * **Cancel** joins the active-scan row with US3.
+ * **Cancel** sits beside the active scan's label (T064); see `CancelScan`.
  */
 
 import { useEffect, useRef, useState } from 'react';
@@ -22,6 +22,7 @@ import { Link } from 'react-router-dom';
 
 import { Button } from '../../components/Button';
 import { Notice } from '../../components/Notice';
+import { CancelScan } from '../scans/CancelScan';
 import { ScanState } from '../../components/ScanState';
 import { formatWhen } from '../../lib/format';
 import { describeEligibilityReason, isTerminal } from '../../lib/scanReasons';
@@ -143,7 +144,7 @@ function ActiveScan({
   initial: ScanStateValue;
   onEnded: () => void;
 }): JSX.Element {
-  const { scan } = useScan(scanId);
+  const { scan, reload } = useScan(scanId);
   const state = scan?.state ?? initial;
   const ended = isTerminal(state);
 
@@ -158,6 +159,7 @@ function ActiveScan({
         reason={scan?.reason ?? null}
         eligibilityReason={scan?.eligibility_reason ?? null}
       />
+      <CancelScan scanId={scanId} state={state} onChanged={reload} />
       <Link to={`/scans?id=${encodeURIComponent(scanId)}`}>Open this scan</Link>
     </div>
   );

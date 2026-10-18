@@ -112,6 +112,25 @@ export async function startScan(
 }
 
 /**
+ * Spec 004 T061 — cancel a scan. Queued ends at once; Running becomes Cancelling and a
+ * worker stops it at its next check. A scan that already ended answers `409
+ * scan_terminal` with the state it reached, which `cancelRefusal` turns into a sentence.
+ */
+export async function cancelScan(scanId: string): Promise<Scan> {
+  const body = await request<unknown>(`/scans/${encodeURIComponent(scanId)}/cancellation`, {
+    method: 'POST',
+  });
+  return scanSchema.parse(body);
+}
+
+/** The state a refused cancellation reports, or `null` when the error was not that. */
+export function cancelRefusal(error: unknown): string | null {
+  if (!(error instanceof ApiError) || error.problem.rule !== 'scan_terminal') return null;
+  const state = (error.problem as { state?: unknown }).state;
+  return typeof state === 'string' ? state : 'ended';
+}
+
+/**
  * Why a start was refused, as a sentence — or `null` when the error was not a refusal.
  * `409` and `422` mean the target changed under the user, so the caller refetches it.
  */
@@ -178,4 +197,3 @@ export function useScan(scanId: string | null): ScanPoll {
 
   return { scan, error, reload };
 }
-

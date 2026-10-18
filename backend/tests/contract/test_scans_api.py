@@ -153,3 +153,69 @@ async def test_a_target_under_a_different_project_of_the_same_tenant_is_404(
         headers=scan_tenant["headers"],
     )
     assert response.status_code == 404, response.text
+
+
+# ── T059 — POST /scans/{scan_id}/cancellation ─────────────────────────────────────
+
+
+async def _started(api_client: Any, target: dict[str, Any], engine: Any) -> dict[str, Any]:
+    from tests.conftest import organization_id_from_token
+
+    response = await api_client.post(target["scans_path"], headers=target["headers"])
+    engine.organization_id = organization_id_from_token(
+        target["headers"]["Authorization"].removeprefix("Bearer ")
+    )
+    return dict(response.json())
+
+
+def _cancel_path(scan: dict[str, Any]) -> str:
+    return f"/api/v1/scans/{scan['id']}/cancellation"
+
+
+async def test_cancelling_a_queued_scan_is_200_cancelled(
+    api_client: Any, scan_eligible_target: Any, engine: Any, schemas: dict[str, Any]
+) -> None:
+    target = await scan_eligible_target()
+    scan = await _started(api_client, target, engine)
+    response = await api_client.post(_cancel_path(scan), headers=target["headers"])
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert _required(schemas, "Scan") <= set(body)
+    assert (body["state"], body["reason"]) == ("cancelled", "cancelled_by_user")
+    assert body["cancelled_by"]["id"] == body["created_by"]["id"]
+
+
+async def test_cancelling_a_running_scan_is_202_cancelling_and_a_repeat_changes_nothing(
+    api_client: Any, scan_eligible_target: Any, engine: Any
+) -> None:
+    target = await scan_eligible_target()
+    scan = await _started(api_client, target, engine)
+    await engine.take(UUID(scan["id"]))
+
+    first = await api_client.post(_cancel_path(scan), headers=target["headers"])
+    again = await api_client.post(_cancel_path(scan), headers=target["headers"])
+    assert (first.status_code, again.status_code) == (202, 202)
+    assert first.json()["state"] == again.json()["state"] == "cancelling"
+
+
+async def test_cancelling_an_ended_scan_is_409_naming_the_state(
+    api_client: Any, scan_eligible_target: Any, engine: Any
+) -> None:
+    target = await scan_eligible_target()
+    scan = await _started(api_client, target, engine)
+    engine.resolver.answers[target["value"]] = ["1.0.0.1"]
+    await engine.drain()
+    response = await api_client.post(_cancel_path(scan), headers=target["headers"])
+    assert response.status_code == 409, response.text
+    assert response.json()["rule"] == "scan_terminal"
+    assert response.json()["state"] == "succeeded"
+
+
+async def test_cancelling_an_unknown_scan_is_404(
+    api_client: Any, scan_tenant: dict[str, Any]
+) -> None:
+    response = await api_client.post(
+        f"/api/v1/scans/{uuid4()}/cancellation", headers=scan_tenant["headers"]
+    )
+    unauthenticated = await api_client.post(f"/api/v1/scans/{uuid4()}/cancellation")
+    assert (response.status_code, unauthenticated.status_code) == (404, 401)

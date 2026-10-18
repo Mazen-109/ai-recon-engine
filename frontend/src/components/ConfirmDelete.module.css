@@ -1,5 +1,6 @@
 /**
- * T026 — the delete confirmation dialog.
+ * T026 — the delete confirmation dialog. The modal surface itself (scrim, panel, title)
+ * moved to `Dialog.module.css` at Spec 004 T064.
  *
  * ## The project name is the loudest thing here
  *
@@ -15,64 +16,6 @@
  * no information — and this direction has no filled status surfaces at all (FR-005: colour
  * reinforces, it never becomes the message).
  */
-
-/* ------------------------------------------------------------------
- * The scrim — added 2026-08-06, when the design review found this dialog declaring
- * `aria-modal="true"` while rendering as a panel in normal flow at the foot of the page.
- * Screen-reader users were given modality; sighted users got a panel that could be below
- * the fold, with the list behind it fully interactive. The product owner's ruling was to
- * make it a true modal rather than drop the claim.
- *
- * `--surface-scrim` was already declared in both palettes and consumed by nothing. The
- * direction check's own header calls a token no stylesheet may use "a dead entry in a
- * contract"; this is that entry, finally spent on the thing it was declared for.
- *
- * `z-index: 10` clears the sticky masthead at 2. Scrolling is owned here rather than by
- * the dialog, so a dialog taller than the viewport scrolls with its own margins intact.
- * ------------------------------------------------------------------ */
-.scrim {
-  position: fixed;
-  inset: 0;
-  z-index: 10;
-
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--space-6);
-  overflow-y: auto;
-
-  background-color: var(--surface-scrim);
-}
-
-/* The only surface in the product that is genuinely floating rather than laid out, so it is
- * the one that carries `--shadow-lg`. The shadow is not decoration here: it is the cue that
- * the page behind is inert, which is the thing a modal has to communicate before it can be
- * trusted with an irreversible action. Restored 2026-08-04 with the rest of the depth
- * scale; before that the dialog was distinguished by rule weight alone and read as a panel
- * that happened to be on top. Since 2026-08-06 the scrim above carries that same message in
- * the more direct way, and the shadow separates the two surfaces rather than doing the work
- * alone. */
-.dialog {
-  inline-size: 100%;
-  max-width: 34rem;
-  /* Never taller than the viewport it floats over; the body scrolls inside instead. */
-  max-block-size: 100%;
-  overflow-y: auto;
-
-  padding: var(--space-7) var(--space-6);
-  border: var(--rule-medium) solid var(--border-strong);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-lg);
-  background-color: var(--surface-overlay);
-}
-
-.title {
-  color: var(--text-primary);
-  font-size: var(--size-xl);
-  font-weight: var(--weight-display);
-  letter-spacing: var(--tracking-display);
-  line-height: var(--leading-tight);
-}
 
 .body {
   max-width: 60ch;
@@ -113,17 +56,6 @@
 }
 
 @media (max-width: 640px) {
-  /* The gutter shrinks with everything else, so the dialog keeps its measure rather than
-   * losing it to the scrim's padding on a 390px screen. */
-  .scrim {
-    padding: var(--space-4);
-  }
-
-  .dialog {
-    max-width: none;
-    padding: var(--space-6) var(--space-4);
-  }
-
   /* Full-width stacked actions: on a phone the two controls side by side are narrow enough
    * that a mistap lands on the wrong one, and one of them is unrecoverable. */
   .actions > * {

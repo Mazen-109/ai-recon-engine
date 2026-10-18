@@ -51,6 +51,7 @@ from src.repositories.grant import GrantRepository
 from src.repositories.project import ProjectRepository
 from src.repositories.target import TargetRepository, canonical_value
 from src.services.audit import AuditService
+from src.services.scans.dispatch import stop_for_deletion
 from src.services.targets.levels import publish_inventory
 from src.services.targets.validation import NormalizedTarget, TargetRefusedError, validate_target
 
@@ -556,6 +557,11 @@ class TargetService:
         require_version(target, expected_version)
 
         kind, value = target.kind.value, _value_of(target)
+        # Spec 004, FR-034: active scans stop through FR-010 edges before the cascade
+        # removes them, so their audit entries record how each one ended.
+        await stop_for_deletion(
+            self._db, OrganizationContext(self._organization_id), target_id=target.id
+        )
         try:
             removed = await self._repo.delete_if_present(target.id)
         except IntegrityError as exc:

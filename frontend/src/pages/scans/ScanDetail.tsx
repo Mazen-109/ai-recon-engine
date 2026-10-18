@@ -20,12 +20,13 @@ import { Skeleton } from '../../components/Skeleton';
 import { formatWhen } from '../../lib/format';
 import type { ScanAttempt, ScanDetail as ScanDetailData } from '../../services/scans';
 import { useScan } from '../../services/scans';
+import { CancelScan } from './CancelScan';
 import styles from '../workspace.module.css';
 
 export function ScanDetailPage(): JSX.Element {
   const [params] = useSearchParams();
   const scanId = params.get('id');
-  const { scan, error } = useScan(scanId);
+  const { scan, error, reload } = useScan(scanId);
 
   return (
     <div className={styles.page}>
@@ -45,12 +46,18 @@ export function ScanDetailPage(): JSX.Element {
       {scanId !== null && error === null && scan === null && (
         <Skeleton lines={6} label="Loading scan" />
       )}
-      {scan !== null && <ScanBody scan={scan} />}
+      {scan !== null && <ScanBody scan={scan} onChanged={reload} />}
     </div>
   );
 }
 
-function ScanBody({ scan }: { scan: ScanDetailData }): JSX.Element {
+function ScanBody({
+  scan,
+  onChanged,
+}: {
+  scan: ScanDetailData;
+  onChanged: () => void;
+}): JSX.Element {
   return (
     <>
       <section aria-labelledby="scan-status-heading" className={styles.panel}>
@@ -62,6 +69,9 @@ function ScanBody({ scan }: { scan: ScanDetailData }): JSX.Element {
           reason={scan.reason}
           eligibilityReason={scan.eligibility_reason}
         />
+        <div className={styles.actions}>
+          <CancelScan scanId={scan.id} state={scan.state} onChanged={onChanged} />
+        </div>
         <dl className={styles.detailList}>
           <Row label="Target">
             <span className={styles.technical}>{scan.target_value}</span>

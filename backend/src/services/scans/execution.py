@@ -73,6 +73,10 @@ log = structlog.get_logger(__name__)
 #: How long after a lease's expiry its `scan.lease_check` fires.
 LEASE_CHECK_GRACE = timedelta(seconds=5)
 
+#: How often a running step looks for a cancellation (T062). SC-005 allows 10 s from the
+#: request to Cancelled; this plus one transaction leaves most of it unspent.
+CANCEL_CHECK_SECONDS = 2.0
+
 _PROCESS_WORKER: str | None = None
 
 
@@ -333,6 +337,8 @@ async def _complete_cancel(
     """Cancelling → Cancelled, with the reason it entered Cancelling with."""
     await _end_attempt(scans, scan, now, AttemptOutcome.CANCELLED)
     reason = ScanReason(scan.reason) if scan.reason else ScanReason.CANCELLED_BY_USER
+    # The person who asked is the actor of `scan.cancelled`, not the worker that finished
+    # the job; a deletion has no such person, and the system records it (data-model).
     await apply_transition(
         session,
         scan,
@@ -340,6 +346,7 @@ async def _complete_cancel(
         reason,
         lease_owner=lease_owner,
         attempt=scan.attempt_count or None,
+        actor_user_id=scan.cancelled_by_user_id,
     )
 
 
@@ -356,9 +363,16 @@ async def _with_lease(
     worker: str,
     step: Coroutine[Any, Any, PreflightResult],
 ) -> PreflightResult | _LeaseGone:
-    """Run `step`, renewing the lease every `scan_lease_renew_seconds` until it ends."""
+    """Run `step`, renewing the lease on every tick until it ends.
+
+    The tick is the shorter of the renewal interval and `CANCEL_CHECK_SECONDS`, because
+    a renewal is also the cancellation check: it only succeeds while the scan is Running,
+    so a scan moved to Cancelling stops at the next tick. Renewing every 15 s would let a
+    held step outlive SC-005's 10 s; renewing more often than configured costs one
+    conditional `UPDATE` and is never wrong.
+    """
     task = asyncio.ensure_future(step)
-    interval = get_settings().scan_lease_renew_seconds
+    interval = min(get_settings().scan_lease_renew_seconds, CANCEL_CHECK_SECONDS)
     lease = get_settings().scan_lease_seconds
     while True:
         done, _ = await asyncio.wait({task}, timeout=interval)
@@ -503,7 +517,16 @@ async def handle_run(
     async with tenant_transaction(context) as session:
         scan = await ScanRepository(session, context).get_for_update(taken.scan_id)
         step_input: _StepInput | None = None
-        if scan is not None and scan.state == ScanState.RUNNING.value and scan.lease_owner == me:
+        if scan is not None and scan.state == ScanState.CANCELLING.value and scan.lease_owner == me:
+            # Cancellation is checked before every step, ahead of the guard (T062).
+            await _complete_cancel(
+                session,
+                ScanRepository(session, context),
+                scan,
+                await _now(session),
+                lease_owner=me,
+            )
+        elif scan is not None and scan.state == ScanState.RUNNING.value and scan.lease_owner == me:
             stop = await guard(session, context, scan)
             if stop is None:
                 step_input = _StepInput(scan.target_kind, scan.target_value)

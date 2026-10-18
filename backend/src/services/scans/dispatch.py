@@ -15,6 +15,11 @@ does. Nothing is published from here — the relay publishes after commit (resea
 insert happens inside a savepoint and the unique indexes give the verdict: an
 `Idempotency-Key` already used within 24 hours returns the scan it named, and a target
 that already has an active scan is refused with that scan's id.
+
+**Stopping a scan is here too** (T061, T063): a user's cancellation, and the stop that
+target and project deletion perform before the cascade (FR-034). Both lock the scan row
+first, the lock the worker takes before it records an outcome, so a cancellation racing
+a success is decided by whichever commits first and the loser reads the winner's state.
 """
 
 from __future__ import annotations
@@ -24,6 +29,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 import structlog
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.errors import ConflictError, NotFoundError, UnprocessableError
@@ -32,7 +38,14 @@ from src.core.db import durable_tenant_transaction
 from src.core.ids import new_id
 from src.models.audit_entry import AuditAction, AuditOutcome
 from src.models.outbox import InstructionKind
-from src.models.scan import Scan, ScanBasis, ScanState
+from src.models.scan import (
+    ACTIVE_STATES,
+    TERMINAL_STATES,
+    Scan,
+    ScanBasis,
+    ScanReason,
+    ScanState,
+)
 from src.models.target import Target
 from src.repositories.base import OrganizationContext
 from src.repositories.outbox import OutboxRepository
@@ -40,7 +53,7 @@ from src.repositories.project import ProjectRepository
 from src.repositories.scan import IdempotencyKeyTakenError, ScanAlreadyActiveError, ScanRepository
 from src.repositories.target import TargetRepository, canonical_value
 from src.services.audit import AuditService
-from src.services.scans.lifecycle import record_creation, record_scan_audit
+from src.services.scans.lifecycle import apply_transition, record_creation, record_scan_audit
 from src.services.targets.eligibility import EligibilityResolver
 
 log = structlog.get_logger(__name__)
@@ -66,6 +79,13 @@ class Created:
     scan: Scan
     #: False when an `Idempotency-Key` matched and an earlier scan was returned.
     created: bool
+
+
+@dataclass(frozen=True, slots=True)
+class Cancellation:
+    scan: Scan
+    #: True when the scan is Cancelled now; False when a worker still has to stop it.
+    finished: bool
 
 
 class ScanDispatcher:
@@ -154,6 +174,38 @@ class ScanDispatcher:
         log.info("scan_created", scan_id=str(scan.id), target_id=str(target.id), basis=scan.basis)
         return Created(scan, created=True)
 
+    async def cancel_scan(self, scan_id: UUID) -> Cancellation:
+        """FR-023 — Queued ends at once; Running asks the worker to stop.
+
+        A scan already Cancelling is answered as accepted with no effect and no second
+        audit entry (US3 AS4). A terminal scan is `409 scan_terminal` naming the state it
+        actually reached, which is how the loser of a race with success learns the result.
+        """
+        scan = await self._scans.get_for_update(scan_id)
+        if scan is None:
+            raise NotFoundError("That scan does not exist.")
+        state = ScanState(scan.state)
+        if state in TERMINAL_STATES:
+            raise ConflictError(
+                f"This scan has already ended ({state.value}).",
+                error_code="scan_terminal",
+                rule="scan_terminal",
+                state=state.value,
+            )
+        if state is ScanState.CANCELLING:
+            return Cancellation(scan, finished=False)
+        to_state = ScanState.CANCELLED if state is ScanState.QUEUED else ScanState.CANCELLING
+        await apply_transition(
+            self._session,
+            scan,
+            to_state,
+            ScanReason.CANCELLED_BY_USER,
+            actor_user_id=self._actor,
+            values={"cancelled_by_user_id": self._actor},
+        )
+        log.info("scan_cancel_requested", scan_id=str(scan.id), to_state=to_state.value)
+        return Cancellation(scan, finished=to_state is ScanState.CANCELLED)
+
     async def _earlier(self, key: str) -> Scan | None:
         scan = await self._scans.find_by_idempotency_key(key)
         if scan is None:
@@ -206,6 +258,41 @@ class ScanDispatcher:
             eligibility_reason=eligibility_reason,
             reason=reason,
         )
+
+
+async def stop_for_deletion(
+    session: AsyncSession,
+    context: OrganizationContext,
+    *,
+    target_id: UUID | None = None,
+    project_id: UUID | None = None,
+) -> int:
+    """T063, FR-034 — stop every active scan a deletion is about to cascade away.
+
+    Only FR-010 edges, each with reason `target_deleted`: Queued → Cancelled, Running →
+    Cancelling → Cancelled, Cancelling → Cancelled. Every one ends terminal inside the
+    deleting transaction, so `apply_transition` writes `scan.cancelled` with the basis in
+    its metadata — the record that says which basis authorized a scan whose row is about
+    to disappear. A worker still holding one finds it gone and does nothing.
+    """
+    scope = Scan.target_id == target_id if target_id is not None else Scan.project_id == project_id
+    rows = await session.execute(
+        select(Scan)
+        .where(
+            Scan.organization_id == context.organization_id,
+            scope,
+            Scan.state.in_([s.value for s in ACTIVE_STATES]),
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    stopped = 0
+    for scan in rows.scalars():
+        if scan.state == ScanState.RUNNING.value:
+            await apply_transition(session, scan, ScanState.CANCELLING, ScanReason.TARGET_DELETED)
+        await apply_transition(session, scan, ScanState.CANCELLED, ScanReason.TARGET_DELETED)
+        stopped += 1
+    return stopped
 
 
 def _request_correlation_id() -> UUID:

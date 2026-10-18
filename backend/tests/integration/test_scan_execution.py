@@ -566,3 +566,128 @@ class TestStepOutcomesBeyondTheHappyPath:
         assert renewals and all(renewals), "a step longer than the renewal interval renews"
         detail = await _detail(api_client, target, scan["id"])
         assert detail["state"] == "succeeded"
+
+
+async def _cancel(api_client: Any, target: dict[str, Any], scan: dict[str, Any]) -> Any:
+    return await api_client.post(
+        f"/api/v1/scans/{scan['id']}/cancellation", headers=target["headers"]
+    )
+
+
+async def _wait_for_state(scan_id: str, state: str, seconds: float = 10) -> None:
+    for _ in range(int(seconds / 0.05)):
+        [row] = await _owner("SELECT state FROM scans WHERE id = :s", s=UUID(scan_id))
+        if row["state"] == state:
+            return
+        await asyncio.sleep(0.05)
+    raise AssertionError(f"scan never reached {state}")
+
+
+class TestCancellation:
+    """T060, T062, FR-023, SC-005 — a cancelled scan takes no further step."""
+
+    async def test_a_queued_scan_cancelled_after_delivery_never_runs(
+        self, api_client: Any, engine: InlineEngine, scan_eligible_target: Any
+    ) -> None:
+        target = await scan_eligible_target()
+        scan = await _start(api_client, engine, target)
+        [(_, instruction_id, org)] = await engine.relay_mine()
+        assert (await _cancel(api_client, target, scan)).status_code == 200
+        await engine.deliver(instruction_id, org)
+
+        detail = await _detail(api_client, target, scan["id"])
+        assert (detail["state"], detail["attempts"]) == ("cancelled", [])
+        assert engine.resolver.calls == []
+
+    @pytest.mark.parametrize("revoke", [False, True], ids=["plain", "then-ineligible"])
+    async def test_a_running_scan_stops_mid_step_within_ten_seconds(
+        self,
+        api_client: Any,
+        engine: InlineEngine,
+        scan_eligible_target: Any,
+        revoke: bool,
+    ) -> None:
+        """SC-005 with the step held open. With `revoke`, T008: Cancelled, not Blocked."""
+        from src.services.scans.resolver import set_resolver
+
+        held = _HeldResolver(hold=30)
+        set_resolver(held)
+        engine.resolver = held
+        target = await scan_eligible_target("grant" if revoke else "ownership")
+        scan = await _start(api_client, engine, target)
+        if revoke:
+            # An address target is never resolved, so hold the step by the dev switch's
+            # mechanism instead: a long preflight sleep.
+            import src.services.scans.preflight as preflight_module
+
+            original = preflight_module.preflight
+
+            async def slow(*args: Any) -> Any:
+                await asyncio.sleep(30)
+                return await original(*args)
+
+            execution.preflight = slow  # type: ignore[assignment]
+        try:
+            [(_, instruction_id, org)] = await engine.relay_mine()
+            worker = asyncio.create_task(engine.deliver(instruction_id, org))
+            await _wait_for_state(scan["id"], "running")
+            await asyncio.sleep(0.3)  # into the step
+
+            requested = asyncio.get_running_loop().time()
+            assert (await _cancel(api_client, target, scan)).status_code == 202
+            if revoke:
+                await _revoke_grant(api_client, target)
+            await asyncio.wait_for(worker, timeout=10)
+            elapsed = asyncio.get_running_loop().time() - requested
+        finally:
+            if revoke:
+                execution.preflight = original  # type: ignore[assignment]
+
+        detail = await _detail(api_client, target, scan["id"])
+        assert (detail["state"], detail["reason"]) == ("cancelled", "cancelled_by_user")
+        assert elapsed < 10, f"SC-005: took {elapsed:.1f}s"
+        assert _path(detail)[-2:] == [
+            ("running", "cancelling", "cancelled_by_user"),
+            ("cancelling", "cancelled", "cancelled_by_user"),
+        ]
+        assert detail["attempts"][0]["outcome"] == "cancelled"
+        [audit] = await _audits(scan["id"], "scan.cancelled")
+        assert str(audit["actor_user_id"]) == detail["created_by"]["id"], "the user cancelled it"
+        assert await _audits(scan["id"], "scan.blocked") == []
+
+    async def test_cancellation_racing_success_leaves_exactly_one_terminal_state(
+        self, api_client: Any, engine: InlineEngine, scan_eligible_target: Any
+    ) -> None:
+        target = await scan_eligible_target()
+        scan = await _start(api_client, engine, target)
+        instruction = await engine.take(UUID(scan["id"]))
+        context = OrganizationContext(engine.organization_id)  # type: ignore[arg-type]
+
+        async def succeed() -> None:
+            async with execution.tenant_transaction(context) as session:
+                await execution._record(
+                    session,
+                    context,
+                    instruction,
+                    UUID(scan["id"]),
+                    "worker-under-test",
+                    execution.Clear((ROUTABLE_IPV4_ADDRESS,)),
+                )
+
+        response, _ = await asyncio.gather(_cancel(api_client, target, scan), succeed())
+        detail = await _detail(api_client, target, scan["id"])
+        terminal = [t for t in detail["transitions"] if t["to_state"] in {"succeeded", "cancelled"}]
+        assert len(terminal) <= 1
+        if detail["state"] == "succeeded":
+            assert response.status_code == 409
+            assert response.json()["state"] == "succeeded", "the loser is told the result"
+        else:
+            # The cancel committed first; the worker found Cancelling and completed it.
+            assert response.status_code == 202
+            assert detail["state"] == "cancelled"
+        terminal_audits = await _owner(
+            "SELECT action FROM audit_entries WHERE resource_id = :s"
+            " AND action IN ('scan.succeeded', 'scan.cancelled')",
+            s=UUID(scan["id"]),
+        )
+        assert len(terminal_audits) == 1
