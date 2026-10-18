@@ -6964,6 +6964,10 @@ be proven. Frontend unchanged at **848 passed, 93.35% lines**. Ruff passes both 
 clean on 91 files. Migration `0013` round-trips through `downgrade base` with a row in each new
 table, and `recon_relay` is gone at base.
 
+**Witnessed on Linux:** CI run `39101392611` on `5e63daf` passed all four jobs. Backend
+**1,757 passed, 0 skipped, 95.73%** in 4m05s, the cross-tenant suite 261 passed, and the frontend
+848 passed. Local (94.91%) and CI (95.73%) now differ by under a point, on the same interpreter.
+
 Three things recorded rather than resolved:
 
 - **The test-first tasks were not watched failing.** T020, T021 and T029 were written before
