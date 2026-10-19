@@ -7222,6 +7222,71 @@ Not yet run: CI for this commit, and the live-DOM sweep.
 
 ---
 
+## 2026-10-19 — Spec 004 US6: account emails leave only after the commit that makes them true
+
+Phase 8 (T080–T086). All five Spec 001 sends (confirmation, resend, reset, the duplicate-registration
+notice, the password-changed notice) now write a sealed `outbound_messages` row and a
+`message.deliver` instruction in the request's own transaction. Nothing is sent inside a request.
+This closes the oldest Spec 004 debt: the open item *"Emails are dispatched before the transaction
+that makes them true commits"* (see Open items).
+
+### Red first, for the right reason
+
+The ⚠️ tests were first run against a stub `enqueue_email` that still sent synchronously, the way
+`_send` did. An import error would also have been red, but it proves nothing. Under the stub,
+**all five** rolled-back sends arrived in the mailbox: the defect, reproduced per call site. Failure
+is injected by wrapping `enqueue_email` to record and then raise, which is exactly where `_send`
+sat: after the message exists, before the commit.
+
+### Decisions
+
+- **Sealed, bound to its row, scrubbed by the table.** AES-GCM with the message id as associated
+  data, so a body moved onto another row does not open. `ck_outbound_messages_scrubbed` refuses a
+  delivered or undelivered row that still holds ciphertext, so scrubbing is enforced by the schema,
+  not just by the worker. An undelivered message is scrubbed when its retries run out, not only at
+  expiry, since nothing will ever read it again.
+- **The retry is scheduled before the attempt it backs up.** Delivery claims the instruction by
+  compare-and-set (a second delivery of the same instruction stops there), schedules the next
+  retry, and only then calls the provider, outside any transaction. A worker that dies mid-send
+  leaves that retry behind, so a crash costs a delay and not the email. On success the spare
+  retry is cancelled. This ordering creates a race: a retry could start while its own attempt is
+  still waiting on SMTP. So settings now require `MESSAGE_RETRY_BASE_SECONDS` to exceed
+  `EMAIL_TIMEOUT_SECONDS`, and the base is 15 s rather than the scan engine's 5 s.
+- **`MESSAGE_SEALING_KEY` is required in production** and derived from `SECRET_KEY` elsewhere, so
+  CI and laptops need no new secret. A derived key in production would tie every queued message to
+  `SECRET_KEY`, and rotating one would strand the other's ciphertext.
+- **The duplicate-registration branch binds the found organization** before writing, exactly as
+  `request_password_reset` already did (research R7). It is the same kind of write as the
+  new-account branch, and neither waits on a provider.
+- **Privileges are narrow.** `recon_app` gets `SELECT`, `INSERT` and `UPDATE` on the table and no
+  `DELETE`, because the row is the operator's record. `recon_relay` gets nothing. The auth-role and
+  relay negative-privilege tests name the table too.
+
+### Thirty test call sites changed, and why that was the honest fix
+
+Every test that followed an emailed link read a recording sender synchronously. With delivery
+after commit, the sender is empty until a worker runs. The alternative was a hook that delivers
+after every test request, which would hide exactly the asynchrony this story introduces. Instead,
+reading is now async and delivers first: `deliver_pending_messages()` in `conftest.py` runs due
+`message.deliver` instructions through `tasks.execute`, tenant-bound as in a worker, and touches
+nothing else. Two tests that cleared the sender between requests now deliver first, because the
+first request's message would otherwise arrive after the clear.
+
+### Numbers
+
+Backend: ruff check, ruff format and mypy are clean. The full suite collects **1,915** tests
+(1,884 at US5, so 31 more) and exits 0 with no failure or error lines. Coverage is **95.89%**
+(95.92% at US5). The frontend is untouched by this phase, so its gates were not re-run.
+
+### Not done here
+
+- **The constitution's security review of the authentication-path change** (Phase 8 requires it
+  before merge, separately from T093a's). Not self-certifiable; recorded in Open items.
+- FR-038's other message metrics and readiness (US7). Only `messages_undelivered_total` exists so
+  far, because T083 asserts it.
+
+---
+
 ## Open items
 
 Carried deliberately. **The npm advisories no longer hold CI red** — the scan job is green
@@ -7242,7 +7307,8 @@ release gate, which had been true of a run that never executed.
 | ~~**`npm audit` (full tree): dev-only advisories**~~ — **closed 2026-09-30** | Eleven, then six, then one; now **0**. vitest 2 → 5 and `npm audit fix` cleared five (2026-09-29); a postcss-scoped `overrides` entry pins nanoid to `^3.3.18` for the last. The dependency scan also runs daily now, so the next feed-driven advisory surfaces on its own rather than on an unrelated push. The threshold question — a gate at `high` that once fired on test tooling while an auth-relevant moderate passed — is moot while the tree is clean, and should be reopened with the next advisory rather than argued in the abstract. |
 | **D7 is ruled, and its two rules are now tests** — *mechanised 2026-09-29* | Containment goes through migration `0009`'s `SECURITY DEFINER` functions, a **trusted boundary**: `recon_resolver` reads four tables across every organization, and only the tenant-context check inside each function makes that safe. The two rules this row carried as prose are enforced. **New containment SQL goes in `repositories/resolution.py` or nowhere** — `tests/unit/test_containment_sql_placement.py` parses every module's string literals (docstrings excluded, since the services explain the operators in theirs) and fails on `>>=`, `<<=`, `&&` or a resolver-function call anywhere else. **A new resolver function copies the guard verbatim** — `test_resolver_boundary.py` now requires the set of definer functions in `public` (and everything `recon_resolver` owns) to equal `RESOLVER_FUNCTIONS`, so no new one escapes the file's other tests, and counts at least one verbatim guard per table read, so a `UNION` branch that drops it fails. Each was proven against a mutation: a `.op(">>=")` in `repositories/target.py`, a rogue definer function, a stripped guard. Kept as a row because the boundary itself stays a thing to read before touching. |
 | ~~**Two migrations drop a contrib extension they may not have created**~~ — **closed 2026-09-29** | Took the first of the two fixes this row offered: `0001` and `0008` now **leave `citext` and `btree_gist` installed** on downgrade, with the reason in each. The alternative — recording at upgrade whether the extension was created — is more precise and needs somewhere to record it; leaving a contrib extension behind costs nothing, and the re-upgrade's `IF NOT EXISTS` adopts it. The round-trip test now asserts both are present at base, so a returning drop fails it. Reversible in two lines if a person prefers the other fix. |
-| **Emails are dispatched before the transaction that makes them true commits** | Found beside the commit-ordering fix (2026-09-30). Registration, resend and reset send their message inside the handler; the commit follows. A failed commit now reaches the client as an error, but a confirmation or reset link already sent points at a token that was never stored. **Fix**: an outbox — insert the message in the same transaction and deliver it after commit — so a message exists if and only if what it refers to does. **Already planned**: `_send`'s docstring defers delivery to "a queue Spec 004 supplies (research.md R7)", so this belongs to that work rather than to a `BackgroundTasks` stopgap, which would also change the timing these endpoints are designed around (FR-006). Recorded so R7's queue is built as an outbox, not only as asynchrony. **Scheduled 2026-10-17**: Spec 004's US6 and FR-035–FR-037 take it; closes when that story ships. |
+| **Emails are dispatched before the transaction that makes them true commits** — **fixed on `004-scan-engine` 2026-10-19 (US6)**; T095 strikes it once CI is green on the merge | Found beside the commit-ordering fix (2026-09-30). Registration, resend and reset send their message inside the handler; the commit follows. A failed commit now reaches the client as an error, but a confirmation or reset link already sent points at a token that was never stored. **Fix**: an outbox — insert the message in the same transaction and deliver it after commit — so a message exists if and only if what it refers to does. **Already planned**: `_send`'s docstring defers delivery to "a queue Spec 004 supplies (research.md R7)", so this belongs to that work rather than to a `BackgroundTasks` stopgap, which would also change the timing these endpoints are designed around (FR-006). Recorded so R7's queue is built as an outbox, not only as asynchrony. **Scheduled 2026-10-17**: Spec 004's US6 and FR-035–FR-037 take it; closes when that story ships. |
+| **Spec 004 US6 needs the constitution's security review before merge** | Phase 8 moves all five account emails off the request path (T080–T086), which changes the authentication path, so gate 7 applies separately from the scan-dispatch review (T093a). What a reviewer should check: the duplicate-registration branch binding the found organization before writing; that `sealed_body` never reaches a log line, a response or an unsealed column; the AES-GCM key handling (`MESSAGE_SEALING_KEY` required in production, derived from `SECRET_KEY` elsewhere); `recon_app`'s missing `DELETE` and `recon_relay`'s absence from the table; and that response bodies, codes and the FR-006 behaviour are unchanged (`TestOutboxParity`). Not self-certifiable. Findings block the merge. |
 | **The dashboard's scan reads are not indexed by tenant** | Found at T076. `recent` orders an organization's scans by `created_at`, and the 30-day Blocked and Failed counts filter on `state` and `finished_at`. No `scans` index leads with `organization_id` except the partial running one, so each read is a scan of every tenant's rows filtered by RLS. Invisible at today's volumes; it grows with the platform, not the tenant. **Fix**: an `(organization_id, created_at DESC, id DESC)` index, and `EXPLAIN` the counts against it, in a migration of its own with a plan test like T077's. |
 | **`password_changed_at` is written but never read** | `password_reset.py` opens by claiming it "invalidates refresh tokens by comparison". Nothing compares it — revocation is explicit, so nothing is broken. Either wire it as the belt-and-braces check the docstring describes, or delete the column and the claim. Belongs with US5's session work; **decide, don't leave a third state.** |
 | **Two stale labels** | The styleguide's `<h1>` reads "Specimen", naming the direction reversed on 2026-08-04; the Account nav lands on a page titled "Settings". Both are one-word changes and both were outside the 2026-08-06 ruling, which answered the other four decisions. **D5 in `DESIGN-REVIEW.md`** — the wording is the product owner's. |

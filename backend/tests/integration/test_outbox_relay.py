@@ -66,7 +66,16 @@ async def test_the_relay_reads_instructions_across_organizations(
 
 
 @pytest.mark.parametrize(
-    "table", ["scans", "scan_transitions", "scan_attempts", "targets", "audit_entries", "users"]
+    "table",
+    [
+        "scans",
+        "scan_transitions",
+        "scan_attempts",
+        "targets",
+        "audit_entries",
+        "users",
+        "outbound_messages",
+    ],
 )
 async def test_the_relay_cannot_read_any_other_table(
     configured_environment: None, table: str

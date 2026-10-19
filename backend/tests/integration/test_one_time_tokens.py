@@ -71,7 +71,7 @@ class TestSingleUse:
         await api_client.post(
             "/api/v1/auth/register", json={"email": unique_email, "password": VALID_PASSWORD}
         )
-        token = outbox.latest_token(unique_email)
+        token = await outbox.latest_token(unique_email)
 
         assert (await api_client.post(CONFIRM, json={"token": token})).status_code == 200
         replay = await api_client.post(CONFIRM, json={"token": token})
@@ -83,7 +83,7 @@ class TestSingleUse:
         await api_client.post(
             "/api/v1/auth/register", json={"email": unique_email, "password": VALID_PASSWORD}
         )
-        token = outbox.latest_token(unique_email)
+        token = await outbox.latest_token(unique_email)
         await api_client.post(CONFIRM, json={"token": token})
 
         replay = await api_client.post(CONFIRM, json={"token": token})
@@ -102,7 +102,7 @@ class TestSingleUse:
         await api_client.post(
             "/api/v1/auth/register", json={"email": unique_email, "password": VALID_PASSWORD}
         )
-        token = outbox.latest_token(unique_email)
+        token = await outbox.latest_token(unique_email)
 
         results = await asyncio.gather(
             *(api_client.post(CONFIRM, json={"token": token}) for _ in range(5))
@@ -120,10 +120,10 @@ class TestSupersession:
         await api_client.post(
             "/api/v1/auth/register", json={"email": unique_email, "password": VALID_PASSWORD}
         )
-        first = outbox.latest_token(unique_email)
+        first = await outbox.latest_token(unique_email)
 
         await api_client.post("/api/v1/auth/resend-confirmation", json={"email": unique_email})
-        second = outbox.latest_token(unique_email)
+        second = await outbox.latest_token(unique_email)
         assert first != second
 
         assert (await api_client.post(CONFIRM, json={"token": first})).status_code == 400
@@ -135,7 +135,7 @@ class TestResetCompletion:
         self, api_client, confirmed_user, outbox, clean_redis
     ) -> None:
         await api_client.post(RESET_REQUEST, json={"email": confirmed_user})
-        token = outbox.latest_token(confirmed_user)
+        token = await outbox.latest_token(confirmed_user)
 
         done = await api_client.post(
             RESET_CONFIRM, json={"token": token, "new_password": OTHER_VALID_PASSWORD}
@@ -156,7 +156,7 @@ class TestResetCompletion:
         self, api_client, confirmed_user, outbox, clean_redis
     ) -> None:
         await api_client.post(RESET_REQUEST, json={"email": confirmed_user})
-        token = outbox.latest_token(confirmed_user)
+        token = await outbox.latest_token(confirmed_user)
         await api_client.post(
             RESET_CONFIRM, json={"token": token, "new_password": OTHER_VALID_PASSWORD}
         )
@@ -174,7 +174,7 @@ class TestResetCompletion:
         await api_client.post(
             "/api/v1/auth/register", json={"email": unique_email, "password": VALID_PASSWORD}
         )
-        token = outbox.latest_token(unique_email)
+        token = await outbox.latest_token(unique_email)
         response = await api_client.post(
             RESET_CONFIRM, json={"token": token, "new_password": OTHER_VALID_PASSWORD}
         )

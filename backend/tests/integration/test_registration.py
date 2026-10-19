@@ -101,7 +101,7 @@ class TestAuditAndMail:
         await api_client.post(
             "/api/v1/auth/register", json={"email": unique_email, "password": VALID_PASSWORD}
         )
-        assert len(outbox.tokens_for(unique_email)) == 1
+        assert len(await outbox.tokens_for(unique_email)) == 1
 
     async def test_duplicate_registration_notifies_the_genuine_owner(
         self, api_client, unique_email, outbox
@@ -111,16 +111,16 @@ class TestAuditAndMail:
         await api_client.post(
             "/api/v1/auth/register", json={"email": unique_email, "password": VALID_PASSWORD}
         )
+        await outbox.delivered()
         outbox.clear()
 
         await api_client.post(
             "/api/v1/auth/register", json={"email": unique_email, "password": VALID_PASSWORD}
         )
-        assert len(outbox.outbox) == 1
-        message = outbox.outbox[0]
+        [message] = await outbox.delivered()
         assert message.to.lower() == unique_email.lower()
         # It must not be a second usable confirmation link for an account the
         # attacker does not control.
-        assert not outbox.tokens_for(unique_email), (
+        assert not await outbox.tokens_for(unique_email), (
             "a duplicate-registration notice must not carry a confirmation token"
         )

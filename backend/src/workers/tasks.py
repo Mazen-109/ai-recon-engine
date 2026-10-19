@@ -30,6 +30,7 @@ from src.core.correlation import bind_request_context
 from src.models.outbox import InstructionKind, InstructionStatus, OutboxInstruction
 from src.repositories.base import OrganizationContext
 from src.repositories.outbox import OutboxRepository
+from src.services.email.outbox import handle_deliver
 from src.services.scans.execution import (
     handle_deadline,
     handle_lease_check,
@@ -42,12 +43,12 @@ log = structlog.get_logger(__name__)
 
 Handler = Callable[[OrganizationContext, OutboxInstruction], Awaitable[None]]
 
-#: Filled in by the stories that build each handler. `message.deliver` (US6) is not here
-#: yet, and is dead-lettered if one arrives.
+#: One handler per kind. A kind missing here is dead-lettered with `no_handler`.
 HANDLERS: dict[InstructionKind, Handler] = {
     InstructionKind.SCAN_RUN: handle_run,
     InstructionKind.SCAN_LEASE_CHECK: handle_lease_check,
     InstructionKind.SCAN_DEADLINE: handle_deadline,
+    InstructionKind.MESSAGE_DELIVER: handle_deliver,
 }
 
 __all__ = ["HANDLERS", "execute", "tenant_transaction"]

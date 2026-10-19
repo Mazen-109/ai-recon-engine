@@ -323,12 +323,47 @@ OTHER_VALID_PASSWORD = "Different!Pass8"
 TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{40,}")
 
 
+async def deliver_pending_messages() -> int:
+    """Deliver every due `message.deliver` instruction: what the relay and a worker do, inline.
+
+    Since US6 (T086) no endpoint sends mail; it records a sealed message and an
+    instruction, and delivery happens after commit. Tests that follow an emailed link
+    therefore deliver first. Instructions are found as the owner and run through the
+    worker's own entry point, `tasks.execute`, so the handler runs tenant-bound exactly
+    as it does in a worker. `dispatched` is included because an `InlineEngine` relay pass
+    in an earlier test may have claimed one without delivering it.
+
+    Only `message.deliver` rows are touched: a scan instruction run here would make a
+    test's outcome depend on whatever an earlier test left behind.
+    """
+    from sqlalchemy import text
+
+    from src.workers import tasks
+
+    async with role_sessions("migration_database_url")() as session:
+        due = (
+            await session.execute(
+                text(
+                    "SELECT id, organization_id FROM outbox_instructions"
+                    " WHERE kind = 'message.deliver' AND status IN ('pending', 'dispatched')"
+                    " AND available_at <= now() ORDER BY available_at, id"
+                )
+            )
+        ).all()
+    for instruction_id, organization_id in due:
+        await tasks.execute(instruction_id, organization_id)
+    return len(due)
+
+
 class RecordingEmailSender:
     """Captures outbound mail so tests can follow a link the way a user would.
 
     Preferred over reaching into ``one_time_tokens`` directly: tokens are stored as
     digests, so the database cannot yield the plaintext, and asserting against the
     *email* is what actually proves the user can complete the flow.
+
+    The readers are async because reading delivers first (`deliver_pending_messages`).
+    ``outbox`` is what has been delivered so far, without delivering anything more.
     """
 
     def __init__(self) -> None:
@@ -337,15 +372,19 @@ class RecordingEmailSender:
     async def send(self, message: Any) -> None:
         self.outbox.append(message)
 
-    def tokens_for(self, address: str) -> list[str]:
+    async def delivered(self) -> list[Any]:
+        await deliver_pending_messages()
+        return list(self.outbox)
+
+    async def tokens_for(self, address: str) -> list[str]:
         found: list[str] = []
-        for message in self.outbox:
+        for message in await self.delivered():
             if message.to.lower() == address.lower():
                 found.extend(TOKEN_PATTERN.findall(message.text_body))
         return found
 
-    def latest_token(self, address: str) -> str:
-        tokens = self.tokens_for(address)
+    async def latest_token(self, address: str) -> str:
+        tokens = await self.tokens_for(address)
         if not tokens:
             raise AssertionError(f"no token was emailed to {address}")
         return tokens[-1]
@@ -374,7 +413,7 @@ async def confirmed_user(api_client: Any, outbox: RecordingEmailSender, unique_e
     await api_client.post(
         "/api/v1/auth/register", json={"email": unique_email, "password": VALID_PASSWORD}
     )
-    token = outbox.latest_token(unique_email)
+    token = await outbox.latest_token(unique_email)
     response = await api_client.post("/api/v1/auth/confirm-email", json={"token": token})
     assert response.status_code == 200, f"confirmation failed: {response.text}"
     outbox.clear()

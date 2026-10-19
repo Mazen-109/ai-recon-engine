@@ -107,7 +107,7 @@ class TestRegistrationAndConfirmation:
         )
         assert registered.status_code == 202, registered.text
 
-        token = outbox.latest_token(unique_email)
+        token = await outbox.latest_token(unique_email)
         confirmed = await api_client.post("/api/v1/auth/confirm-email", json={"token": token})
         assert confirmed.status_code == 200, confirmed.text
 
@@ -205,7 +205,7 @@ class TestPasswordReset:
         )
         assert requested.status_code == 202, requested.text
 
-        token = outbox.latest_token(confirmed_user)
+        token = await outbox.latest_token(confirmed_user)
         completed = await api_client.post(
             "/api/v1/auth/password-reset/confirm",
             json={"token": token, "new_password": DISTINCTIVE_NEW_PASSWORD},

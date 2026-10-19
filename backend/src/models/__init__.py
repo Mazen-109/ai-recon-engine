@@ -35,6 +35,7 @@ from src.models.authorization_grant import (
 from src.models.derived_target import DerivedTarget
 from src.models.one_time_token import OneTimeToken, TokenPurpose
 from src.models.organization import Organization
+from src.models.outbound_message import MessageKind, MessageState, OutboundMessage
 from src.models.outbox import InstructionKind, InstructionStatus, OutboxInstruction
 from src.models.project import Project, ProjectStatus
 from src.models.scan import (
@@ -75,8 +76,11 @@ __all__ = [
     "GrantScopeEntry",
     "InstructionKind",
     "InstructionStatus",
+    "MessageKind",
+    "MessageState",
     "OneTimeToken",
     "Organization",
+    "OutboundMessage",
     "OutboxInstruction",
     "Project",
     "ProjectStatus",

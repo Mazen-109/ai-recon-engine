@@ -27,7 +27,7 @@ async def _signed_in_org(api_client, outbox, email: str) -> str:
     await api_client.post(
         "/api/v1/auth/register", json={"email": email, "password": VALID_PASSWORD}
     )
-    token = outbox.latest_token(email)
+    token = await outbox.latest_token(email)
     await api_client.post("/api/v1/auth/confirm-email", json={"token": token})
     signed_in = await api_client.post(
         "/api/v1/auth/login", json={"email": email, "password": VALID_PASSWORD}

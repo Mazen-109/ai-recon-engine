@@ -386,6 +386,16 @@ async def seed(env: dict[str, str]) -> None:
             ),
             {"id": uuid4(), "org": org_id, "scan": scan_id},
         )
+        # ── Spec 004 US6 (T080) — a pending message in 0014's one table ─────────
+        # Pending and sealed, so the downgrade drops a row that still holds ciphertext.
+        await conn.execute(
+            text(
+                "INSERT INTO outbound_messages (id, organization_id, kind, recipient_hash, "
+                "sealed_body, expires_at) VALUES (:id, :org, 'confirmation', :hash, "
+                ":body, now() + interval '1 day')"
+            ),
+            {"id": uuid4(), "org": org_id, "hash": "0" * 64, "body": b"sealed"},
+        )
     await engine.dispose()
 
 

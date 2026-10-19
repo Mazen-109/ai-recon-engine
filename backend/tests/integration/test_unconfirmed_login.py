@@ -65,7 +65,7 @@ class TestUnconfirmed:
         await api_client.post(
             "/api/v1/auth/register", json={"email": unique_email, "password": VALID_PASSWORD}
         )
-        token = outbox.latest_token(unique_email)
+        token = await outbox.latest_token(unique_email)
         assert (
             await api_client.post("/api/v1/auth/confirm-email", json={"token": token})
         ).status_code == 200

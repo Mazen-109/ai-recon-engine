@@ -39,7 +39,7 @@ async def _register_and_sign_in(api_client, outbox, email: str) -> dict[str, str
     assert registered.status_code == 202, registered.text
 
     confirmed = await api_client.post(
-        "/api/v1/auth/confirm-email", json={"token": outbox.latest_token(email)}
+        "/api/v1/auth/confirm-email", json={"token": await outbox.latest_token(email)}
     )
     assert confirmed.status_code == 200, confirmed.text
 

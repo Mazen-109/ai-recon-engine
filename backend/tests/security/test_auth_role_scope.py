@@ -38,6 +38,9 @@ FORBIDDEN_TABLES = (
     "scan_transitions",
     "scan_attempts",
     "outbox_instructions",
+    # US6 (T080): sealed account emails. The role that resolves an address to a hash
+    # has no reason to learn what was mailed to it.
+    "outbound_messages",
 )
 
 #: The only columns of ``users`` sign-in needs before an org context exists.

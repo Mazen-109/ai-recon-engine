@@ -1,0 +1,262 @@
+"""T085 — account emails through the outbox: render, seal, enqueue, deliver, scrub (R7).
+
+Spec 001 sent mail from inside the request, before the transaction that made it true had
+committed. A registration that failed after `_send` had mailed a working link for an
+account that did not exist. Here the message is a row written in the request's own
+transaction, with a `message.deliver` instruction beside it (FR-035): roll back, and
+neither exists. The relay publishes the instruction after commit, and a worker delivers.
+
+**The row holds a usable credential, so it is sealed.** The rendered message contains a
+single-use link, and `one_time_tokens` stores only digests precisely so that the database
+never holds one. The body is AES-GCM ciphertext bound to its row's id, and it is set to
+NULL on delivery, when retries run out, and when the link has expired anyway (FR-036).
+
+**Delivery is three short steps, and the provider is never called inside a transaction.**
+
+1. *Claim.* Compare-and-set the instruction to `done`, so a second delivery of the same
+   instruction (at-least-once, research R1) finds it taken and stops. Then, if a retry is
+   left, schedule it **now**, before trying. A worker that dies mid-send leaves that retry
+   behind, so a crash costs a delay, not the email.
+2. *Send*, outside any transaction.
+3. *Record.* Delivered: scrub, and cancel the retry scheduled in step 1. Failed: keep the
+   retry, or, with none left, mark the message `undelivered` and scrub it.
+
+The first retry is scheduled `message_retry_base_seconds` out, which settings require to
+exceed the provider timeout, so the retry cannot start while the attempt it backs up is
+still waiting on SMTP.
+
+Nothing here logs a body, an address, or a token. Logs carry the message id and kind.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import os
+from datetime import timedelta
+from uuid import UUID
+
+import structlog
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.hashes import SHA256
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+from sqlalchemy import func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.core import metrics
+from src.core.config import get_settings
+from src.core.db import durable_tenant_transaction
+from src.core.ids import new_id
+from src.models.outbound_message import MessageKind, MessageState, OutboundMessage
+from src.models.outbox import InstructionKind, InstructionStatus, OutboxInstruction
+from src.models.user import normalize_email
+from src.repositories.base import OrganizationContext, TenantRepository
+from src.repositories.outbox import OutboxRepository
+from src.services.email.adapters import get_email_sender
+from src.services.email.base import EmailDeliveryError, EmailMessage
+
+log = structlog.get_logger(__name__)
+
+_NONCE_BYTES = 12
+#: A notice carries no link, so nothing expires with it; a day is long enough to outlast
+#: any provider outage the retries cover, and short enough that the row is soon inert.
+_NOTICE_LIFETIME_SECONDS = 86_400
+
+
+class UnsealError(ValueError):
+    """The ciphertext does not open with this key for this message id."""
+
+
+class OutboundMessageRepository(TenantRepository[OutboundMessage]):
+    model = OutboundMessage
+
+    async def lock(self, message_id: UUID) -> OutboundMessage | None:
+        result = await self._session.execute(
+            self._scoped().where(OutboundMessage.id == message_id).with_for_update()
+        )
+        return result.scalar_one_or_none()
+
+
+# ── Sealing (research R7) ──────────────────────────────────────────────────────
+
+
+def _sealing_key() -> bytes:
+    settings = get_settings()
+    if settings.message_sealing_key is not None:
+        return bytes.fromhex(settings.message_sealing_key.get_secret_value())
+    # Development and CI only: settings refuse to start production without a key.
+    return HKDF(algorithm=SHA256(), length=32, salt=None, info=b"recon/message-sealing/v1").derive(
+        settings.secret_key.get_secret_value().encode()
+    )
+
+
+def seal(message_id: UUID, message: EmailMessage) -> bytes:
+    """Encrypt the rendered message. The id is associated data, so a body moved onto
+    another row does not open there."""
+    plaintext = json.dumps(
+        {
+            "to": message.to,
+            "subject": message.subject,
+            "text_body": message.text_body,
+            "html_body": message.html_body,
+        }
+    ).encode()
+    nonce = os.urandom(_NONCE_BYTES)
+    return nonce + AESGCM(_sealing_key()).encrypt(nonce, plaintext, message_id.bytes)
+
+
+def unseal(message_id: UUID, sealed: bytes) -> EmailMessage:
+    nonce, ciphertext = sealed[:_NONCE_BYTES], sealed[_NONCE_BYTES:]
+    try:
+        plaintext = AESGCM(_sealing_key()).decrypt(nonce, ciphertext, message_id.bytes)
+    except (InvalidTag, ValueError) as exc:
+        raise UnsealError(str(message_id)) from exc
+    return EmailMessage(**json.loads(plaintext))
+
+
+def recipient_hash(address: str) -> str:
+    """A keyed digest of the normalized address: correlatable, not reversible by lookup."""
+    key = get_settings().secret_key.get_secret_value().encode()
+    return hmac.new(key, normalize_email(address).encode(), hashlib.sha256).hexdigest()
+
+
+def _lifetime_seconds(kind: MessageKind) -> int:
+    settings = get_settings()
+    if kind in (MessageKind.CONFIRMATION, MessageKind.CONFIRMATION_RESEND):
+        return settings.email_confirmation_ttl_seconds
+    if kind is MessageKind.PASSWORD_RESET:
+        return settings.password_reset_ttl_seconds
+    return _NOTICE_LIFETIME_SECONDS
+
+
+def retry_delay(attempt: int) -> timedelta:
+    """FR-036's backoff after attempt `attempt`: base x 3^(n-1), capped."""
+    settings = get_settings()
+    seconds = min(
+        settings.message_retry_base_seconds * 3 ** (attempt - 1),
+        settings.message_retry_cap_seconds,
+    )
+    return timedelta(seconds=seconds)
+
+
+# ── The request side ───────────────────────────────────────────────────────────
+
+
+async def enqueue_email(
+    session: AsyncSession, organization_id: UUID, kind: MessageKind, message: EmailMessage
+) -> UUID:
+    """Record `message` in the caller's transaction. Nothing is sent here.
+
+    The caller must already have bound `organization_id` on `session`: the row and its
+    instruction are tenant rows, and `WITH CHECK` refuses them otherwise.
+    """
+    context = OrganizationContext(organization_id)
+    message_id = new_id()
+    OutboundMessageRepository(session, context).add(
+        OutboundMessage(
+            id=message_id,
+            kind=kind.value,
+            recipient_hash=recipient_hash(message.to),
+            sealed_body=seal(message_id, message),
+            expires_at=func.now() + timedelta(seconds=_lifetime_seconds(kind)),
+        )
+    )
+    OutboxRepository(session, context).enqueue(InstructionKind.MESSAGE_DELIVER, message_id)
+    return message_id
+
+
+# ── The worker side: `message.deliver` ─────────────────────────────────────────
+
+
+async def _claim(session: AsyncSession, context: OrganizationContext, instruction_id: UUID) -> bool:
+    claimed = await session.execute(
+        update(OutboxInstruction)
+        .where(
+            OutboxInstruction.organization_id == context.organization_id,
+            OutboxInstruction.id == instruction_id,
+            OutboxInstruction.status.in_(
+                (InstructionStatus.PENDING.value, InstructionStatus.DISPATCHED.value)
+            ),
+        )
+        .values(status=InstructionStatus.DONE.value, finished_at=func.now())
+        .returning(OutboxInstruction.id)
+    )
+    return claimed.first() is not None
+
+
+def _finish(message: OutboundMessage, state: MessageState, error: str | None) -> None:
+    message.state = state.value
+    message.last_error = error
+    message.sealed_body = None
+    if state is MessageState.DELIVERED:
+        message.delivered_at = func.now()
+    else:
+        metrics.increment(metrics.MESSAGES_UNDELIVERED)
+        log.warning(
+            "message_undelivered", message_id=str(message.id), kind=message.kind, error=error
+        )
+
+
+async def handle_deliver(context: OrganizationContext, instruction: OutboxInstruction) -> None:
+    # 1. Claim, schedule the retry, and take the sealed body out.
+    async with durable_tenant_transaction(context.organization_id) as session:
+        if not await _claim(session, context, instruction.id):
+            return
+        message = await OutboundMessageRepository(session, context).lock(instruction.subject_id)
+        if message is None or message.state != MessageState.PENDING.value:
+            return
+        now = (await session.execute(select(func.now()))).scalar_one()
+        if message.expires_at <= now or message.sealed_body is None:
+            _finish(message, MessageState.UNDELIVERED, "expired")
+            return
+        message.attempts += 1
+        attempt = message.attempts
+        retry_id: UUID | None = None
+        if attempt <= get_settings().message_max_retries:
+            retry_id = (
+                OutboxRepository(session, context)
+                .enqueue(
+                    InstructionKind.MESSAGE_DELIVER,
+                    message.id,
+                    available_at=now + retry_delay(attempt),
+                    correlation_id=instruction.correlation_id,
+                )
+                .id
+            )
+        sealed = bytes(message.sealed_body)
+        message_id, kind = message.id, message.kind
+
+    # 2. Send, holding no transaction open across the provider.
+    error: str | None = None
+    retryable = False
+    try:
+        await get_email_sender().send(unseal(message_id, sealed))
+    except UnsealError:
+        error = "unseal_failed"  # a wrong key does not get better with time
+    except EmailDeliveryError:
+        error, retryable = "provider_unavailable", True
+
+    # 3. Record the outcome.
+    async with durable_tenant_transaction(context.organization_id) as session:
+        message = await OutboundMessageRepository(session, context).lock(message_id)
+        if message is None or message.state != MessageState.PENDING.value:
+            return
+        if error is None:
+            _finish(message, MessageState.DELIVERED, None)
+            log.info("message_delivered", message_id=str(message_id), kind=kind, attempt=attempt)
+        elif retryable and retry_id is not None:
+            message.last_error = error
+            log.warning(
+                "message_delivery_failed",
+                message_id=str(message_id),
+                kind=kind,
+                attempt=attempt,
+                error=error,
+            )
+            return
+        else:
+            _finish(message, MessageState.UNDELIVERED, error)
+        if retry_id is not None:
+            await OutboxRepository(session, context).finish(retry_id)

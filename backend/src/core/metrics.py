@@ -180,3 +180,9 @@ OUTBOX_QUEUE_DEPTH = "outbox_queue_depth"
 #: Counter: instructions published by the relay, by `kind`. A relay publishing nothing
 #: while depth rises is a stalled relay; depth rising while this rises is slow workers.
 OUTBOX_PUBLISHED = "outbox_published_total"
+
+# ── Spec 004 US6 (T085) ───────────────────────────────────────────────────────
+
+#: Counter: account emails that ended `undelivered` — retries exhausted, expired before
+#: delivery, or unsealable (FR-036). Each one is also a row an operator can read.
+MESSAGES_UNDELIVERED = "messages_undelivered_total"

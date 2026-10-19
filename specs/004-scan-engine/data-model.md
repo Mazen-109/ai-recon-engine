@@ -135,6 +135,10 @@ An account email waiting for, or past, delivery (FR-035, FR-036, research R7).
 | `last_error` | text | Machine-readable code. Never the provider's free text |
 | `created_at`, `delivered_at` | timestamptz | |
 
+- `ck_outbound_messages_scrubbed` — `state = 'pending' OR sealed_body IS NULL`. A finished row cannot hold a link. An undelivered message is scrubbed when its retries run out, not only at `expires_at`, since nothing will read it again.
+- `ix_outbound_messages_state` — `(state, created_at)`, for `messages_undelivered` and the operator's "what is stuck" query.
+- `recon_app` has `SELECT`, `INSERT` and `UPDATE`, and no `DELETE`: the row is the operator's record. `recon_relay` has nothing; it sees only the `message.deliver` instruction.
+
 The message body is never logged and never returned by any endpoint (FR-036).
 
 ---

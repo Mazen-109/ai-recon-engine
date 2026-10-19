@@ -223,9 +223,18 @@ class Settings(BaseSettings):
     relay_batch_size: int = Field(default=100, ge=1)
     #: Research R5 — the preflight resolver's total budget for A + AAAA.
     scan_resolver_timeout_seconds: float = Field(default=5.0, gt=0)
-    #: Research R7 — AES-GCM key for sealed outbound messages, 32 bytes as hex.
-    #: Optional until US6 ships; a configured key of the wrong length refuses start.
+    #: Research R7 — AES-GCM key for sealed outbound messages, 32 bytes as hex. Required
+    #: in production. Elsewhere, an unset key is derived from SECRET_KEY, so a laptop and
+    #: CI need no extra secret; a configured key of the wrong length refuses start.
     message_sealing_key: SecretStr | None = None
+    #: FR-036 — delivery retries after the first attempt, with the scan engine's shape of
+    #: backoff (base x 3^n, capped). Five attempts across about eight minutes outlast a
+    #: provider restart; a longer outage ends in a visible `undelivered` row, and the
+    #: user's resend still works. The base must exceed EMAIL_TIMEOUT_SECONDS, because the
+    #: retry is scheduled before the attempt it backs up (services/email/outbox.py).
+    message_max_retries: int = Field(default=4, ge=0, le=10)
+    message_retry_base_seconds: float = Field(default=15.0, gt=0)
+    message_retry_cap_seconds: float = Field(default=300.0, gt=0)
 
     # Development switches for quickstart scenarios 4-7. **Refused in production**:
     # each one makes the dispatch layer answer something other than the truth, which
@@ -315,6 +324,16 @@ class Settings(BaseSettings):
             if set_switches:
                 msg = f"development switches are set in production: {', '.join(set_switches)}"
                 raise ValueError(msg)
+            if self.message_sealing_key is None:
+                # A derived key would tie every sealed message to SECRET_KEY, so rotating
+                # one would silently strand the other's ciphertext.
+                msg = "MESSAGE_SEALING_KEY is required in production"
+                raise ValueError(msg)
+        if self.message_retry_base_seconds <= self.email_timeout_seconds:
+            # Otherwise a retry can start while the attempt it backs up is still waiting on
+            # the provider, and both may deliver.
+            msg = "MESSAGE_RETRY_BASE_SECONDS must exceed EMAIL_TIMEOUT_SECONDS"
+            raise ValueError(msg)
         if self.scan_lease_renew_seconds * 2 > self.scan_lease_seconds:
             # Renewal must fit at least twice inside the lease, or one slow renewal
             # hands a healthy scan to another worker.

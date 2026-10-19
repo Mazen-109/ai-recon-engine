@@ -158,7 +158,7 @@ class TestSourceTierAuditing:
         await api_client.post(
             "/api/v1/auth/register", json={"email": address, "password": VALID_PASSWORD}
         )
-        token = outbox.latest_token(address)
+        token = await outbox.latest_token(address)
         confirmed = await api_client.post("/api/v1/auth/confirm-email", json={"token": token})
         assert confirmed.status_code == 200, confirmed.text
         return address

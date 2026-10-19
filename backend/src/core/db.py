@@ -65,6 +65,8 @@ TENANT_TABLES: Final[tuple[str, ...]] = (
     "scan_transitions",
     "scan_attempts",
     "outbox_instructions",
+    # Spec 004 — account emails (migration 0014, T080)
+    "outbound_messages",
 )
 
 #: Transaction-local GUC compared against ``organization_id`` by every RLS policy.
