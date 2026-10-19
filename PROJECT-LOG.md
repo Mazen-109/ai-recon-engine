@@ -7507,6 +7507,12 @@ One property to carry into Spec 005, not a defect here: the guard answers *at th
 a step*. Nothing holds eligibility for the step's duration. With one DNS step that is milliseconds.
 With real tools, each tool invocation must be its own guarded step, or a long one must re-check.
 
+CI run `39311718261` on `d776c71` is green on all four jobs: 1,933 passed with none skipped, at
+95.92%, and the sweep's 168 checks found nothing. The run before it failed only `ruff format
+--check`. A test appended through a shell heredoc had added LF lines to a CRLF file, and the
+local check's output was cut off in a combined command, so the failure went unread. Read the
+formatter's own last line, not the command's exit, before pushing.
+
 ## Open items
 
 Carried deliberately. **The npm advisories no longer hold CI red** — the scan job is green
