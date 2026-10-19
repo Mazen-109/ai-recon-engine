@@ -7295,6 +7295,10 @@ The first push (run `39245670880`) passed the backend job on Linux and failed tw
   the broker, which proves it is consuming whatever its logging prints. This is T092's CI half,
   pulled forward because US6 made it necessary. `scripts/dev.ps1` is still T092's.
 
+Run `39246424886` on `599469d` is **green on all four jobs**. Backend: 1,915 passed and **none
+skipped**, so the integration suite really ran, at 95.89%. Frontend and security pass. The sweep
+seeded its account through a worker-delivered email.
+
 ### Not done here
 
 - **The constitution's security review of the authentication-path change** (Phase 8 requires it
