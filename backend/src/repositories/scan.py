@@ -1,10 +1,10 @@
 """T022 — scan data access, tenant-scoped by construction.
 
-Every read starts from `TenantRepository._scoped()`. The history listings (FR-029) are
-T075's and are not here yet. What is here: reading a scan (and locking it, for the
-worker's take), finding a target's active one, inserting a scan in a way that turns
-FR-008's and FR-007's database verdicts into typed answers, the detail view's transitions
-and attempts (T039), and the per-target summaries the target list renders (T046).
+Every read starts from `TenantRepository._scoped()`. What is here: reading a scan (and
+locking it, for the worker's take), finding a target's active one, inserting a scan in a
+way that turns FR-008's and FR-007's database verdicts into typed answers, the detail
+view's transitions and attempts (T039), the per-target summaries the target list renders
+(T046), the two history listings (T075, FR-029), and the dashboard's counts (T076).
 
 **State changes are not here.** They go through `services/scans/lifecycle.apply_transition`
 and nowhere else, so this repository has no update of `state` and must not grow one.
@@ -14,10 +14,10 @@ A lease renewal is not a state change, which is why `renew_lease` is here.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import timedelta
+from datetime import datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import func, select, update
+from sqlalchemy import ColumnElement, func, literal, select, tuple_, update
 from sqlalchemy.exc import IntegrityError
 
 from src.models.scan import (
@@ -216,3 +216,88 @@ class ScanRepository(TenantRepository[Scan]):
             .distinct(Scan.target_id)
         )
         return {scan.target_id: scan for scan in result.scalars()}
+
+    # ── History (T075, FR-029) and the dashboard panel (T076, FR-031) ─────────────────
+
+    async def list_for_target(
+        self,
+        target_id: UUID,
+        *,
+        states: Sequence[ScanState] | None = None,
+        limit: int = 25,
+        cursor_created_at: datetime | None = None,
+        cursor_id: UUID | None = None,
+    ) -> list[Scan]:
+        """A target's scans, newest first, over `ix_scans_target_listing`."""
+        return await self._history(
+            Scan.target_id == target_id,
+            states=states,
+            limit=limit,
+            cursor_created_at=cursor_created_at,
+            cursor_id=cursor_id,
+        )
+
+    async def list_for_project(
+        self,
+        project_id: UUID,
+        *,
+        states: Sequence[ScanState] | None = None,
+        limit: int = 25,
+        cursor_created_at: datetime | None = None,
+        cursor_id: UUID | None = None,
+    ) -> list[Scan]:
+        """A project's scans across every target, over `ix_scans_project_listing`.
+
+        Keyed on `scans.project_id`, never joined through `targets`: a retired target's
+        scans belong in this list (US5 AS2), and a join filtering on target status is the
+        edit that would quietly drop them.
+        """
+        return await self._history(
+            Scan.project_id == project_id,
+            states=states,
+            limit=limit,
+            cursor_created_at=cursor_created_at,
+            cursor_id=cursor_id,
+        )
+
+    async def _history(
+        self,
+        owner: ColumnElement[bool],
+        *,
+        states: Sequence[ScanState] | None,
+        limit: int,
+        cursor_created_at: datetime | None,
+        cursor_id: UUID | None,
+    ) -> list[Scan]:
+        """`(created_at DESC, id DESC)` behind one equality — both listing indexes' shape.
+
+        The cursor is a row-value comparison on the same pair, for the reason
+        `ProjectRepository.list_page` gives, so it bounds the index read rather than
+        filtering after it (T077 pins the plan). The state filter is a residual filter:
+        no index leads with `state`, and seven values over a newest-first read stop
+        early on any page that has rows to show.
+        """
+        stmt = self._scoped().where(owner)
+        if states:
+            stmt = stmt.where(Scan.state.in_([state.value for state in states]))
+        if cursor_created_at is not None and cursor_id is not None:
+            stmt = stmt.where(
+                tuple_(Scan.created_at, Scan.id)
+                < tuple_(literal(cursor_created_at), literal(cursor_id))
+            )
+        stmt = stmt.order_by(Scan.created_at.desc(), Scan.id.desc()).limit(limit)
+        return list((await self._session.execute(stmt)).scalars())
+
+    async def recent(self, limit: int) -> list[Scan]:
+        """The organization's newest scans, for the dashboard."""
+        result = await self._session.execute(
+            self._scoped().order_by(Scan.created_at.desc(), Scan.id.desc()).limit(limit)
+        )
+        return list(result.scalars())
+
+    async def count_active(self) -> int:
+        return await self.count(Scan.state.in_([s.value for s in ACTIVE_STATES]))
+
+    async def count_ended_since(self, state: ScanState, since: datetime) -> int:
+        """Scans that reached `state` at or after `since` — by when they ended, not began."""
+        return await self.count(Scan.state == state.value, Scan.finished_at >= since)

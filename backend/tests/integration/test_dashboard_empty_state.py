@@ -1,5 +1,8 @@
 """T100 — the unavailable panels carry no count of any kind (FR-023, US3 scenario 4).
 
+**Only findings is unavailable now.** Spec 004 T076 made the scans panel live, and from
+then a zero there is a measurement; `TestFirstRunScansPanel` asserts it says so.
+
 This is the one assertion in Phase 5 that is about a *missing* field, and it is worth
 its own file because the failure mode is silent and severe.
 
@@ -61,13 +64,13 @@ async def auth(api_client, confirmed_user, clean_redis) -> dict[str, str]:
 
 
 class TestUnavailablePanels:
-    @pytest.mark.parametrize("panel", ["scans", "findings"])
+    @pytest.mark.parametrize("panel", ["findings"])
     async def test_panel_reports_unavailable(self, api_client, auth, panel: str) -> None:
         body = (await api_client.get(SUMMARY, headers=auth)).json()
         assert body[panel]["state"] == "unavailable"
         assert body[panel]["reason"] == "not_yet_implemented"
 
-    @pytest.mark.parametrize("panel", ["scans", "findings"])
+    @pytest.mark.parametrize("panel", ["findings"])
     async def test_panel_contains_no_number_at_all(self, api_client, auth, panel: str) -> None:
         body = (await api_client.get(SUMMARY, headers=auth)).json()
         numbers = _numeric_values(body[panel], panel)
@@ -76,7 +79,7 @@ class TestUnavailablePanels:
             f'"we looked and found none", which is false — the capability does not exist yet.'
         )
 
-    @pytest.mark.parametrize("panel", ["scans", "findings"])
+    @pytest.mark.parametrize("panel", ["findings"])
     async def test_panel_carries_no_unexpected_keys(self, api_client, auth, panel: str) -> None:
         body = (await api_client.get(SUMMARY, headers=auth)).json()
         extra = set(body[panel]) - ALLOWED_KEYS
@@ -90,7 +93,7 @@ class TestFirstRunProjectsPanel:
         """The contrast that makes FR-023 coherent.
 
         Projects **are** implemented, so zero projects is a real, measured answer and
-        the panel says `0`. The scans panel says `unavailable` instead. Both are honest;
+        the panel says `0`. The findings panel says `unavailable` instead. Both are honest;
         they are honest about different things, and the difference must be visible in
         the response rather than left to the client to infer.
         """
@@ -102,5 +105,18 @@ class TestFirstRunProjectsPanel:
         assert body["projects"]["archived"] == 0
         assert body["projects"]["recent"] == []
 
-        assert "state" in body["scans"] and body["scans"]["state"] == "unavailable"
-        assert "total" not in body["scans"]
+        assert body["findings"]["state"] == "unavailable"
+        assert "total" not in body["findings"]
+
+
+class TestFirstRunScansPanel:
+    async def test_an_organization_with_no_scans_says_so_with_zeros(self, api_client, auth) -> None:
+        """Spec 004 T074, FR-031. The engine exists, so zero is a reading: nothing has run."""
+        scans = (await api_client.get(SUMMARY, headers=auth)).json()["scans"]
+        assert scans == {
+            "state": "available",
+            "active_count": 0,
+            "recent": [],
+            "blocked_count_30d": 0,
+            "failed_count_30d": 0,
+        }

@@ -171,7 +171,12 @@ export const unavailablePanelSchema = z.object({
 });
 export type UnavailablePanel = z.infer<typeof unavailablePanelSchema>;
 
-export const dashboardSummarySchema = z.object({
+/**
+ * Spec 001's summary. `scans` is the Spec 004 shape, and it is declared beside the scan
+ * schema it reuses in `services/dashboard.ts`; importing `services/scans` here would make
+ * this module depend on the API layer that depends on it.
+ */
+export const dashboardSummaryBaseSchema = z.object({
   projects: z.object({
     state: z.literal('available'),
     total: z.number(),
@@ -180,7 +185,5 @@ export const dashboardSummarySchema = z.object({
     recent: z.array(projectSchema),
   }),
   recent_activity: z.array(securityActivitySchema),
-  scans: unavailablePanelSchema,
   findings: unavailablePanelSchema,
 });
-export type DashboardSummary = z.infer<typeof dashboardSummarySchema>;

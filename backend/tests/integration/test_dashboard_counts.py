@@ -19,8 +19,10 @@ audit trail and is the other aggregate on this endpoint.
 from __future__ import annotations
 
 from typing import Any
+from uuid import UUID
 
 import pytest
+from sqlalchemy import text
 
 from tests.conftest import VALID_PASSWORD
 
@@ -179,3 +181,103 @@ class TestTenantScoping:
         assert not any(a.startswith("project.") for a in actions), (
             f"Bob's activity feed contains project events he did not cause: {actions}"
         )
+
+
+# ── Spec 004 T074 — the scans panel (FR-031) ────────────────────────────────────────
+
+
+async def _seed_scans(
+    api_client, scan_tenant: dict[str, Any], target_payload, rows: list[tuple[str, str | None, int]]
+) -> list[UUID]:
+    """`(state, reason, ended_days_ago)` per row, newest first, each on its own target.
+
+    Written through the owner role because the states the panel counts — Blocked, and
+    Failed more than 30 days ago — take a worker and a calendar to reach through the API.
+    One target per row, so two active rows never meet `uq_scans_active_target`.
+    """
+    from tests.conftest import insert_scan, role_sessions
+
+    tenant = {
+        "organization_id": UUID(str(scan_tenant["organization_id"])),
+        "project_id": UUID(scan_tenant["project_id"]),
+    }
+    target_ids = []
+    for _ in rows:
+        created = await api_client.post(
+            scan_tenant["targets_path"], headers=scan_tenant["headers"], json=target_payload()
+        )
+        assert created.status_code == 201, created.text
+        target_ids.append(UUID(created.json()["id"]))
+
+    scan_ids = []
+    async with role_sessions("migration_database_url")() as session, session.begin():
+        tenant["user_id"] = (
+            await session.execute(
+                text("SELECT id FROM users WHERE organization_id = :o LIMIT 1"),
+                {"o": tenant["organization_id"]},
+            )
+        ).scalar_one()
+        for position, ((state, reason, ended_days_ago), target_id) in enumerate(
+            zip(rows, target_ids, strict=True)
+        ):
+            scan_id = await insert_scan(
+                session, {**tenant, "target_id": target_id}, state=state, reason=reason
+            )
+            await session.execute(
+                text(
+                    "UPDATE scans"
+                    " SET created_at = now() - make_interval(mins => CAST(:age AS int)),"
+                    " finished_at = now() - make_interval(days => CAST(:ended AS int))"
+                    " WHERE id = :id"
+                ),
+                {"age": position, "ended": ended_days_ago, "id": scan_id},
+            )
+            scan_ids.append(scan_id)
+    return scan_ids
+
+
+class TestScansPanel:
+    async def test_active_recent_and_the_30_day_counts_kept_apart(
+        self, api_client, scan_tenant, target_payload
+    ) -> None:
+        ids = await _seed_scans(
+            api_client,
+            scan_tenant,
+            target_payload,
+            [
+                ("running", None, None),
+                ("queued", None, None),
+                ("blocked", "denied_by_denylist", 0),
+                ("blocked", "target_changed", 2),
+                ("failed", "retries_exhausted", 1),
+                ("succeeded", None, 0),
+                ("failed", "timed_out", 31),
+            ],
+        )
+
+        panel = (await api_client.get(SUMMARY, headers=scan_tenant["headers"])).json()["scans"]
+
+        assert panel["active_count"] == 2
+        assert [scan["id"] for scan in panel["recent"]] == [str(i) for i in ids[:5]]
+        assert panel["blocked_count_30d"] == 2
+        assert panel["failed_count_30d"] == 1, "a failure 31 days ago is outside the window"
+
+    async def test_another_organizations_scans_are_not_counted(
+        self, api_client, scan_tenant, target_payload
+    ) -> None:
+        """A count, not a row: the leak the generated matrix cannot see (see the docstring)."""
+        from tests.conftest import insert_scan, role_sessions, seed_scan_tenant
+
+        async with role_sessions("migration_database_url")() as session, session.begin():
+            other = await seed_scan_tenant(session, label="foreign-dashboard")
+            foreign = await insert_scan(session, other, state="blocked", reason="target_changed")
+            await session.execute(
+                text("UPDATE scans SET finished_at = now() WHERE id = :id"), {"id": foreign}
+            )
+        await _seed_scans(api_client, scan_tenant, target_payload, [("failed", "timed_out", 0)])
+
+        panel = (await api_client.get(SUMMARY, headers=scan_tenant["headers"])).json()["scans"]
+
+        assert panel["blocked_count_30d"] == 0
+        assert panel["failed_count_30d"] == 1
+        assert str(foreign) not in {scan["id"] for scan in panel["recent"]}

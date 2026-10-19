@@ -30,6 +30,26 @@ export function formatWhen(iso: string): string {
   return Number.isNaN(parsed.getTime()) ? iso : parsed.toLocaleString();
 }
 
+/**
+ * Spec 004 T078 — how long a scan ran, from its start to its end, as `1h 4m`, `3m 12s` or
+ * `8s`. Null when either end is missing or unparseable: a scan that has not started, or has
+ * not ended, has no duration yet, and the caller says which in words.
+ */
+export function formatDuration(
+  startIso: string | null | undefined,
+  endIso: string | null | undefined,
+): string | null {
+  if (!startIso || !endIso) return null;
+  const elapsed = new Date(endIso).getTime() - new Date(startIso).getTime();
+  if (Number.isNaN(elapsed) || elapsed < 0) return null;
+  const seconds = Math.round(elapsed / 1000);
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  if (hours > 0) return `${String(hours)}h ${String(minutes)}m`;
+  if (minutes > 0) return `${String(minutes)}m ${String(seconds % 60)}s`;
+  return `${String(seconds)}s`;
+}
+
 /** A countable noun in both forms — `['target', 'targets']`. */
 export type Noun = readonly [one: string, other: string];
 

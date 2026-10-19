@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { describeLapse } from '../src/lib/format';
@@ -24,6 +25,14 @@ import { NARROW_QUERY } from '../src/lib/useNarrow';
 import { TargetDetailPanel } from '../src/pages/targets/TargetDetail';
 import { TargetList } from '../src/pages/targets/TargetList';
 import * as targetsApi from '../src/services/targets';
+
+// Spec 004 T078 — the target panel now holds the scan history, which reads its own list.
+vi.mock('../src/services/scans', async () => {
+  const actual = await vi.importActual<typeof import('../src/services/scans')>(
+    '../src/services/scans',
+  );
+  return { ...actual, listScans: vi.fn().mockResolvedValue({ items: [], next_cursor: null }) };
+});
 
 vi.mock('../src/services/targets', async () => {
   const actual = await vi.importActual<typeof targetsApi>('../src/services/targets');
@@ -458,8 +467,7 @@ describe('the detail screen', () => {
         projectId={PROJECT_ID}
         targetId={target().id}
         onClose={() => undefined}
-      />,
-    );
+      />, { wrapper: MemoryRouter });
   }
 
   it('shows the stored claim, not the wording currently in force', async () => {
@@ -609,8 +617,7 @@ describe('a target whose grant lapsed', () => {
 
   function renderDetail() {
     return render(
-      <TargetDetailPanel projectId={PROJECT_ID} targetId={target().id} onClose={() => undefined} />,
-    );
+      <TargetDetailPanel projectId={PROJECT_ID} targetId={target().id} onClose={() => undefined} />, { wrapper: MemoryRouter });
   }
 
   /** The "Authorized by" row, which is where the lapse is named. */

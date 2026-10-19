@@ -7144,6 +7144,82 @@ integration files, and the real-worker test): **1,271 passed, 0 failed, 0 skippe
 and mypy clean. Frontend: the new `retry-scan` tests and every test outside the two load-bound
 a11y cases pass; `tsc` clean, eslint at its 8 warnings. Not yet run: CI for this commit.
 
+## 2026-10-19 — Spec 004 US5: history per target and per project, and a live scan panel
+
+Phase 7 (T072–T079). Two list operations, the dashboard's scan area, and the screens for both.
+`NOT_YET_IMPLEMENTED` is **empty again**: these were the last two of Spec 004's six operations.
+
+### What was built and decided
+
+- **Both lists share one query shape**, `ScanRepository._history`: one equality, then
+  `(created_at DESC, id DESC)` with the row-value cursor on the same pair. That is the shape of
+  `ix_scans_target_listing` and `ix_scans_project_listing`, and T077 pins it. At 10,000 rows over
+  eight targets, on statistics `ANALYZE`d through the owner and with sequential scans allowed,
+  the first page and a cursor page of both lists are index reads with **no Sort node**.
+- **The project list keys on `scans.project_id` and never joins `targets`.** A retired target's
+  scans stay in it (US5 AS2), and its own history stays readable: retirement takes a target out of
+  scope for new scans, not out of the record. A join filtering on target status is the edit that
+  would have quietly dropped them, so the docstring names it.
+- **The owner is resolved before listing**, so a foreign or mismatched project or target is `404`,
+  never an empty page. The generated matrix covers the random-id case; a new test in
+  `test_cross_tenant.py` covers the mixed one, *my project with their target*.
+- **The scans panel replaced Spec 001's `UnavailablePanel`.** Its zeros are now readings, so the
+  FR-023 tests narrowed to Findings rather than being deleted, and a new test asserts the empty
+  panel reads `0`s explicitly. The UI still does not draw a row of zeros for "nothing has been
+  scanned": it says so and links to the projects list (`component-states.md` §5).
+- **Blocked and Failed are two fields everywhere**: the schema, the service, the client's Zod
+  schema (which refuses a merged count), and the screen. Both count by `finished_at` within 30
+  days, so the window is about when a scan *ended*.
+- **`render_scan` and `user_refs` moved** from `api/v1/scans.py` to `services/scans/views.py`,
+  because the dashboard service needed them and a service importing a route module inverts the
+  layering.
+- **The history UI's filter lives in the address**, under a per-list parameter (`target_scans`,
+  `project_scans`), because the target panel sits inside the project page and a shared `?state=`
+  would make the two lists filter each other. "Active" is one option standing for the union of
+  Queued, Running and Cancelling, which is what the repeatable `state` parameter is for.
+- **A list holding a live scan re-reads its first page only**, and merges it in front of anything
+  paged in after it. A live scan is that target's newest by FR-008, so it is almost always on page
+  one; re-reading every loaded page would cost one request per page every two seconds.
+
+### A formatting mistake, caught before commit
+
+`prettier --write src` reformatted about thirty files this phase never touched. Lint does not
+enforce prettier, and two files the phase *did* touch (`Projects.tsx`, `a11y.test.tsx`) were not
+prettier-clean at `HEAD`. The untouched files were restored, those two were re-edited by hand, and
+prettier ran only on files that were clean at `HEAD`. The diff is this phase's changes and nothing
+else. Run the formatter per file in this repository, never per directory.
+
+### Numbers
+
+All six local gates are green. Backend: ruff check, ruff format and mypy clean. The full suite
+collects **1,884** tests and exits 0 with no failure or error lines (this repo's `-q` addopts
+hide the pass-count line, so the count is from `--collect-only`). Coverage is **95.92%**.
+Frontend: eslint at its 8 standing warnings, `tsc` clean, vitest **917 passed in 41 files**,
+statements 90.72%.
+
+The first full frontend run had **33 failures, all this phase's own**, and none were load. The
+target panel now holds a history that uses the router, so the two suites that mount
+`TargetDetailPanel` without one threw `useLocation()`. `shell.test.tsx` still had the
+`unavailable` scans fixture. `a11y.test.tsx` settled on "the column header named Target",
+which the project history now also has. The fixes were a `MemoryRouter` wrapper, a `listScans`
+stub (a11y's has one ended scan, so axe audits a populated history table), and a settle query
+scoped to the targets table.
+
+**Checked live** against the dev stack (migrated `0011` → `0013` on the way), with six seeded scans
+across two targets. The dashboard showed active 1, Blocked 1 and Failed 1 apart, and the five
+newest scans in order, with the cancelled sixth left out. `?project_scans=failed` loaded with
+*failed* selected and one row. Choosing *active* rewrote the address and polled every two
+seconds while the Running scan was listed. The target panel listed only its own three scans. At
+375 px the history became three value cards with nothing past the viewport. The one 500 in the
+console was `/auth/refresh` sent while uvicorn was still reloading.
+
+One limit found doing that: the project section opens by a button, not by the address, so a
+reload keeps `?project_scans=` but closes the section that reads it. The filter survives the
+reload; the open project does not. That is the project page's existing state model, and changing
+it is out of scope here.
+
+Not yet run: CI for this commit, and the live-DOM sweep.
+
 ---
 
 ## Open items
@@ -7167,6 +7243,7 @@ release gate, which had been true of a run that never executed.
 | **D7 is ruled, and its two rules are now tests** — *mechanised 2026-09-29* | Containment goes through migration `0009`'s `SECURITY DEFINER` functions, a **trusted boundary**: `recon_resolver` reads four tables across every organization, and only the tenant-context check inside each function makes that safe. The two rules this row carried as prose are enforced. **New containment SQL goes in `repositories/resolution.py` or nowhere** — `tests/unit/test_containment_sql_placement.py` parses every module's string literals (docstrings excluded, since the services explain the operators in theirs) and fails on `>>=`, `<<=`, `&&` or a resolver-function call anywhere else. **A new resolver function copies the guard verbatim** — `test_resolver_boundary.py` now requires the set of definer functions in `public` (and everything `recon_resolver` owns) to equal `RESOLVER_FUNCTIONS`, so no new one escapes the file's other tests, and counts at least one verbatim guard per table read, so a `UNION` branch that drops it fails. Each was proven against a mutation: a `.op(">>=")` in `repositories/target.py`, a rogue definer function, a stripped guard. Kept as a row because the boundary itself stays a thing to read before touching. |
 | ~~**Two migrations drop a contrib extension they may not have created**~~ — **closed 2026-09-29** | Took the first of the two fixes this row offered: `0001` and `0008` now **leave `citext` and `btree_gist` installed** on downgrade, with the reason in each. The alternative — recording at upgrade whether the extension was created — is more precise and needs somewhere to record it; leaving a contrib extension behind costs nothing, and the re-upgrade's `IF NOT EXISTS` adopts it. The round-trip test now asserts both are present at base, so a returning drop fails it. Reversible in two lines if a person prefers the other fix. |
 | **Emails are dispatched before the transaction that makes them true commits** | Found beside the commit-ordering fix (2026-09-30). Registration, resend and reset send their message inside the handler; the commit follows. A failed commit now reaches the client as an error, but a confirmation or reset link already sent points at a token that was never stored. **Fix**: an outbox — insert the message in the same transaction and deliver it after commit — so a message exists if and only if what it refers to does. **Already planned**: `_send`'s docstring defers delivery to "a queue Spec 004 supplies (research.md R7)", so this belongs to that work rather than to a `BackgroundTasks` stopgap, which would also change the timing these endpoints are designed around (FR-006). Recorded so R7's queue is built as an outbox, not only as asynchrony. **Scheduled 2026-10-17**: Spec 004's US6 and FR-035–FR-037 take it; closes when that story ships. |
+| **The dashboard's scan reads are not indexed by tenant** | Found at T076. `recent` orders an organization's scans by `created_at`, and the 30-day Blocked and Failed counts filter on `state` and `finished_at`. No `scans` index leads with `organization_id` except the partial running one, so each read is a scan of every tenant's rows filtered by RLS. Invisible at today's volumes; it grows with the platform, not the tenant. **Fix**: an `(organization_id, created_at DESC, id DESC)` index, and `EXPLAIN` the counts against it, in a migration of its own with a plan test like T077's. |
 | **`password_changed_at` is written but never read** | `password_reset.py` opens by claiming it "invalidates refresh tokens by comparison". Nothing compares it — revocation is explicit, so nothing is broken. Either wire it as the belt-and-braces check the docstring describes, or delete the column and the claim. Belongs with US5's session work; **decide, don't leave a third state.** |
 | **Two stale labels** | The styleguide's `<h1>` reads "Specimen", naming the direction reversed on 2026-08-04; the Account nav lands on a page titled "Settings". Both are one-word changes and both were outside the 2026-08-06 ruling, which answered the other four decisions. **D5 in `DESIGN-REVIEW.md`** — the wording is the product owner's. |
 | **`ConfirmDelete` is a dialog primitive under another name** | The 2026-08-06 modal work put a correct focus trap, focus restore, scroll lock and Escape handler inside one component. Extract it when the second dialog arrives — **from the working one**, not by writing a second copy of the trap. |

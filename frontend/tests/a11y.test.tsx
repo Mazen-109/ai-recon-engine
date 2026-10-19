@@ -125,6 +125,36 @@ vi.mock('../src/services/dashboard', async () => {
   return { ...actual, fetchDashboardSummary: vi.fn() };
 });
 
+// Spec 004 T078 — the project page and the target panel each hold a scan history. One
+// ended scan, so axe audits the history table with a row in it rather than an empty state.
+vi.mock('../src/services/scans', async () => {
+  const actual = await vi.importActual<typeof import('../src/services/scans')>(
+    '../src/services/scans',
+  );
+  return {
+    ...actual,
+    listScans: vi.fn().mockResolvedValue({
+      items: [
+        {
+          id: '77777777-7777-7777-7777-777777777777',
+          project_id: '11111111-1111-1111-1111-111111111111',
+          target_id: '88888888-8888-8888-8888-888888888888',
+          target_value: 'acme-fixture.com',
+          state: 'failed',
+          reason: 'timed_out',
+          basis: { form: 'ownership', grant_id: null },
+          created_by: { id: '99999999-9999-9999-9999-999999999999', display_name: 'Ada' },
+          attempt_count: 1,
+          correlation_id: '66666666-6666-6666-6666-666666666666',
+          created_at: '2026-07-30T12:00:00Z',
+          started_at: '2026-07-30T12:00:01Z',
+          finished_at: '2026-07-30T12:05:01Z',
+        },
+      ],
+      next_cursor: null,
+    }),
+  };
+});
 vi.mock('../src/services/account', async () => {
   const actual = await vi.importActual<typeof accountApi>('../src/services/account');
   return {
@@ -318,7 +348,29 @@ beforeEach(() => {
         occurred_at: '2026-07-30T11:00:00Z',
       },
     ],
-    scans: { state: 'unavailable', reason: 'not_yet_implemented', available_in: 'spec-004' },
+    scans: {
+      state: 'available',
+      active_count: 0,
+      recent: [
+        {
+          id: '77777777-7777-7777-7777-777777777777',
+          project_id: '11111111-1111-1111-1111-111111111111',
+          target_id: '88888888-8888-8888-8888-888888888888',
+          target_value: 'acme-fixture.com',
+          state: 'blocked',
+          reason: 'denied_by_denylist',
+          basis: { form: 'ownership', grant_id: null },
+          created_by: { id: '99999999-9999-9999-9999-999999999999', display_name: 'Ada' },
+          attempt_count: 1,
+          correlation_id: '66666666-6666-6666-6666-666666666666',
+          created_at: '2026-07-30T12:00:00Z',
+          started_at: '2026-07-30T12:00:01Z',
+          finished_at: '2026-07-30T12:00:03Z',
+        },
+      ],
+      blocked_count_30d: 1,
+      failed_count_30d: 0,
+    },
     findings: { state: 'unavailable', reason: 'not_yet_implemented', available_in: 'spec-006' },
   });
   mockedAccount.fetchCurrentUser.mockResolvedValue(USER);
@@ -498,7 +550,10 @@ const SURFACES: { name: string; mount: () => { container: HTMLElement }; settle:
       const [open] = await screen.findAllByRole('button', { name: /add target/i });
       if (open === undefined) throw new Error('no row offered an "Add target" button');
       await user.click(open);
-      return screen.findByRole('columnheader', { name: 'Target' });
+      // Scoped to the targets table: the project's scan history beside it has a "Target"
+      // column too.
+      const table = await screen.findByRole('table', { name: /targets in .*eligibility/i });
+      return within(table).getByRole('columnheader', { name: 'Target' });
     },
   },
   {

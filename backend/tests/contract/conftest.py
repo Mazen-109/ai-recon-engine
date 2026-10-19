@@ -48,15 +48,9 @@ HTTP_METHODS = frozenset({"get", "post", "put", "patch", "delete"})
 #: because `test_documented_operations_are_implemented` reads it and an empty frozenset is
 #: the strongest form of that assertion — every documented operation is served.
 #:
-#: **Refilled by Spec 004**, whose MVP ships two of its six operations. The other four
-#: belong to US3 (cancellation), US4 (retry) and US5 (the two history lists), and each
-#: leaves this list when its phase lands.
-NOT_YET_IMPLEMENTED: frozenset[str] = frozenset(
-    {
-        "GET /projects/{project_id}/targets/{target_id}/scans",
-        "GET /projects/{project_id}/scans",
-    }
-)
+#: **Refilled by Spec 004**, whose MVP shipped two of its six operations, and **empty
+#: again at T076**, when US5's two history lists — the last two — landed.
+NOT_YET_IMPLEMENTED: frozenset[str] = frozenset()
 
 
 @pytest.fixture(scope="session")

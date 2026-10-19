@@ -40,6 +40,20 @@ const PROJECT = {
   updated_at: '2026-07-30T10:00:00Z',
 };
 
+const SCAN = {
+  id: '33333333-3333-3333-3333-333333333333',
+  project_id: PROJECT.id,
+  target_id: '44444444-4444-4444-4444-444444444444',
+  target_value: 'acme-fixture.com',
+  state: 'failed',
+  reason: 'timed_out',
+  basis: { form: 'ownership', grant_id: null },
+  created_by: { id: '55555555-5555-5555-5555-555555555555', display_name: 'Ada' },
+  attempt_count: 1,
+  correlation_id: '66666666-6666-6666-6666-666666666666',
+  created_at: '2026-07-30T12:00:00Z',
+};
+
 const SUMMARY = {
   projects: { state: 'available', total: 1, active: 1, archived: 0, recent: [PROJECT] },
   recent_activity: [
@@ -50,7 +64,13 @@ const SUMMARY = {
       occurred_at: '2026-07-30T11:00:00Z',
     },
   ],
-  scans: { state: 'unavailable', reason: 'not_yet_implemented', available_in: 'spec-004' },
+  scans: {
+    state: 'available',
+    active_count: 0,
+    recent: [],
+    blocked_count_30d: 0,
+    failed_count_30d: 0,
+  },
   findings: { state: 'unavailable', reason: 'not_yet_implemented', available_in: 'spec-006' },
 };
 
@@ -70,7 +90,7 @@ describe('fetchDashboardSummary', () => {
     expect(result.projects.total).toBe(1);
     expect(result.projects.recent).toHaveLength(1);
     expect(result.recent_activity).toHaveLength(1);
-    expect(result.scans.state).toBe('unavailable');
+    expect(result.scans.state).toBe('available');
     expect(result.findings.reason).toBe('not_yet_implemented');
   });
 
@@ -78,10 +98,10 @@ describe('fetchDashboardSummary', () => {
     // The contract marks it optional, so a server that omits it is still valid.
     api.get.mockResolvedValue({
       ...SUMMARY,
-      scans: { state: 'unavailable', reason: 'not_yet_implemented' },
+      findings: { state: 'unavailable', reason: 'not_yet_implemented' },
     });
     const result = await fetchDashboardSummary();
-    expect(result.scans.available_in).toBeUndefined();
+    expect(result.findings.available_in).toBeUndefined();
   });
 
   it('accepts an empty first-run workspace', async () => {
@@ -108,8 +128,33 @@ describe('response validation', () => {
   it('rejects an unrecognised panel state', async () => {
     api.get.mockResolvedValue({
       ...SUMMARY,
-      scans: { state: 'partially_available', reason: 'not_yet_implemented' },
+      findings: { state: 'partially_available', reason: 'not_yet_implemented' },
     });
+    await expect(fetchDashboardSummary()).rejects.toThrow();
+  });
+
+  it('rejects a scans panel that sums Blocked and Failed into one count', async () => {
+    // Spec 004 FR-031. Two figures, never one: a server that sent a single
+    // "unsuccessful" count would hide which scans policy stopped.
+    const merged: Record<string, unknown> = { ...SUMMARY.scans, unsuccessful_count_30d: 2 };
+    delete merged.blocked_count_30d;
+    delete merged.failed_count_30d;
+    api.get.mockResolvedValue({ ...SUMMARY, scans: merged });
+    await expect(fetchDashboardSummary()).rejects.toThrow();
+  });
+
+  it('rejects a scans panel carrying more than five recent scans', async () => {
+    const recent = Array.from({ length: 6 }, (_, i) => ({
+      ...SCAN,
+      id: `33333333-3333-3333-3333-33333333333${String(i)}`,
+    }));
+    // Five of the same rows parse, so the sixth is what is refused.
+    api.get.mockResolvedValueOnce({
+      ...SUMMARY,
+      scans: { ...SUMMARY.scans, recent: recent.slice(1) },
+    });
+    await expect(fetchDashboardSummary()).resolves.toBeDefined();
+    api.get.mockResolvedValue({ ...SUMMARY, scans: { ...SUMMARY.scans, recent } });
     await expect(fetchDashboardSummary()).rejects.toThrow();
   });
 

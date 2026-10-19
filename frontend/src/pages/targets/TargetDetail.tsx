@@ -44,6 +44,7 @@ import styles from '../workspace.module.css';
 import { AttachGrant } from './AttachGrant';
 import { Exclusions } from './Exclusions';
 import { ScanAction } from './ScanAction';
+import { ScanHistory } from '../scans/ScanHistory';
 import { TargetLifecycle } from './TargetLifecycle';
 import { fetchTarget } from '../../services/targets';
 import type { TargetDetail as TargetDetailData } from '../../services/targets';
@@ -72,6 +73,8 @@ export function TargetDetailPanel({
 }: TargetDetailProps): JSX.Element {
   const [target, setTarget] = useState<TargetDetailData | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Bumped when the scan action starts or cancels a scan, so the history beneath it shows it.
+  const [scansChanged, setScansChanged] = useState(0);
 
   useEffect(() => {
     let live = true;
@@ -91,6 +94,7 @@ export function TargetDetailPanel({
 
   /** Re-read in place, without the skeleton: the scan action's state changed under it. */
   const refresh = useCallback(() => {
+    setScansChanged((count) => count + 1);
     void fetchTarget(projectId, targetId)
       .then(setTarget)
       .catch(() => undefined);
@@ -180,6 +184,15 @@ export function TargetDetailPanel({
           {/* Spec 004. Directly under the facts that decide it — the status, the
               eligibility and the basis — and above the record of how it was claimed. */}
           <ScanAction projectId={projectId} target={target} onChanged={refresh} />
+
+          {/* Spec 004 T078, US5 AS1 — every scan of this target, retired or not. */}
+          <ScanHistory
+            scope={{ kind: 'target', projectId, targetId: target.id }}
+            heading="Scan history"
+            headingLevel={3}
+            filterParam="target_scans"
+            refreshToken={scansChanged}
+          />
 
           <h3 className={styles.groupTitle}>Authorization claim</h3>
           <dl className={styles.detailList}>

@@ -77,13 +77,25 @@ class TestDocumentedShape:
             assert field in entry, f"{field} missing from a security activity entry"
         assert entry["outcome"] in {"success", "failure"}
 
-    @pytest.mark.parametrize("panel", ["scans", "findings"])
-    async def test_unavailable_panels_carry_state_and_reason(
-        self, api_client, auth, panel: str
-    ) -> None:
+    async def test_the_findings_panel_is_still_unavailable(self, api_client, auth) -> None:
         body = (await api_client.get(SUMMARY, headers=auth)).json()
-        assert body[panel]["state"] == "unavailable"
-        assert body[panel]["reason"] == "not_yet_implemented"
+        assert body["findings"]["state"] == "unavailable"
+        assert body["findings"]["reason"] == "not_yet_implemented"
+
+    async def test_the_scans_panel_carries_the_spec_004_fields(self, api_client, auth) -> None:
+        """Spec 004 T074, FR-031 — the panel Spec 001 reserved is live.
+
+        Blocked and Failed are separate fields, never one "unsuccessful" sum.
+        """
+        scans = (await api_client.get(SUMMARY, headers=auth)).json()["scans"]
+        assert set(scans) == {
+            "state",
+            "active_count",
+            "recent",
+            "blocked_count_30d",
+            "failed_count_30d",
+        }
+        assert scans["state"] == "available"
 
 
 class TestNoCredentialLeak:

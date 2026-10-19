@@ -86,7 +86,13 @@ const ME = {
 const EMPTY_SUMMARY = {
   projects: { state: 'available' as const, total: 0, active: 0, archived: 0, recent: [] },
   recent_activity: [],
-  scans: { state: 'unavailable' as const, reason: 'not_yet_implemented' as const },
+  scans: {
+    state: 'available' as const,
+    active_count: 0,
+    recent: [],
+    blocked_count_30d: 0,
+    failed_count_30d: 0,
+  },
   findings: { state: 'unavailable' as const, reason: 'not_yet_implemented' as const },
 };
 

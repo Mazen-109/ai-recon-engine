@@ -18,8 +18,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 
-import { ApiError, request } from './api';
+import { ApiError, api, request } from './api';
 import { isTerminal, scanReasons, scanStates } from '../lib/scanReasons';
+import type { ScanState as ScanStateValue } from '../lib/scanReasons';
 
 /** How often a live scan is re-read (research R8). */
 export const SCAN_POLL_MS = 2_000;
@@ -86,6 +87,41 @@ export const lastScanSchema = activeScanSchema.extend({
 });
 export type ActiveScanSummary = z.infer<typeof activeScanSchema>;
 export type LastScanSummary = z.infer<typeof lastScanSchema>;
+
+/** T078 — one page of a history list (FR-029). `next_cursor` is null on the last page. */
+export const scanPageSchema = z.object({
+  items: z.array(scanSchema),
+  next_cursor: z.string().nullable(),
+});
+export type ScanPage = z.infer<typeof scanPageSchema>;
+
+export interface ScanHistoryOptions {
+  /** Repeated on the wire, and the server returns the union. Empty means every state. */
+  states?: readonly ScanStateValue[];
+  cursor?: string | undefined;
+  limit?: number;
+}
+
+/** Whose history: one target's, or a whole project's across its targets. */
+export type ScanHistoryScope =
+  { kind: 'target'; projectId: string; targetId: string } | { kind: 'project'; projectId: string };
+
+export async function listScans(
+  scope: ScanHistoryScope,
+  options: ScanHistoryOptions = {},
+): Promise<ScanPage> {
+  const params = new URLSearchParams();
+  for (const state of options.states ?? []) params.append('state', state);
+  if (options.cursor) params.set('cursor', options.cursor);
+  if (options.limit !== undefined) params.set('limit', String(options.limit));
+  const project = `/projects/${encodeURIComponent(scope.projectId)}`;
+  const path =
+    scope.kind === 'target'
+      ? `${project}/targets/${encodeURIComponent(scope.targetId)}/scans`
+      : `${project}/scans`;
+  const query = params.toString();
+  return scanPageSchema.parse(await api.get<unknown>(`${path}${query ? `?${query}` : ''}`));
+}
 
 export async function fetchScan(scanId: string, signal?: AbortSignal): Promise<ScanDetail> {
   const body = await request<unknown>(

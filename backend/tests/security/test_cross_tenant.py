@@ -1100,6 +1100,24 @@ class TestScanCreationAcrossTenants:
         assert scans.scalar_one() == 0
         assert refusals.scalar_one() == 0, "a foreign target is absent, not refused"
 
+    async def test_my_project_with_their_target_lists_nothing_and_is_404(
+        self, tenant_client_factory: Any, target_payload: Any
+    ) -> None:
+        """T072 — the same mixed pair, on the target's history list."""
+        from tests.conftest import insert_scan, role_sessions, seed_scan_tenant
+
+        async with role_sessions("migration_database_url")() as session, session.begin():
+            other = await seed_scan_tenant(session, label="foreign-history")
+            await insert_scan(session, other)
+        client_a, _ = await tenant_client_factory()
+        project_a = (await client_a.post("/api/v1/projects", json={"name": "Mine"})).json()["id"]
+
+        response = await client_a.get(
+            f"/api/v1/projects/{project_a}/targets/{other['target_id']}/scans"
+        )
+
+        assert response.status_code == 404, response.text
+
     async def test_their_real_scan_id_is_404(self, tenant_client_factory: Any) -> None:
         from tests.conftest import insert_scan, role_sessions, seed_scan_tenant
 

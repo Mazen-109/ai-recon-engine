@@ -209,14 +209,14 @@ stable pagination. The dashboard's scan panel is live.
 **Independent Test**: Scans across two targets in mixed states. Each list shows only its own scans,
 and paging under concurrent creation repeats and skips nothing.
 
-- [ ] T072 [P] [US5] Contract tests for both list operations in `test_scans_api.py`, including the repeatable `state` filter and `404` cross-tenant
-- [ ] T073 [P] [US5] Extend `backend/tests/integration/test_pagination_stability.py` for both scan lists. Create scans while paging; nothing repeats and nothing is skipped
-- [ ] T074 [P] [US5] Extend the dashboard tests (`backend/tests/contract/test_dashboard.py`, `backend/tests/integration/test_dashboard_counts.py`): the `scans` panel reports the active count, the five most recent, and 30-day Blocked and Failed counts **separately**. With no scans it says so
-- [ ] T075 [US5] Implement the two listings in `backend/src/repositories/scan.py` over `ix_scans_target_listing` and `ix_scans_project_listing`, reusing `api/pagination.py`'s cursor. Include scans of retired targets in the project list (US5 AS2)
-- [ ] T076 [US5] Add the list routes to `scans.py`, and make the `scans` panel live in `backend/src/services/dashboard.py` and `backend/src/schemas/dashboard.py`
-- [ ] T077 [US5] Assert with `EXPLAIN` in `backend/tests/integration/test_scan_list_plan.py` that both lists' first page and a cursor page read their index with no Sort node at 10,000 rows. This is the method `0012`'s pinned test used
-- [ ] T078 [US5] Create `frontend/src/pages/scans/ScanHistory.tsx` on `Table`, `ValueCard` and `Pager` (§4), with the state filter as a `ChoiceGroup` reflected in the URL. Mount it on the target page and the project page. A list with any live scan polls
-- [ ] T079 [US5] Build the dashboard scan panel in `frontend/src/pages/Dashboard.tsx` per §5, with tests in `frontend/tests/dashboard.test.tsx`
+- [X] T072 [P] [US5] Contract tests for both list operations in `test_scans_api.py`, including the repeatable `state` filter and `404` cross-tenant
+- [X] T073 [P] [US5] Extend `backend/tests/integration/test_pagination_stability.py` for both scan lists. Create scans while paging; nothing repeats and nothing is skipped
+- [X] T074 [P] [US5] Extend the dashboard tests (`backend/tests/contract/test_dashboard.py`, `backend/tests/integration/test_dashboard_counts.py`): the `scans` panel reports the active count, the five most recent, and 30-day Blocked and Failed counts **separately**. With no scans it says so
+- [X] T075 [US5] Implement the two listings in `backend/src/repositories/scan.py` over `ix_scans_target_listing` and `ix_scans_project_listing`, reusing `api/pagination.py`'s cursor. Include scans of retired targets in the project list (US5 AS2)
+- [X] T076 [US5] Add the list routes to `scans.py`, and make the `scans` panel live in `backend/src/services/dashboard.py` and `backend/src/schemas/dashboard.py`
+- [X] T077 [US5] Assert with `EXPLAIN` in `backend/tests/integration/test_scan_list_plan.py` that both lists' first page and a cursor page read their index with no Sort node at 10,000 rows. This is the method `0012`'s pinned test used
+- [X] T078 [US5] Create `frontend/src/pages/scans/ScanHistory.tsx` on `Table`, `ValueCard` and `Pager` (§4), with the state filter as a `ChoiceGroup` reflected in the URL. Mount it on the target page and the project page. A list with any live scan polls
+- [X] T079 [US5] Build the dashboard scan panel in `frontend/src/pages/Dashboard.tsx` per §5, with tests in `frontend/tests/dashboard.test.tsx`
 
 ---
 

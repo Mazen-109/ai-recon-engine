@@ -16,29 +16,27 @@ straight after the `202` finds it.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Header, Response, status
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
+from fastapi import APIRouter, Header, Query, Response, status
 
 from src.api.dependencies import CurrentPrincipal, TenantSession
 from src.api.errors import NotFoundError
-from src.models.scan import Scan, ScanAttempt, ScanTransition
-from src.models.user import User
+from src.api.pagination import Cursor, Page, normalize_limit
+from src.models.scan import Scan, ScanAttempt, ScanState, ScanTransition
 from src.repositories.base import OrganizationContext
 from src.repositories.scan import ScanRepository
 from src.schemas.scan import (
     ScanAttemptResponse,
-    ScanBasisResponse,
     ScanDetailResponse,
     ScanResponse,
+    ScanStateLiteral,
     ScanTransitionResponse,
-    UserRef,
 )
 from src.services.scans.dispatch import ScanDispatcher
+from src.services.scans.history import ScanHistory
+from src.services.scans.views import render_scan, render_scans, user_refs
 
 router = APIRouter(tags=["scans"])
 
@@ -47,54 +45,6 @@ _NO_SCAN = "That scan does not exist."
 
 def _context(principal: CurrentPrincipal) -> OrganizationContext:
     return OrganizationContext(organization_id=principal.organization_id)
-
-
-async def user_refs(
-    session: AsyncSession, context: OrganizationContext, user_ids: Iterable[UUID | None]
-) -> dict[UUID, UserRef]:
-    """Every user a page of scans names, in one query.
-
-    The display name falls back to the address because `display_name` is optional, and a
-    `UserRef` with an empty name would render a scan as started by nobody.
-    """
-    wanted = {user_id for user_id in user_ids if user_id is not None}
-    if not wanted:
-        return {}
-    rows = await session.execute(
-        select(User.id, User.display_name, User.email).where(
-            User.organization_id == context.organization_id, User.id.in_(wanted)
-        )
-    )
-    return {row.id: UserRef(id=row.id, display_name=row.display_name or row.email) for row in rows}
-
-
-def _unknown(user_id: UUID) -> UserRef:
-    return UserRef(id=user_id, display_name="Unknown user")
-
-
-def render_scan(scan: Scan, users: dict[UUID, UserRef]) -> ScanResponse:
-    return ScanResponse(
-        id=scan.id,
-        project_id=scan.project_id,
-        target_id=scan.target_id,
-        target_value=scan.target_value,
-        state=scan.state,  # CHECK-constrained to the literal set
-        reason=scan.reason,
-        eligibility_reason=scan.eligibility_reason,
-        basis=ScanBasisResponse(form=scan.basis, grant_id=scan.basis_grant_id),
-        created_by=users.get(scan.created_by_user_id) or _unknown(scan.created_by_user_id),
-        cancelled_by=(
-            users.get(scan.cancelled_by_user_id) or _unknown(scan.cancelled_by_user_id)
-            if scan.cancelled_by_user_id is not None
-            else None
-        ),
-        retry_of_scan_id=scan.retry_of_scan_id,
-        attempt_count=scan.attempt_count,
-        correlation_id=scan.correlation_id,
-        created_at=scan.created_at,
-        started_at=scan.started_at,
-        finished_at=scan.finished_at,
-    )
 
 
 def _render_transition(row: ScanTransition) -> ScanTransitionResponse:
@@ -213,3 +163,89 @@ async def retry_scan(
     response.headers["Location"] = f"/api/v1/scans/{scan.id}"
     users = await user_refs(session, context, [scan.created_by_user_id, scan.cancelled_by_user_id])
     return render_scan(scan, users)
+
+
+# ── History (T076, FR-029) ──────────────────────────────────────────────────────────
+
+StateFilter = Annotated[list[ScanStateLiteral] | None, Query(alias="state")]
+
+
+async def _page(
+    session: TenantSession,
+    context: OrganizationContext,
+    rows: list[Scan],
+    page_size: int,
+) -> Page[ScanResponse]:
+    """One row past the page was read, which is what says whether another page exists.
+
+    `total_count` stays null for the reason the target list gives: a count from a second
+    query describes a different instant from the page beside it.
+    """
+    visible = rows[:page_size]
+    next_cursor = (
+        Cursor(occurred_at=visible[-1].created_at, row_id=visible[-1].id).encode()
+        if len(rows) > page_size
+        else None
+    )
+    return Page(items=await render_scans(session, context, visible), next_cursor=next_cursor)
+
+
+def _states(state: list[ScanStateLiteral] | None) -> list[ScanState] | None:
+    """Repeatable, and the union of what is named. Absent means every state."""
+    return [ScanState(value) for value in dict.fromkeys(state)] if state else None
+
+
+@router.get(
+    "/projects/{project_id}/targets/{target_id}/scans",
+    response_model=Page[ScanResponse],
+    summary="List a target's scans",
+)
+async def list_target_scans(
+    project_id: UUID,
+    target_id: UUID,
+    session: TenantSession,
+    principal: CurrentPrincipal,
+    state: StateFilter = None,
+    cursor: Annotated[str | None, Query()] = None,
+    limit: Annotated[int | None, Query()] = None,
+) -> Page[ScanResponse]:
+    """Newest first. Scans created while paging are neither repeated nor skipped."""
+    context = _context(principal)
+    page_size = normalize_limit(limit)
+    position = Cursor.decode(cursor) if cursor else None
+    rows = await ScanHistory(session, context).for_target(
+        project_id,
+        target_id,
+        states=_states(state),
+        limit=page_size + 1,
+        cursor_created_at=position.occurred_at if position else None,
+        cursor_id=position.row_id if position else None,
+    )
+    return await _page(session, context, rows, page_size)
+
+
+@router.get(
+    "/projects/{project_id}/scans",
+    response_model=Page[ScanResponse],
+    summary="List a project's scans across all of its targets",
+)
+async def list_project_scans(
+    project_id: UUID,
+    session: TenantSession,
+    principal: CurrentPrincipal,
+    state: StateFilter = None,
+    cursor: Annotated[str | None, Query()] = None,
+    limit: Annotated[int | None, Query()] = None,
+) -> Page[ScanResponse]:
+    """Newest first, including scans of targets since retired (US5 AS2)."""
+    context = _context(principal)
+    page_size = normalize_limit(limit)
+    position = Cursor.decode(cursor) if cursor else None
+    rows = await ScanHistory(session, context).for_project(
+        project_id,
+        states=_states(state),
+        limit=page_size + 1,
+        cursor_created_at=position.occurred_at if position else None,
+        cursor_id=position.row_id if position else None,
+    )
+    return await _page(session, context, rows, page_size)
