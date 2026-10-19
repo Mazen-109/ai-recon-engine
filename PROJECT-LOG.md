@@ -7427,6 +7427,35 @@ mid-run, including another project's (`alhuda-app`, exit 137), and the suite spe
 connections. The re-run on a healthy engine is the number above. Why Docker stopped is not known.
 It coincided with stopping this run's processes, none of which was a Docker process.
 
+## 2026-10-19 — Spec 004 complete on its branch, short of the two security reviews
+
+Every task in `specs/004-scan-engine/tasks.md` is done except **T093a**, the scan-dispatch security
+review, and US6's review of the authentication path. Both need a reviewer, both are in Open items
+with what to check, and both block the merge (constitution gates 5 and 7).
+
+**Against the T005 baseline** (2026-10-18: 1,669 passed and 4 failed, the failures a real throttle
+bug, at 85.69% with the new modules already in `src/` at 0%): the backend now collects **1,929**
+tests, all pass with none skipped, at **95.92%**. Frontend: **941** tests in 41 files, statements
+90.82%. CI run `39304502509` on `7a7d20a` is green on all four jobs. The live-DOM sweep ran 168
+checks with zero findings over 14 surfaces, including the dashboard, a populated history and the
+detail of a scan in each terminal state.
+
+**What was measured rather than assumed**, from the quickstart run on an empty database: a
+scan's full lifecycle in 0.87 s; a cancel of a Running scan landing in 1.8 s against SC-005's 10;
+worker loss detected in 55.2 s against SC-006's 60, the narrowest margin in the spec; retry waits
+of 5.5, 15.4 and 45.4 s against a configured 5 x 3^n; an account email delivered once after a
+61 s provider outage, then scrubbed.
+
+**Closed**: the open item *"Emails are dispatched before the transaction that makes them true
+commits"*, carried since 2026-09-30.
+
+**Not closed, and why it matters next**: the two reviews. Also on the record: TXT ownership has no
+development override, so ownership-basis scans were exercised only by the test suite, never by
+hand; and the 23 s first database connect on this Windows setup is still unexplained beyond
+"the first connection of a fresh process".
+
+---
+
 ## Open items
 
 Carried deliberately. **The npm advisories no longer hold CI red** — the scan job is green
@@ -7447,7 +7476,7 @@ release gate, which had been true of a run that never executed.
 | ~~**`npm audit` (full tree): dev-only advisories**~~ — **closed 2026-09-30** | Eleven, then six, then one; now **0**. vitest 2 → 5 and `npm audit fix` cleared five (2026-09-29); a postcss-scoped `overrides` entry pins nanoid to `^3.3.18` for the last. The dependency scan also runs daily now, so the next feed-driven advisory surfaces on its own rather than on an unrelated push. The threshold question — a gate at `high` that once fired on test tooling while an auth-relevant moderate passed — is moot while the tree is clean, and should be reopened with the next advisory rather than argued in the abstract. |
 | **D7 is ruled, and its two rules are now tests** — *mechanised 2026-09-29* | Containment goes through migration `0009`'s `SECURITY DEFINER` functions, a **trusted boundary**: `recon_resolver` reads four tables across every organization, and only the tenant-context check inside each function makes that safe. The two rules this row carried as prose are enforced. **New containment SQL goes in `repositories/resolution.py` or nowhere** — `tests/unit/test_containment_sql_placement.py` parses every module's string literals (docstrings excluded, since the services explain the operators in theirs) and fails on `>>=`, `<<=`, `&&` or a resolver-function call anywhere else. **A new resolver function copies the guard verbatim** — `test_resolver_boundary.py` now requires the set of definer functions in `public` (and everything `recon_resolver` owns) to equal `RESOLVER_FUNCTIONS`, so no new one escapes the file's other tests, and counts at least one verbatim guard per table read, so a `UNION` branch that drops it fails. Each was proven against a mutation: a `.op(">>=")` in `repositories/target.py`, a rogue definer function, a stripped guard. Kept as a row because the boundary itself stays a thing to read before touching. |
 | ~~**Two migrations drop a contrib extension they may not have created**~~ — **closed 2026-09-29** | Took the first of the two fixes this row offered: `0001` and `0008` now **leave `citext` and `btree_gist` installed** on downgrade, with the reason in each. The alternative — recording at upgrade whether the extension was created — is more precise and needs somewhere to record it; leaving a contrib extension behind costs nothing, and the re-upgrade's `IF NOT EXISTS` adopts it. The round-trip test now asserts both are present at base, so a returning drop fails it. Reversible in two lines if a person prefers the other fix. |
-| **Emails are dispatched before the transaction that makes them true commits** — **fixed on `004-scan-engine` 2026-10-19 (US6)**; T095 strikes it once CI is green on the merge | Found beside the commit-ordering fix (2026-09-30). Registration, resend and reset send their message inside the handler; the commit follows. A failed commit now reaches the client as an error, but a confirmation or reset link already sent points at a token that was never stored. **Fix**: an outbox — insert the message in the same transaction and deliver it after commit — so a message exists if and only if what it refers to does. **Already planned**: `_send`'s docstring defers delivery to "a queue Spec 004 supplies (research.md R7)", so this belongs to that work rather than to a `BackgroundTasks` stopgap, which would also change the timing these endpoints are designed around (FR-006). Recorded so R7's queue is built as an outbox, not only as asynchrony. **Scheduled 2026-10-17**: Spec 004's US6 and FR-035–FR-037 take it; closes when that story ships. |
+| ~~**Emails are dispatched before the transaction that makes them true commits**~~ — **closed 2026-10-19** by Spec 004 US6 (T080–T086), CI green on `7a7d20a` (run `39304502509`) | Found beside the commit-ordering fix (2026-09-30). Registration, resend and reset send their message inside the handler; the commit follows. A failed commit now reaches the client as an error, but a confirmation or reset link already sent points at a token that was never stored. **Fix**: an outbox — insert the message in the same transaction and deliver it after commit — so a message exists if and only if what it refers to does. **Already planned**: `_send`'s docstring defers delivery to "a queue Spec 004 supplies (research.md R7)", so this belongs to that work rather than to a `BackgroundTasks` stopgap, which would also change the timing these endpoints are designed around (FR-006). Recorded so R7's queue is built as an outbox, not only as asynchrony. **Scheduled 2026-10-17**: Spec 004's US6 and FR-035–FR-037 take it; closes when that story ships. |
 | **Spec 004 US6 needs the constitution's security review before merge** | Phase 8 moves all five account emails off the request path (T080–T086), which changes the authentication path, so gate 7 applies separately from the scan-dispatch review (T093a). What a reviewer should check: the duplicate-registration branch binding the found organization before writing; that `sealed_body` never reaches a log line, a response or an unsealed column; the AES-GCM key handling (`MESSAGE_SEALING_KEY` required in production, derived from `SECRET_KEY` elsewhere); `recon_app`'s missing `DELETE` and `recon_relay`'s absence from the table; and that response bodies, codes and the FR-006 behaviour are unchanged (`TestOutboxParity`). Not self-certifiable. Findings block the merge. |
 | **Spec 004's scan-dispatch path needs the constitution's security review before merge (T093a)** | Gate 7, separate from US6's. What a reviewer should check: tenant scoping of every scan route (the generated cross-tenant matrix and `test_cross_tenant.py`'s scan cases) and of the worker's session binding (`tasks.execute` binds before any read; `test_worker_tenancy.py` fails a handler that does not); `recon_relay`'s grants (SELECT and four bookkeeping columns on `outbox_instructions`, nothing else; `test_outbox_relay.py`); audit coverage of every transition in data-model.md; and that the per-step eligibility guard (T056) runs before every step, including after a retry and a takeover. Not self-certifiable. Findings block the merge. |
 | **The dashboard's scan reads are not indexed by tenant** | Found at T076. `recent` orders an organization's scans by `created_at`, and the 30-day Blocked and Failed counts filter on `state` and `finished_at`. No `scans` index leads with `organization_id` except the partial running one, so each read is a scan of every tenant's rows filtered by RLS. Invisible at today's volumes; it grows with the platform, not the tenant. **Fix**: an `(organization_id, created_at DESC, id DESC)` index, and `EXPLAIN` the counts against it, in a migration of its own with a plan test like T077's. |
