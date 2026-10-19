@@ -7374,6 +7374,12 @@ against an empty database. T093a, the security review, is not done: it needs a r
   does. The four-presentation loops also never reset mocks between surfaces, so a new surface
   inherited the retired surface's target until it set its own.
 
+- **The sweep's first populated run failed SC 2.5.8, which is what T091 was for.** CI run
+  `39302745607`: 160 findings, three defects. The history's state link was 15px tall (a badge's
+  line box), the dashboard's scan rows 22px, and the scan page's "Back to projects" 23px. None had
+  been measured because no sweep had ever seen a scan. `.rowLink`, used only by Spec 004, now
+  carries the 24px floor that `WorkspaceShell`'s mark link does; the back link has a `.headLink`.
+
 ### The quickstart run (T093)
 
 Run on `recon_quickstart`, a database created for the run, rather than by dropping the developer's

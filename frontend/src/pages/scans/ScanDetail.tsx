@@ -33,7 +33,9 @@ export function ScanDetailPage(): JSX.Element {
     <div className={styles.page}>
       <header className={styles.pageHead}>
         <h1 className={styles.title}>{scan === null ? 'Scan' : `Scan of ${scan.target_value}`}</h1>
-        <Link to="/projects">Back to projects</Link>
+        <Link to="/projects" className={styles.headLink}>
+          Back to projects
+        </Link>
       </header>
 
       {scanId === null && (

@@ -345,9 +345,24 @@
  * ------------------------------------------------------------------ */
 
 /* The row's identifying field, when it is a link. The underline is the affordance; colour
- * is not carrying it. */
+ * is not carrying it.
+ *
+ * SC 2.5.8's 24px floor, set here rather than per caller. The live-DOM sweep measured the
+ * first populated scan history at 15px tall (a state badge's line box) and the dashboard's
+ * scan rows at 22px, and both are tab stops in a table, not links inside a sentence. */
 .rowLink {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 1.5rem;
   color: var(--text-primary);
+}
+
+/* A page header's way back (the scan page's "Back to projects"). It sits beside the title,
+ * not inside a sentence, so the 24px floor applies to it too; it measured 23px. */
+.headLink {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 1.5rem;
 }
 
 /* A timestamp or an identifier in a cell: the technical register, quieter than the value
