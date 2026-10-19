@@ -425,7 +425,8 @@ describe('the way in', () => {
         targetId="55555555-5555-5555-5555-555555555555"
         onClose={vi.fn()}
         onVerify={onVerify}
-      />, { wrapper: MemoryRouter });
+      />,
+    );
 
     await screen.findByText(/not applicable/i);
     expect(screen.queryByRole('button', { name: /verify ownership/i })).toBeNull();

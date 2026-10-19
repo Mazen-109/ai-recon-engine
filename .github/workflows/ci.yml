@@ -127,6 +127,8 @@ jobs:
       MIGRATION_DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/recon
       DATABASE_URL: postgresql+asyncpg://recon_app:recon_app_pw@localhost:5432/recon
       AUTH_DATABASE_URL: postgresql+asyncpg://recon_auth:recon_auth_pw@localhost:5432/recon
+      # Migration 0013 gives `recon_relay` the password this URL carries.
+      RELAY_DATABASE_URL: postgresql+asyncpg://recon_relay:recon_relay_pw@localhost:5432/recon
       REDIS_URL: redis://localhost:6379/0
       SECRET_KEY: ci-only-insecure-key-never-used-outside-github-actions
       HIBP_ENABLED: "false"
@@ -150,6 +152,24 @@ jobs:
           nohup .venv/bin/uvicorn src.main:app --port 8000 > "$RUNNER_TEMP/api.log" 2>&1 &
           for _ in $(seq 1 60); do curl -sf http://127.0.0.1:8000/ready && exit 0; sleep 1; done
           cat "$RUNNER_TEMP/api.log"; exit 1
+        working-directory: backend
+      - name: Start the relay and a worker
+        # Since Spec 004 US6 no request sends mail: the confirmation the seed reads is
+        # delivered by a worker after the relay publishes it. Without these two the seed
+        # waits for a message nothing will ever write (run 39245670880).
+        run: |
+          nohup .venv/bin/python -m src.workers.relay > "$RUNNER_TEMP/relay.log" 2>&1 &
+          nohup .venv/bin/celery -A src.workers.app worker --loglevel=info --concurrency=2 \
+            > "$RUNNER_TEMP/worker.log" 2>&1 &
+          for _ in $(seq 1 60); do
+            # A ping answered over the broker, not a log line: it proves the worker is
+            # consuming, whatever its logging is configured to print.
+            if grep -q relay_started "$RUNNER_TEMP/relay.log" \
+              && .venv/bin/celery -A src.workers.app inspect ping --timeout 2 >/dev/null 2>&1
+            then exit 0; fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/relay.log" "$RUNNER_TEMP/worker.log"; exit 1
         working-directory: backend
       - uses: actions/setup-node@v4
         with:
@@ -179,13 +199,17 @@ jobs:
         working-directory: frontend
       - name: Server logs, on failure
         if: failure()
-        run: tail -n 100 "$RUNNER_TEMP/api.log" "$RUNNER_TEMP/ui.log" || true
+        run: |
+          tail -n 100 "$RUNNER_TEMP/api.log" "$RUNNER_TEMP/relay.log" \
+            "$RUNNER_TEMP/worker.log" "$RUNNER_TEMP/ui.log" || true
       - name: Stop the servers
         # Before the post-job steps, whatever happened above: nothing background should
         # outlive the steps that started it.
         if: always()
         run: |
           pkill -f "[u]vicorn src.main:app" || true
+          pkill -f "[s]rc.workers.relay" || true
+          pkill -f "[c]elery -A src.workers.app" || true
           pkill -f "[v]ite --port 5173" || true
 
   security:

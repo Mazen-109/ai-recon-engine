@@ -7278,6 +7278,23 @@ Backend: ruff check, ruff format and mypy are clean. The full suite collects **1
 (1,884 at US5, so 31 more) and exits 0 with no failure or error lines. Coverage is **95.89%**
 (95.92% at US5). The frontend is untouched by this phase, so its gates were not re-run.
 
+### CI, and a claim in the US5 entry that was false
+
+The first push (run `39245670880`) passed the backend job on Linux and failed two others.
+
+- **Frontend typecheck, inherited from US5.** `tests/targets-verify.test.tsx:428` passed a second
+  argument to `rerender`, which takes one; the wrapper carries over from the original `render`.
+  US5's run `39195836210` had already failed on it. **The US5 entry above says `tsc` was clean.
+  It was not**: the check reproduces locally on that commit. The likely cause is that the
+  typecheck was read from a run that did not include the final edit to that file. The entry is
+  left as written, and this correction stands beside it.
+- **The live-DOM sweep, caused by this phase.** Its seed confirms an account by reading the
+  confirmation email from disk. CI's sweep job started only the API, so after US6 nothing ever
+  delivered the email. The job now starts the relay and a Celery worker, and waits for each
+  before seeding: the relay's `relay_started` line, and a worker answering `inspect ping` over
+  the broker, which proves it is consuming whatever its logging prints. This is T092's CI half,
+  pulled forward because US6 made it necessary. `scripts/dev.ps1` is still T092's.
+
 ### Not done here
 
 - **The constitution's security review of the authentication-path change** (Phase 8 requires it
