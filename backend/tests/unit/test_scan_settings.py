@@ -122,6 +122,9 @@ class TestEmailAdapterInProduction:
             _build(environment="production", message_sealing_key="ab" * 32, email_adapter=adapter)
 
     def test_smtp_starts(self) -> None:
-        assert _build(
-            environment="production", message_sealing_key="ab" * 32, email_adapter="smtp"
-        ).email_adapter == "smtp"
+        assert (
+            _build(
+                environment="production", message_sealing_key="ab" * 32, email_adapter="smtp"
+            ).email_adapter
+            == "smtp"
+        )
