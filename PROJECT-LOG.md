@@ -7349,6 +7349,78 @@ at 95.92%.
 
 ---
 
+## 2026-10-19 — Spec 004 Phase 10: the quickstart run end to end, and two things it found
+
+T090–T093. The contract reconciled down to the bodies, the scan screens in the a11y matrix and the
+live-DOM sweep, the relay and worker in `scripts/dev.ps1`, and all nine quickstart scenarios run
+against an empty database. T093a, the security review, is not done: it needs a reviewer.
+
+### Found by doing it
+
+- **The scan lists' contract was missing a field the API sends.** T090's body comparison reported
+  `total_count` served and undocumented on both lists. The code is right (null by design, as Spec
+  003's lists send it), so the contract was corrected. The same task added T127's rule check for
+  Spec 004, which names its four refusal rules in prose and two problem schemas rather than one enum.
+- **`dev.ps1` called an occupied port free.** Another project's Docker container published :8000
+  through `[::]`, which `Get-NetTCPConnection` does not list. The preflight passed, the API window
+  failed to bind, and the stranger answered every probe with 404 until a 120 s timeout. An HTTP probe
+  was tried first and also passed, because that container's first reply was slower than any timeout
+  worth waiting. A TCP connect is the check that works. It now refuses in seven seconds and names
+  `-BackendPort`.
+- **`.env.example` had no `RELAY_DATABASE_URL`**, so the relay could not start from a fresh copy.
+  Added, with the note that migration 0013 takes the role's password from it.
+- **Two a11y traps, both about mocks.** `useScan` calls `fetchScan` inside its own module, where a
+  mocked export never reaches, so the scan detail is stubbed at `fetch`, as `scan-polling.test.tsx`
+  does. The four-presentation loops also never reset mocks between surfaces, so a new surface
+  inherited the retired surface's target until it set its own.
+
+### The quickstart run (T093)
+
+Run on `recon_quickstart`, a database created for the run, rather than by dropping the developer's
+`recon`. Every account, target and grant went through the API; mail went through Mailpit; each
+outcome came from a worker with the development switches each scenario names. All nine pass:
+
+1. Queued → Running → Succeeded in 0.87 s; the page showed Succeeded 2.9 s after the click with no
+   reload, with the user, basis, transitions, one attempt with its address, and the target's last scan.
+2. Three refusals, three reasons (`no_authorization_basis`, `target_retired`, `project_archived`),
+   each audited, no scan created.
+3. Grant revoked while Queued: Blocked, `grant_revoked`, no attempt; dashboard Blocked 0 → 1, Failed 0.
+4. A resolved RFC 1918 address: Blocked, `denied_by_denylist`, `10.0.0.1` recorded.
+5. Cancelled at once while Queued and never run; Cancelling at once while Running, Cancelled in
+   1.8 s (SC-005: 10 s). Two cancels while Cancelling returned the same scan, one audit entry.
+6. Worker killed with `taskkill /F`: `worker_lost` **55.2 s** after Running, then Succeeded; two
+   attempts, the first `lease_lost`; one Succeeded transition. Inside SC-006's minute, with little
+   margin: a 45 s lease plus the check's grace. Worth knowing before anyone lengthens either.
+7. `servfail` on every lookup: four attempts 5.5, 15.4 and 45.4 s apart, Failed `retries_exhausted`,
+   the instruction `dead`. Retry with the switch off: a new scan Succeeded, the two link both ways,
+   the failed one unchanged.
+8. Each target's history holds only its own scans; the project's holds all nine; `blocked` filters
+   to two rows, each with its own explanation.
+9. Mailpit stopped, reset requested: attempts at 0.4, 15.6 and 61.1 s, the third after Mailpit
+   returned. One email, the link worked, the spare retry was cancelled undispatched, and every
+   finished row is scrubbed.
+
+Definition of Done, on the same database: zero scans without a basis; the scenario 7 scan's nine
+instructions and all its audit entries carry its request's ID; the cross-tenant suite already covers
+a scan of another organization's target.
+
+**Two deviations.** Scenarios 1 and 4 used a grant basis, not ownership: TXT verification has no
+development override and needs a domain one controls. And in scenario 8 the filter survives a
+reload in the address, but the project section closes, as the US5 entry recorded.
+
+**One timing to watch.** The first confirmation email of the run took 23 s. Later sends dispatched
+in 0.4 s, so this is the first database connection a fresh worker makes, the slow-connect behaviour
+this log recorded on 2026-10-17, not the outbox.
+
+### Numbers
+
+Backend: ruff check, ruff format and mypy clean; **1,929** collected, exit 0, no failure or error
+lines, **95.92%**. Frontend: lint clean, `tsc` clean, vitest **941 passed in 41 files**, statements
+90.82%. The first backend run is not counted: Docker's VM stopped every container at 14:17:57 UTC,
+mid-run, including another project's (`alhuda-app`, exit 137), and the suite spent hours on refused
+connections. The re-run on a healthy engine is the number above. Why Docker stopped is not known.
+It coincided with stopping this run's processes, none of which was a Docker process.
+
 ## Open items
 
 Carried deliberately. **The npm advisories no longer hold CI red** — the scan job is green
@@ -7371,6 +7443,7 @@ release gate, which had been true of a run that never executed.
 | ~~**Two migrations drop a contrib extension they may not have created**~~ — **closed 2026-09-29** | Took the first of the two fixes this row offered: `0001` and `0008` now **leave `citext` and `btree_gist` installed** on downgrade, with the reason in each. The alternative — recording at upgrade whether the extension was created — is more precise and needs somewhere to record it; leaving a contrib extension behind costs nothing, and the re-upgrade's `IF NOT EXISTS` adopts it. The round-trip test now asserts both are present at base, so a returning drop fails it. Reversible in two lines if a person prefers the other fix. |
 | **Emails are dispatched before the transaction that makes them true commits** — **fixed on `004-scan-engine` 2026-10-19 (US6)**; T095 strikes it once CI is green on the merge | Found beside the commit-ordering fix (2026-09-30). Registration, resend and reset send their message inside the handler; the commit follows. A failed commit now reaches the client as an error, but a confirmation or reset link already sent points at a token that was never stored. **Fix**: an outbox — insert the message in the same transaction and deliver it after commit — so a message exists if and only if what it refers to does. **Already planned**: `_send`'s docstring defers delivery to "a queue Spec 004 supplies (research.md R7)", so this belongs to that work rather than to a `BackgroundTasks` stopgap, which would also change the timing these endpoints are designed around (FR-006). Recorded so R7's queue is built as an outbox, not only as asynchrony. **Scheduled 2026-10-17**: Spec 004's US6 and FR-035–FR-037 take it; closes when that story ships. |
 | **Spec 004 US6 needs the constitution's security review before merge** | Phase 8 moves all five account emails off the request path (T080–T086), which changes the authentication path, so gate 7 applies separately from the scan-dispatch review (T093a). What a reviewer should check: the duplicate-registration branch binding the found organization before writing; that `sealed_body` never reaches a log line, a response or an unsealed column; the AES-GCM key handling (`MESSAGE_SEALING_KEY` required in production, derived from `SECRET_KEY` elsewhere); `recon_app`'s missing `DELETE` and `recon_relay`'s absence from the table; and that response bodies, codes and the FR-006 behaviour are unchanged (`TestOutboxParity`). Not self-certifiable. Findings block the merge. |
+| **Spec 004's scan-dispatch path needs the constitution's security review before merge (T093a)** | Gate 7, separate from US6's. What a reviewer should check: tenant scoping of every scan route (the generated cross-tenant matrix and `test_cross_tenant.py`'s scan cases) and of the worker's session binding (`tasks.execute` binds before any read; `test_worker_tenancy.py` fails a handler that does not); `recon_relay`'s grants (SELECT and four bookkeeping columns on `outbox_instructions`, nothing else; `test_outbox_relay.py`); audit coverage of every transition in data-model.md; and that the per-step eligibility guard (T056) runs before every step, including after a retry and a takeover. Not self-certifiable. Findings block the merge. |
 | **The dashboard's scan reads are not indexed by tenant** | Found at T076. `recent` orders an organization's scans by `created_at`, and the 30-day Blocked and Failed counts filter on `state` and `finished_at`. No `scans` index leads with `organization_id` except the partial running one, so each read is a scan of every tenant's rows filtered by RLS. Invisible at today's volumes; it grows with the platform, not the tenant. **Fix**: an `(organization_id, created_at DESC, id DESC)` index, and `EXPLAIN` the counts against it, in a migration of its own with a plan test like T077's. |
 | **`password_changed_at` is written but never read** | `password_reset.py` opens by claiming it "invalidates refresh tokens by comparison". Nothing compares it — revocation is explicit, so nothing is broken. Either wire it as the belt-and-braces check the docstring describes, or delete the column and the claim. Belongs with US5's session work; **decide, don't leave a third state.** |
 | **Two stale labels** | The styleguide's `<h1>` reads "Specimen", naming the direction reversed on 2026-08-04; the Account nav lands on a page titled "Settings". Both are one-word changes and both were outside the 2026-08-06 ruling, which answered the other four decisions. **D5 in `DESIGN-REVIEW.md`** — the wording is the product owner's. |

@@ -330,6 +330,13 @@ components:
       properties:
         items: { type: array, items: { $ref: '#/components/schemas/Scan' } }
         next_cursor: { type: [string, 'null'] }
+        total_count:
+          type: [integer, 'null']
+          minimum: 0
+          description: |
+            Null when not computed, which these lists always are: a count from a second
+            query can disagree with the page beside it (Spec 003's target list gives the
+            same reason). Rendered as absent, never as zero. Found by T090.
 
     UserRef:
       type: object

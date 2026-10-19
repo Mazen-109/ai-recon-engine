@@ -27,6 +27,7 @@ coverage/
 
 # Local mail sink output (dev email adapter writes here)
 backend/.mail/
+backend/.logs/
 
 # Editors and OS
 .vscode/

@@ -205,24 +205,17 @@ def _success_bodies(document: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return bodies
 
 
-@pytest.mark.contract
-def test_spec_003_success_bodies_have_the_documented_shape() -> None:
-    """T127 reconciled the routes and the refusal rules; nobody had compared the bodies.
-
-    Found by hand at T129: the target detail screen rendered "Affirmed by" from
-    `attested_by.id`, the API sends `{id}`, and the contract documented a bare UUID string.
-    All three were internally consistent and the contract was the odd one out — a client
-    generated from it would have read a string and been handed an object.
-    """
+def _body_drift(contract_path: Any, *, minimum: int) -> list[str]:
+    """Every documented success body against the one the app declares, as drift lines."""
     from src.main import create_app
-    from tests.contract.conftest import CONTRACT_PATHS, _load
+    from tests.contract.conftest import _load
 
-    contract = _load(CONTRACT_PATHS[1])
+    contract = _load(contract_path)
     generated = create_app(run_startup_checks=False).openapi()
     documented = _success_bodies(contract)
     served = _success_bodies(generated)
 
-    assert len(documented) >= 15, "too few success bodies parsed — the check would be vacuous"
+    assert len(documented) >= minimum, "too few success bodies parsed — the check is vacuous"
     drift: list[str] = []
     for operation, body in sorted(documented.items()):
         assert operation in served, f"{operation} documents a body the app does not declare"
@@ -233,6 +226,28 @@ def test_spec_003_success_bodies_have_the_documented_shape() -> None:
                 _shape(served[operation], generated["components"]["schemas"]),
             )
         ]
+    return drift
+
+
+def _contract_paths_by_spec() -> dict[str, Any]:
+    from tests.contract.conftest import CONTRACT_PATHS
+
+    return {path.parts[-3][:3]: path for path in CONTRACT_PATHS}
+
+
+CONTRACT_PATHS_BY_SPEC = _contract_paths_by_spec()
+
+
+@pytest.mark.contract
+def test_spec_003_success_bodies_have_the_documented_shape() -> None:
+    """T127 reconciled the routes and the refusal rules; nobody had compared the bodies.
+
+    Found by hand at T129: the target detail screen rendered "Affirmed by" from
+    `attested_by.id`, the API sends `{id}`, and the contract documented a bare UUID string.
+    All three were internally consistent and the contract was the odd one out — a client
+    generated from it would have read a string and been handed an object.
+    """
+    drift = _body_drift(CONTRACT_PATHS_BY_SPEC["003"], minimum=15)
     # Spec 004 adds two fields to `Target` and documents them in the footer of its own
     # contract rather than by editing Spec 003's (FR-030: additive, no version bump). They
     # are the only served-but-undocumented drift this gate accepts, and only on a target
@@ -254,3 +269,39 @@ def _is_spec_004_target_addition(line: str) -> bool:
         and field in SPEC_004_TARGET_ADDITIONS
         and verdict == "served, not documented"
     )
+
+
+@pytest.mark.contract
+def test_spec_004_success_bodies_have_the_documented_shape() -> None:
+    """T090 — the same comparison for the scan engine's six operations.
+
+    Spec 004's screens poll these bodies every two seconds, so a field the contract
+    promises and the API does not send is a screen that silently renders nothing.
+    """
+    drift = _body_drift(CONTRACT_PATHS_BY_SPEC["004"], minimum=6)
+    assert not drift, "contract and served bodies disagree:\n" + "\n".join(drift)
+
+
+@pytest.mark.contract
+def test_every_spec_004_rule_is_asserted_by_a_contract_test() -> None:
+    """T090 — T127's question for the scan engine's refusals.
+
+    Spec 004 has no single rule enum: its rules are named in response descriptions and in
+    `const`/`enum` fields of two problem schemas. So they are collected from the document's
+    text, every `rule: <name>` and every value of a `rule` property, and each must be equal
+    to some constant in a contract test.
+    """
+    import re
+
+    from tests.contract.conftest import _load
+
+    path = CONTRACT_PATHS_BY_SPEC["004"]
+    named = set(re.findall(r"rule: (scan_[a-z_]+)", path.read_text(encoding="utf-8")))
+    for schema in _load(path)["components"]["schemas"].values():
+        for part in schema.get("allOf", []):
+            rule = part.get("properties", {}).get("rule", {})
+            named |= set(rule.get("enum", [])) | ({rule["const"]} if "const" in rule else set())
+
+    assert len(named) >= 4, f"too few rules found — the check would be vacuous: {named}"
+    unasserted = named - _asserted_rule_literals()
+    assert not unasserted, f"documented and asserted by no contract test: {sorted(unasserted)}"
