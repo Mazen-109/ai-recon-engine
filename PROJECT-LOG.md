@@ -7308,6 +7308,46 @@ seeded its account through a worker-delivered email.
 
 ---
 
+## 2026-10-19 — Spec 004 US7: the engine reports on itself
+
+Phase 9 (T087–T089). FR-038's metrics, the broker in `/ready`, and one request's ID followed
+across a retry to its outcome.
+
+### Decisions
+
+- **Scan metrics come from `lifecycle.apply_transition`.** Every scan state change goes through
+  it, so neither the worker nor the API can move a scan without moving the metrics: the
+  test's cancel of a Queued scan, done by the API, counts the same as a worker's outcome.
+  `scan_outcomes_total{state,reason}`, `scan_retries_total`, and the `scan_wait_ms` and
+  `scan_run_ms` histograms live in the registry. Their labels are the closed state and reason
+  sets.
+- **`scans_running` is a gauge, log-only**, emitted whenever a scan enters or leaves Running,
+  with the organization from structlog context. It follows T171's rule for every per-tenant
+  level: a registry label would grow one key per customer.
+- **`scan_wait_ms` is creation to first take only.** A retry also waits, but that wait is its
+  backoff, which is configuration, not load. Folding it in would make "workers are behind"
+  indistinguishable from "a resolver is failing".
+- **`outbox_dead_total` is counted in `OutboxRepository.finish`**, the one place an instruction is
+  dead-lettered, so the no-handler path is counted too.
+- **The broker check pings `BROKER_URL` itself.** It defaults to the cache's Redis, but in a split
+  deployment the cache answering says nothing about the queue. `/health` still touches nothing,
+  and its test now spies on the broker check too. The readiness schema in Spec 001's contract
+  keys dependencies with `additionalProperties`, so naming `broker` is within it.
+- **T089 was mutation-checked, and the first mutation was the wrong one.** Removing the retry's
+  explicit `correlation_id` left the test green. That is correct: inside the worker,
+  `enqueue` defaults to the ID `execute` bound from the instruction. A fresh ID on the retry
+  fails it, so the test is sensitive to the property it names.
+
+Also corrected: `EMAIL_SEND_DURATION`'s comment still said email was sent on the request path.
+
+### Numbers
+
+Backend: ruff check, ruff format and mypy are clean. The full suite collects **1,927** tests (12
+more than US6) and exits 0 with no failure or error lines, at **95.92%**. The frontend is untouched.
+Not yet run: CI for this commit.
+
+---
+
 ## Open items
 
 Carried deliberately. **The npm advisories no longer hold CI red** — the scan job is green

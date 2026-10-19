@@ -33,6 +33,8 @@ def everything_down(monkeypatch: pytest.MonkeyPatch) -> None:
     client = redis.from_url(DEAD_CACHE, socket_connect_timeout=1)
     monkeypatch.setattr("src.services.readiness.get_engine", lambda: engine)
     monkeypatch.setattr("src.services.readiness.get_redis", lambda: client)
+    # Spec 004 (T088): the broker is a dependency of readiness, never of liveness.
+    monkeypatch.setattr("src.services.readiness.get_broker", lambda: client)
 
 
 class TestLivenessIsIndependent:
@@ -82,8 +84,13 @@ class TestLivenessIsIndependent:
             calls.append("cache")
             raise AssertionError("liveness must not check the cache")
 
+        async def _record_broker() -> object:
+            calls.append("broker")
+            raise AssertionError("liveness must not check the broker")
+
         monkeypatch.setattr("src.services.readiness.check_database", _record_db)
         monkeypatch.setattr("src.services.readiness.check_cache", _record_cache)
+        monkeypatch.setattr("src.services.readiness.check_broker", _record_broker)
 
         assert (await api_client.get(HEALTH)).status_code == 200
         assert calls == [], f"liveness consulted {calls}"

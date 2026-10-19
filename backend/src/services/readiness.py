@@ -15,11 +15,13 @@ from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 
+import redis.asyncio as redis
 import structlog
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 from sqlalchemy import text
 
+from src.core.config import get_settings
 from src.core.db import get_engine
 from src.core.rate_limit import get_redis
 
@@ -97,6 +99,37 @@ async def check_cache() -> DependencyStatus:
     return DependencyStatus.OK
 
 
+_broker: redis.Redis | None = None
+
+
+def get_broker() -> redis.Redis:
+    """A client on Celery's broker URL, held only for this check (Spec 004 T088).
+
+    The broker defaults to the cache's Redis, but a deployment may split them, and then
+    the cache answering says nothing about the queue. So the check pings what
+    `BROKER_URL` names, with timeouts short enough that an outage fails the probe instead
+    of stalling it.
+    """
+    global _broker
+    if _broker is None:
+        _broker = redis.from_url(  # type: ignore[no-untyped-call]  # see rate_limit.get_redis
+            get_settings().effective_broker_url,
+            socket_connect_timeout=2,
+            socket_timeout=2,
+        )
+    return _broker
+
+
+async def check_broker() -> DependencyStatus:
+    """FR-039. Without the broker no scan runs and no account email is delivered."""
+    try:
+        await get_broker().ping()
+    except Exception:
+        log.warning("readiness_broker_failing")
+        return DependencyStatus.FAILING
+    return DependencyStatus.OK
+
+
 async def check_schema_version() -> DependencyStatus:
     """Refuse readiness when the database schema is not the one the code expects."""
     expected = expected_head_revision()
@@ -120,6 +153,7 @@ async def evaluate_readiness() -> ReadinessReport:
         "database": await check_database(),
         "cache": await check_cache(),
         "schema_version": await check_schema_version(),
+        "broker": await check_broker(),
     }
     ready = all(v is DependencyStatus.OK for v in dependencies.values())
     return ReadinessReport(ready=ready, dependencies=dependencies)

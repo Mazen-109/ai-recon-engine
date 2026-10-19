@@ -60,6 +60,14 @@ def broken_cache(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("src.services.readiness.get_redis", lambda: client)
 
 
+@pytest.fixture
+def broken_broker(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Spec 004 (T088). The broker defaults to the cache's Redis, so it is broken on its
+    own here: the check must follow `BROKER_URL`, not borrow the cache's answer."""
+    client = redis.from_url(DEAD_CACHE, socket_connect_timeout=1)
+    monkeypatch.setattr("src.services.readiness.get_broker", lambda: client)
+
+
 def _assert_no_internals(payload: str) -> None:
     lowered = payload.lower()
     for leak in FORBIDDEN:
@@ -103,6 +111,24 @@ class TestCacheDown:
         self, api_client, broken_cache
     ) -> None:
         body = (await api_client.get(READY)).json()
+        assert body["dependencies"]["database"]["status"] == "ok"
+
+
+class TestBrokerDown:
+    """FR-039 — with the broker gone, scans and account emails stop moving, so this
+    replica should not be taking the requests that create them."""
+
+    async def test_reports_503_and_names_the_broker(self, api_client, broken_broker) -> None:
+        response = await api_client.get(READY)
+        assert response.status_code == 503, response.text
+        assert response.json()["dependencies"]["broker"]["status"] == "failing"
+        _assert_no_internals(response.text)
+
+    async def test_the_cache_and_database_are_still_reported_accurately(
+        self, api_client, broken_broker
+    ) -> None:
+        body = (await api_client.get(READY)).json()
+        assert body["dependencies"]["cache"]["status"] == "ok"
         assert body["dependencies"]["database"]["status"] == "ok"
 
 

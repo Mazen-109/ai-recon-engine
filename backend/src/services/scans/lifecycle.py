@@ -27,9 +27,10 @@ from types import MappingProxyType
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core import metrics
 from src.models.audit_entry import AuditAction
 from src.models.scan import TERMINAL_STATES, Scan, ScanReason, ScanState, ScanTransition
 from src.services.audit import AuditService
@@ -223,7 +224,46 @@ async def apply_transition(
     action = _TERMINAL_ACTIONS.get(to_state)
     if action is not None:
         await record_scan_audit(session, scan, action, actor_user_id=actor_user_id, reason=reason)
+    await _emit_metrics(session, scan, from_state, to_state, reason)
     return Applied(from_state=from_state, to_state=to_state)
+
+
+async def _emit_metrics(
+    session: AsyncSession,
+    scan: Scan,
+    from_state: ScanState,
+    to_state: ScanState,
+    reason: ScanReason | None,
+) -> None:
+    """FR-038, from the one place every transition passes (T087).
+
+    `scan` has been refreshed, so its timestamps are the ones this transition wrote.
+    """
+    if to_state is ScanState.RUNNING and scan.attempt_count == 1 and scan.started_at:
+        metrics.observe(
+            metrics.SCAN_WAIT_MS, (scan.started_at - scan.created_at).total_seconds() * 1000
+        )
+    if reason is ScanReason.RETRY_SCHEDULED:
+        metrics.increment(metrics.SCAN_RETRIES)
+    if to_state in TERMINAL_STATES:
+        metrics.increment(
+            metrics.SCAN_OUTCOMES,
+            labels={"state": to_state.value, "reason": reason.value if reason else "none"},
+        )
+        if scan.started_at and scan.finished_at:
+            metrics.observe(
+                metrics.SCAN_RUN_MS, (scan.finished_at - scan.started_at).total_seconds() * 1000
+            )
+    if ScanState.RUNNING in (from_state, to_state):
+        running = await session.execute(
+            select(func.count())
+            .select_from(Scan)
+            .where(
+                Scan.organization_id == scan.organization_id,
+                Scan.state == ScanState.RUNNING.value,
+            )
+        )
+        metrics.gauge(metrics.SCANS_RUNNING, float(running.scalar_one()))
 
 
 async def record_creation(session: AsyncSession, scan: Scan) -> None:

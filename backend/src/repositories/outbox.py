@@ -20,6 +20,7 @@ from uuid import UUID
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core import metrics
 from src.core.correlation import get_correlation_id
 from src.core.ids import new_id
 from src.models.outbox import InstructionKind, InstructionStatus, OutboxInstruction
@@ -58,6 +59,8 @@ class OutboxRepository(TenantRepository[OutboxInstruction]):
         self, instruction_id: UUID, *, dead: bool = False, error: str | None = None
     ) -> None:
         """Mark an instruction done — or dead, FR-025's dead letter — from the worker."""
+        if dead:
+            metrics.increment(metrics.OUTBOX_DEAD)
         await self._session.execute(
             update(OutboxInstruction)
             .where(

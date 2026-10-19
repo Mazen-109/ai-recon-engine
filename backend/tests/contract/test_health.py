@@ -60,7 +60,9 @@ class TestReadiness:
 
     async def test_reports_each_dependency_class(self, api_client) -> None:
         body = (await api_client.get(READY)).json()
-        assert set(body["dependencies"]) == {"database", "cache", "schema_version"}
+        # `broker` since Spec 004 (T088, FR-039). The schema keys dependencies by class
+        # with `additionalProperties`, so adding one is within the contract.
+        assert set(body["dependencies"]) == {"database", "cache", "schema_version", "broker"}
 
         for name, entry in body["dependencies"].items():
             assert set(entry) == {"status"}, f"{name} carries more than a status: {entry}"
