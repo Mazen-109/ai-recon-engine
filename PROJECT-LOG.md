@@ -7344,7 +7344,8 @@ Also corrected: `EMAIL_SEND_DURATION`'s comment still said email was sent on the
 
 Backend: ruff check, ruff format and mypy are clean. The full suite collects **1,927** tests (12
 more than US6) and exits 0 with no failure or error lines, at **95.92%**. The frontend is untouched.
-Not yet run: CI for this commit.
+CI run `39255614011` on `b082420` is **green on all four jobs**: 1,927 passed with none skipped,
+at 95.92%.
 
 ---
 
