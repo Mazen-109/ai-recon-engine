@@ -430,3 +430,43 @@ class TestRetries:
         token = await mailbox.latest_token(unique_email)
         confirmed = await api_client.post(CONFIRM, json={"token": token})
         assert confirmed.status_code == 200, confirmed.text
+
+
+class TestACrashOnTheLastAttempt:
+    """Found by the US6 security review (2026-10-19), written before the fix.
+
+    A backup instruction was scheduled only while retries remained. A worker that died
+    during the final attempt, or a provider adapter that raised anything other than
+    `EmailDeliveryError`, left the message `pending` with its working link sealed in the
+    table, and no instruction would ever read it again: "NULL after `expires_at`" broken.
+    """
+
+    async def test_the_message_is_still_scrubbed_and_marked(
+        self,
+        api_client: Any,
+        unique_email: str,
+        scan_settings: Callable[..., None],
+    ) -> None:
+        scan_settings(MESSAGE_MAX_RETRIES=0)
+
+        class Crashing:
+            async def send(self, message: Any) -> None:
+                raise RuntimeError("the worker died mid-send")
+
+        set_email_sender(Crashing())  # type: ignore[arg-type]
+        try:
+            await _register(api_client, unique_email)
+            with pytest.raises(RuntimeError):
+                await deliver_pending_messages()
+            [message] = await _messages(unique_email)
+            assert (message["state"], message["attempts"]) == ("pending", 1)
+
+            await _make_retries_due(message["id"])
+            await deliver_pending_messages()
+        finally:
+            set_email_sender(None)
+
+        [row] = await _messages(unique_email)
+        assert row["sealed_body"] is None, "a crashed final attempt left a working link stored"
+        assert (row["state"], row["last_error"]) == ("undelivered", "attempt_lost")
+        assert row["attempts"] == 1, "the follow-up records the loss; it does not send again"

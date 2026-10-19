@@ -7456,6 +7456,57 @@ hand; and the 23 s first database connect on this Windows setup is still unexpla
 
 ---
 
+## 2026-10-19 — Spec 004's two security reviews: two findings in US6, none in dispatch
+
+Constitution gate 7, both reviews. **Reviewer: Claude (the agent that wrote the code), at the
+product owner's direction.** Codex was asked for first, for independence, but is not installed on
+this machine. To offset reviewing my own work, each item on the two checklists in Open items was
+checked against the code as it stands, and where a test is the evidence, the test was
+mutation-checked rather than trusted.
+
+### US6, the authentication path: two findings, both fixed test-first
+
+- **A crash on the last delivery attempt left a working link sealed in the database for good.**
+  The backup instruction was scheduled only while retries remained. A worker that died during the
+  final attempt, or an adapter raising anything but `EmailDeliveryError`, left the message
+  `pending` with its ciphertext, and no instruction would read it again. That broke "NULL after
+  `expires_at`". A follow-up is now scheduled before every attempt, the last included. If it finds
+  the attempts used up, it records `attempt_lost` and scrubs. The new test failed on the old code
+  with the ciphertext still in the row.
+- **The `console` email adapter is the default and was allowed in production.** It logs each
+  body, and every confirmation and reset body is a working link; the `filesystem` adapter writes
+  the same to disk. Settings now refuse both in production. This predates Spec 004 (this log
+  noted in T002 that no such guard existed), but US6's checklist is that no body reaches a log,
+  and an unset variable was enough to break it.
+
+Checked and holding: the duplicate-registration branch binds the found organization before its
+one write and reads nothing; tracebacks render as text with no local variables, so an unsealed
+message in a frame cannot reach a log; the provider's error text is never stored or logged;
+AES-GCM uses a fresh 96-bit nonce per message with the row id as associated data, so ciphertext
+moved to another row does not open; `MESSAGE_SEALING_KEY` is required in production;
+`recon_app` has no `DELETE` and `recon_relay` and `recon_auth` no access; and the five endpoints'
+bodies and codes are pinned by `TestOutboxParity`.
+
+### Scan dispatch (T093a): no findings
+
+- **Routes**: all six use `TenantSession`, and the generated cross-tenant matrix has all six,
+  plus *my project with their target* and a real foreign scan id.
+- **Worker binding**: the only raw sessionmaker in the scan services is `tenant_transaction`,
+  which binds before its first statement; the relay connects as its own role.
+- **`recon_relay`**: SELECT and four bookkeeping columns on `outbox_instructions`, nothing else.
+  Positive and negative tests, including `outbound_messages`.
+- **Audit**: the four terminal actions come from `apply_transition`, which every terminal move
+  passes; created and retried from the dispatcher; refused on both eligibility and FR-008, in a
+  transaction of its own that survives the request's rollback. A retry's refusals go through
+  creation and are audited the same way.
+- **The guard before every step**: it runs at the take and again in its own transaction
+  immediately before the step, and retries and takeovers re-enter through `scan.run`. Removing
+  the second call fails exactly one test, the one named for it.
+
+One property to carry into Spec 005, not a defect here: the guard answers *at the moment before
+a step*. Nothing holds eligibility for the step's duration. With one DNS step that is milliseconds.
+With real tools, each tool invocation must be its own guarded step, or a long one must re-check.
+
 ## Open items
 
 Carried deliberately. **The npm advisories no longer hold CI red** — the scan job is green
@@ -7477,8 +7528,8 @@ release gate, which had been true of a run that never executed.
 | **D7 is ruled, and its two rules are now tests** — *mechanised 2026-09-29* | Containment goes through migration `0009`'s `SECURITY DEFINER` functions, a **trusted boundary**: `recon_resolver` reads four tables across every organization, and only the tenant-context check inside each function makes that safe. The two rules this row carried as prose are enforced. **New containment SQL goes in `repositories/resolution.py` or nowhere** — `tests/unit/test_containment_sql_placement.py` parses every module's string literals (docstrings excluded, since the services explain the operators in theirs) and fails on `>>=`, `<<=`, `&&` or a resolver-function call anywhere else. **A new resolver function copies the guard verbatim** — `test_resolver_boundary.py` now requires the set of definer functions in `public` (and everything `recon_resolver` owns) to equal `RESOLVER_FUNCTIONS`, so no new one escapes the file's other tests, and counts at least one verbatim guard per table read, so a `UNION` branch that drops it fails. Each was proven against a mutation: a `.op(">>=")` in `repositories/target.py`, a rogue definer function, a stripped guard. Kept as a row because the boundary itself stays a thing to read before touching. |
 | ~~**Two migrations drop a contrib extension they may not have created**~~ — **closed 2026-09-29** | Took the first of the two fixes this row offered: `0001` and `0008` now **leave `citext` and `btree_gist` installed** on downgrade, with the reason in each. The alternative — recording at upgrade whether the extension was created — is more precise and needs somewhere to record it; leaving a contrib extension behind costs nothing, and the re-upgrade's `IF NOT EXISTS` adopts it. The round-trip test now asserts both are present at base, so a returning drop fails it. Reversible in two lines if a person prefers the other fix. |
 | ~~**Emails are dispatched before the transaction that makes them true commits**~~ — **closed 2026-10-19** by Spec 004 US6 (T080–T086), CI green on `7a7d20a` (run `39304502509`) | Found beside the commit-ordering fix (2026-09-30). Registration, resend and reset send their message inside the handler; the commit follows. A failed commit now reaches the client as an error, but a confirmation or reset link already sent points at a token that was never stored. **Fix**: an outbox — insert the message in the same transaction and deliver it after commit — so a message exists if and only if what it refers to does. **Already planned**: `_send`'s docstring defers delivery to "a queue Spec 004 supplies (research.md R7)", so this belongs to that work rather than to a `BackgroundTasks` stopgap, which would also change the timing these endpoints are designed around (FR-006). Recorded so R7's queue is built as an outbox, not only as asynchrony. **Scheduled 2026-10-17**: Spec 004's US6 and FR-035–FR-037 take it; closes when that story ships. |
-| **Spec 004 US6 needs the constitution's security review before merge** | Phase 8 moves all five account emails off the request path (T080–T086), which changes the authentication path, so gate 7 applies separately from the scan-dispatch review (T093a). What a reviewer should check: the duplicate-registration branch binding the found organization before writing; that `sealed_body` never reaches a log line, a response or an unsealed column; the AES-GCM key handling (`MESSAGE_SEALING_KEY` required in production, derived from `SECRET_KEY` elsewhere); `recon_app`'s missing `DELETE` and `recon_relay`'s absence from the table; and that response bodies, codes and the FR-006 behaviour are unchanged (`TestOutboxParity`). Not self-certifiable. Findings block the merge. |
-| **Spec 004's scan-dispatch path needs the constitution's security review before merge (T093a)** | Gate 7, separate from US6's. What a reviewer should check: tenant scoping of every scan route (the generated cross-tenant matrix and `test_cross_tenant.py`'s scan cases) and of the worker's session binding (`tasks.execute` binds before any read; `test_worker_tenancy.py` fails a handler that does not); `recon_relay`'s grants (SELECT and four bookkeeping columns on `outbox_instructions`, nothing else; `test_outbox_relay.py`); audit coverage of every transition in data-model.md; and that the per-step eligibility guard (T056) runs before every step, including after a retry and a takeover. Not self-certifiable. Findings block the merge. |
+| ~~**Spec 004 US6 needs the constitution's security review before merge**~~ — **done 2026-10-19**, two findings fixed; see the entry of that date |
+| ~~**Spec 004's scan-dispatch path needs the constitution's security review before merge (T093a)**~~ — **done 2026-10-19**, no findings; see the entry of that date |
 | **The dashboard's scan reads are not indexed by tenant** | Found at T076. `recent` orders an organization's scans by `created_at`, and the 30-day Blocked and Failed counts filter on `state` and `finished_at`. No `scans` index leads with `organization_id` except the partial running one, so each read is a scan of every tenant's rows filtered by RLS. Invisible at today's volumes; it grows with the platform, not the tenant. **Fix**: an `(organization_id, created_at DESC, id DESC)` index, and `EXPLAIN` the counts against it, in a migration of its own with a plan test like T077's. |
 | **`password_changed_at` is written but never read** | `password_reset.py` opens by claiming it "invalidates refresh tokens by comparison". Nothing compares it — revocation is explicit, so nothing is broken. Either wire it as the belt-and-braces check the docstring describes, or delete the column and the claim. Belongs with US5's session work; **decide, don't leave a third state.** |
 | **Two stale labels** | The styleguide's `<h1>` reads "Specimen", naming the direction reversed on 2026-08-04; the Account nav lands on a page titled "Settings". Both are one-word changes and both were outside the 2026-08-06 ruling, which answered the other four decisions. **D5 in `DESIGN-REVIEW.md`** — the wording is the product owner's. |

@@ -14,12 +14,16 @@ NULL on delivery, when retries run out, and when the link has expired anyway (FR
 **Delivery is three short steps, and the provider is never called inside a transaction.**
 
 1. *Claim.* Compare-and-set the instruction to `done`, so a second delivery of the same
-   instruction (at-least-once, research R1) finds it taken and stops. Then, if a retry is
-   left, schedule it **now**, before trying. A worker that dies mid-send leaves that retry
-   behind, so a crash costs a delay, not the email.
+   instruction (at-least-once, research R1) finds it taken and stops. Then schedule a
+   follow-up **now**, before trying, even on the last attempt. A worker that dies mid-send
+   leaves it behind: with retries left it is the next attempt, so a crash costs a delay and
+   not the email; with none left it finds the attempts used up and scrubs the message as
+   `attempt_lost`. Before the US6 security review the last attempt had no follow-up, and a
+   crash there left a working link sealed in the table for good.
 2. *Send*, outside any transaction.
-3. *Record.* Delivered: scrub, and cancel the retry scheduled in step 1. Failed: keep the
-   retry, or, with none left, mark the message `undelivered` and scrub it.
+3. *Record.* Delivered: scrub, and cancel the follow-up scheduled in step 1. Failed: keep
+   it as the retry, or, with none left, mark the message `undelivered`, scrub it, and
+   cancel the follow-up.
 
 The first retry is scheduled `message_retry_base_seconds` out, which settings require to
 exceed the provider timeout, so the retry cannot start while the attempt it backs up is
@@ -211,20 +215,24 @@ async def handle_deliver(context: OrganizationContext, instruction: OutboxInstru
         if message.expires_at <= now or message.sealed_body is None:
             _finish(message, MessageState.UNDELIVERED, "expired")
             return
+        max_attempts = get_settings().message_max_retries + 1
+        if message.attempts >= max_attempts:
+            # The follow-up of a last attempt whose worker never came back to record it.
+            _finish(message, MessageState.UNDELIVERED, "attempt_lost")
+            return
         message.attempts += 1
         attempt = message.attempts
-        retry_id: UUID | None = None
-        if attempt <= get_settings().message_max_retries:
-            retry_id = (
-                OutboxRepository(session, context)
-                .enqueue(
-                    InstructionKind.MESSAGE_DELIVER,
-                    message.id,
-                    available_at=now + retry_delay(attempt),
-                    correlation_id=instruction.correlation_id,
-                )
-                .id
+        retries_left = attempt < max_attempts
+        follow_up_id = (
+            OutboxRepository(session, context)
+            .enqueue(
+                InstructionKind.MESSAGE_DELIVER,
+                message.id,
+                available_at=now + retry_delay(attempt),
+                correlation_id=instruction.correlation_id,
             )
+            .id
+        )
         sealed = bytes(message.sealed_body)
         message_id, kind = message.id, message.kind
 
@@ -246,7 +254,7 @@ async def handle_deliver(context: OrganizationContext, instruction: OutboxInstru
         if error is None:
             _finish(message, MessageState.DELIVERED, None)
             log.info("message_delivered", message_id=str(message_id), kind=kind, attempt=attempt)
-        elif retryable and retry_id is not None:
+        elif retryable and retries_left:
             message.last_error = error
             log.warning(
                 "message_delivery_failed",
@@ -258,5 +266,4 @@ async def handle_deliver(context: OrganizationContext, instruction: OutboxInstru
             return
         else:
             _finish(message, MessageState.UNDELIVERED, error)
-        if retry_id is not None:
-            await OutboxRepository(session, context).finish(retry_id)
+        await OutboxRepository(session, context).finish(follow_up_id)

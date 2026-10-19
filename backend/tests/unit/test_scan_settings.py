@@ -65,7 +65,9 @@ class TestDevSwitchesRefusedInProduction:
         assert s.dev_resolver_fail == "servfail"
 
     def test_production_without_switches_starts(self) -> None:
-        assert _build(environment="production", message_sealing_key="ab" * 32).is_production
+        assert _build(
+            environment="production", message_sealing_key="ab" * 32, email_adapter="smtp"
+        ).is_production
 
 
 class TestLeaseGeometry:
@@ -89,7 +91,7 @@ class TestSealingKey:
     def test_production_without_a_key_refuses_start(self) -> None:
         """US6 — a derived key is a development convenience, never a production one."""
         with pytest.raises(ValidationError, match="MESSAGE_SEALING_KEY is required"):
-            _build(environment="production")
+            _build(environment="production", email_adapter="smtp")
 
     def test_development_may_leave_it_unset(self) -> None:
         assert _build(environment="development").message_sealing_key is None
@@ -106,3 +108,20 @@ class TestMessageRetries:
     def test_a_retry_cannot_overtake_the_attempt_it_backs_up(self) -> None:
         with pytest.raises(ValidationError, match="must exceed EMAIL_TIMEOUT_SECONDS"):
             _build(message_retry_base_seconds=5.0, email_timeout_seconds=5.0)
+
+
+class TestEmailAdapterInProduction:
+    """US6 security review (2026-10-19). The console adapter logs each message's body, which
+    is a working confirmation or reset link, and it is the default. The filesystem adapter
+    writes the same link to disk. Either in production puts credentials where logs and
+    backups go, so settings refuse to start with anything but SMTP."""
+
+    @pytest.mark.parametrize("adapter", ["console", "filesystem"])
+    def test_a_sink_adapter_refuses_start(self, adapter: str) -> None:
+        with pytest.raises(ValidationError, match="EMAIL_ADAPTER"):
+            _build(environment="production", message_sealing_key="ab" * 32, email_adapter=adapter)
+
+    def test_smtp_starts(self) -> None:
+        assert _build(
+            environment="production", message_sealing_key="ab" * 32, email_adapter="smtp"
+        ).email_adapter == "smtp"

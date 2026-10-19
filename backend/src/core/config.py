@@ -324,6 +324,12 @@ class Settings(BaseSettings):
             if set_switches:
                 msg = f"development switches are set in production: {', '.join(set_switches)}"
                 raise ValueError(msg)
+            if self.email_adapter != "smtp":
+                # The console adapter logs each body and the filesystem adapter writes it to
+                # disk, and every confirmation or reset body is a working link. Found by the
+                # US6 security review: `console` is the default.
+                msg = f"EMAIL_ADAPTER={self.email_adapter} is refused in production; use smtp"
+                raise ValueError(msg)
             if self.message_sealing_key is None:
                 # A derived key would tie every sealed message to SECRET_KEY, so rotating
                 # one would silently strand the other's ciphertext.
