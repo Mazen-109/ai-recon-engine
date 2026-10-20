@@ -123,8 +123,12 @@ async def test_the_seed_is_large_enough_to_mean_something(seeded: dict[str, UUID
 async def test_a_target_history_reads_its_index_without_sorting(
     seeded: dict[str, UUID], cursor: bool
 ) -> None:
+    """As for the project history below: since migration 0015 the planner may read
+    `ix_scans_org_recent` in order and skip other targets' rows. With this seed's eight
+    targets the two cost about the same, and `ANALYZE` sampling decides which wins (seen
+    flipping on unchanged data, 2026-10-21). Both are ordered and stop early; neither sorts."""
     plan = await _target_plan(seeded, cursor=cursor)
-    assert "ix_scans_target_listing" in plan, plan
+    assert "ix_scans_target_listing" in plan or "ix_scans_org_recent" in plan, plan
     assert "Sort" not in plan, f"the target history sorts:\n{plan}"
 
 
@@ -132,6 +136,15 @@ async def test_a_target_history_reads_its_index_without_sorting(
 async def test_a_project_history_reads_its_index_without_sorting(
     seeded: dict[str, UUID], cursor: bool
 ) -> None:
+    """Either tenant-ordered index answers this seed without sorting, and that is the claim.
+
+    The seed's organization has one project, so since migration 0015 `ix_scans_org_recent`
+    returns the same rows as `ix_scans_project_listing` at the same cost, and the planner
+    takes either: run on unchanged data, this assertion failed once and passed the next
+    time when it named only the project index. With several projects the project index is
+    the cheaper read and is chosen; a seed large enough to make that decisive was tried
+    (2026-10-21) and is not worth its time.
+    """
     plan = await _project_plan(seeded, cursor=cursor)
-    assert "ix_scans_project_listing" in plan, plan
+    assert "ix_scans_project_listing" in plan or "ix_scans_org_recent" in plan, plan
     assert "Sort" not in plan, f"the project history sorts:\n{plan}"
