@@ -61,7 +61,7 @@ class TestFirstRunPath:
         # Excluded from the measurement: the criterion says "excluding time spent
         # waiting for their email", so the clock stops while we read the outbox.
         paused = time.perf_counter()
-        token = outbox.latest_token(unique_email)
+        token = await outbox.latest_token(unique_email)
         email_wait = time.perf_counter() - paused
 
         confirm = await api_client.post("/api/v1/auth/confirm-email", json={"token": token})
@@ -96,7 +96,7 @@ class TestFirstRunPath:
             "/api/v1/auth/register", json={"email": unique_email, "password": VALID_PASSWORD}
         )
         await api_client.post(
-            "/api/v1/auth/confirm-email", json={"token": outbox.latest_token(unique_email)}
+            "/api/v1/auth/confirm-email", json={"token": await outbox.latest_token(unique_email)}
         )
         login = await api_client.post(
             "/api/v1/auth/login", json={"email": unique_email, "password": VALID_PASSWORD}

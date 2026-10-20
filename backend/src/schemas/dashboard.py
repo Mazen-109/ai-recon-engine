@@ -29,14 +29,14 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from src.schemas.project import ProjectResponse
+from src.schemas.scan import ScanResponse
 
 #: Which specification supplies each not-yet-built panel, per the roadmap in `plan.md`
-#: (Phase 3 — Scan Engine, Phase 5 — Results Engine). Stated so the empty state can tell
-#: the user *when* rather than only *not yet*.
-SCANS_AVAILABLE_IN = "spec-004"
+#: (Phase 5 — Results Engine). Stated so the empty state can tell the user *when* rather
+#: than only *not yet*. Scans left this list at Spec 004 T076.
 FINDINGS_AVAILABLE_IN = "spec-006"
 
 
@@ -85,8 +85,27 @@ class ProjectsPanel(BaseModel):
     recent: list[ProjectResponse]
 
 
+class ScansPanel(BaseModel):
+    """Spec 004 T076, FR-031 — the scan area, now that there is something to measure.
+
+    **Zeros are honest here** where they were forbidden before: the engine exists, so
+    `active_count: 0` is a reading, not a placeholder. The rule `UnavailablePanel` enforces
+    was never "no zeros"; it was "no number for a thing nobody measured".
+
+    **Blocked and Failed are two counts**, never one sum. Blocked is *policy stopped this*
+    and Failed is *it broke*; a single "unsuccessful" figure would hide the one a security
+    reviewer most needs to see. Both cover scans that **ended** in the last 30 days.
+    """
+
+    state: Literal["available"] = "available"
+    active_count: int = Field(ge=0)
+    recent: list[ScanResponse] = Field(max_length=5)
+    blocked_count_30d: int = Field(ge=0)
+    failed_count_30d: int = Field(ge=0)
+
+
 class DashboardSummary(BaseModel):
     projects: ProjectsPanel
     recent_activity: list[SecurityActivityEntry]
-    scans: UnavailablePanel
+    scans: ScansPanel
     findings: UnavailablePanel

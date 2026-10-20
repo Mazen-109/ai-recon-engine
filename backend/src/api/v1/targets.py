@@ -29,15 +29,18 @@ from src.api.dependencies import (
 from src.api.pagination import Page, SortCursor, normalize_limit
 from src.core.config import get_settings
 from src.models.authorization_grant import AuthorizationGrant, GrantState
+from src.models.scan import Scan
 from src.models.target import Target, TargetAttestation
 from src.models.target_exclusion import TargetExclusion
 from src.models.target_verification import VerificationMethod
 from src.repositories.base import OrganizationContext
 from src.repositories.exclusion import ExclusionRepository
 from src.repositories.grant import GrantRepository
+from src.repositories.scan import ScanRepository
 from src.repositories.target import canonical_value, sort_key
 from src.schemas.exclusion import ExclusionCreateRequest, ExclusionListResponse
 from src.schemas.grant import AttachGrantRequest
+from src.schemas.scan import ActiveScanSummary, LastScanSummary
 from src.schemas.target import (
     AttestationActor,
     AttestationResponse,
@@ -137,6 +140,36 @@ def _exclusions(session: TenantSession, principal: CurrentPrincipal) -> Exclusio
     )
 
 
+#: A page of targets' scan summaries: active and last finished, each keyed by target.
+ScanSummaries = tuple[dict[UUID, Scan], dict[UUID, Scan]]
+
+
+async def _scan_summaries(
+    session: TenantSession, principal: CurrentPrincipal, target_ids: list[UUID]
+) -> ScanSummaries:
+    """Spec 004, FR-030 — two queries for a whole page, never two per row."""
+    scans = ScanRepository(session, OrganizationContext(organization_id=principal.organization_id))
+    return (
+        await scans.active_for_targets(target_ids),
+        await scans.last_finished_for_targets(target_ids),
+    )
+
+
+def _active(scan: Scan | None) -> ActiveScanSummary | None:
+    return ActiveScanSummary(id=scan.id, state=scan.state) if scan is not None else None
+
+
+def _last(scan: Scan | None) -> LastScanSummary | None:
+    if scan is None:
+        return None
+    return LastScanSummary(
+        id=scan.id,
+        state=scan.state,
+        reason=scan.reason,
+        finished_at=scan.finished_at,
+    )
+
+
 def render_exclusion(exclusion: TargetExclusion) -> ExclusionResponse:
     """One carve-out, as both levels serve it.
 
@@ -197,7 +230,10 @@ def _lapsed(grant: AuthorizationGrant | None) -> LapsedGrant | None:
 
 
 def _render(
-    target: Target, grant: AuthorizationGrant | None = None, exclusion_count: int = 0
+    target: Target,
+    grant: AuthorizationGrant | None = None,
+    exclusion_count: int = 0,
+    scans: ScanSummaries | None = None,
 ) -> TargetResponse:
     """One row. **The count is a parameter, never a lookup** (FR-015).
 
@@ -229,6 +265,8 @@ def _render(
         version=target.version,
         created_at=target.created_at,
         updated_at=target.updated_at,
+        active_scan=_active(scans[0].get(target.id)) if scans else None,
+        last_scan=_last(scans[1].get(target.id)) if scans else None,
     )
 
 
@@ -248,6 +286,7 @@ def _render_detail(
     attempts: list[CheckResult],
     grant: AuthorizationGrant | None = None,
     exclusions: list[TargetExclusion] | None = None,
+    scans: ScanSummaries | None = None,
 ) -> TargetDetailResponse:
     """The list row, plus what FR-018 requires a reader to see without leaving the page.
 
@@ -263,7 +302,7 @@ def _render_detail(
     """
     carved = exclusions or []
     return TargetDetailResponse(
-        **_render(target, grant, exclusion_count=len(carved)).model_dump(),
+        **_render(target, grant, exclusion_count=len(carved), scans=scans).model_dump(),
         raw_value=target.raw_value,
         note=target.note,
         attestation=AttestationResponse(
@@ -378,6 +417,7 @@ async def list_targets(
     counts = await _exclusions(session, principal).counts_for_targets(
         [target.id for target in visible]
     )
+    summaries = await _scan_summaries(session, principal, [target.id for target in visible])
     return Page(
         items=[
             _render(
@@ -386,6 +426,7 @@ async def list_targets(
                 if target.authorization_grant_id is not None
                 else None,
                 exclusion_count=counts.get(target.id, 0),
+                scans=summaries,
             )
             for target in visible
         ],
@@ -417,6 +458,7 @@ async def get_target(
         attempts,
         await _attached_grant(session, principal, target),
         await _exclusions(session, principal).for_target(target.id),
+        await _scan_summaries(session, principal, [target.id]),
     )
 
 
@@ -481,6 +523,7 @@ async def _row_for(
         target,
         await _attached_grant(session, principal, target),
         exclusion_count=len(await _exclusions(session, principal).for_target(target.id)),
+        scans=await _scan_summaries(session, principal, [target.id]),
     )
 
 
@@ -698,6 +741,7 @@ async def _detail_for(
         attempts,
         await _attached_grant(session, principal, target),
         await _exclusions(session, principal).for_target(target.id),
+        await _scan_summaries(session, principal, [target.id]),
     )
 
 

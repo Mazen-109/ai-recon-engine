@@ -1,0 +1,83 @@
+/**
+ * Spec 004 T047 — ScanState.
+ *
+ * The same hairline-rule grammar as `StatusPill`, and the same rule: the tone classes differ
+ * in one declaration, the colour. Glyph and word are what distinguish the states. Tones map
+ * onto existing status tokens only — `contracts/component-states.md` allows no new colour.
+ */
+
+.root {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.region {
+  min-width: 0;
+}
+
+.label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border: var(--rule-hairline) solid currentColor;
+  font-size: var(--density-label-size);
+  font-weight: var(--weight-label);
+  letter-spacing: var(--tracking-label);
+  line-height: var(--leading-tight);
+  text-transform: uppercase;
+}
+
+.label > svg {
+  flex: none;
+}
+
+.word {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.reason {
+  margin: 0;
+  max-width: 60ch;
+  overflow-wrap: break-word;
+  color: var(--text-secondary);
+  font-size: var(--size-sm);
+  line-height: var(--leading-normal);
+}
+
+.neutral {
+  color: var(--status-neutral);
+}
+
+.accent {
+  color: var(--status-pending);
+}
+
+.success {
+  color: var(--status-verified);
+}
+
+.danger {
+  color: var(--status-danger);
+}
+
+/* Blocked is a policy stop, never a failure: warning, with its own glyph. */
+.warning {
+  color: var(--status-warning);
+}
+
+/* The arc turns only when motion is welcome. Under `reduce` it holds still and the word
+ * alone says the scan is live — written this way round so the default is stillness. */
+@media (prefers-reduced-motion: no-preference) {
+  .turning > svg {
+    animation: scan-turn 1.2s linear infinite;
+  }
+}
+
+@keyframes scan-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}

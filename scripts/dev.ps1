@@ -20,7 +20,9 @@
          already defines, not a hand-rolled probe
       4. the migration history applies
       5. the API answers /health with our payload and /ready with 200
-      6. vite serves, and /health *through the vite proxy* reaches the API
+      6. the outbox relay connects as its role and starts, and a worker answers a ping over
+         the broker (Spec 004: without both, no scan runs and no account email is sent)
+      7. vite serves, and /health *through the vite proxy* reaches the API
 
     Step 6 is not redundant with step 5. It is the only step that exercises the path the
     browser actually uses, and it is the one that catches the hazard documented in
@@ -40,6 +42,10 @@
 .PARAMETER NoFrontend
     Start and verify the API only.
 
+.PARAMETER NoEngine
+    Skip the outbox relay and the worker. Scans stay Queued and account emails stay
+    undelivered until both run, so this is for work that touches neither.
+
 .PARAMETER BackendPort
     Port for uvicorn. The frontend follows: this script exports RECON_API_PORT, which
     frontend/vite.config.ts reads for its proxy target. Until 2026-08-12 that target was
@@ -54,6 +60,7 @@
 param(
     [switch]$SkipMigrations,
     [switch]$NoFrontend,
+    [switch]$NoEngine,
     [int]$BackendPort = 8000,
     [int]$FrontendPort = 5173,
     [int]$ReadyTimeoutSeconds = 120
@@ -301,6 +308,19 @@ if (-not $NoFrontend -and -not (Test-Path -LiteralPath (Join-Path $frontendRoot 
 # @(...) because PowerShell unrolls an empty array returned from a function into $null, and
 # under Set-StrictMode reading .Count off $null is an error rather than a zero.
 $backendHolders = @(Get-PortHolders -Port $BackendPort)
+if ($backendHolders.Count -eq 0) {
+    # Docker Desktop publishes container ports from a process `Get-NetTCPConnection` does not
+    # list, so "no holder" is not "free": on 2026-10-19 another project's container held
+    # :8000 through `[::]`, this check passed, and the API window failed to bind while the
+    # stranger answered every probe with 404. Anything that accepts a connection is a
+    # holder. A TCP connect, not an HTTP probe: that container's first HTTP reply took
+    # longer than any timeout worth waiting here, and a timeout reads as "free".
+    $client = New-Object System.Net.Sockets.TcpClient
+    try { $accepted = $client.ConnectAsync("127.0.0.1", $BackendPort).Wait(2000) }
+    catch { $accepted = $false }
+    finally { $client.Dispose() }
+    if ($accepted) { $backendHolders = @("an unlisted listener (often a Docker-published port)") }
+}
 if ($backendHolders.Count -gt 0) {
     $identity = Invoke-Probe -Uri "http://127.0.0.1:$BackendPort/health"
     if ($identity.Reached -and $identity.StatusCode -eq 200 -and $identity.Body -match '"status"\s*:\s*"ok"') {
@@ -411,7 +431,82 @@ Wait-For -Description "the API never reported ready" `
 Write-Pass "/ready -> 200, dependencies reachable"
 
 # ─────────────────────────────────────────────────────────────────────────────
-# 5. UI — served, and actually wired to the API
+# 5. The scan engine — the outbox relay and one worker (Spec 004, T092)
+# ─────────────────────────────────────────────────────────────────────────────
+#
+# Neither has an HTTP surface, so neither can be proven the way the API is. Each is proven
+# by the one thing that shows it is doing its job: the relay by connecting as its own role
+# and logging `relay_started`, the worker by answering a ping sent through the broker. Both
+# write to log files under backend/.logs, because a console window that closes on a crash
+# takes the reason with it.
+
+if ($NoEngine) {
+    Write-Stage "Relay and worker skipped (-NoEngine)"
+    Write-Warn "scans stay Queued and account emails stay undelivered until both run"
+}
+else {
+    Write-Stage "Starting the outbox relay and a worker"
+    $logDir = Join-Path $backendRoot ".logs"
+    New-Item -ItemType Directory -Force -Path $logDir | Out-Null
+
+    # The relay needs RELAY_DATABASE_URL and a role that can read the outbox. Checked here,
+    # where a missing variable is a sentence, not a stack trace in a closed window.
+    $relayCheck = Invoke-Native -FilePath "uv" -WorkingDirectory $backendRoot -Arguments @(
+        "run", "python", "-c",
+        "import asyncio; from src.workers.relay import relay_sessionmaker; from src.repositories.outbox import count_pending;`nasync def main():`n    async with relay_sessionmaker()() as s: print(await count_pending(s))`nasyncio.run(main())"
+    )
+    if ($relayCheck.ExitCode -ne 0) {
+        Write-Fail "the relay cannot read the outbox as recon_relay"
+        Write-Host ($relayCheck.Output -split "`n" | Select-Object -Last 3 | Out-String)
+        throw "Set RELAY_DATABASE_URL in .env (see .env.example), then re-run the migrations."
+    }
+    Write-Pass "relay role connects; $(($relayCheck.Output -split "`n" | Select-Object -Last 1).Trim()) instruction(s) pending"
+
+    $relayLog = Join-Path $logDir "relay.log"
+    $relayRunning = @(Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.CommandLine -match 'src\.workers\.relay' })
+    if ($relayRunning.Count -gt 0) {
+        Write-Pass "relay already running (pid $($relayRunning[0].ProcessId)) — reusing it"
+    }
+    else {
+        Remove-Item -LiteralPath $relayLog -ErrorAction SilentlyContinue
+        $relayProcess = Start-Process -FilePath (Get-Command "uv").Source -WorkingDirectory $backendRoot `
+            -ArgumentList @("run", "python", "-m", "src.workers.relay") `
+            -RedirectStandardOutput $relayLog -RedirectStandardError "$relayLog.err" `
+            -WindowStyle Minimized -PassThru
+        Wait-For -Description "the relay never logged relay_started (see $relayLog.err)" `
+            -TimeoutSeconds 60 -Process $relayProcess -Condition {
+            if ((Test-Path -LiteralPath $relayLog) -and (Select-String -LiteralPath $relayLog -Pattern 'relay_started' -Quiet)) { return $true }
+            return "no relay_started line yet"
+        }
+        Write-Pass "relay started (pid $($relayProcess.Id)), log at $relayLog"
+    }
+
+    # A ping answered by a worker proves it is consuming from the broker the API publishes
+    # to, whatever its logging prints. `--pool=solo` because prefork does not run on Windows
+    # (quickstart.md); CI and the container image use prefork.
+    $pingArgs = @("run", "celery", "-A", "src.workers.app", "inspect", "ping", "--timeout", "2")
+    if ((Invoke-Native -FilePath "uv" -Arguments $pingArgs -WorkingDirectory $backendRoot).ExitCode -eq 0) {
+        Write-Pass "a worker already answers on the broker — reusing it"
+    }
+    else {
+        $workerLog = Join-Path $logDir "worker.log"
+        $workerProcess = Start-Process -FilePath (Get-Command "uv").Source -WorkingDirectory $backendRoot `
+            -ArgumentList @("run", "celery", "-A", "src.workers.app", "worker", "--pool=solo", "--loglevel=info") `
+            -RedirectStandardOutput $workerLog -RedirectStandardError "$workerLog.err" `
+            -WindowStyle Minimized -PassThru
+        Wait-For -Description "the worker never answered a ping (see $workerLog.err)" `
+            -TimeoutSeconds 90 -Process $workerProcess -Condition {
+            $ping = Invoke-Native -FilePath "uv" -Arguments $pingArgs -WorkingDirectory $backendRoot
+            if ($ping.ExitCode -eq 0) { return $true }
+            return "no reply yet"
+        }
+        Write-Pass "worker answering (pid $($workerProcess.Id)), log at $workerLog"
+    }
+}
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 6. UI — served, and actually wired to the API
 # ─────────────────────────────────────────────────────────────────────────────
 
 if (-not $NoFrontend) {
@@ -450,7 +545,7 @@ if (-not $NoFrontend) {
 }
 
 # ─────────────────────────────────────────────────────────────────────────────
-# 6. Verdict
+# 7. Verdict
 # ─────────────────────────────────────────────────────────────────────────────
 
 Write-Host ""
@@ -460,3 +555,6 @@ Write-Host "  Backend   http://localhost:$BackendPort"
 Write-Host "  Mail      http://localhost:8025"
 Write-Host ""
 Write-Host "Stop the servers by closing their windows; stop infrastructure with: docker compose down" -ForegroundColor DarkGray
+if (-not $NoEngine) {
+    Write-Host "The relay and worker run minimized, logging to backend/.logs; close them from the taskbar." -ForegroundColor DarkGray
+}

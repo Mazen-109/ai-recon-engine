@@ -20,7 +20,7 @@ REFRESH = "/api/v1/auth/refresh"
 
 async def _reset(api_client, outbox, email: str) -> None:
     await api_client.post("/api/v1/auth/password-reset/request", json={"email": email})
-    token = outbox.latest_token(email)
+    token = await outbox.latest_token(email)
     response = await api_client.post(
         "/api/v1/auth/password-reset/confirm",
         json={"token": token, "new_password": OTHER_VALID_PASSWORD},

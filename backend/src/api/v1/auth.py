@@ -32,6 +32,7 @@ from src.core.rate_limit import get_throttle
 from src.core.revocation import get_revocation_cache
 from src.models.audit_entry import AuditAction
 from src.models.one_time_token import TokenPurpose
+from src.models.outbound_message import MessageKind
 from src.models.session import RevokedReason
 from src.models.user import normalize_email
 from src.schemas.auth import (
@@ -46,8 +47,7 @@ from src.schemas.auth import (
 )
 from src.services.audit import AuditService
 from src.services.authentication import AuthenticationService, AuthFailure, AuthResult
-from src.services.email.adapters import get_email_sender
-from src.services.email.base import EmailDeliveryError
+from src.services.email.outbox import enqueue_email
 from src.services.email.templates import (
     confirmation_email,
     duplicate_registration_email,
@@ -145,19 +145,6 @@ async def _guard_email_dispatch(email: str, source_ip: str | None) -> None:
             )
 
 
-async def _send(message: object) -> None:
-    """Deliver, converting a provider failure into a logged event.
-
-    Email is synchronous until Spec 004 supplies a queue (research.md R7). A delivery
-    failure must not roll back a completed registration — the account exists, and the
-    resend endpoint is the recovery path.
-    """
-    try:
-        await get_email_sender().send(message)  # type: ignore[arg-type]
-    except EmailDeliveryError:
-        log.warning("email_delivery_failed")
-
-
 @router.post(
     "/register",
     status_code=status.HTTP_202_ACCEPTED,
@@ -172,8 +159,19 @@ async def register(
     # Resolved on the pre-authentication role: RLS makes this address invisible to the
     # application role until a context exists, and the context is what we are about to
     # create. The answer only chooses which email to send (FR-006).
-    if await find_organization_for_email(payload.email) is not None:
-        await _send(duplicate_registration_email(to=payload.email))
+    existing_organization_id = await find_organization_for_email(payload.email)
+    if existing_organization_id is not None:
+        # The notice belongs to the account it addresses, so it is written in that
+        # account's organization — bound exactly as `request_password_reset` binds it
+        # (research R7). Recording it is the same kind of work as the new-account branch
+        # below does, and neither waits on a provider (FR-037).
+        await set_org_context(session, existing_organization_id)
+        await enqueue_email(
+            session,
+            existing_organization_id,
+            MessageKind.DUPLICATE_REGISTRATION,
+            duplicate_registration_email(to=payload.email),
+        )
         return AcceptedResponse(message=_ACCEPTED)
 
     # Bind the organization being created *before* inserting into it. WITH CHECK on a
@@ -200,7 +198,12 @@ async def register(
         user_agent=ua,
     )
     assert outcome.confirmation_token is not None
-    await _send(confirmation_email(to=outcome.email, token=outcome.confirmation_token))
+    await enqueue_email(
+        session,
+        organization_id,
+        MessageKind.CONFIRMATION,
+        confirmation_email(to=outcome.email, token=outcome.confirmation_token),
+    )
     return AcceptedResponse(message=_ACCEPTED)
 
 
@@ -242,7 +245,12 @@ async def resend_confirmation(
     result = await RegistrationService(session).issue_confirmation(email=payload.email)
     if result is not None:
         user, token = result
-        await _send(confirmation_email(to=user.email, token=token))
+        await enqueue_email(
+            session,
+            organization_id,
+            MessageKind.CONFIRMATION_RESEND,
+            confirmation_email(to=user.email, token=token),
+        )
     return AcceptedResponse(message=_ACCEPTED)
 
 
@@ -419,7 +427,12 @@ async def request_password_reset(
     )
     if result is not None:
         user, token = result
-        await _send(password_reset_email(to=user.email, token=token))
+        await enqueue_email(
+            session,
+            organization_id,
+            MessageKind.PASSWORD_RESET,
+            password_reset_email(to=user.email, token=token),
+        )
     return AcceptedResponse(message=_ACCEPTED)
 
 
@@ -453,6 +466,11 @@ async def confirm_password_reset(
     if user is None:
         raise ValidationFailedError(_BAD_TOKEN, error_code="invalid_token")
 
-    await _send(password_changed_email(to=user.email))
+    await enqueue_email(
+        session,
+        organization_id,
+        MessageKind.PASSWORD_CHANGED,
+        password_changed_email(to=user.email),
+    )
     response.delete_cookie(REFRESH_COOKIE, path="/api/v1/auth")
     return SimpleMessage(message="Your password is updated and every session has been signed out.")

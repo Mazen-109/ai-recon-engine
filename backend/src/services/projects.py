@@ -33,6 +33,7 @@ from src.models.project import Project, ProjectStatus
 from src.repositories.base import OrganizationContext
 from src.repositories.project import ProjectRepository, normalize_name
 from src.services.audit import AuditService
+from src.services.scans.dispatch import stop_for_deletion
 
 log = structlog.get_logger(__name__)
 
@@ -187,6 +188,11 @@ class ProjectService:
         # Conditional delete so the database decides who won. Two tabs both pass the
         # lookup above; an ORM delete of an already-removed row succeeds silently, which
         # would tell both callers they deleted it (spec Edge Cases — two browser tabs).
+        # Spec 004, FR-034 — every active scan in the project stops first; see the target
+        # service's delete for why.
+        await stop_for_deletion(
+            self._db, OrganizationContext(self._organization_id), project_id=project.id
+        )
         removed = await self._repo.delete_if_present(project.id)
         if not removed:
             raise NotFoundError("That project does not exist.")

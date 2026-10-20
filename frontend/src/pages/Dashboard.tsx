@@ -5,13 +5,20 @@
  * `ProjectsPage`, so a test can mock one module and render the real component.
  *
  * The layout is deliberately plain. This is the surface Specs 003–006 extend with target,
- * scan, asset, and finding summaries, and the two `UnavailableCapability` panels are
- * placeholders in the honest sense — they hold the space those panels will occupy and say
- * why they are empty, rather than showing a zero that would read as a measurement.
+ * scan, asset, and finding summaries, and the `UnavailableCapability` panel is a
+ * placeholder in the honest sense — it holds the space findings will occupy and says why
+ * it is empty, rather than showing a zero that would read as a measurement.
  *
  * Counts and empty states are separate concerns here. Zero projects gets a first-run
- * empty state with a call to action, because the user can act. Scans get an unavailable
- * panel with no call to action, because they cannot.
+ * empty state with a call to action, because the user can act. Findings get an
+ * unavailable panel with no call to action, because they cannot.
+ *
+ * ## The scans panel is live (Spec 004 T079, `component-states.md` §5)
+ *
+ * It replaced the scans `UnavailableCapability`. The engine exists, so its zeros are
+ * readings, and with no scans at all it says so in a sentence with a way forward rather
+ * than a row of zeros. Blocked and Failed are two figures and never one: *policy stopped
+ * this* and *it broke* are different findings, and a sum would hide the first.
  *
  * ## The three totals are a readout line, not a stat-card row
  *
@@ -50,12 +57,43 @@ import { Notice } from '../components/Notice';
 import { Skeleton } from '../components/Skeleton';
 import { Table } from '../components/Table';
 import type { Column } from '../components/Table';
+import { ScanState } from '../components/ScanState';
 import { formatWhen } from '../lib/format';
 import { describeProblem } from '../services/auth';
 import { fetchDashboardSummary } from '../services/dashboard';
-import type { DashboardSummary } from '../services/dashboard';
+import type { DashboardSummary, ScansPanel } from '../services/dashboard';
 
 type RecentProject = DashboardSummary['projects']['recent'][number];
+type RecentScan = ScansPanel['recent'][number];
+
+const RECENT_SCAN_COLUMNS: Column<RecentScan>[] = [
+  {
+    key: 'target_value',
+    header: 'Target',
+    monumental: true,
+    technical: true,
+    render: (scan) => (
+      <Link to={`/scans?id=${encodeURIComponent(scan.id)}`} className={styles.rowLink}>
+        {scan.target_value}
+      </Link>
+    ),
+  },
+  {
+    key: 'state',
+    header: 'State',
+    render: (scan) => <ScanState state={scan.state} compact />,
+  },
+  {
+    key: 'created_at',
+    header: 'Requested',
+    technical: true,
+    render: (scan) => (
+      <time dateTime={scan.created_at} className={styles.timestamp}>
+        {formatWhen(scan.created_at)}
+      </time>
+    ),
+  },
+];
 
 const RECENT_PROJECT_COLUMNS: Column<RecentProject>[] = [
   {
@@ -187,9 +225,65 @@ export function DashboardPage(): JSX.Element {
         )}
       </section>
 
-      {/* Reserved for Specs 004 and 006. No zeros — see components/EmptyState.tsx. */}
-      <UnavailableCapability label="Scans" />
+      <ScansSummary scans={summary.scans} />
+
+      {/* Reserved for Spec 006. No zeros — see components/EmptyState.tsx. */}
       <UnavailableCapability label="Findings" />
     </main>
+  );
+}
+
+function ScansSummary({ scans }: { scans: ScansPanel }): JSX.Element {
+  const none = scans.active_count === 0 && scans.recent.length === 0;
+  return (
+    <section aria-labelledby="scans-panel-heading" className={styles.panel} data-scans-panel>
+      <div className={styles.panelHead}>
+        <h2 id="scans-panel-heading" className={styles.panelTitle}>
+          Scans
+        </h2>
+      </div>
+
+      {none ? (
+        <div className={styles.panelBody} data-testid="scans-empty">
+          <p className={styles.prose}>
+            No scans yet. Nothing in this organization has been scanned. A scan starts from a target
+            that is authorized for scanning.
+          </p>
+          <Link to="/projects">Go to your projects</Link>
+        </div>
+      ) : (
+        <div className={styles.panelBody}>
+          <dl className={styles.counts}>
+            <div className={styles.count}>
+              <dt className={styles.countLabel}>Active</dt>
+              <dd className={styles.countValue} data-testid="scans-active">
+                {scans.active_count}
+              </dd>
+            </div>
+            <div className={styles.count}>
+              <dt className={styles.countLabel}>Blocked, last 30 days</dt>
+              <dd className={styles.countValue} data-testid="scans-blocked">
+                {scans.blocked_count_30d}
+              </dd>
+            </div>
+            <div className={styles.count}>
+              <dt className={styles.countLabel}>Failed, last 30 days</dt>
+              <dd className={styles.countValue} data-testid="scans-failed">
+                {scans.failed_count_30d}
+              </dd>
+            </div>
+          </dl>
+
+          <h3 className={styles.groupTitle}>Most recent</h3>
+          <Table
+            caption="Most recent scans"
+            columns={RECENT_SCAN_COLUMNS}
+            rows={scans.recent}
+            rowKey={(scan) => scan.id}
+            rowData={(scan) => ({ state: scan.state })}
+          />
+        </div>
+      )}
+    </section>
   );
 }

@@ -29,6 +29,9 @@ _SPECS = Path(__file__).resolve().parents[3] / "specs"
 CONTRACT_PATHS: tuple[Path, ...] = (
     _SPECS / "001-project-foundation" / "contracts" / "openapi.yaml",
     _SPECS / "003-target-management" / "contracts" / "openapi.yaml",
+    # Spec 004, added with its first two operations (T039) rather than at T090: the
+    # alternative was serving two routes this test would report as undocumented.
+    _SPECS / "004-scan-engine" / "contracts" / "openapi.yaml",
 )
 
 HTTP_METHODS = frozenset({"get", "post", "put", "patch", "delete"})
@@ -44,6 +47,9 @@ HTTP_METHODS = frozenset({"get", "post", "put", "patch", "delete"})
 #: mutations were its last four entries and Phase 8 shipped them. Kept rather than deleted
 #: because `test_documented_operations_are_implemented` reads it and an empty frozenset is
 #: the strongest form of that assertion — every documented operation is served.
+#:
+#: **Refilled by Spec 004**, whose MVP shipped two of its six operations, and **empty
+#: again at T076**, when US5's two history lists — the last two — landed.
 NOT_YET_IMPLEMENTED: frozenset[str] = frozenset()
 
 

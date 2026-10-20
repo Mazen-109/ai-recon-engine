@@ -143,9 +143,9 @@ TENANT_REQUESTS = "tenant_authenticated_requests_total"
 #: is an accepted trade, and this is how it stays visible rather than assumed.
 AUDIT_WRITE_DURATION = "audit_write_duration_ms"
 
-#: Email is sent synchronously until Spec 004 supplies a queue, so its latency is
-#: part of the request. This instruments the SC-003/SC-004 coupling recorded in
-#: plan.md instead of leaving it as a claim.
+#: Provider latency and failures, per attempt. Since Spec 004 US6 these are measured in
+#: the `message.deliver` worker, not on any request: a slow provider delays delivery and
+#: no longer delays a response.
 EMAIL_SEND_DURATION = "email_send_duration_ms"
 EMAIL_SEND_FAILURES = "email_send_failures_total"
 
@@ -169,3 +169,39 @@ GRANT_EXPIRY_HORIZON = "grant_expiry_horizon_seconds"
 #: Counter: every eligibility answer by `eligible` and `reason`. The refusal reasons are
 #: `contracts/eligibility.md`'s fixed list, so the label set is closed.
 ELIGIBILITY_DECISIONS = "eligibility_decisions_total"
+
+# ── Spec 004 (T027) ───────────────────────────────────────────────────────────
+
+#: Gauge: pending outbox instructions across every organization, sampled once per relay
+#: pass. The relay is the only process that can count them (research R4), which is why
+#: queue depth comes from there rather than from the workers that drain it.
+OUTBOX_QUEUE_DEPTH = "outbox_queue_depth"
+
+#: Counter: instructions published by the relay, by `kind`. A relay publishing nothing
+#: while depth rises is a stalled relay; depth rising while this rises is slow workers.
+OUTBOX_PUBLISHED = "outbox_published_total"
+
+# ── Spec 004 US6 (T085) ───────────────────────────────────────────────────────
+
+#: Counter: account emails that ended `undelivered` — retries exhausted, expired before
+#: delivery, or unsealable (FR-036). Each one is also a row an operator can read.
+MESSAGES_UNDELIVERED = "messages_undelivered_total"
+
+# ── Spec 004 US7 (T087, FR-038) ───────────────────────────────────────────────
+# Emitted from `lifecycle.apply_transition`, which every state change goes through, so
+# no path, worker or API, can move a scan without moving these. Labels are the closed
+# state and reason sets; the organization rides in the log record, never in a label.
+
+#: Histogram: from creation to the first take. Retries are not counted again: their
+#: wait is the backoff, which is configuration, not load.
+SCAN_WAIT_MS = "scan_wait_ms"
+#: Histogram: from the first take to the terminal state, for scans that ever ran.
+SCAN_RUN_MS = "scan_run_ms"
+#: Counter: terminal outcomes by `state` and `reason` (`none` for Succeeded).
+SCAN_OUTCOMES = "scan_outcomes_total"
+#: Counter: automatic retries scheduled (Running -> Queued `retry_scheduled`).
+SCAN_RETRIES = "scan_retries_total"
+#: Gauge: Running scans in the organization, emitted whenever one starts or stops.
+SCANS_RUNNING = "scans_running"
+#: Counter: outbox instructions dead-lettered (FR-025), from `OutboxRepository.finish`.
+OUTBOX_DEAD = "outbox_dead_total"

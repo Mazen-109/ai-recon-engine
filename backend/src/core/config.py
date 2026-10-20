@@ -10,7 +10,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 EmailAdapter = Literal["smtp", "console", "filesystem"]
@@ -190,6 +190,62 @@ class Settings(BaseSettings):
     )
     attestation_statement_version: str = "2026-08-09"
 
+    # ── The scan engine (Spec 004, T002) ─────────────────────────────────────
+    # Operator configuration, never tenant preference: Principle II caps scan intensity
+    # by policy. Every value here is one a test pins in tests/unit/test_scan_settings.py.
+    #
+    # The relay connects as `recon_relay`, which can read `outbox_instructions` and
+    # nothing else (research R4). Optional for the same reason the maintenance URL is:
+    # the API never needs it, and the relay is its own process.
+    relay_database_url: str | None = None
+    #: Celery's broker. Defaults to the cache Redis; a deployment may split them.
+    broker_url: str | None = None
+    #: FR-019 — Running scans per organization. A scan above it waits as Queued; it is
+    #: never refused or failed for waiting.
+    scan_max_running_per_org: int = Field(default=5, ge=1)
+    #: FR-024 — automatic retries after the first attempt, so 3 means 4 attempts.
+    scan_max_retries: int = Field(default=3, ge=0, le=10)
+    #: Backoff is base x 3^n seconds, capped. Bounded above by design: Principle V
+    #: forbids a retry loop with no ceiling, and an uncapped exponent is one in time.
+    scan_retry_base_seconds: float = Field(default=5.0, gt=0)
+    scan_retry_cap_seconds: float = Field(default=300.0, gt=0)
+    #: FR-022 — the wall-clock ceiling on a Running scan. Spec 005 raises it with tools.
+    scan_max_duration_seconds: int = Field(default=900, ge=10)
+    #: Research R3. The lease must lapse in under a minute (spec Assumptions), and
+    #: renewal must happen well inside it, or a healthy step loses its own scan.
+    scan_lease_seconds: int = Field(default=45, ge=5)
+    scan_lease_renew_seconds: int = Field(default=15, ge=1)
+    #: How long a scan waits before its take is retried when its organization is full.
+    scan_capacity_wait_seconds: float = Field(default=5.0, gt=0)
+    #: Research R1 — the relay's poll. SC-003 allows 5 s end to end; this plus the
+    #: client's 2 s poll leaves the rest for the worker.
+    relay_poll_interval_seconds: float = Field(default=0.5, gt=0)
+    relay_batch_size: int = Field(default=100, ge=1)
+    #: Research R5 — the preflight resolver's total budget for A + AAAA.
+    scan_resolver_timeout_seconds: float = Field(default=5.0, gt=0)
+    #: Research R7 — AES-GCM key for sealed outbound messages, 32 bytes as hex. Required
+    #: in production. Elsewhere, an unset key is derived from SECRET_KEY, so a laptop and
+    #: CI need no extra secret; a configured key of the wrong length refuses start.
+    message_sealing_key: SecretStr | None = None
+    #: FR-036 — delivery retries after the first attempt, with the scan engine's shape of
+    #: backoff (base x 3^n, capped). Five attempts across about eight minutes outlast a
+    #: provider restart; a longer outage ends in a visible `undelivered` row, and the
+    #: user's resend still works. The base must exceed EMAIL_TIMEOUT_SECONDS, because the
+    #: retry is scheduled before the attempt it backs up (services/email/outbox.py).
+    message_max_retries: int = Field(default=4, ge=0, le=10)
+    message_retry_base_seconds: float = Field(default=15.0, gt=0)
+    message_retry_cap_seconds: float = Field(default=300.0, gt=0)
+
+    # Development switches for quickstart scenarios 4-7. **Refused in production**:
+    # each one makes the dispatch layer answer something other than the truth, which
+    # is acceptable on a laptop and nowhere else. See `_refuse_dev_switches_in_production`.
+    #: `name=addr[,addr];name=addr` — what the preflight resolver returns for a name.
+    dev_resolver_overrides: str = ""
+    #: `servfail` | `timeout` | `nxdomain` — every lookup fails this way.
+    dev_resolver_fail: Literal["", "servfail", "timeout", "nxdomain"] = ""
+    #: Holds the preflight step open, so a Running scan can be cancelled or killed.
+    dev_preflight_hold_seconds: float = Field(default=0.0, ge=0, le=300)
+
     # ── Email (research.md R7) ────────────────────────────────────────────────
     email_adapter: EmailAdapter = "console"
     email_from: str = "no-reply@recon.local"
@@ -234,6 +290,66 @@ class Settings(BaseSettings):
             msg = "ATTESTATION_STATEMENT_TEXT must not be empty"
             raise ValueError(msg)
         return v
+
+    @field_validator("message_sealing_key")
+    @classmethod
+    def _require_a_256_bit_sealing_key(cls, v: SecretStr | None) -> SecretStr | None:
+        if v is None:
+            return v
+        try:
+            key = bytes.fromhex(v.get_secret_value())
+        except ValueError:
+            key = b""
+        if len(key) != 32:
+            msg = "MESSAGE_SEALING_KEY must be 32 bytes, hex-encoded (64 characters)"
+            raise ValueError(msg)
+        return v
+
+    @model_validator(mode="after")
+    def _refuse_dev_switches_in_production(self) -> Settings:
+        # A switch that makes the resolver lie, or holds a step open, is a test
+        # instrument. In production it would let configuration route a scan around the
+        # denylist check it exists to perform, so the service refuses to start rather
+        # than starting and trusting that nobody set it.
+        if self.is_production:
+            set_switches = [
+                name
+                for name, value in (
+                    ("DEV_RESOLVER_OVERRIDES", self.dev_resolver_overrides),
+                    ("DEV_RESOLVER_FAIL", self.dev_resolver_fail),
+                    ("DEV_PREFLIGHT_HOLD_SECONDS", self.dev_preflight_hold_seconds),
+                )
+                if value
+            ]
+            if set_switches:
+                msg = f"development switches are set in production: {', '.join(set_switches)}"
+                raise ValueError(msg)
+            if self.email_adapter != "smtp":
+                # The console adapter logs each body and the filesystem adapter writes it to
+                # disk, and every confirmation or reset body is a working link. Found by the
+                # US6 security review: `console` is the default.
+                msg = f"EMAIL_ADAPTER={self.email_adapter} is refused in production; use smtp"
+                raise ValueError(msg)
+            if self.message_sealing_key is None:
+                # A derived key would tie every sealed message to SECRET_KEY, so rotating
+                # one would silently strand the other's ciphertext.
+                msg = "MESSAGE_SEALING_KEY is required in production"
+                raise ValueError(msg)
+        if self.message_retry_base_seconds <= self.email_timeout_seconds:
+            # Otherwise a retry can start while the attempt it backs up is still waiting on
+            # the provider, and both may deliver.
+            msg = "MESSAGE_RETRY_BASE_SECONDS must exceed EMAIL_TIMEOUT_SECONDS"
+            raise ValueError(msg)
+        if self.scan_lease_renew_seconds * 2 > self.scan_lease_seconds:
+            # Renewal must fit at least twice inside the lease, or one slow renewal
+            # hands a healthy scan to another worker.
+            msg = "SCAN_LEASE_RENEW_SECONDS must be at most half of SCAN_LEASE_SECONDS"
+            raise ValueError(msg)
+        return self
+
+    @property
+    def effective_broker_url(self) -> str:
+        return self.broker_url or self.redis_url
 
     @property
     def cors_origins(self) -> list[str]:

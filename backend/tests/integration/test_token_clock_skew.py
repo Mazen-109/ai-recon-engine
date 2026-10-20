@@ -55,7 +55,7 @@ class TestExpiredTokensAtTheBoundary:
         self, api_client, owner_session, confirmed_user, outbox, clean_redis
     ) -> None:
         await api_client.post("/api/v1/auth/password-reset/request", json={"email": confirmed_user})
-        token = outbox.latest_token(confirmed_user)
+        token = await outbox.latest_token(confirmed_user)
 
         # Age it well past both the 1-hour lifetime and the leeway.
         await owner_session.execute(
@@ -76,7 +76,7 @@ class TestExpiredTokensAtTheBoundary:
         self, api_client, owner_session, confirmed_user, outbox, clean_redis
     ) -> None:
         await api_client.post("/api/v1/auth/password-reset/request", json={"email": confirmed_user})
-        token = outbox.latest_token(confirmed_user)
+        token = await outbox.latest_token(confirmed_user)
         await owner_session.execute(
             text(
                 "UPDATE one_time_tokens SET expires_at = now() - interval '2 hours' "

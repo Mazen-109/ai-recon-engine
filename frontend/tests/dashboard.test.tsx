@@ -11,6 +11,10 @@
  * Asserted by scanning the panel's rendered text for `\d` rather than by checking for the
  * absence of a specific string, so a later "0 findings", "—0—", "Spec 3", or a count
  * smuggled into an aria-label all fail.
+ *
+ * Spec 004 T079 made the scans panel live, so only Findings is held to that rule now. The
+ * scans panel has rules of its own below: Blocked and Failed apart, and no row of zeros
+ * standing in for "nothing has been scanned".
  */
 
 import { render, screen, waitFor, within } from '@testing-library/react';
@@ -34,6 +38,31 @@ const UNAVAILABLE = {
   reason: 'not_yet_implemented' as const,
 };
 
+const NO_SCANS = {
+  state: 'available' as const,
+  active_count: 0,
+  recent: [],
+  blocked_count_30d: 0,
+  failed_count_30d: 0,
+};
+
+function scan(overrides: Record<string, unknown> = {}) {
+  return {
+    id: '44444444-4444-4444-4444-444444444444',
+    project_id: '11111111-1111-1111-1111-111111111111',
+    target_id: '55555555-5555-5555-5555-555555555555',
+    target_value: 'acme-fixture.com',
+    state: 'running' as const,
+    reason: null,
+    basis: { form: 'ownership' as const, grant_id: null },
+    created_by: { id: '66666666-6666-6666-6666-666666666666', display_name: 'Ada' },
+    attempt_count: 1,
+    correlation_id: '77777777-7777-7777-7777-777777777777',
+    created_at: '2026-07-30T12:00:00Z',
+    ...overrides,
+  };
+}
+
 function project(overrides: Record<string, unknown> = {}) {
   return {
     id: '11111111-1111-1111-1111-111111111111',
@@ -51,7 +80,7 @@ function summary(overrides: Record<string, unknown> = {}) {
   return {
     projects: { state: 'available' as const, total: 0, active: 0, archived: 0, recent: [] },
     recent_activity: [],
-    scans: { ...UNAVAILABLE, available_in: 'spec-004' },
+    scans: NO_SCANS,
     findings: { ...UNAVAILABLE, available_in: 'spec-006' },
     ...overrides,
   };
@@ -73,7 +102,7 @@ function renderPage() {
 }
 
 describe('unavailable panels (FR-023)', () => {
-  it.each(['Scans', 'Findings'])('renders no digit anywhere inside the %s panel', async (label) => {
+  it.each(['Findings'])('renders no digit anywhere inside the %s panel', async (label) => {
     renderPage();
     await screen.findByRole('heading', { name: new RegExp(`^${label}$`, 'i') });
 
@@ -85,7 +114,7 @@ describe('unavailable panels (FR-023)', () => {
     expect(text.length).toBeGreaterThan(0);
   });
 
-  it.each(['Scans', 'Findings'])('says the %s capability is not available yet', async (label) => {
+  it.each(['Findings'])('says the %s capability is not available yet', async (label) => {
     renderPage();
     const heading = await screen.findByRole('heading', { name: new RegExp(`^${label}$`, 'i') });
     const panel = heading.closest('section');
@@ -99,10 +128,10 @@ describe('unavailable panels (FR-023)', () => {
     // "Arrives in Spec 3" would put a digit in a panel about findings, which is exactly
     // the misreading FR-023 exists to prevent.
     renderPage();
-    await screen.findByRole('heading', { name: /^scans$/i });
+    await screen.findByRole('heading', { name: /^findings$/i });
 
-    expect(screen.queryByText(/spec-004/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/spec 3/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/spec-006/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/spec 5/i)).not.toBeInTheDocument();
   });
 });
 
@@ -119,8 +148,8 @@ describe('first-run empty state (US3 scenario 1)', () => {
     renderPage();
     await screen.findByText(/no projects yet/i);
 
-    const scans = document.querySelector('[data-unavailable-panel="Scans"]');
-    expect(scans?.textContent).toMatch(/not available yet/i);
+    const findings = document.querySelector('[data-unavailable-panel="Findings"]');
+    expect(findings?.textContent).toMatch(/not available yet/i);
     expect(screen.getByTestId('first-run-empty-state').textContent).not.toMatch(
       /not available yet/i,
     );
@@ -202,10 +231,77 @@ describe('populated dashboard (US3 scenario 2)', () => {
     renderPage();
     await screen.findByTestId('projects-total');
 
-    for (const label of ['Scans', 'Findings']) {
-      const panel = document.querySelector(`[data-unavailable-panel="${label}"]`);
-      expect(panel?.textContent ?? '').not.toMatch(/\d/);
-    }
+    const panel = document.querySelector('[data-unavailable-panel="Findings"]');
+    expect(panel?.textContent ?? '').not.toMatch(/\d/);
+  });
+});
+
+describe('scans panel (Spec 004 FR-031, US5 AS5)', () => {
+  it('replaces the unavailable placeholder', async () => {
+    renderPage();
+    await screen.findByRole('heading', { name: /^scans$/i });
+    expect(document.querySelector('[data-unavailable-panel="Scans"]')).toBeNull();
+  });
+
+  it('says plainly when the organization has no scans, without a row of zeros', async () => {
+    renderPage();
+    const empty = await screen.findByTestId('scans-empty');
+    expect(empty).toHaveTextContent(/no scans yet/i);
+    expect(empty.textContent).not.toMatch(/\d/);
+    expect(within(empty).getByRole('link', { name: /projects/i })).toHaveAttribute(
+      'href',
+      '/projects',
+    );
+  });
+
+  it('shows the active count, and Blocked and Failed as two separate figures', async () => {
+    mocked.fetchDashboardSummary.mockResolvedValue(
+      summary({
+        scans: {
+          ...NO_SCANS,
+          active_count: 2,
+          blocked_count_30d: 3,
+          failed_count_30d: 1,
+          recent: [scan()],
+        },
+      }),
+    );
+    renderPage();
+    expect(await screen.findByTestId('scans-active')).toHaveTextContent('2');
+    expect(screen.getByTestId('scans-blocked')).toHaveTextContent('3');
+    expect(screen.getByTestId('scans-failed')).toHaveTextContent('1');
+    expect(screen.getByText('Blocked, last 30 days')).toBeInTheDocument();
+    expect(screen.getByText('Failed, last 30 days')).toBeInTheDocument();
+  });
+
+  it('lists the recent scans with their state, each linking to its page', async () => {
+    mocked.fetchDashboardSummary.mockResolvedValue(
+      summary({
+        scans: {
+          ...NO_SCANS,
+          blocked_count_30d: 1,
+          recent: [
+            scan({ state: 'blocked', reason: 'denied_by_denylist', target_value: 'b.example' }),
+            scan({ id: '88888888-8888-8888-8888-888888888888', state: 'succeeded' }),
+          ],
+        },
+      }),
+    );
+    renderPage();
+    const link = await screen.findByRole('link', { name: 'b.example' });
+    expect(link).toHaveAttribute('href', '/scans?id=44444444-4444-4444-4444-444444444444');
+    const panel = link.closest('section') as HTMLElement;
+    expect(within(panel).getByText('Blocked')).toBeInTheDocument();
+    expect(within(panel).getByText('Succeeded')).toBeInTheDocument();
+  });
+
+  it('counts a scan that is only active, with nothing recent ended, as not empty', async () => {
+    mocked.fetchDashboardSummary.mockResolvedValue(
+      summary({ scans: { ...NO_SCANS, active_count: 1, recent: [scan()] } }),
+    );
+    renderPage();
+    expect(await screen.findByTestId('scans-active')).toHaveTextContent('1');
+    expect(screen.queryByTestId('scans-empty')).not.toBeInTheDocument();
   });
 });
 

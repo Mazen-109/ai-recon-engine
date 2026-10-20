@@ -29,7 +29,7 @@ async def _exercise_every_identity_path(api_client, owner_session, outbox, email
 
     # 1 registration, 2 email confirmed
     await api_client.post(register, json={"email": email, "password": VALID_PASSWORD})
-    token = outbox.latest_token(email)
+    token = await outbox.latest_token(email)
     await api_client.post("/api/v1/auth/confirm-email", json={"token": token})
 
     # 4 sign-in failed, 6 authentication throttled
@@ -60,7 +60,7 @@ async def _exercise_every_identity_path(api_client, owner_session, outbox, email
 
     # 8 password reset requested, 9 password reset completed, 7 password changed
     await api_client.post("/api/v1/auth/password-reset/request", json={"email": email})
-    reset_token = outbox.latest_token(email)
+    reset_token = await outbox.latest_token(email)
     await api_client.post(
         "/api/v1/auth/password-reset/confirm",
         json={"token": reset_token, "new_password": OTHER_VALID_PASSWORD},

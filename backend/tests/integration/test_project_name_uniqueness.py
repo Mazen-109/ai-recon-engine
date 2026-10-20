@@ -80,7 +80,7 @@ class TestAcrossOrganizations:
             "/api/v1/auth/register", json={"email": other, "password": VALID_PASSWORD}
         )
         await api_client.post(
-            "/api/v1/auth/confirm-email", json={"token": outbox.latest_token(other)}
+            "/api/v1/auth/confirm-email", json={"token": await outbox.latest_token(other)}
         )
         signed_in = await api_client.post(
             "/api/v1/auth/login", json={"email": other, "password": VALID_PASSWORD}

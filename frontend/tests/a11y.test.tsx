@@ -60,6 +60,7 @@ import { SignInPage } from '../src/pages/auth/SignIn';
 import { GrantsPage } from '../src/pages/grants/Grants';
 import { Exclusions } from '../src/pages/targets/Exclusions';
 import { ProjectsPage } from '../src/pages/projects/Projects';
+import { ScanDetailPage } from '../src/pages/scans/ScanDetail';
 import { SessionsPage } from '../src/pages/settings/Sessions';
 import { SettingsPage } from '../src/pages/settings/Settings';
 import { Styleguide } from '../src/pages/styleguide/Styleguide';
@@ -68,6 +69,7 @@ import * as auth from '../src/services/auth';
 import * as dashboardApi from '../src/services/dashboard';
 import * as grantsApi from '../src/services/grants';
 import * as projectsApi from '../src/services/projects';
+import * as scansApi from '../src/services/scans';
 import * as targetsApi from '../src/services/targets';
 
 vi.mock('../src/services/auth', async () => {
@@ -125,6 +127,98 @@ vi.mock('../src/services/dashboard', async () => {
   return { ...actual, fetchDashboardSummary: vi.fn() };
 });
 
+// Spec 004 T078, T091 — the project page and the target panel each hold a scan history.
+// One scan in each terminal state, so axe audits a populated table in which Blocked and
+// Failed sit side by side: they are the two outcomes the clarified spec keeps apart, and
+// the rows where a state label, a reason and a Retry action all have to be distinguishable.
+const SCAN_BASE = {
+  project_id: '11111111-1111-1111-1111-111111111111',
+  target_id: '88888888-8888-8888-8888-888888888888',
+  target_value: 'acme-fixture.com',
+  basis: { form: 'ownership', grant_id: null },
+  created_by: { id: '99999999-9999-9999-9999-999999999999', display_name: 'Ada' },
+  attempt_count: 1,
+  correlation_id: '66666666-6666-6666-6666-666666666666',
+  created_at: '2026-07-30T12:00:00Z',
+  started_at: '2026-07-30T12:00:01Z',
+  finished_at: '2026-07-30T12:05:01Z',
+} as const;
+
+const TERMINAL_SCANS = [
+  { ...SCAN_BASE, id: '77777777-7777-7777-7777-777777777771', state: 'succeeded', reason: null },
+  {
+    ...SCAN_BASE,
+    id: '77777777-7777-7777-7777-777777777772',
+    state: 'failed',
+    reason: 'retries_exhausted',
+    attempt_count: 4,
+  },
+  {
+    ...SCAN_BASE,
+    id: '77777777-7777-7777-7777-777777777773',
+    state: 'blocked',
+    reason: 'target_no_longer_eligible',
+    eligibility_reason: 'grant_lapsed',
+  },
+  {
+    ...SCAN_BASE,
+    id: '77777777-7777-7777-7777-777777777774',
+    state: 'cancelled',
+    reason: 'cancelled_by_user',
+    cancelled_by: { id: '99999999-9999-9999-9999-999999999999', display_name: 'Ada' },
+  },
+];
+
+/** A scan's detail in `state`: its transitions and attempts, as the API sends them. */
+function scanDetail(state: 'running' | 'succeeded' | 'failed' | 'blocked') {
+  const base = TERMINAL_SCANS.find((s) => s.state === state) ?? {
+    ...SCAN_BASE,
+    id: '77777777-7777-7777-7777-777777777770',
+    state: 'running',
+    reason: null,
+    finished_at: null,
+  };
+  const ended = state !== 'running';
+  return {
+    ...base,
+    retried_by_scan_id: null,
+    transitions: [
+      { from_state: null, to_state: 'queued', occurred_at: '2026-07-30T12:00:00Z' },
+      { from_state: 'queued', to_state: 'running', attempt: 1, occurred_at: '2026-07-30T12:00:01Z' },
+      ...(ended
+        ? [
+            {
+              from_state: 'running',
+              to_state: state,
+              reason: base.reason,
+              attempt: 1,
+              occurred_at: '2026-07-30T12:05:01Z',
+            },
+          ]
+        : []),
+    ],
+    attempts: [
+      {
+        number: 1,
+        started_at: '2026-07-30T12:00:01Z',
+        ended_at: ended ? '2026-07-30T12:05:01Z' : null,
+        outcome: ended ? (state === 'failed' ? 'transient_error' : state) : null,
+        error_code: state === 'failed' ? 'servfail' : null,
+        resolved_addresses: state === 'succeeded' ? ['8.8.8.8'] : [],
+      },
+    ],
+  };
+}
+
+vi.mock('../src/services/scans', async () => {
+  const actual = await vi.importActual<typeof import('../src/services/scans')>(
+    '../src/services/scans',
+  );
+  return {
+    ...actual,
+    listScans: vi.fn(),
+  };
+});
 vi.mock('../src/services/account', async () => {
   const actual = await vi.importActual<typeof accountApi>('../src/services/account');
   return {
@@ -158,6 +252,7 @@ const mockedGrants = grantsApi as unknown as {
   attachGrant: ReturnType<typeof vi.fn>;
   detachGrant: ReturnType<typeof vi.fn>;
 };
+const mockedScans = scansApi as unknown as { listScans: ReturnType<typeof vi.fn> };
 const mockedDashboard = dashboardApi as unknown as {
   fetchDashboardSummary: ReturnType<typeof vi.fn>;
 };
@@ -308,6 +403,7 @@ beforeEach(() => {
   mockedGrants.revokeGrant.mockResolvedValue({ ...GRANT, state: 'revoked' });
   mockedGrants.attachGrant.mockResolvedValue({});
   mockedGrants.detachGrant.mockResolvedValue({});
+  mockedScans.listScans.mockResolvedValue({ items: TERMINAL_SCANS, next_cursor: null });
   mockedDashboard.fetchDashboardSummary.mockResolvedValue({
     projects: { state: 'available', total: 1, active: 1, archived: 0, recent: [PROJECT] },
     recent_activity: [
@@ -318,7 +414,29 @@ beforeEach(() => {
         occurred_at: '2026-07-30T11:00:00Z',
       },
     ],
-    scans: { state: 'unavailable', reason: 'not_yet_implemented', available_in: 'spec-004' },
+    scans: {
+      state: 'available',
+      active_count: 0,
+      recent: [
+        {
+          id: '77777777-7777-7777-7777-777777777777',
+          project_id: '11111111-1111-1111-1111-111111111111',
+          target_id: '88888888-8888-8888-8888-888888888888',
+          target_value: 'acme-fixture.com',
+          state: 'blocked',
+          reason: 'denied_by_denylist',
+          basis: { form: 'ownership', grant_id: null },
+          created_by: { id: '99999999-9999-9999-9999-999999999999', display_name: 'Ada' },
+          attempt_count: 1,
+          correlation_id: '66666666-6666-6666-6666-666666666666',
+          created_at: '2026-07-30T12:00:00Z',
+          started_at: '2026-07-30T12:00:01Z',
+          finished_at: '2026-07-30T12:00:03Z',
+        },
+      ],
+      blocked_count_30d: 1,
+      failed_count_30d: 0,
+    },
     findings: { state: 'unavailable', reason: 'not_yet_implemented', available_in: 'spec-006' },
   });
   mockedAccount.fetchCurrentUser.mockResolvedValue(USER);
@@ -339,6 +457,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   document.documentElement.removeAttribute('data-appearance');
   document.documentElement.removeAttribute('data-density');
 });
@@ -498,7 +617,10 @@ const SURFACES: { name: string; mount: () => { container: HTMLElement }; settle:
       const [open] = await screen.findAllByRole('button', { name: /add target/i });
       if (open === undefined) throw new Error('no row offered an "Add target" button');
       await user.click(open);
-      return screen.findByRole('columnheader', { name: 'Target' });
+      // Scoped to the targets table: the project's scan history beside it has a "Target"
+      // column too.
+      const table = await screen.findByRole('table', { name: /targets in .*eligibility/i });
+      return within(table).getByRole('columnheader', { name: 'Target' });
     },
   },
   {
@@ -651,6 +773,60 @@ const SURFACES: { name: string; mount: () => { container: HTMLElement }; settle:
    * so scanning it is the cheapest way to hold primitives to the bar their callers are held
    * to before a caller exists.
    */
+  /**
+   * Spec 004 T091 — the two histories, settled on their own tables. The target list and
+   * target detail surfaces above already contain them, but settle before they load, so
+   * without these axe may audit a "Loading scans…" line and pass over the table.
+   */
+  {
+    name: 'Project scan history',
+    mount: () => at('/projects', <ProjectsPage />),
+    settle: async () => {
+      const user = userEvent.setup();
+      const [open] = await screen.findAllByRole('button', { name: /add target/i });
+      if (open === undefined) throw new Error('no row offered an "Add target" button');
+      await user.click(open);
+      const history = await screen.findByRole('region', { name: /^scans in /i });
+      return within(history).findAllByText('acme-fixture.com');
+    },
+  },
+  {
+    name: 'Target scan history',
+    mount: () => {
+      // Set here, not inherited: in the four-presentation loops nothing resets between
+      // surfaces, and the retired and range surfaces above leave their own targets behind.
+      mockedTargets.listTargets.mockResolvedValue({ items: [TARGET], next_cursor: null });
+      mockedTargets.fetchTarget.mockResolvedValue(targetDetail(TARGET));
+      return at('/projects', <ProjectsPage />);
+    },
+    settle: async () => {
+      await openTargetDetail('app.example-fixture.com');
+      // The target's own history has no target column, so it settles on its table.
+      const history = await screen.findByRole('region', { name: 'Scan history' });
+      return within(history).findByRole('table');
+    },
+  },
+  ...(['running', 'succeeded', 'failed', 'blocked'] as const).map((state) => ({
+    name: `Scan detail (${state})`,
+    mount: () => {
+      // At the network, not the module: `useScan` calls `fetchScan` inside its own module,
+      // where a mocked export never reaches. `scan-polling.test.tsx` stubs it the same way.
+      const detail = scanDetail(state);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(() =>
+          Promise.resolve(
+            new Response(JSON.stringify(detail), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            }),
+          ),
+        ),
+      );
+      return at(`/scans?id=${detail.id}`, <ScanDetailPage />);
+    },
+    settle: () => screen.findByRole('heading', { name: 'Scan of acme-fixture.com', level: 1 }),
+  })),
   {
     name: 'Styleguide',
     mount: () => at('/_styleguide', <Styleguide />),

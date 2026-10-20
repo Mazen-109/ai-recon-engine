@@ -6818,6 +6818,701 @@ sessions are writing to cannot be committed by path from one of them.
 
 ---
 
+## 2026-10-17 — Spec 003 lands on master; Spec 004 is specified
+
+PR #4 merged as `32f6b3a`, and master's run `39066292724` on the merge commit was green on all four
+jobs: backend, frontend, scanning and the live-DOM sweep. Both Spec 003 lines are now on master,
+and `004-scan-engine` branches from that commit.
+
+`specs/004-scan-engine/spec.md` is written: seven stories, 40 FRs, 12 SCs, no clarification
+markers. The decisions that shape it, and why:
+
+- **It asks Spec 003's eligibility question and never answers it.** At creation, then again before
+  every step a worker takes, so a grant that expires mid-scan stops the scan rather than being
+  checked once at the door. Spec 003 left two obligations for this spec, and both are now
+  requirements: the denylist re-applied at dispatch (FR-020/021), and the basis recorded *per scan*
+  (FR-003), which the constitution requires and which outlives the grant it names.
+- **The work in a scan is a real preflight step, not a no-op.** The scan resolves the target and
+  checks every address against the denylist. That sends nothing to the target. It is the check
+  Spec 003 deferred with *"a name that resolves into reserved space is caught at scan dispatch"*,
+  and Spec 005's tools run after it. A literal no-op would have proved the state machine while
+  shipping nothing a user could use, which is what Principle I rules out.
+- **The outbox carries both scans and the account emails.** That closes the open item on emails
+  sent before their token commits, by the mechanism R7 deferred to this spec, and it is what makes
+  SC-006 (*zero scans lost or duplicated*) testable rather than hoped for.
+- **A user retry is a new scan, not a reopened one.** Terminal states stay terminal (FR-012), and
+  the retry passes a fresh eligibility check, because the grant that allowed the first attempt may
+  have lapsed since.
+
+`/speckit-clarify` then ruled four questions the same day. Three confirmed what the draft assumed:
+deleting a target deletes its scans and keeps their audit entries; one active scan per target, with
+a second request refused; and US6's email migration stays in this spec, with test-first and
+security review because it touches the authentication path. **One changed the state machine**: a
+scan stopped for lost eligibility, the denylist or a changed target now ends **Blocked**, a fifth
+terminal state, not **Failed**. "Authorization stopped this" and "this broke" were different
+answers sharing one state and told apart only by a reason code, which is how the more important of
+the two gets lost in a failure count. An edit to a target's value blocks its active scan as *target
+changed* rather than being refused. The numeric defaults (3 retries, 15-minute ceiling, 5 running
+per organization) remain operator configuration and were left to the plan.
+
+---
+
+## 2026-10-17 — Spec 004 planned: the guard is the load-bearing piece, and the spec miscounted its emails
+
+`/speckit-plan` wrote `plan.md`, `research.md` (R1–R10), `data-model.md`, `contracts/openapi.yaml`,
+`contracts/component-states.md` and `quickstart.md`. The Constitution Check passes on six gates
+(VII is N/A) with Complexity Tracking empty. **Gate V gets its first non-N/A verdict in this
+project.** The decisions most likely to be questioned later:
+
+- **The outbox is a Postgres table, and a separate relay publishes it to Celery (R1).** Delayed
+  work also goes through it: retry backoff, capacity waits, and the 15-minute deadline. It does
+  not use Celery's ETA, which on Redis holds the timing in worker memory where no query can see it.
+- **The relay gets a new role, `recon_relay`, that can read one table (R4).** The rule `0007`
+  documented for `recon_maint` applies again: cross-tenant work gets a narrow, policy-scoped role,
+  never `BYPASSRLS`, and never a wider existing role. The worker gets **no** cross-tenant privilege.
+  It binds the organization from its instruction, and a test runs a step with a session that raises
+  on any unbound tenant read.
+- **Resolved addresses clear the denylist, not the eligibility resolver (R5).** Asking eligibility
+  about each address would refuse almost every domain scan, because a verified name does not
+  authorize its hosting provider's IP. It would also quietly redefine Spec 003's answer, which this
+  spec promised not to do.
+- **Outbound messages are sealed and scrubbed (R7).** An outbox row holding a confirmation link
+  holds a working credential. `one_time_tokens` was built to store only hashes, and a plaintext
+  outbox column would have undone that design one table over.
+
+**The spec was corrected at the plan gate.** FR-035 named three account emails. `api/v1/auth.py`
+has five `_send` call sites. One of the two the spec missed is the duplicate-registration notice,
+the branch Spec 001's anti-enumeration timing guarantee exists for. Moving only the new-account
+branch onto the outbox would have created the timing difference FR-037 forbids. FR-035 and its
+assumption now say five.
+
+**Tasks generated the same day**: 95 tasks in ten phases (US1 17, US2 9, US3 6, US4 7, US5 8,
+US6 7, US7 3, plus setup, foundational and polish). The MVP is **US1 and US2 together**, because a
+scan engine that can launch before it can refuse has already sent traffic it should not have.
+Two ordering choices are deliberate. The state tests are **generated from the transition table**
+(T009), so a transition cannot exist without its test. US6, the email outbox, depends only on the
+foundational queue, so a second developer can build it alongside the scan path.
+
+**`/speckit-analyze` then found one critical and four high issues, all fixed in the artifacts on
+2026-10-18 (97 tasks now).** The critical: constitution gate 7 requires a security review for
+changes to scan dispatch, and only US6's review had a task; T093a adds it. The high issue worth
+remembering is **H2: nothing re-ran a scan whose whole worker had died.** The plan leaned on
+Celery's `acks_late` redelivery, which on Redis waits for `visibility_timeout` (an hour by default)
+before returning the message. The lease would lapse, but nothing was watching it. A
+`scan.lease_check` outbox instruction now re-arms itself with each lease (T041a). The other three:
+lease takeover recorded a Running → Running edge that FR-010 does not have; terminal audit entries
+had no task (they now live in `apply_transition`, so no path can skip them); and live status had no
+test. The mediums fixed with them: target deletion used a non-existent Running → Cancelled edge;
+the spec's *unresolvable* edge case contradicted R5; and "visible to an operator" is now defined
+as a row plus a metric.
+
+---
+
+## 2026-10-18 — Spec 004 Phases 1–2: the venv finally ran CI's Python, and it found a bug
+
+Setup and Foundational (T001–T032): the lifecycle table, migration `0013`, the relay role, the
+outbox, the relay, the Celery app, and the preflight resolver. No user story yet; nothing a user
+can see changed.
+
+### The baseline is two numbers, and only one is clean
+
+T005 asked for a pre-change baseline. Adding Celery re-synced the venv, and the sync moved it from
+**Python 3.14 to 3.12**, as `backend/.python-version` has required since 2026-09-29 (the open item
+said it would happen "on the next `uv sync`", and this was that sync). The baseline therefore ran
+on CI's interpreter for the first time locally: **1,669 passed, 4 failed**. The coverage figure
+from that run (85.69%) is **not** a clean baseline, because the new Spec 004 modules were already
+in `src/` at 0% while it ran. The clean pre-change figure stays the merge entry's 95.94% (3.14).
+The run also took about 55 minutes against 20 on 3.14. The settrace tracer, with greenlet
+concurrency switched on, is much slower than `sys.monitoring`, which is the cost of measuring
+what CI measures.
+
+### The four failures were a real bug the precise clock had hidden
+
+All four were `AuthThrottle`'s source tier, and none was flaky. `record_source_failure` added each
+failure to a sorted set under the member `f"{time.time()}:{id(self)}"`. On Windows, Python 3.12's
+`time.time()` advances in steps of about 15 ms (3.13 switched to the precise clock), so five
+failures recorded inside one step were **one member**, and the throttle counted one. `id(self)`
+does not help, because one throttle records all of them. The member is now a `uuid4`; the score
+still carries the time. CI's Linux clock is precise, so CI never saw it. The venv on 3.14 never
+saw it either. The interpreter pin existed to make local runs match CI, and this was the first run
+where they did.
+
+### `celery[redis]` and testcontainers cannot both have their redis extra
+
+`kombu[redis]` caps redis-py below 6.5, while testcontainers 4.15's `redis` extra requires 7 or
+newer. uv satisfied both by **silently downgrading testcontainers to 4.13.3**, which has no
+`testcontainers.community`, and every integration test errored at setup. The extra existed only
+to give `RedisContainer` a client for its readiness probe, so it is gone, and the suite starts
+Redis as a generic container that waits on the server's own ready line. redis-py is 6.4 (from
+8.0); the API's use of it is unchanged.
+
+### Two defects the tests found in code written an hour earlier
+
+- `workers/app.py` read settings **at import**, so importing the task module anywhere without a
+  configured environment (pytest collection, or a CI step) crashed. Celery's `add_defaults` takes
+  a callable it evaluates on first use, so the configuration now waits until it is needed.
+- The first race test had no race. `asyncio.gather` let one cancel commit before the other read
+  the scan, so the second asked for Cancelled → Cancelled and `apply_transition` rightly refused it
+  as an illegal edge. A barrier now makes both sessions read before either writes.
+
+### Measured at the end of Phase 2
+
+Full backend gate on Python 3.12, run exactly as CI runs it: **1,751 passed, 0 failed, 94.91%**.
+Then 6 more tests (the repositories at the index verdict, and the worker's per-process loop),
+added because `repositories/scan.py` read 0%. FR-008's typed conflict should not wait for US2 to
+be proven. Frontend unchanged at **848 passed, 93.35% lines**. Ruff passes both ways and mypy is
+clean on 91 files. Migration `0013` round-trips through `downgrade base` with a row in each new
+table, and `recon_relay` is gone at base.
+
+**Witnessed on Linux:** CI run `39101392611` on `5e63daf` passed all four jobs. Backend
+**1,757 passed, 0 skipped, 95.73%** in 4m05s, the cross-tenant suite 261 passed, and the frontend
+848 passed. Local (94.91%) and CI (95.73%) now differ by under a point, on the same interpreter.
+
+Three things recorded rather than resolved:
+
+- **The test-first tasks were not watched failing.** T020, T021 and T029 were written before
+  `0013` existed in the tree, but their first execution already had the migration, so nobody saw
+  them red. They do assert the right things: the guard in T029 has a negative control that fails
+  by name, and T021 removes the relay's policy to show the grants alone see nothing. But
+  Principle IV asks for the failure to be *visible*, and it was not. Stated plainly so the
+  security review (T093a) can weigh it.
+- **Frontend timeouts under load are not failures, and look like them.** Run beside the backend
+  suite, `grants.test.tsx` and the styleguide axe test timed out twice (5 s and 20 s). Idle, all
+  848 pass. A red vitest run on a busy machine needs a rerun before anyone reads it.
+- **One order-dependent failure did not reproduce.** A hand-assembled run (new integration files,
+  then `tests/security`, then `tests/unit`) failed `test_target_log_context.py` twice. The log
+  lines it reads from stdout were absent. Every narrower combination passed, and so did the full
+  suite in its real order. Not explained. If it returns, its ordering is the clue.
+
+---
+
+## 2026-10-18 — Spec 004 MVP (US1 + US2): a scan runs only while it is authorized
+
+Phases 3 and 4 (T033–T058). A user can start a scan of an eligible target and watch it reach
+Succeeded; an ineligible target is refused before a scan exists; and a scan whose authority lapses
+is **Blocked** before its next step. Not committed yet.
+
+### What was built
+
+- **Dispatch** (`services/scans/dispatch.py`): eligibility first, then the scan, its creation
+  transition, its `scan.run` instruction and `scan.created` in one transaction. A refusal writes
+  `scan.refused` through `durable_tenant_transaction`, because the request's own transaction rolls
+  back. FR-007 and FR-008 are decided by the two unique indexes inside a savepoint, not by a
+  pre-check.
+- **Execution** (`services/scans/execution.py`): the take under an organization advisory lock and
+  a row lock, the per-step guard (value comparison, then the resolver) at the take and again
+  immediately before the step, lease renewal while the step runs, and `scan.lease_check`, which
+  recovers a scan whose worker died as Running → Queued `worker_lost` → Running.
+- **Preflight** (`services/scans/preflight.py`) imports `services/targets/denylist.py` and checks
+  every resolved address. One reserved address among several blocks the scan, ownership basis or
+  not.
+- **API**: `POST /projects/{p}/targets/{t}/scans` and `GET /scans/{id}`. Targets gain
+  `active_scan` and `last_scan`.
+- **Frontend**: `ScanState` and `ScanTimeline` on `/_styleguide` first, then the scan page and the
+  scan action on the target panel.
+
+### What was measured rather than assumed
+
+- **The ⚠️ tests were written after the code, not before it.** Principle IV asks for them to be
+  seen failing first, and they were not. What stands in is mutation against the finished code:
+  disabling the guard's eligibility check failed exactly the six eligibility-guard tests (the
+  value-change test survived, correctly: it is a separate check); skipping the pre-step guard
+  failed T052 by name; skipping the creation check failed all fifteen T050 cases. The security
+  review (T093a) should weigh this alongside the same gap recorded for Phases 1–2.
+- **FR-019 was observed, not inferred.** Six scans under a limit of two: a resolver counting
+  overlapping lookups peaked at exactly 2, and a poller counting Running rows never saw more.
+- **The real-worker test runs.** A `celery worker --pool=solo` subprocess on the test Redis took a
+  scan from `POST` to Succeeded in about 40 s, including startup. Its resolver is the quickstart's
+  `DEV_RESOLVER_OVERRIDES`, since a test cannot install a fake in another process.
+- **The relay's cross-tenant read reaches into tests.** Two lease-check tests passed alone and
+  failed in the full suite: a relay pass also claimed rows earlier tests left pending, and
+  `[(...)] = await engine.relay_once()` unpacked three. The inline engine now delivers only the
+  test's own organization, and the tests use `relay_mine()`. Re-run in an order that leaves
+  pending rows, they pass.
+
+### Decisions made while building
+
+- **`/scans?id=…`, not `/scans/:id`.** `route-reachability.test.ts` matches links against declared
+  paths by string, and no route in this app has a parameter. A query keeps the scan page one
+  declared path.
+- **No TanStack Query.** R8 names `refetchInterval`, but no page calls `useQuery` and
+  `shell.test.tsx` renders the routes without a client. `useScan` is the service-module shape
+  every page uses, with a 2 s timer cleared on unmount and on a terminal state.
+- **Spec 004's contract joined `CONTRACT_PATHS` at T039, not T090**, with its four unbuilt
+  operations in `NOT_YET_IMPLEMENTED`. Spec 003's body-shape gate accepts exactly `active_scan` and
+  `last_scan` as served-not-documented on target bodies, citing Spec 004's contract footer, rather
+  than Spec 003's contract being edited.
+- **Pulled forward, partly tested.** The step must answer every preflight result, so the
+  `unresolvable` → Failed branch, transient-error retry scheduling and dead-lettering (T066's
+  code), and finishing a Cancelling scan (part of T062) are in `execution.py`. Three tests pin the
+  unresolvable, retry-then-succeed and lease-renewal paths. Their full stories remain T060, T065
+  and T067.
+- **`useId()` cannot be used on the target panel.** The a11y suite asserts identical markup across
+  presentations, and a generated id differs between renders. The scan action's ids derive from the
+  target id.
+
+### Numbers
+
+Backend full run (Python 3.12, with coverage, about 55 minutes): **1,831 passed, 2 failed, 94.78%**.
+The two failures are the order-dependent pair above, fixed after the run, which re-pass with 3 new
+tests added. No backend source changed after it. `execution.py` was 68% in that run, before the
+three outcome tests. Frontend: **884 passed** (848 → 884), **93.26% lines**. Ruff, ruff format and
+mypy (96 files) are clean; `tsc` is clean and eslint has the same 8 pre-existing warnings.
+
+Not done: CI has not run this; nothing is committed; quickstart scenarios 1–4 were not run by hand
+against a database created empty; and the scan screens were checked on `/_styleguide` (no
+horizontal overflow at 375 px, distinct tones and glyphs for Blocked and Failed) but not
+end-to-end in a browser, because port 8000 is held by another project's container here.
+
+---
+
+## 2026-10-18 — Spec 004 US3: a scan can be stopped, and deletion stops it first
+
+Phase 5 (T059–T064). A Queued scan is cancelled at once; a Running one goes Cancelling → Cancelled
+at the worker's next check; deleting a target or project stops its active scans before the
+cascade. The **Cancel** control asks for confirmation only when the scan is Running.
+
+### Decisions made while building
+
+- **One lock decides the race.** Cancel takes the scan's row lock, the lock the worker takes
+  before recording an outcome. A cancellation racing a success is settled by whichever commits
+  first, and the loser reads the winner's state: the request gets `409 scan_terminal` naming
+  `succeeded`, or the worker finds Cancelling and completes it. No retry loop. The test runs the
+  two truly concurrently and asserts exactly one terminal audit entry either way.
+- **The lease renewal is the cancellation check, and it had to get faster.** A renewal succeeds
+  only while the scan is Running, so a Cancelling scan's step stops at the next renewal. At the
+  configured 15 s that could outlast SC-005's 10 s, so a held step now renews every
+  `min(renewal interval, 2 s)`. One conditional `UPDATE` every 2 s per running scan.
+- **Who cancelled is the actor even when the worker finishes it.** Running → Cancelling writes no
+  audit entry (it is not terminal); the worker's Cancelling → Cancelled names
+  `cancelled_by_user_id` as the actor of `scan.cancelled`. A deletion's stop is the system's,
+  with the basis in metadata, which is what lets the audit log alone answer what authorized a
+  scan whose row the cascade removed.
+- **`Dialog` is extracted, as the open item asked when a second dialog arrived.** Focus in, trap,
+  return, Escape-cancels and scroll lock moved out of `ConfirmDelete`; the typed-name gate stayed.
+  `ConfirmDelete`'s existing tests pass unchanged (280). The mount-only focus effect reads
+  `initialFocus` through a ref rather than suppressing `exhaustive-deps`.
+
+### Numbers
+
+Backend, every suite this phase touches (contract, security, unit, the scan, target, project and
+audit integration files, and the real-worker test): **1,305 passed, 0 failed**. Not the full
+55-minute run. Ruff, format and mypy clean. Frontend **894 passed** (884 → 894), 93.2% lines;
+`tsc` clean, eslint at the same 8 warnings. Mutation-checked: removing the stop from target
+deletion fails its test by name. Not run: CI, and the quickstart by hand.
+
+---
+
+## 2026-10-18 — Spec 004 US4: retries, a deadline, takeover, and a user's Retry
+
+Phase 6 (T065–T071). Before it, CI run `39124219292` on `0fd7893` (MVP + US3) passed all four jobs
+on Linux: backend **1,847 passed, 0 skipped, 95.75%**, the security suite 266 passed, frontend
+894 passed. That was the first Linux run of the scan engine, the real-Celery-worker test included.
+
+### Test-first, this time watched failing
+
+Unlike Phases 3–5, the two ⚠️-shaped pieces of this phase were written before their code and run
+red: the seven retry contract tests (six failed with `404`; the unknown-id one passed vacuously),
+and the four deadline tests (no `scan.deadline` was ever armed). Then the code, then green.
+
+### What was built and decided
+
+- **`scan.deadline`** is armed once, at the first take, for `deadline_at`. It is deliberately not
+  guarded on the lease: its job is to stop a worker that has not stopped itself. That worker's
+  next renewal fails, and its late result is discarded. A Queued scan is left alone, because
+  FR-010 has no Queued → Failed `timed_out` edge.
+- **User retry** goes through `create_scan`, so eligibility is asked afresh and FR-008 still holds.
+  A retried target that was retired since answers `422` with `target_retired`. `scan.retried` is
+  written only when a new scan is created.
+- **Retry and dead letters were already in the MVP**, and are now tested. Measured from the outbox
+  rows, the waits are 0.02, 0.06 and 0.18 s at a 20 ms base, and the fourth failure dead-letters
+  the instruction with `servfail`.
+
+### A red frontend run that was the machine, not the change
+
+The full vitest run failed ten tests, all timeouts unrelated to scans. Isolated, two `a11y`
+"every surface … dark" tests still timed out at 60 s. **The control settled it**: with this
+phase's changes stashed, the already-committed code (green in CI) failed the same two tests the
+same way. CPU was at 100%, with OneDrive's sync service the top consumer. The repository lives in
+a OneDrive folder and vitest's coverage writes many files. Recorded as an open hazard rather than
+fixed: a red local frontend run here needs a load check before anyone reads it.
+
+### Numbers
+
+Backend, the suites this phase touches (contract, security, unit, the scan, worker, relay and audit
+integration files, and the real-worker test): **1,271 passed, 0 failed, 0 skipped**. Ruff, format
+and mypy clean. Frontend: the new `retry-scan` tests and every test outside the two load-bound
+a11y cases pass; `tsc` clean, eslint at its 8 warnings. Not yet run: CI for this commit.
+
+## 2026-10-19 — Spec 004 US5: history per target and per project, and a live scan panel
+
+Phase 7 (T072–T079). Two list operations, the dashboard's scan area, and the screens for both.
+`NOT_YET_IMPLEMENTED` is **empty again**: these were the last two of Spec 004's six operations.
+
+### What was built and decided
+
+- **Both lists share one query shape**, `ScanRepository._history`: one equality, then
+  `(created_at DESC, id DESC)` with the row-value cursor on the same pair. That is the shape of
+  `ix_scans_target_listing` and `ix_scans_project_listing`, and T077 pins it. At 10,000 rows over
+  eight targets, on statistics `ANALYZE`d through the owner and with sequential scans allowed,
+  the first page and a cursor page of both lists are index reads with **no Sort node**.
+- **The project list keys on `scans.project_id` and never joins `targets`.** A retired target's
+  scans stay in it (US5 AS2), and its own history stays readable: retirement takes a target out of
+  scope for new scans, not out of the record. A join filtering on target status is the edit that
+  would have quietly dropped them, so the docstring names it.
+- **The owner is resolved before listing**, so a foreign or mismatched project or target is `404`,
+  never an empty page. The generated matrix covers the random-id case; a new test in
+  `test_cross_tenant.py` covers the mixed one, *my project with their target*.
+- **The scans panel replaced Spec 001's `UnavailablePanel`.** Its zeros are now readings, so the
+  FR-023 tests narrowed to Findings rather than being deleted, and a new test asserts the empty
+  panel reads `0`s explicitly. The UI still does not draw a row of zeros for "nothing has been
+  scanned": it says so and links to the projects list (`component-states.md` §5).
+- **Blocked and Failed are two fields everywhere**: the schema, the service, the client's Zod
+  schema (which refuses a merged count), and the screen. Both count by `finished_at` within 30
+  days, so the window is about when a scan *ended*.
+- **`render_scan` and `user_refs` moved** from `api/v1/scans.py` to `services/scans/views.py`,
+  because the dashboard service needed them and a service importing a route module inverts the
+  layering.
+- **The history UI's filter lives in the address**, under a per-list parameter (`target_scans`,
+  `project_scans`), because the target panel sits inside the project page and a shared `?state=`
+  would make the two lists filter each other. "Active" is one option standing for the union of
+  Queued, Running and Cancelling, which is what the repeatable `state` parameter is for.
+- **A list holding a live scan re-reads its first page only**, and merges it in front of anything
+  paged in after it. A live scan is that target's newest by FR-008, so it is almost always on page
+  one; re-reading every loaded page would cost one request per page every two seconds.
+
+### A formatting mistake, caught before commit
+
+`prettier --write src` reformatted about thirty files this phase never touched. Lint does not
+enforce prettier, and two files the phase *did* touch (`Projects.tsx`, `a11y.test.tsx`) were not
+prettier-clean at `HEAD`. The untouched files were restored, those two were re-edited by hand, and
+prettier ran only on files that were clean at `HEAD`. The diff is this phase's changes and nothing
+else. Run the formatter per file in this repository, never per directory.
+
+### Numbers
+
+All six local gates are green. Backend: ruff check, ruff format and mypy clean. The full suite
+collects **1,884** tests and exits 0 with no failure or error lines (this repo's `-q` addopts
+hide the pass-count line, so the count is from `--collect-only`). Coverage is **95.92%**.
+Frontend: eslint at its 8 standing warnings, `tsc` clean, vitest **917 passed in 41 files**,
+statements 90.72%.
+
+The first full frontend run had **33 failures, all this phase's own**, and none were load. The
+target panel now holds a history that uses the router, so the two suites that mount
+`TargetDetailPanel` without one threw `useLocation()`. `shell.test.tsx` still had the
+`unavailable` scans fixture. `a11y.test.tsx` settled on "the column header named Target",
+which the project history now also has. The fixes were a `MemoryRouter` wrapper, a `listScans`
+stub (a11y's has one ended scan, so axe audits a populated history table), and a settle query
+scoped to the targets table.
+
+**Checked live** against the dev stack (migrated `0011` → `0013` on the way), with six seeded scans
+across two targets. The dashboard showed active 1, Blocked 1 and Failed 1 apart, and the five
+newest scans in order, with the cancelled sixth left out. `?project_scans=failed` loaded with
+*failed* selected and one row. Choosing *active* rewrote the address and polled every two
+seconds while the Running scan was listed. The target panel listed only its own three scans. At
+375 px the history became three value cards with nothing past the viewport. The one 500 in the
+console was `/auth/refresh` sent while uvicorn was still reloading.
+
+One limit found doing that: the project section opens by a button, not by the address, so a
+reload keeps `?project_scans=` but closes the section that reads it. The filter survives the
+reload; the open project does not. That is the project page's existing state model, and changing
+it is out of scope here.
+
+Not yet run: CI for this commit, and the live-DOM sweep.
+
+---
+
+## 2026-10-19 — Spec 004 US6: account emails leave only after the commit that makes them true
+
+Phase 8 (T080–T086). All five Spec 001 sends (confirmation, resend, reset, the duplicate-registration
+notice, the password-changed notice) now write a sealed `outbound_messages` row and a
+`message.deliver` instruction in the request's own transaction. Nothing is sent inside a request.
+This closes the oldest Spec 004 debt: the open item *"Emails are dispatched before the transaction
+that makes them true commits"* (see Open items).
+
+### Red first, for the right reason
+
+The ⚠️ tests were first run against a stub `enqueue_email` that still sent synchronously, the way
+`_send` did. An import error would also have been red, but it proves nothing. Under the stub,
+**all five** rolled-back sends arrived in the mailbox: the defect, reproduced per call site. Failure
+is injected by wrapping `enqueue_email` to record and then raise, which is exactly where `_send`
+sat: after the message exists, before the commit.
+
+### Decisions
+
+- **Sealed, bound to its row, scrubbed by the table.** AES-GCM with the message id as associated
+  data, so a body moved onto another row does not open. `ck_outbound_messages_scrubbed` refuses a
+  delivered or undelivered row that still holds ciphertext, so scrubbing is enforced by the schema,
+  not just by the worker. An undelivered message is scrubbed when its retries run out, not only at
+  expiry, since nothing will ever read it again.
+- **The retry is scheduled before the attempt it backs up.** Delivery claims the instruction by
+  compare-and-set (a second delivery of the same instruction stops there), schedules the next
+  retry, and only then calls the provider, outside any transaction. A worker that dies mid-send
+  leaves that retry behind, so a crash costs a delay and not the email. On success the spare
+  retry is cancelled. This ordering creates a race: a retry could start while its own attempt is
+  still waiting on SMTP. So settings now require `MESSAGE_RETRY_BASE_SECONDS` to exceed
+  `EMAIL_TIMEOUT_SECONDS`, and the base is 15 s rather than the scan engine's 5 s.
+- **`MESSAGE_SEALING_KEY` is required in production** and derived from `SECRET_KEY` elsewhere, so
+  CI and laptops need no new secret. A derived key in production would tie every queued message to
+  `SECRET_KEY`, and rotating one would strand the other's ciphertext.
+- **The duplicate-registration branch binds the found organization** before writing, exactly as
+  `request_password_reset` already did (research R7). It is the same kind of write as the
+  new-account branch, and neither waits on a provider.
+- **Privileges are narrow.** `recon_app` gets `SELECT`, `INSERT` and `UPDATE` on the table and no
+  `DELETE`, because the row is the operator's record. `recon_relay` gets nothing. The auth-role and
+  relay negative-privilege tests name the table too.
+
+### Thirty test call sites changed, and why that was the honest fix
+
+Every test that followed an emailed link read a recording sender synchronously. With delivery
+after commit, the sender is empty until a worker runs. The alternative was a hook that delivers
+after every test request, which would hide exactly the asynchrony this story introduces. Instead,
+reading is now async and delivers first: `deliver_pending_messages()` in `conftest.py` runs due
+`message.deliver` instructions through `tasks.execute`, tenant-bound as in a worker, and touches
+nothing else. Two tests that cleared the sender between requests now deliver first, because the
+first request's message would otherwise arrive after the clear.
+
+### Numbers
+
+Backend: ruff check, ruff format and mypy are clean. The full suite collects **1,915** tests
+(1,884 at US5, so 31 more) and exits 0 with no failure or error lines. Coverage is **95.89%**
+(95.92% at US5). The frontend is untouched by this phase, so its gates were not re-run.
+
+### CI, and a claim in the US5 entry that was false
+
+The first push (run `39245670880`) passed the backend job on Linux and failed two others.
+
+- **Frontend typecheck, inherited from US5.** `tests/targets-verify.test.tsx:428` passed a second
+  argument to `rerender`, which takes one; the wrapper carries over from the original `render`.
+  US5's run `39195836210` had already failed on it. **The US5 entry above says `tsc` was clean.
+  It was not**: the check reproduces locally on that commit. The likely cause is that the
+  typecheck was read from a run that did not include the final edit to that file. The entry is
+  left as written, and this correction stands beside it.
+- **The live-DOM sweep, caused by this phase.** Its seed confirms an account by reading the
+  confirmation email from disk. CI's sweep job started only the API, so after US6 nothing ever
+  delivered the email. The job now starts the relay and a Celery worker, and waits for each
+  before seeding: the relay's `relay_started` line, and a worker answering `inspect ping` over
+  the broker, which proves it is consuming whatever its logging prints. This is T092's CI half,
+  pulled forward because US6 made it necessary. `scripts/dev.ps1` is still T092's.
+
+Run `39246424886` on `599469d` is **green on all four jobs**. Backend: 1,915 passed and **none
+skipped**, so the integration suite really ran, at 95.89%. Frontend and security pass. The sweep
+seeded its account through a worker-delivered email.
+
+### Not done here
+
+- **The constitution's security review of the authentication-path change** (Phase 8 requires it
+  before merge, separately from T093a's). Not self-certifiable; recorded in Open items.
+- FR-038's other message metrics and readiness (US7). Only `messages_undelivered_total` exists so
+  far, because T083 asserts it.
+
+---
+
+## 2026-10-19 — Spec 004 US7: the engine reports on itself
+
+Phase 9 (T087–T089). FR-038's metrics, the broker in `/ready`, and one request's ID followed
+across a retry to its outcome.
+
+### Decisions
+
+- **Scan metrics come from `lifecycle.apply_transition`.** Every scan state change goes through
+  it, so neither the worker nor the API can move a scan without moving the metrics: the
+  test's cancel of a Queued scan, done by the API, counts the same as a worker's outcome.
+  `scan_outcomes_total{state,reason}`, `scan_retries_total`, and the `scan_wait_ms` and
+  `scan_run_ms` histograms live in the registry. Their labels are the closed state and reason
+  sets.
+- **`scans_running` is a gauge, log-only**, emitted whenever a scan enters or leaves Running,
+  with the organization from structlog context. It follows T171's rule for every per-tenant
+  level: a registry label would grow one key per customer.
+- **`scan_wait_ms` is creation to first take only.** A retry also waits, but that wait is its
+  backoff, which is configuration, not load. Folding it in would make "workers are behind"
+  indistinguishable from "a resolver is failing".
+- **`outbox_dead_total` is counted in `OutboxRepository.finish`**, the one place an instruction is
+  dead-lettered, so the no-handler path is counted too.
+- **The broker check pings `BROKER_URL` itself.** It defaults to the cache's Redis, but in a split
+  deployment the cache answering says nothing about the queue. `/health` still touches nothing,
+  and its test now spies on the broker check too. The readiness schema in Spec 001's contract
+  keys dependencies with `additionalProperties`, so naming `broker` is within it.
+- **T089 was mutation-checked, and the first mutation was the wrong one.** Removing the retry's
+  explicit `correlation_id` left the test green. That is correct: inside the worker,
+  `enqueue` defaults to the ID `execute` bound from the instruction. A fresh ID on the retry
+  fails it, so the test is sensitive to the property it names.
+
+Also corrected: `EMAIL_SEND_DURATION`'s comment still said email was sent on the request path.
+
+### Numbers
+
+Backend: ruff check, ruff format and mypy are clean. The full suite collects **1,927** tests (12
+more than US6) and exits 0 with no failure or error lines, at **95.92%**. The frontend is untouched.
+CI run `39255614011` on `b082420` is **green on all four jobs**: 1,927 passed with none skipped,
+at 95.92%.
+
+---
+
+## 2026-10-19 — Spec 004 Phase 10: the quickstart run end to end, and two things it found
+
+T090–T093. The contract reconciled down to the bodies, the scan screens in the a11y matrix and the
+live-DOM sweep, the relay and worker in `scripts/dev.ps1`, and all nine quickstart scenarios run
+against an empty database. T093a, the security review, is not done: it needs a reviewer.
+
+### Found by doing it
+
+- **The scan lists' contract was missing a field the API sends.** T090's body comparison reported
+  `total_count` served and undocumented on both lists. The code is right (null by design, as Spec
+  003's lists send it), so the contract was corrected. The same task added T127's rule check for
+  Spec 004, which names its four refusal rules in prose and two problem schemas rather than one enum.
+- **`dev.ps1` called an occupied port free.** Another project's Docker container published :8000
+  through `[::]`, which `Get-NetTCPConnection` does not list. The preflight passed, the API window
+  failed to bind, and the stranger answered every probe with 404 until a 120 s timeout. An HTTP probe
+  was tried first and also passed, because that container's first reply was slower than any timeout
+  worth waiting. A TCP connect is the check that works. It now refuses in seven seconds and names
+  `-BackendPort`.
+- **`.env.example` had no `RELAY_DATABASE_URL`**, so the relay could not start from a fresh copy.
+  Added, with the note that migration 0013 takes the role's password from it.
+- **Two a11y traps, both about mocks.** `useScan` calls `fetchScan` inside its own module, where a
+  mocked export never reaches, so the scan detail is stubbed at `fetch`, as `scan-polling.test.tsx`
+  does. The four-presentation loops also never reset mocks between surfaces, so a new surface
+  inherited the retired surface's target until it set its own.
+
+- **The sweep's first populated run failed SC 2.5.8, which is what T091 was for.** CI run
+  `39302745607`: 160 findings, three defects. The history's state link was 15px tall (a badge's
+  line box), the dashboard's scan rows 22px, and the scan page's "Back to projects" 23px. None had
+  been measured because no sweep had ever seen a scan. `.rowLink`, used only by Spec 004, now
+  carries the 24px floor that `WorkspaceShell`'s mark link does; the back link has a `.headLink`.
+
+### The quickstart run (T093)
+
+Run on `recon_quickstart`, a database created for the run, rather than by dropping the developer's
+`recon`. Every account, target and grant went through the API; mail went through Mailpit; each
+outcome came from a worker with the development switches each scenario names. All nine pass:
+
+1. Queued → Running → Succeeded in 0.87 s; the page showed Succeeded 2.9 s after the click with no
+   reload, with the user, basis, transitions, one attempt with its address, and the target's last scan.
+2. Three refusals, three reasons (`no_authorization_basis`, `target_retired`, `project_archived`),
+   each audited, no scan created.
+3. Grant revoked while Queued: Blocked, `grant_revoked`, no attempt; dashboard Blocked 0 → 1, Failed 0.
+4. A resolved RFC 1918 address: Blocked, `denied_by_denylist`, `10.0.0.1` recorded.
+5. Cancelled at once while Queued and never run; Cancelling at once while Running, Cancelled in
+   1.8 s (SC-005: 10 s). Two cancels while Cancelling returned the same scan, one audit entry.
+6. Worker killed with `taskkill /F`: `worker_lost` **55.2 s** after Running, then Succeeded; two
+   attempts, the first `lease_lost`; one Succeeded transition. Inside SC-006's minute, with little
+   margin: a 45 s lease plus the check's grace. Worth knowing before anyone lengthens either.
+7. `servfail` on every lookup: four attempts 5.5, 15.4 and 45.4 s apart, Failed `retries_exhausted`,
+   the instruction `dead`. Retry with the switch off: a new scan Succeeded, the two link both ways,
+   the failed one unchanged.
+8. Each target's history holds only its own scans; the project's holds all nine; `blocked` filters
+   to two rows, each with its own explanation.
+9. Mailpit stopped, reset requested: attempts at 0.4, 15.6 and 61.1 s, the third after Mailpit
+   returned. One email, the link worked, the spare retry was cancelled undispatched, and every
+   finished row is scrubbed.
+
+Definition of Done, on the same database: zero scans without a basis; the scenario 7 scan's nine
+instructions and all its audit entries carry its request's ID; the cross-tenant suite already covers
+a scan of another organization's target.
+
+**Two deviations.** Scenarios 1 and 4 used a grant basis, not ownership: TXT verification has no
+development override and needs a domain one controls. And in scenario 8 the filter survives a
+reload in the address, but the project section closes, as the US5 entry recorded.
+
+**One timing to watch.** The first confirmation email of the run took 23 s. Later sends dispatched
+in 0.4 s, so this is the first database connection a fresh worker makes, the slow-connect behaviour
+this log recorded on 2026-10-17, not the outbox.
+
+### Numbers
+
+Backend: ruff check, ruff format and mypy clean; **1,929** collected, exit 0, no failure or error
+lines, **95.92%**. Frontend: lint clean, `tsc` clean, vitest **941 passed in 41 files**, statements
+90.82%. The first backend run is not counted: Docker's VM stopped every container at 14:17:57 UTC,
+mid-run, including another project's (`alhuda-app`, exit 137), and the suite spent hours on refused
+connections. The re-run on a healthy engine is the number above. Why Docker stopped is not known.
+It coincided with stopping this run's processes, none of which was a Docker process.
+
+## 2026-10-19 — Spec 004 complete on its branch, short of the two security reviews
+
+Every task in `specs/004-scan-engine/tasks.md` is done except **T093a**, the scan-dispatch security
+review, and US6's review of the authentication path. Both need a reviewer, both are in Open items
+with what to check, and both block the merge (constitution gates 5 and 7).
+
+**Against the T005 baseline** (2026-10-18: 1,669 passed and 4 failed, the failures a real throttle
+bug, at 85.69% with the new modules already in `src/` at 0%): the backend now collects **1,929**
+tests, all pass with none skipped, at **95.92%**. Frontend: **941** tests in 41 files, statements
+90.82%. CI run `39304502509` on `7a7d20a` is green on all four jobs. The live-DOM sweep ran 168
+checks with zero findings over 14 surfaces, including the dashboard, a populated history and the
+detail of a scan in each terminal state.
+
+**What was measured rather than assumed**, from the quickstart run on an empty database: a
+scan's full lifecycle in 0.87 s; a cancel of a Running scan landing in 1.8 s against SC-005's 10;
+worker loss detected in 55.2 s against SC-006's 60, the narrowest margin in the spec; retry waits
+of 5.5, 15.4 and 45.4 s against a configured 5 x 3^n; an account email delivered once after a
+61 s provider outage, then scrubbed.
+
+**Closed**: the open item *"Emails are dispatched before the transaction that makes them true
+commits"*, carried since 2026-09-30.
+
+**Not closed, and why it matters next**: the two reviews. Also on the record: TXT ownership has no
+development override, so ownership-basis scans were exercised only by the test suite, never by
+hand; and the 23 s first database connect on this Windows setup is still unexplained beyond
+"the first connection of a fresh process".
+
+---
+
+## 2026-10-19 — Spec 004's two security reviews: two findings in US6, none in dispatch
+
+Constitution gate 7, both reviews. **Reviewer: Claude (the agent that wrote the code), at the
+product owner's direction.** Codex was asked for first, for independence, but is not installed on
+this machine. To offset reviewing my own work, each item on the two checklists in Open items was
+checked against the code as it stands, and where a test is the evidence, the test was
+mutation-checked rather than trusted.
+
+### US6, the authentication path: two findings, both fixed test-first
+
+- **A crash on the last delivery attempt left a working link sealed in the database for good.**
+  The backup instruction was scheduled only while retries remained. A worker that died during the
+  final attempt, or an adapter raising anything but `EmailDeliveryError`, left the message
+  `pending` with its ciphertext, and no instruction would read it again. That broke "NULL after
+  `expires_at`". A follow-up is now scheduled before every attempt, the last included. If it finds
+  the attempts used up, it records `attempt_lost` and scrubs. The new test failed on the old code
+  with the ciphertext still in the row.
+- **The `console` email adapter is the default and was allowed in production.** It logs each
+  body, and every confirmation and reset body is a working link; the `filesystem` adapter writes
+  the same to disk. Settings now refuse both in production. This predates Spec 004 (this log
+  noted in T002 that no such guard existed), but US6's checklist is that no body reaches a log,
+  and an unset variable was enough to break it.
+
+Checked and holding: the duplicate-registration branch binds the found organization before its
+one write and reads nothing; tracebacks render as text with no local variables, so an unsealed
+message in a frame cannot reach a log; the provider's error text is never stored or logged;
+AES-GCM uses a fresh 96-bit nonce per message with the row id as associated data, so ciphertext
+moved to another row does not open; `MESSAGE_SEALING_KEY` is required in production;
+`recon_app` has no `DELETE` and `recon_relay` and `recon_auth` no access; and the five endpoints'
+bodies and codes are pinned by `TestOutboxParity`.
+
+### Scan dispatch (T093a): no findings
+
+- **Routes**: all six use `TenantSession`, and the generated cross-tenant matrix has all six,
+  plus *my project with their target* and a real foreign scan id.
+- **Worker binding**: the only raw sessionmaker in the scan services is `tenant_transaction`,
+  which binds before its first statement; the relay connects as its own role.
+- **`recon_relay`**: SELECT and four bookkeeping columns on `outbox_instructions`, nothing else.
+  Positive and negative tests, including `outbound_messages`.
+- **Audit**: the four terminal actions come from `apply_transition`, which every terminal move
+  passes; created and retried from the dispatcher; refused on both eligibility and FR-008, in a
+  transaction of its own that survives the request's rollback. A retry's refusals go through
+  creation and are audited the same way.
+- **The guard before every step**: it runs at the take and again in its own transaction
+  immediately before the step, and retries and takeovers re-enter through `scan.run`. Removing
+  the second call fails exactly one test, the one named for it.
+
+One property to carry into Spec 005, not a defect here: the guard answers *at the moment before
+a step*. Nothing holds eligibility for the step's duration. With one DNS step that is milliseconds.
+With real tools, each tool invocation must be its own guarded step, or a long one must re-check.
+
+CI run `39311718261` on `d776c71` is green on all four jobs: 1,933 passed with none skipped, at
+95.92%, and the sweep's 168 checks found nothing. The run before it failed only `ruff format
+--check`. A test appended through a shell heredoc had added LF lines to a CRLF file, and the
+local check's output was cut off in a combined command, so the failure went unread. Read the
+formatter's own last line, not the command's exit, before pushing.
+
 ## Open items
 
 Carried deliberately. **The npm advisories no longer hold CI red** — the scan job is green
@@ -6838,7 +7533,10 @@ release gate, which had been true of a run that never executed.
 | ~~**`npm audit` (full tree): dev-only advisories**~~ — **closed 2026-09-30** | Eleven, then six, then one; now **0**. vitest 2 → 5 and `npm audit fix` cleared five (2026-09-29); a postcss-scoped `overrides` entry pins nanoid to `^3.3.18` for the last. The dependency scan also runs daily now, so the next feed-driven advisory surfaces on its own rather than on an unrelated push. The threshold question — a gate at `high` that once fired on test tooling while an auth-relevant moderate passed — is moot while the tree is clean, and should be reopened with the next advisory rather than argued in the abstract. |
 | **D7 is ruled, and its two rules are now tests** — *mechanised 2026-09-29* | Containment goes through migration `0009`'s `SECURITY DEFINER` functions, a **trusted boundary**: `recon_resolver` reads four tables across every organization, and only the tenant-context check inside each function makes that safe. The two rules this row carried as prose are enforced. **New containment SQL goes in `repositories/resolution.py` or nowhere** — `tests/unit/test_containment_sql_placement.py` parses every module's string literals (docstrings excluded, since the services explain the operators in theirs) and fails on `>>=`, `<<=`, `&&` or a resolver-function call anywhere else. **A new resolver function copies the guard verbatim** — `test_resolver_boundary.py` now requires the set of definer functions in `public` (and everything `recon_resolver` owns) to equal `RESOLVER_FUNCTIONS`, so no new one escapes the file's other tests, and counts at least one verbatim guard per table read, so a `UNION` branch that drops it fails. Each was proven against a mutation: a `.op(">>=")` in `repositories/target.py`, a rogue definer function, a stripped guard. Kept as a row because the boundary itself stays a thing to read before touching. |
 | ~~**Two migrations drop a contrib extension they may not have created**~~ — **closed 2026-09-29** | Took the first of the two fixes this row offered: `0001` and `0008` now **leave `citext` and `btree_gist` installed** on downgrade, with the reason in each. The alternative — recording at upgrade whether the extension was created — is more precise and needs somewhere to record it; leaving a contrib extension behind costs nothing, and the re-upgrade's `IF NOT EXISTS` adopts it. The round-trip test now asserts both are present at base, so a returning drop fails it. Reversible in two lines if a person prefers the other fix. |
-| **Emails are dispatched before the transaction that makes them true commits** | Found beside the commit-ordering fix (2026-09-30). Registration, resend and reset send their message inside the handler; the commit follows. A failed commit now reaches the client as an error, but a confirmation or reset link already sent points at a token that was never stored. **Fix**: an outbox — insert the message in the same transaction and deliver it after commit — so a message exists if and only if what it refers to does. **Already planned**: `_send`'s docstring defers delivery to "a queue Spec 004 supplies (research.md R7)", so this belongs to that work rather than to a `BackgroundTasks` stopgap, which would also change the timing these endpoints are designed around (FR-006). Recorded so R7's queue is built as an outbox, not only as asynchrony. |
+| ~~**Emails are dispatched before the transaction that makes them true commits**~~ — **closed 2026-10-19** by Spec 004 US6 (T080–T086), CI green on `7a7d20a` (run `39304502509`) | Found beside the commit-ordering fix (2026-09-30). Registration, resend and reset send their message inside the handler; the commit follows. A failed commit now reaches the client as an error, but a confirmation or reset link already sent points at a token that was never stored. **Fix**: an outbox — insert the message in the same transaction and deliver it after commit — so a message exists if and only if what it refers to does. **Already planned**: `_send`'s docstring defers delivery to "a queue Spec 004 supplies (research.md R7)", so this belongs to that work rather than to a `BackgroundTasks` stopgap, which would also change the timing these endpoints are designed around (FR-006). Recorded so R7's queue is built as an outbox, not only as asynchrony. **Scheduled 2026-10-17**: Spec 004's US6 and FR-035–FR-037 take it; closes when that story ships. |
+| ~~**Spec 004 US6 needs the constitution's security review before merge**~~ — **done 2026-10-19**, two findings fixed; see the entry of that date |
+| ~~**Spec 004's scan-dispatch path needs the constitution's security review before merge (T093a)**~~ — **done 2026-10-19**, no findings; see the entry of that date |
+| **The dashboard's scan reads are not indexed by tenant** | Found at T076. `recent` orders an organization's scans by `created_at`, and the 30-day Blocked and Failed counts filter on `state` and `finished_at`. No `scans` index leads with `organization_id` except the partial running one, so each read is a scan of every tenant's rows filtered by RLS. Invisible at today's volumes; it grows with the platform, not the tenant. **Fix**: an `(organization_id, created_at DESC, id DESC)` index, and `EXPLAIN` the counts against it, in a migration of its own with a plan test like T077's. |
 | **`password_changed_at` is written but never read** | `password_reset.py` opens by claiming it "invalidates refresh tokens by comparison". Nothing compares it — revocation is explicit, so nothing is broken. Either wire it as the belt-and-braces check the docstring describes, or delete the column and the claim. Belongs with US5's session work; **decide, don't leave a third state.** |
 | **Two stale labels** | The styleguide's `<h1>` reads "Specimen", naming the direction reversed on 2026-08-04; the Account nav lands on a page titled "Settings". Both are one-word changes and both were outside the 2026-08-06 ruling, which answered the other four decisions. **D5 in `DESIGN-REVIEW.md`** — the wording is the product owner's. |
 | **`ConfirmDelete` is a dialog primitive under another name** | The 2026-08-06 modal work put a correct focus trap, focus restore, scroll lock and Escape handler inside one component. Extract it when the second dialog arrives — **from the working one**, not by writing a second copy of the trap. |

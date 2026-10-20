@@ -75,14 +75,14 @@ class TestPerAddressCap:
             await api_client.post(
                 REGISTER, json={"email": unique_email, "password": VALID_PASSWORD}
             )
-        sent_before = len(outbox.outbox)
+        sent_before = len(await outbox.delivered())
 
         for _ in range(5):
             await api_client.post(
                 REGISTER, json={"email": unique_email, "password": VALID_PASSWORD}
             )
 
-        assert len(outbox.outbox) == sent_before, (
+        assert len(await outbox.delivered()) == sent_before, (
             "the throttle must stop the send, not merely change the status code — "
             "otherwise the victim still receives the mail"
         )

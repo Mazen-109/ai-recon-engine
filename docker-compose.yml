@@ -40,5 +40,48 @@ services:
       MP_SMTP_AUTH_ACCEPT_ANY: 1
       MP_SMTP_AUTH_ALLOW_INSECURE: 1
 
+  # ── Spec 004 (T003) — the scan engine's two processes ─────────────────────
+  # Same image as the API, different command. Behind a profile so `docker compose up -d`
+  # still starts infrastructure only, as Spec 001's quickstart says; the dev loop runs
+  # both from the venv (Spec 004 quickstart). `docker compose --profile engine up -d`
+  # runs them containerised, which is how CI and production run them.
+  #
+  # Principle V: non-root (the image's `recon` user), a read-only root filesystem with
+  # one tmpfs for Celery's scratch, and CPU/memory limits. `env_file` supplies the same
+  # settings the API reads; the hosts inside `.env` must name these services, not
+  # 127.0.0.1, when run this way.
+  relay:
+    profiles: ["engine"]
+    build: ./backend
+    image: recon-api:local
+    command: ["python", "-m", "src.workers.relay"]
+    env_file: [.env]
+    read_only: true
+    tmpfs: ["/tmp"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    deploy:
+      resources:
+        limits: { cpus: "0.25", memory: 128M }
+    healthcheck:
+      disable: true
+
+  worker:
+    profiles: ["engine"]
+    image: recon-api:local
+    command: ["celery", "-A", "src.workers.app", "worker", "--loglevel=info", "--concurrency=4"]
+    env_file: [.env]
+    read_only: true
+    tmpfs: ["/tmp"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 512M }
+    healthcheck:
+      disable: true
+
 volumes:
   postgres_data:

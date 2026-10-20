@@ -12,7 +12,8 @@
  * Needs the dev stack running (`scripts/dev.ps1`, or the API on :8000 and `npm run dev`).
  * Public surfaces and the styleguide are always swept. Signed-in screens are swept when
  * `RECON_SWEEP_EMAIL` and `RECON_SWEEP_PASSWORD` name a confirmed account with at least
- * one project and one target.
+ * one project and one target. `RECON_SWEEP_SCANS` (`outcome:id,…`, printed by
+ * `sweep-seed.mjs`) adds the detail page of each scan named.
  *
  *   npm run sweep
  *   RECON_SWEEP_URL=http://localhost:5174 npm run sweep
@@ -30,6 +31,10 @@ import { chromium } from 'playwright-core';
 const BASE = process.env.RECON_SWEEP_URL ?? 'http://localhost:5173';
 const EMAIL = process.env.RECON_SWEEP_EMAIL;
 const PASSWORD = process.env.RECON_SWEEP_PASSWORD;
+const SCANS = (process.env.RECON_SWEEP_SCANS ?? '')
+  .split(',')
+  .filter(Boolean)
+  .map((entry) => entry.split(':'));
 const WIDTHS = [1280, 390, 375];
 const APPEARANCES = ['light', 'dark'];
 const DENSITIES = ['comfortable', 'compact'];
@@ -100,8 +105,9 @@ async function openFirstTarget(page) {
   await settle(page);
 }
 
-/** Spec 003 surfaces, reached the way a user reaches them. */
+/** Spec 003 and 004 surfaces, reached the way a user reaches them. */
 const signedInStates = {
+  // Also the project's scan history (Spec 004), which renders under the target list.
   'target list + add': openTargets,
   'add target (range)': async (page) => {
     await openTargets(page);
@@ -118,6 +124,29 @@ const signedInStates = {
     await page.goto(`${BASE}/grants`);
     await settle(page);
   },
+  // Spec 004 (T091). The dashboard's scan panel, with the seeded Blocked and Failed counted
+  // apart, and a target whose own history holds a scan.
+  dashboard: async (page) => {
+    await page.goto(`${BASE}/`);
+    await settle(page);
+  },
+  'target scan history': async (page) => {
+    await openTargets(page);
+    await page
+      .getByRole('table', { name: /^Targets in/ })
+      .getByRole('row', { name: /denied\.sweep-fixture-example\.com/ })
+      .click();
+    await settle(page);
+  },
+  ...Object.fromEntries(
+    SCANS.map(([outcome, id]) => [
+      `scan detail (${outcome})`,
+      async (page) => {
+        await page.goto(`${BASE}/scans?id=${id}`);
+        await settle(page);
+      },
+    ]),
+  ),
 };
 
 async function signIn(page) {

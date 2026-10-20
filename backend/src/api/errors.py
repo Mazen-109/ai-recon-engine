@@ -82,6 +82,19 @@ class ConflictError(AppError):
     title = "Conflict"
 
 
+class UnprocessableError(AppError):
+    """Spec 004 — a well-formed request the current state of the world refuses.
+
+    `422` rather than `409` because nothing the caller did collided with anything: the
+    target is simply not one this organization may scan (`scan_target_ineligible`). The
+    contract names it per operation, and the `rule` extra says which refusal it was.
+    """
+
+    status_code = status.HTTP_422_UNPROCESSABLE_CONTENT
+    error_code = "unprocessable"
+    title = "Unprocessable Content"
+
+
 class PreconditionRequiredError(AppError):
     """T112 — the request must be conditional and was not (FR-034, research R10).
 

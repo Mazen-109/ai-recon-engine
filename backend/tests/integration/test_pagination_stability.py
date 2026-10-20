@@ -14,6 +14,10 @@ twice and never sees another. Nothing errors. The list is just wrong.
 The dashboard itself is deliberately **not** a paginated surface — its `recent` array is
 capped at five — so the assertions here target `GET /projects`, which is where the
 journey actually pages.
+
+Spec 004 T073 adds the two scan history lists, whose cursor is the same `Cursor` over
+`(created_at, id)`. A scan's `created_at` never changes, so only insertion can disturb
+them, and it is exercised between every page.
 """
 
 from __future__ import annotations
@@ -146,3 +150,66 @@ class TestCursorIsOpaqueButNotTrusted:
         like the list forgot where they were."""
         response = await api_client.get(f"{PROJECTS}?cursor=not-a-cursor", headers=auth)
         assert response.status_code == 400, response.text
+
+
+# ── Spec 004 T073 — both scan history lists (FR-029, US5 AS4) ───────────────────────
+
+
+async def _scan(api_client, target: dict[str, Any]) -> str:
+    """One ended scan: created, then cancelled while Queued, so the next can start."""
+    created = await api_client.post(target["scans_path"], headers=target["headers"])
+    assert created.status_code == 202, created.text
+    scan_id = str(created.json()["id"])
+    cancelled = await api_client.post(
+        f"/api/v1/scans/{scan_id}/cancellation", headers=target["headers"]
+    )
+    assert cancelled.status_code == 200, cancelled.text
+    return scan_id
+
+
+async def _walk(api_client, path: str, headers: dict[str, str], on_page) -> list[str]:
+    seen: list[str] = []
+    cursor: str | None = None
+    for _ in range(12):  # bounded so a broken cursor cannot loop forever
+        query = "?limit=3" + (f"&cursor={cursor}" if cursor else "")
+        response = await api_client.get(f"{path}{query}", headers=headers)
+        assert response.status_code == 200, response.text
+        seen.extend(scan["id"] for scan in response.json()["items"])
+        cursor = response.json()["next_cursor"]
+        if cursor is None:
+            return seen
+        await on_page()
+    raise AssertionError("paging did not terminate")
+
+
+class TestScanHistoryUnderConcurrentCreation:
+    async def test_a_target_history_repeats_and_skips_nothing(
+        self, api_client, scan_eligible_target
+    ) -> None:
+        target = await scan_eligible_target()
+        original = [await _scan(api_client, target) for _ in range(8)]
+        inserted: list[str] = []
+
+        async def create_one() -> None:
+            inserted.append(await _scan(api_client, target))
+
+        seen = await _walk(api_client, target["scans_path"], target["headers"], create_one)
+
+        assert len(seen) == len(set(seen)), "a scan appeared on more than one page"
+        assert seen == list(reversed(original)), "an existing scan was skipped or reordered"
+        assert inserted and not set(inserted) & set(seen), "newer scans sit before the cursor"
+
+    async def test_a_project_history_across_two_targets_repeats_and_skips_nothing(
+        self, api_client, scan_tenant, scan_eligible_target
+    ) -> None:
+        targets = [await scan_eligible_target(), await scan_eligible_target()]
+        original = [await _scan(api_client, targets[i % 2]) for i in range(8)]
+
+        async def create_one() -> None:
+            await _scan(api_client, targets[0])
+
+        path = f"/api/v1/projects/{scan_tenant['project_id']}/scans"
+        seen = await _walk(api_client, path, scan_tenant["headers"], create_one)
+
+        assert len(seen) == len(set(seen)), "a scan appeared on more than one page"
+        assert seen == list(reversed(original)), "an existing scan was skipped or reordered"

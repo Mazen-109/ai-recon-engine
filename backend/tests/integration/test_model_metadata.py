@@ -30,6 +30,8 @@ that direction cannot be asserted without re-encoding them here as a third copy.
 
 from __future__ import annotations
 
+import re
+
 import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -50,7 +52,12 @@ EXPECTED_TABLES = frozenset(
         "grant_scope_entries",
         "one_time_tokens",
         "organizations",
+        "outbound_messages",
+        "outbox_instructions",
         "projects",
+        "scan_attempts",
+        "scan_transitions",
+        "scans",
         "sessions",
         "target_attestations",
         "target_exclusions",
@@ -240,6 +247,45 @@ class TestDeclaredConstraintsExist:
             f"CHECK constraints declared in a model and absent from the database: "
             f"{sorted(missing)}. The model states a rule nothing enforces."
         )
+
+    async def test_text_state_columns_admit_exactly_their_enums(
+        self, owner_session: AsyncSession
+    ) -> None:
+        """Spec 004 (T018) — the enum-parity gate above cannot see a text column.
+
+        `scans.state`, `scans.reason` and the outbox's `kind` and `status` are `text` under
+        a CHECK (migration 0013 says why). A Python member added without a migration then
+        fails on its first write, exactly as an enum label would — so the same parity is
+        asserted here, against the CHECK's own definition.
+        """
+        from src.models.outbound_message import MessageKind, MessageState
+        from src.models.outbox import InstructionKind, InstructionStatus
+        from src.models.scan import AttemptOutcome, ScanReason, ScanState
+
+        expected = {
+            "ck_scans_state": {s.value for s in ScanState},
+            "ck_scan_transitions_to_state": {s.value for s in ScanState},
+            "ck_scan_transitions_reason": {r.value for r in ScanReason},
+            "ck_scan_attempts_outcome": {o.value for o in AttemptOutcome},
+            "ck_outbox_kind": {k.value for k in InstructionKind},
+            "ck_outbox_status": {s.value for s in InstructionStatus},
+            "ck_outbound_messages_kind": {k.value for k in MessageKind},
+            "ck_outbound_messages_state": {s.value for s in MessageState},
+        }
+        rows = await owner_session.execute(
+            text(
+                "SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint "
+                "WHERE conname = ANY(:names)"
+            ),
+            {"names": list(expected)},
+        )
+        definitions = {str(name): str(definition) for name, definition in rows}
+        assert set(definitions) == set(expected)
+        for name, labels in expected.items():
+            admitted = set(re.findall(r"'([^']+)'::text", definitions[name]))
+            assert admitted == labels, (
+                f"{name} admits {sorted(admitted)} but the enum holds {sorted(labels)}"
+            )
 
     async def test_named_indexes_exist(self, owner_session: AsyncSession) -> None:
         declared = {

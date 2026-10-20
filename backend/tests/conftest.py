@@ -22,6 +22,7 @@ policies, and triggers rather than a ``create_all()`` approximation.
 
 from __future__ import annotations
 
+import functools
 import os
 import re
 import subprocess
@@ -59,6 +60,8 @@ def organization_id_from_token(access_token: str) -> UUID:
 APP_ROLE_PW = "recon_app_pw"
 AUTH_ROLE_PW = "recon_auth_pw"
 MAINT_ROLE_PW = "recon_maint_pw"
+#: Spec 004 (T013) — the outbox relay. Same derivation: 0013 reads it from RELAY_DATABASE_URL.
+RELAY_ROLE_PW = "recon_relay_pw"
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -124,9 +127,20 @@ def postgres_container() -> Iterator[object]:
 @pytest.fixture(scope="session")
 def redis_container() -> Iterator[object]:
     _require_docker()
-    from testcontainers.community.redis import RedisContainer
+    # A generic container rather than testcontainers' `RedisContainer` (Spec 004, T001).
+    # That class lives behind the `redis` extra, which requires redis-py >= 7 for its
+    # readiness probe, while Celery's broker transport (kombu[redis]) caps redis-py
+    # below 6.5. Both cannot be installed; the probe is the one that can go. Waiting on
+    # the server's own ready line is the same signal without a client.
+    from testcontainers.core.container import DockerContainer
+    from testcontainers.core.wait_strategies import LogMessageWaitStrategy
 
-    with RedisContainer("redis:7-alpine") as container:
+    container = (
+        DockerContainer("redis:7-alpine")
+        .with_exposed_ports(6379)
+        .waiting_for(LogMessageWaitStrategy("Ready to accept connections"))
+    )
+    with container:
         yield container
 
 
@@ -158,6 +172,7 @@ def database_urls(postgres_container: object) -> dict[str, str]:
         # T134 — the retention purge role. Present here so migration 0007 derives the
         # same password the tests connect with, exactly as 0001 does for the other two.
         "maintenance": f"postgresql+asyncpg://recon_maint:{MAINT_ROLE_PW}@{host}:{port}/{db}",
+        "relay": f"postgresql+asyncpg://recon_relay:{RELAY_ROLE_PW}@{host}:{port}/{db}",
     }
 
 
@@ -179,6 +194,7 @@ def configured_environment(
             "DATABASE_URL": database_urls["app"],
             "AUTH_DATABASE_URL": database_urls["auth"],
             "MAINTENANCE_DATABASE_URL": database_urls["maintenance"],
+            "RELAY_DATABASE_URL": database_urls["relay"],
             "REDIS_URL": redis_url,
             # Keep the suite fast. Argon2 parameters are exercised for correctness
             # here, not for cost; T136 load-tests the production values separately.
@@ -307,12 +323,47 @@ OTHER_VALID_PASSWORD = "Different!Pass8"
 TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{40,}")
 
 
+async def deliver_pending_messages() -> int:
+    """Deliver every due `message.deliver` instruction: what the relay and a worker do, inline.
+
+    Since US6 (T086) no endpoint sends mail; it records a sealed message and an
+    instruction, and delivery happens after commit. Tests that follow an emailed link
+    therefore deliver first. Instructions are found as the owner and run through the
+    worker's own entry point, `tasks.execute`, so the handler runs tenant-bound exactly
+    as it does in a worker. `dispatched` is included because an `InlineEngine` relay pass
+    in an earlier test may have claimed one without delivering it.
+
+    Only `message.deliver` rows are touched: a scan instruction run here would make a
+    test's outcome depend on whatever an earlier test left behind.
+    """
+    from sqlalchemy import text
+
+    from src.workers import tasks
+
+    async with role_sessions("migration_database_url")() as session:
+        due = (
+            await session.execute(
+                text(
+                    "SELECT id, organization_id FROM outbox_instructions"
+                    " WHERE kind = 'message.deliver' AND status IN ('pending', 'dispatched')"
+                    " AND available_at <= now() ORDER BY available_at, id"
+                )
+            )
+        ).all()
+    for instruction_id, organization_id in due:
+        await tasks.execute(instruction_id, organization_id)
+    return len(due)
+
+
 class RecordingEmailSender:
     """Captures outbound mail so tests can follow a link the way a user would.
 
     Preferred over reaching into ``one_time_tokens`` directly: tokens are stored as
     digests, so the database cannot yield the plaintext, and asserting against the
     *email* is what actually proves the user can complete the flow.
+
+    The readers are async because reading delivers first (`deliver_pending_messages`).
+    ``outbox`` is what has been delivered so far, without delivering anything more.
     """
 
     def __init__(self) -> None:
@@ -321,15 +372,19 @@ class RecordingEmailSender:
     async def send(self, message: Any) -> None:
         self.outbox.append(message)
 
-    def tokens_for(self, address: str) -> list[str]:
+    async def delivered(self) -> list[Any]:
+        await deliver_pending_messages()
+        return list(self.outbox)
+
+    async def tokens_for(self, address: str) -> list[str]:
         found: list[str] = []
-        for message in self.outbox:
+        for message in await self.delivered():
             if message.to.lower() == address.lower():
                 found.extend(TOKEN_PATTERN.findall(message.text_body))
         return found
 
-    def latest_token(self, address: str) -> str:
-        tokens = self.tokens_for(address)
+    async def latest_token(self, address: str) -> str:
+        tokens = await self.tokens_for(address)
         if not tokens:
             raise AssertionError(f"no token was emailed to {address}")
         return tokens[-1]
@@ -358,7 +413,7 @@ async def confirmed_user(api_client: Any, outbox: RecordingEmailSender, unique_e
     await api_client.post(
         "/api/v1/auth/register", json={"email": unique_email, "password": VALID_PASSWORD}
     )
-    token = outbox.latest_token(unique_email)
+    token = await outbox.latest_token(unique_email)
     response = await api_client.post("/api/v1/auth/confirm-email", json={"token": token})
     assert response.status_code == 200, f"confirmation failed: {response.text}"
     outbox.clear()
@@ -529,3 +584,367 @@ def grant_payload(routable_domain: Callable[[], str]) -> Callable[..., dict[str,
         return body
 
     return _build
+
+
+# ── Spec 004 (T004) — scan engine factories ───────────────────────────────────
+#
+# Rows written as the **owner**, for tests that are about the schema, the relay, or the
+# worker's binding rather than about how a scan comes to exist. Tests about creation go
+# through the API (US1 onwards), because that is the only path that asks the eligibility
+# resolver — a factory that wrote an `ownership` basis onto a scan of an unverified target
+# would be manufacturing exactly the state FR-002 exists to make unreachable, so these
+# rows are fixtures for mechanism tests and never evidence that a scan was authorized.
+
+
+async def seed_scan_tenant(session: AsyncSession, *, label: str = "scan") -> dict[str, UUID]:
+    """One organization, user, project and domain target. `session` must be the owner's."""
+    from sqlalchemy import text
+
+    ids = {key: uuid4() for key in ("organization_id", "user_id", "project_id", "target_id")}
+    marker = f"{label}-{ids['organization_id'].hex[:8]}"
+    await session.execute(
+        text("INSERT INTO organizations (id, name, slug, owner_user_id) VALUES (:id, :n, :n, :o)"),
+        {"id": ids["organization_id"], "n": marker, "o": ids["user_id"]},
+    )
+    await session.execute(
+        text(
+            "INSERT INTO users (id, organization_id, email, email_normalized,"
+            " password_hash, status, timezone)"
+            " VALUES (:id, :org, :e, :e, 'not-a-real-hash', 'active', 'UTC')"
+        ),
+        {"id": ids["user_id"], "org": ids["organization_id"], "e": f"{marker}@example.com"},
+    )
+    await session.execute(
+        text(
+            "INSERT INTO projects (id, organization_id, name, status,"
+            " created_by_user_id, created_at, updated_at)"
+            " VALUES (:id, :org, :n, 'active', :u, now(), now())"
+        ),
+        {"id": ids["project_id"], "org": ids["organization_id"], "n": marker, "u": ids["user_id"]},
+    )
+    await session.execute(
+        text(
+            "INSERT INTO targets (id, organization_id, project_id, kind, raw_value,"
+            " normalized_value, status, labels, created_by_user_id, created_at, updated_at)"
+            " VALUES (:id, :org, :p, 'domain', :v, :v, 'unverified', '{}', :u, now(), now())"
+        ),
+        {
+            "id": ids["target_id"],
+            "org": ids["organization_id"],
+            "p": ids["project_id"],
+            "v": f"{marker}.example-fixture.com",
+            "u": ids["user_id"],
+        },
+    )
+    return ids
+
+
+async def insert_scan(
+    session: AsyncSession,
+    tenant: dict[str, UUID],
+    *,
+    state: str = "queued",
+    reason: str | None = None,
+) -> UUID:
+    """A scan row in any state. Owner session; see the block comment for what this is not."""
+    from sqlalchemy import text
+
+    scan_id = uuid4()
+    await session.execute(
+        text(
+            "INSERT INTO scans (id, organization_id, project_id, target_id, target_value,"
+            " target_kind, state, reason, basis, created_by_user_id, correlation_id)"
+            " VALUES (:id, :org, :p, :t, 'fixture.example-fixture.com', 'domain', :s, :r,"
+            " 'ownership', :u, :c)"
+        ),
+        {
+            "id": scan_id,
+            "org": tenant["organization_id"],
+            "p": tenant["project_id"],
+            "t": tenant["target_id"],
+            "s": state,
+            "r": reason,
+            "u": tenant["user_id"],
+            "c": uuid4(),
+        },
+    )
+    return scan_id
+
+
+async def insert_instruction(
+    session: AsyncSession,
+    organization_id: UUID,
+    subject_id: UUID,
+    *,
+    kind: str = "scan.run",
+    available_in_seconds: float = 0,
+) -> UUID:
+    from sqlalchemy import text
+
+    instruction_id = uuid4()
+    await session.execute(
+        text(
+            "INSERT INTO outbox_instructions (id, organization_id, kind, subject_id,"
+            " correlation_id, available_at)"
+            " VALUES (:id, :org, :k, :s, :c, now() + make_interval(secs => :d))"
+        ),
+        {
+            "id": instruction_id,
+            "org": organization_id,
+            "k": kind,
+            "s": subject_id,
+            "c": uuid4(),
+            "d": available_in_seconds,
+        },
+    )
+    return instruction_id
+
+
+@functools.cache
+def sessionmaker_for(url: str) -> async_sessionmaker[AsyncSession]:
+    """One engine per URL for the whole session — the event loop is session-scoped too.
+
+    Spec 004's tests connect as three roles (owner, app, relay); building an engine per
+    call would leave one undisposed pool behind every assertion.
+    """
+    return async_sessionmaker(create_async_engine(url), expire_on_commit=False)
+
+
+def role_sessions(setting: str) -> async_sessionmaker[AsyncSession]:
+    """`role_sessions("relay_database_url")` — a sessionmaker for the URL a setting names."""
+    from src.core.config import get_settings
+
+    url = getattr(get_settings(), setting)
+    assert url, f"{setting} is not configured"
+    return sessionmaker_for(url)
+
+
+# ── Spec 004 (T033, moved from T004) — a target that may really be scanned ────────────
+#
+# **Eligibility is reached through Spec 003's own API**, never by writing `status` or
+# `verified_at` directly: an ownership proof is a challenge issued and checked against a
+# faked TXT answer, and a grant basis is a grant recorded and attached. A fixture that
+# set the columns would manufacture a basis the resolver might not agree with, and every
+# scan test built on it would be proving the scan engine against a state the product
+# cannot produce.
+
+
+class _TxtRecord:
+    def __init__(self, value: str) -> None:
+        self.strings = (value.encode(),)
+
+
+class _ChallengeDns:
+    """Answers the verification checker's TXT lookup with the published challenge."""
+
+    def __init__(self, record: str) -> None:
+        self.record = record
+
+    async def resolve(self, name: str, rdtype: str) -> list[Any]:
+        import dns.resolver
+
+        if rdtype != "TXT":
+            raise dns.resolver.NoAnswer
+        return [_TxtRecord(self.record)]
+
+
+@pytest_asyncio.fixture
+async def scan_tenant(api_client: Any, confirmed_user: str, clean_redis: None) -> dict[str, Any]:
+    """A signed-in user with one project, as the scan tests' starting point."""
+    login = await api_client.post(
+        "/api/v1/auth/login", json={"email": confirmed_user, "password": VALID_PASSWORD}
+    )
+    assert login.status_code == 200, login.text
+    token = str(login.json()["access_token"])
+    headers = {"Authorization": f"Bearer {token}"}
+    created = await api_client.post("/api/v1/projects", headers=headers, json={"name": "Scans"})
+    assert created.status_code == 201, created.text
+    project_id = created.json()["id"]
+    return {
+        "headers": headers,
+        "organization_id": organization_id_from_token(token),
+        "project_id": project_id,
+        "targets_path": f"/api/v1/projects/{project_id}/targets",
+    }
+
+
+@pytest.fixture
+def scan_eligible_target(
+    api_client: Any,
+    scan_tenant: dict[str, Any],
+    target_payload: Callable[..., dict[str, Any]],
+    grant_payload: Callable[..., dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> Callable[..., Any]:
+    """`await scan_eligible_target("ownership" | "grant")` — an eligible target, as JSON.
+
+    ``ownership`` is a verified domain; ``grant`` is an address inside a live grant's
+    scope, attached to it. The returned dict also carries ``scans_path``, the tenant's
+    ``headers`` and, for a grant, ``grant_id``.
+    """
+
+    async def _make(basis: str = "ownership", **target_overrides: Any) -> dict[str, Any]:
+        from src.services.targets import checkers
+
+        headers = scan_tenant["headers"]
+        if basis == "ownership":
+            body = target_payload(**target_overrides)
+            created = await api_client.post(scan_tenant["targets_path"], headers=headers, json=body)
+            assert created.status_code == 201, created.text
+            target = dict(created.json())
+            path = f"{scan_tenant['targets_path']}/{target['id']}/verification"
+            challenge = await api_client.post(path, headers=headers, json={"method": "dns_txt"})
+            assert challenge.status_code == 201, challenge.text
+            monkeypatch.setattr(
+                checkers,
+                "dns_resolver",
+                lambda: _ChallengeDns(challenge.json()["expected_record"]),
+            )
+            checked = await api_client.put(path, headers=headers)
+            assert checked.json().get("outcome") == "succeeded", checked.text
+        elif basis == "grant":
+            grant = await api_client.post(
+                "/api/v1/authorization-grants",
+                headers=headers,
+                json=grant_payload(scope=[ROUTABLE_IPV4_RANGE]),
+            )
+            assert grant.status_code == 201, grant.text
+            body = target_payload(
+                kind="address", value=ROUTABLE_IPV4_ADDRESS_INSIDE_RANGE, **target_overrides
+            )
+            created = await api_client.post(scan_tenant["targets_path"], headers=headers, json=body)
+            assert created.status_code == 201, created.text
+            target = dict(created.json())
+            attached = await api_client.put(
+                f"{scan_tenant['targets_path']}/{target['id']}/authorization",
+                headers={**headers, "If-Match": str(target["version"])},
+                json={"grant_id": grant.json()["id"]},
+            )
+            assert attached.status_code == 200, attached.text
+            target["grant_id"] = grant.json()["id"]
+        else:  # pragma: no cover - a typo in a test
+            raise ValueError(basis)
+
+        detail = await api_client.get(
+            f"{scan_tenant['targets_path']}/{target['id']}", headers=headers
+        )
+        assert detail.json()["scan_eligible"] is True, detail.text
+        return {
+            **detail.json(),
+            **({"grant_id": target["grant_id"]} if "grant_id" in target else {}),
+            "scans_path": f"{scan_tenant['targets_path']}/{target['id']}/scans",
+            "headers": headers,
+        }
+
+    return _make
+
+
+@pytest.fixture
+def scan_settings(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[..., None]]:
+    """Override scan engine settings for one test: `scan_settings(SCAN_LEASE_SECONDS=5)`."""
+    from src.core.config import get_settings
+
+    def _set(**values: Any) -> None:
+        for key, value in values.items():
+            monkeypatch.setenv(key, str(value))
+        get_settings.cache_clear()
+
+    yield _set
+    monkeypatch.undo()
+    get_settings.cache_clear()
+
+
+class InlineEngine:
+    """The relay and the worker, run one pass at a time in the test's own loop.
+
+    `drain()` repeats relay pass → handle every published instruction until nothing is
+    due, which is what a relay and a worker fleet do, minus the broker. Published
+    instructions are kept in `published` so a test can deliver one twice.
+
+    **Only the test's own organization is delivered.** The relay is cross-tenant by
+    design, so a pass also claims rows an earlier test left pending; running those would
+    make one test's outcome depend on another's leftovers.
+    """
+
+    def __init__(self, resolver: Any) -> None:
+        self.resolver = resolver
+        self.published: list[tuple[Any, UUID, UUID]] = []
+        self.organization_id: UUID | None = None
+
+    def publish(self, kind: Any, instruction_id: UUID, organization_id: UUID) -> None:
+        self.published.append((kind, instruction_id, organization_id))
+
+    async def relay_once(self) -> list[tuple[Any, UUID, UUID]]:
+        from src.workers.relay import run_once
+
+        before = len(self.published)
+        await run_once(role_sessions("relay_database_url"), self.publish)
+        return self.published[before:]
+
+    async def relay_mine(self) -> list[tuple[Any, UUID, UUID]]:
+        """One relay pass, keeping only this test's organization's instructions."""
+        return [b for b in await self.relay_once() if b[2] == self.organization_id]
+
+    async def take(self, scan_id: UUID, worker: str = "worker-under-test") -> Any:
+        """Relay, then take `scan_id` as `worker` and stop: a Running scan, held, no step.
+
+        Returns the `scan.run` instruction, so a test can finish the attempt itself.
+        """
+        from src.repositories.base import OrganizationContext
+        from src.services.scans import execution
+
+        assert self.organization_id is not None
+        await self.relay_mine()
+        context = OrganizationContext(self.organization_id)
+        async with execution.tenant_transaction(context) as session:
+            from sqlalchemy import select
+
+            from src.models.outbox import OutboxInstruction
+
+            instruction = (
+                await session.execute(
+                    select(OutboxInstruction).where(
+                        OutboxInstruction.subject_id == scan_id,
+                        OutboxInstruction.kind == "scan.run",
+                        OutboxInstruction.status == "dispatched",
+                    )
+                )
+            ).scalar_one()
+            taken = await execution._take(session, context, instruction, worker)
+            assert taken is not None, "the scan was not taken"
+            session.expunge(instruction)
+        return instruction
+
+    async def deliver(self, instruction_id: UUID, organization_id: UUID) -> None:
+        from src.workers import tasks
+
+        await tasks.execute(instruction_id, organization_id)
+
+    async def drain(self, *, rounds: int = 20) -> None:
+        for _ in range(rounds):
+            batch = await self.relay_once()
+            if not batch:
+                return
+            mine = [
+                (instruction_id, organization_id)
+                for _kind, instruction_id, organization_id in batch
+                if self.organization_id is None or organization_id == self.organization_id
+            ]
+            for instruction_id, organization_id in mine:
+                await self.deliver(instruction_id, organization_id)
+
+
+@pytest.fixture
+def scan_resolver() -> Iterator[Any]:
+    """A `TableResolver` installed as the preflight resolver. No test reaches real DNS."""
+    from src.services.scans.resolver import TableResolver, set_resolver
+
+    resolver = TableResolver()
+    set_resolver(resolver)
+    yield resolver
+    set_resolver(None)
+
+
+@pytest.fixture
+def engine(scan_resolver: Any, configured_environment: None) -> InlineEngine:
+    return InlineEngine(scan_resolver)

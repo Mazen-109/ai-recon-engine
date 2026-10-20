@@ -1,9 +1,9 @@
 """T042 — the outbound email port.
 
 Kept behind a port for two reasons. The obvious one is that the provider is a
-deployment choice. The load-bearing one is that Spec 004 replaces the synchronous
-adapter with a queued task (research.md R7), and this interface is the seam that
-makes that a one-file change rather than a refactor of every caller.
+deployment choice. The other is that delivery moved: Spec 001 sent from inside the
+request, and since Spec 004 US6 only the `message.deliver` worker calls a sender
+(`services/email/outbox.py`). Every endpoint records a sealed message instead.
 """
 
 from __future__ import annotations
@@ -21,10 +21,10 @@ class EmailMessage:
 
 
 class EmailDeliveryError(RuntimeError):
-    """Delivery failed. Surfaced to the caller as an actionable retry prompt.
+    """Delivery failed, and may succeed later. The outbox retries it with backoff.
 
-    Until Spec 004 supplies a queue, sending is on the request path, so a provider
-    failure is a user-visible failure rather than a background retry.
+    Raised only for conditions worth retrying. The message carries no provider text,
+    which can name internal hosts (FR-034).
     """
 
 

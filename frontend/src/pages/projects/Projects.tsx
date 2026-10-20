@@ -45,6 +45,7 @@ import { Notice } from '../../components/Notice';
 import { StatusPill } from '../../components/StatusPill';
 import { Table } from '../../components/Table';
 import type { Column } from '../../components/Table';
+import { ScanHistory } from '../scans/ScanHistory';
 import { AddTarget } from '../targets/AddTarget';
 import { TargetDetailPanel } from '../targets/TargetDetail';
 import { VerifyTargetPanel } from '../targets/VerifyTarget';
@@ -439,6 +440,14 @@ export function ProjectsPage(): JSX.Element {
             onOpen={(target) => {
               setOpenTargetId(target.id);
             }}
+          />
+
+          {/* Spec 004 T078, US5 AS2 — every target's scans, including retired targets'. */}
+          <ScanHistory
+            scope={{ kind: 'project', projectId: addingTargetsTo.id }}
+            heading={`Scans in ${addingTargetsTo.name}`}
+            filterParam="project_scans"
+            refreshToken={targetsChanged}
           />
 
           <div className={styles.actions}>

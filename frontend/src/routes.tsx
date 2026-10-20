@@ -30,6 +30,7 @@ import { GrantsPage } from './pages/grants/Grants';
 import { ProjectsPage } from './pages/projects/Projects';
 import { RegisterPage } from './pages/auth/Register';
 import { ResetPasswordPage } from './pages/auth/ResetPassword';
+import { ScanDetailPage } from './pages/scans/ScanDetail';
 import { SignInPage } from './pages/auth/SignIn';
 import { SessionsPage } from './pages/settings/Sessions';
 import { SettingsPage } from './pages/settings/Settings';
@@ -118,6 +119,15 @@ export function AppRoutes({ authenticated }: { authenticated: boolean }): JSX.El
         element={
           <Protected authenticated={authenticated}>
             <GrantsPage />
+          </Protected>
+        }
+      />
+      {/* Spec 004. One path, the scan named by `?id=` — see `ScanDetail.tsx` for why. */}
+      <Route
+        path="/scans"
+        element={
+          <Protected authenticated={authenticated}>
+            <ScanDetailPage />
           </Protected>
         }
       />

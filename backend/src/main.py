@@ -199,6 +199,9 @@ def _include_v1_routers(app: FastAPI) -> None:
         # projects (Spec 003 T086).
         ("src.api.v1.grants", "/api/v1"),
         ("src.api.v1.dashboard", "/api/v1/dashboard"),
+        # At the version root: creation is addressed under its target, and everything
+        # after that by the scan's own id (Spec 004 T039).
+        ("src.api.v1.scans", "/api/v1"),
     ):
         try:
             module = import_module(module_name)

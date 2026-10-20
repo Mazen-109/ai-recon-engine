@@ -3,6 +3,13 @@
  * screen: a project, a target of each kind, a grant and an exclusion. Used by CI's sweep job;
  * runnable locally against the dev stack.
  *
+ * Spec 004 (T091) adds one scan in each terminal state, so the histories, the dashboard panel
+ * and the scan detail are swept populated, with Blocked and Failed side by side. The worker
+ * must be running with these resolver overrides, which CI's job sets, so no scan sends a
+ * real DNS query:
+ *
+ *   DEV_RESOLVER_OVERRIDES="ok.sweep-fixture-example.com=1.1.1.1;denied.sweep-fixture-example.com=10.0.0.1;gone.sweep-fixture-example.com="
+ *
  * Confirmation goes through the real link, read from the backend's `filesystem` email adapter
  * (`EMAIL_ADAPTER=filesystem`, `MAIL_OUTPUT_DIR`) — not a database write, so the account is
  * confirmed the way a user's is.
@@ -31,7 +38,8 @@ async function call(method, path, { token, body, expect } = {}) {
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await response.text();
-  if (response.status !== expect) {
+  const expected = Array.isArray(expect) ? expect : [expect];
+  if (!expected.includes(response.status)) {
     throw new Error(`${method} ${path} → ${response.status}, expected ${expect}: ${text}`);
   }
   return text ? JSON.parse(text) : null;
@@ -115,5 +123,61 @@ await call('POST', `/authorization-grants/${grant.id}/exclusions`, {
   expect: 201,
 });
 
+// ── Spec 004 (T091): one scan per terminal state ──────────────────────────────────────
+// Each outcome comes from what the worker's resolver answers for the name, through the
+// override table above: an address that clears the denylist (Succeeded), a private one
+// (Blocked, denied_by_denylist), and no records (Failed, unresolvable). Cancelled is a scan
+// cancelled while it is still Queued; the relay's 500 ms poll leaves time for that.
+const scanTargets = {
+  succeeded: 'ok.sweep-fixture-example.com',
+  blocked: 'denied.sweep-fixture-example.com',
+  failed: 'gone.sweep-fixture-example.com',
+  cancelled: '1.1.1.2',
+};
+const scans = {};
+for (const [outcome, value] of Object.entries(scanTargets)) {
+  const kind = value.includes('.sweep-') ? 'domain' : 'address';
+  const targetsPath = `/projects/${project.id}/targets`;
+  const target = await call('POST', targetsPath, {
+    token,
+    body: { kind, value, attestation },
+    expect: 201,
+  });
+  // `call` sends no If-Match, so this one is sent by hand.
+  const attached = await fetch(`${API}${targetsPath}/${target.id}/authorization`, {
+    method: 'PUT',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${token}`,
+      'if-match': String(target.version),
+    },
+    body: JSON.stringify({ grant_id: grant.id }),
+  });
+  if (attached.status !== 200) {
+    throw new Error(`attaching the grant to ${value} → ${attached.status}: ${await attached.text()}`);
+  }
+  const scan = await call('POST', `${targetsPath}/${target.id}/scans`, { token, expect: 202 });
+  if (outcome === 'cancelled') {
+    // 200 if it was still Queued (Cancelled at once), 202 if a worker had it (Cancelling).
+    await call('POST', `/scans/${scan.id}/cancellation`, { token, expect: [200, 202] });
+  }
+  scans[outcome] = scan.id;
+}
+
+const TERMINAL = new Set(['succeeded', 'failed', 'blocked', 'cancelled']);
+for (const [outcome, id] of Object.entries(scans)) {
+  let state = null;
+  for (let attempt = 0; attempt < 120 && !TERMINAL.has(state); attempt += 1) {
+    ({ state } = await call('GET', `/scans/${id}`, { token, expect: 200 }));
+    if (!TERMINAL.has(state)) await sleep(250);
+  }
+  if (state !== outcome) {
+    throw new Error(
+      `the ${outcome} scan ended ${state ?? 'never'}: is a worker running with DEV_RESOLVER_OVERRIDES?`,
+    );
+  }
+}
+
 console.log(`RECON_SWEEP_EMAIL=${EMAIL}`);
 console.log(`RECON_SWEEP_PASSWORD=${PASSWORD}`);
+console.log(`RECON_SWEEP_SCANS=${Object.entries(scans).map(([o, id]) => `${o}:${id}`).join(',')}`);

@@ -25,6 +25,7 @@
 
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ApiError } from '../src/services/api';
@@ -32,6 +33,14 @@ import { TargetDetailPanel } from '../src/pages/targets/TargetDetail';
 import { VerifyTargetPanel } from '../src/pages/targets/VerifyTarget';
 import * as grantsApi from '../src/services/grants';
 import * as targetsApi from '../src/services/targets';
+
+// Spec 004 T078 — the target panel now holds the scan history, which reads its own list.
+vi.mock('../src/services/scans', async () => {
+  const actual = await vi.importActual<typeof import('../src/services/scans')>(
+    '../src/services/scans',
+  );
+  return { ...actual, listScans: vi.fn().mockResolvedValue({ items: [], next_cursor: null }) };
+});
 
 vi.mock('../src/services/targets', async () => {
   const actual = await vi.importActual<typeof targetsApi>('../src/services/targets');
@@ -398,8 +407,7 @@ describe('the way in', () => {
         targetId={TARGET_ID}
         onClose={vi.fn()}
         onVerify={onVerify}
-      />,
-    );
+      />, { wrapper: MemoryRouter });
 
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: /verify ownership/i }));
@@ -445,7 +453,7 @@ describe('the way in', () => {
         },
       }),
     );
-    render(<TargetDetailPanel projectId={PROJECT_ID} targetId={TARGET_ID} onClose={vi.fn()} />);
+    render(<TargetDetailPanel projectId={PROJECT_ID} targetId={TARGET_ID} onClose={vi.fn()} />, { wrapper: MemoryRouter });
 
     expect(await screen.findByText('Acme Public Bug Bounty')).toBeVisible();
     expect(screen.getByText(/Grant\. Expires/i)).toBeVisible();
@@ -454,7 +462,7 @@ describe('the way in', () => {
   it('says that an affirmed claim is not an authorization', async () => {
     // FR-046 in the one place a user goes looking for the answer. "Nothing" said in words,
     // with the two things that would change it named — not an empty cell.
-    render(<TargetDetailPanel projectId={PROJECT_ID} targetId={TARGET_ID} onClose={vi.fn()} />);
+    render(<TargetDetailPanel projectId={PROJECT_ID} targetId={TARGET_ID} onClose={vi.fn()} />, { wrapper: MemoryRouter });
 
     expect(await screen.findByText(/An affirmed claim is not an authorization/i)).toBeVisible();
   });
@@ -475,7 +483,7 @@ describe('the way in', () => {
         },
       }),
     );
-    render(<TargetDetailPanel projectId={PROJECT_ID} targetId={TARGET_ID} onClose={vi.fn()} />);
+    render(<TargetDetailPanel projectId={PROJECT_ID} targetId={TARGET_ID} onClose={vi.fn()} />, { wrapper: MemoryRouter });
 
     const pill = await screen.findByText('verified');
     expect(pill.closest('[data-status]')).toHaveAttribute('data-status', 'verified');

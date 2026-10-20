@@ -1051,3 +1051,79 @@ class TestAnotherOrganizationsTargetLifecycle:
             "DELETE", path, headers={"If-Match": str(restored.json()["version"])}
         )
         assert removed.status_code == 204, removed.text
+
+
+# ── Spec 004 (T034) — what the generated matrix cannot express ────────────────────────
+
+
+@pytest.mark.security
+class TestScanCreationAcrossTenants:
+    """T034 — two valid ids, from two organizations, on one request.
+
+    The matrix substitutes *one* random id per route, so every id in its requests is
+    foreign. The case it cannot produce is the mixed one: the caller's own project with
+    another organization's target. A dispatcher that checked the project and then loaded
+    the target by id alone would scan another tenant's host under this tenant's name.
+    """
+
+    async def test_my_project_with_their_target_is_404_and_creates_nothing(
+        self, tenant_client_factory: Any, target_payload: Any
+    ) -> None:
+        client_a, _ = await tenant_client_factory()
+        client_b, _ = await tenant_client_factory()
+        project_a = (await client_a.post("/api/v1/projects", json={"name": "Mine"})).json()["id"]
+        project_b = (await client_b.post("/api/v1/projects", json={"name": "Theirs"})).json()["id"]
+        target_b = await client_b.post(
+            f"/api/v1/projects/{project_b}/targets", json=target_payload()
+        )
+        assert target_b.status_code == 201, target_b.text
+
+        response = await client_a.post(
+            f"/api/v1/projects/{project_a}/targets/{target_b.json()['id']}/scans"
+        )
+
+        assert response.status_code == 404, response.text
+        from tests.conftest import role_sessions
+
+        async with role_sessions("migration_database_url")() as session:
+            scans = await session.execute(
+                text("SELECT count(*) FROM scans WHERE target_id = :t"),
+                {"t": UUID(target_b.json()["id"])},
+            )
+            refusals = await session.execute(
+                text(
+                    "SELECT count(*) FROM audit_entries WHERE action = 'scan.refused'"
+                    " AND metadata->>'target_id' = :t"
+                ),
+                {"t": target_b.json()["id"]},
+            )
+        assert scans.scalar_one() == 0
+        assert refusals.scalar_one() == 0, "a foreign target is absent, not refused"
+
+    async def test_my_project_with_their_target_lists_nothing_and_is_404(
+        self, tenant_client_factory: Any, target_payload: Any
+    ) -> None:
+        """T072 — the same mixed pair, on the target's history list."""
+        from tests.conftest import insert_scan, role_sessions, seed_scan_tenant
+
+        async with role_sessions("migration_database_url")() as session, session.begin():
+            other = await seed_scan_tenant(session, label="foreign-history")
+            await insert_scan(session, other)
+        client_a, _ = await tenant_client_factory()
+        project_a = (await client_a.post("/api/v1/projects", json={"name": "Mine"})).json()["id"]
+
+        response = await client_a.get(
+            f"/api/v1/projects/{project_a}/targets/{other['target_id']}/scans"
+        )
+
+        assert response.status_code == 404, response.text
+
+    async def test_their_real_scan_id_is_404(self, tenant_client_factory: Any) -> None:
+        from tests.conftest import insert_scan, role_sessions, seed_scan_tenant
+
+        async with role_sessions("migration_database_url")() as session, session.begin():
+            other = await seed_scan_tenant(session, label="foreign-scan")
+            scan_id = await insert_scan(session, other)
+        client_a, _ = await tenant_client_factory()
+        response = await client_a.get(f"/api/v1/scans/{scan_id}")
+        assert response.status_code == 404, response.text

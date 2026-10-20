@@ -133,15 +133,28 @@ interface RequestOptions {
    * would turn a refreshed session into a last-write-wins.
    */
   ifMatch?: number | undefined;
+  /**
+   * Spec 004 — request headers beyond the ones this client owns. `Idempotency-Key` is the
+   * reason: a scan start carries one so a double submit creates one scan (FR-007). The
+   * retry path forwards them, for the same reason it forwards `ifMatch`.
+   */
+  headers?: Record<string, string> | undefined;
   /** Internal: prevents an infinite refresh loop. */
   retryOnUnauthorized?: boolean;
 }
 
 export async function request<T>(
   path: string,
-  { method = 'GET', body, signal, ifMatch, retryOnUnauthorized = true }: RequestOptions = {},
+  {
+    method = 'GET',
+    body,
+    signal,
+    ifMatch,
+    headers: extraHeaders,
+    retryOnUnauthorized = true,
+  }: RequestOptions = {},
 ): Promise<T> {
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> = { ...extraHeaders };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
   if (ifMatch !== undefined) headers['If-Match'] = String(ifMatch);
@@ -164,7 +177,14 @@ export async function request<T>(
 
     const refreshed = await refresh();
     if (refreshed) {
-      return request<T>(path, { method, body, signal, ifMatch, retryOnUnauthorized: false });
+      return request<T>(path, {
+        method,
+        body,
+        signal,
+        ifMatch,
+        headers: extraHeaders,
+        retryOnUnauthorized: false,
+      });
     }
 
     // The session is genuinely gone — revoked elsewhere (a password change in another
@@ -191,8 +211,7 @@ export async function request<T>(
 }
 
 export const api = {
-  get: <T>(path: string, signal?: AbortSignal) =>
-    request<T>(path, signal ? { signal } : {}),
+  get: <T>(path: string, signal?: AbortSignal) => request<T>(path, signal ? { signal } : {}),
   post: <T>(path: string, body?: unknown) => request<T>(path, { method: 'POST', body }),
   // T075. `PUT` arrived with the verification check, which is a request to bring a
   // resource's state up to date against the world rather than to create anything the

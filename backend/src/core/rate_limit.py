@@ -30,7 +30,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass, replace
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import redis.asyncio as redis
 import structlog
@@ -46,7 +46,9 @@ _redis: redis.Redis | None = None
 def get_redis() -> redis.Redis:
     global _redis
     if _redis is None:
-        _redis = redis.from_url(get_settings().redis_url, decode_responses=True)
+        # redis-py 6.4 leaves `from_url` unannotated; 8.x annotated it. The project is on
+        # 6.4 because Celery's broker transport caps it there (Spec 004, T001).
+        _redis = redis.from_url(get_settings().redis_url, decode_responses=True)  # type: ignore[no-untyped-call]
     return _redis
 
 
@@ -152,7 +154,13 @@ class AuthThrottle:
         key = self._source_key(ip)
         now = time.time()
         pipe = self.redis.pipeline()
-        pipe.zadd(key, {f"{now}:{id(self)}": now})
+        # The member must be unique per failure, or two failures collapse into one and
+        # the window under-counts. `time.time()` alone is not: on Windows under Python
+        # 3.12 it advances in ~15 ms steps, so five failures inside one step were one
+        # member — found when the venv moved from 3.14 (precise clock) to 3.12 (Spec
+        # 004, T001). `id(self)` did not help, since one throttle records them all. The
+        # score still carries the time; the member only has to be distinct.
+        pipe.zadd(key, {f"{now}:{uuid4().hex}": now})
         pipe.zremrangebyscore(key, 0, now - s.login_source_window_seconds)
         # `zcard` inside the same pipeline rather than a follow-up round trip: the
         # window has just been trimmed, so this is the count `check_source` will see.

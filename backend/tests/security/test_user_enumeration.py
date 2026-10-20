@@ -206,3 +206,111 @@ class TestTimingParity:
             f"unknown-address sign-in returned in {unknown:.4f}s versus {known:.4f}s for a "
             "known address — the dummy-hash verification is probably being skipped"
         )
+
+
+class TestOutboxParity:
+    """Spec 004 US6, T084 (FR-037) — moving mail to the outbox changed no observable answer.
+
+    Before US6 both registration branches waited on SMTP inside the request, and that wait
+    was most of their response time. Now neither does, so the question is whether the two
+    branches still do the *same kind of work*. Asserted as mechanism, for the reason
+    `TestTimingParity` gives: one message row and one instruction each, and no provider
+    call on the request path in either. A wall-clock comparison of the two could not tell
+    a branch that skipped its write from one that did it quickly.
+    """
+
+    @staticmethod
+    async def _recorded_for(address: str) -> list[tuple[str, int]]:
+        from sqlalchemy import text
+
+        from src.services.email.outbox import recipient_hash
+        from tests.conftest import role_sessions
+
+        async with role_sessions("migration_database_url")() as session:
+            rows = await session.execute(
+                text(
+                    "SELECT m.kind, count(o.id) FROM outbound_messages m"
+                    " JOIN outbox_instructions o ON o.subject_id = m.id"
+                    " AND o.kind = 'message.deliver'"
+                    " WHERE m.recipient_hash = :h GROUP BY m.id, m.kind ORDER BY min(m.created_at)"
+                ),
+                {"h": recipient_hash(address)},
+            )
+            return [(str(kind), int(n)) for kind, n in rows]
+
+    async def test_new_and_duplicate_registration_do_the_same_work(
+        self, api_client, unregistered_email
+    ) -> None:
+        from src.services.email.adapters import set_email_sender
+
+        calls: list[object] = []
+
+        class CountingSender:
+            async def send(self, message: object) -> None:
+                calls.append(message)
+
+        set_email_sender(CountingSender())  # type: ignore[arg-type]
+        try:
+            new = await api_client.post(
+                "/api/v1/auth/register",
+                json={"email": unregistered_email, "password": VALID_PASSWORD},
+            )
+            duplicate = await api_client.post(
+                "/api/v1/auth/register",
+                json={"email": unregistered_email, "password": VALID_PASSWORD},
+            )
+        finally:
+            set_email_sender(None)
+
+        assert calls == [], "a provider was called on the request path"
+        assert (new.status_code, new.json()) == (duplicate.status_code, duplicate.json())
+        assert await self._recorded_for(unregistered_email) == [
+            ("confirmation", 1),
+            ("duplicate_registration", 1),
+        ]
+
+    async def test_the_five_endpoints_answer_exactly_as_before(
+        self, api_client, unregistered_email, outbox
+    ) -> None:
+        """Bodies and codes pinned as literals: FR-037 says *unchanged*, not *consistent*."""
+        accepted = {
+            "status": "accepted",
+            "message": "If that address is eligible, we have sent a message to it.",
+        }
+        address = unregistered_email
+        register = await api_client.post(
+            "/api/v1/auth/register", json={"email": address, "password": VALID_PASSWORD}
+        )
+        resend = await api_client.post("/api/v1/auth/resend-confirmation", json={"email": address})
+        duplicate = await api_client.post(
+            "/api/v1/auth/register", json={"email": address, "password": VALID_PASSWORD}
+        )
+        for response in (register, resend, duplicate):
+            assert (response.status_code, response.json()) == (202, accepted)
+
+        token = await outbox.latest_token(address)
+        await api_client.post("/api/v1/auth/confirm-email", json={"token": token})
+        await _flush_throttles()
+        reset = await api_client.post(
+            "/api/v1/auth/password-reset/request", json={"email": address}
+        )
+        assert (reset.status_code, reset.json()) == (202, accepted)
+
+        reset_token = await outbox.latest_token(address)
+        changed = await api_client.post(
+            "/api/v1/auth/password-reset/confirm",
+            json={"token": reset_token, "new_password": "Brand!New7Pass"},
+        )
+        assert (changed.status_code, changed.json()) == (
+            200,
+            {"message": "Your password is updated and every session has been signed out."},
+        )
+        notices = [m for m in await outbox.delivered() if m.subject == "Your password was changed"]
+        assert len(notices) == 1
+
+
+async def _flush_throttles() -> None:
+    """The per-address dispatch budget is three an hour; this test needs four sends."""
+    from src.core.rate_limit import get_redis
+
+    await get_redis().flushdb()

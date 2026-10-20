@@ -21,6 +21,7 @@
 import { z } from 'zod';
 
 import { ApiError, api } from './api';
+import { activeScanSchema, lastScanSchema } from './scans';
 
 export const TARGET_VALUE_MAX = 255;
 export const TARGET_LABEL_MAX_COUNT = 16;
@@ -72,6 +73,12 @@ export const targetSchema = z.object({
   version: z.number(),
   created_at: z.string(),
   updated_at: z.string(),
+  /**
+   * Spec 004, FR-030 — the Queued, Running or Cancelling scan, and the last one that ended.
+   * `.nullish()` because they are additive: a response from before Spec 004 omits both.
+   */
+  active_scan: activeScanSchema.nullish(),
+  last_scan: lastScanSchema.nullish(),
 });
 
 export type Target = z.infer<typeof targetSchema>;
