@@ -7567,6 +7567,30 @@ relay, and every Alembic run.
 `.env.example` now uses `127.0.0.1` in all five database URLs, with the measurement beside them.
 **A local `.env` copied before today still says `localhost` and keeps paying until it is edited.**
 
+## 2026-10-21 — The dashboard's scan reads are indexed by tenant, and T077 was a coin-flip
+
+The open item from Spec 004 T076, measured first. A plan test seeded **20 organizations of 500 scans
+each**, because the waste is other tenants' rows. T077's single-organization seed could never have
+shown it. Asked as the application role with one tenant bound, the planner read the newest five
+scans as a **sequential scan of every tenant's rows plus a sort**, and each 30-day Blocked and Failed
+count as a sequential scan. Row-level security discarded the other 95% after reading them.
+
+Migration `0015_dashboard_scan_indexes` adds `ix_scans_org_recent` `(organization_id, created_at
+DESC, id DESC)`, the newest-five query's own order, and `ix_scans_org_state_finished`
+`(organization_id, state, finished_at)` for the counts. `test_dashboard_scan_plan.py` now passes:
+no sort and no sequential scan. The active count needed nothing. It already read
+`uq_scans_active_target`, a partial index of active scans only, which grows with concurrent work
+rather than history, so its test asserts only that no read touches the whole table.
+
+**T077 had been asserting a planner tie, not a property.** Its seed puts all of one organization's
+scans in one project over eight targets. With `ix_scans_org_recent` present, reading it in order
+and skipping other rows costs about the same as the project or target index, and `ANALYZE`
+sampling decided which won: on unchanged data the test passed, failed, then passed. A sibling
+project to break the tie was tried and still left it close (and briefly polluted the target
+history; reverted). Both of T077's assertions now accept either tenant-ordered index and still
+forbid a sort, which was always the claim its docstring makes. Five consecutive runs of both
+plan files passed.
+
 ## Open items
 
 Carried deliberately. **The npm advisories no longer hold CI red** — the scan job is green
@@ -7590,7 +7614,7 @@ release gate, which had been true of a run that never executed.
 | ~~**Emails are dispatched before the transaction that makes them true commits**~~ — **closed 2026-10-19** by Spec 004 US6 (T080–T086), CI green on `7a7d20a` (run `39304502509`) | Found beside the commit-ordering fix (2026-09-30). Registration, resend and reset send their message inside the handler; the commit follows. A failed commit now reaches the client as an error, but a confirmation or reset link already sent points at a token that was never stored. **Fix**: an outbox — insert the message in the same transaction and deliver it after commit — so a message exists if and only if what it refers to does. **Already planned**: `_send`'s docstring defers delivery to "a queue Spec 004 supplies (research.md R7)", so this belongs to that work rather than to a `BackgroundTasks` stopgap, which would also change the timing these endpoints are designed around (FR-006). Recorded so R7's queue is built as an outbox, not only as asynchrony. **Scheduled 2026-10-17**: Spec 004's US6 and FR-035–FR-037 take it; closes when that story ships. |
 | ~~**Spec 004 US6 needs the constitution's security review before merge**~~ — **done 2026-10-19**, two findings fixed; see the entry of that date |
 | ~~**Spec 004's scan-dispatch path needs the constitution's security review before merge (T093a)**~~ — **done 2026-10-19**, no findings; see the entry of that date |
-| **The dashboard's scan reads are not indexed by tenant** | Found at T076. `recent` orders an organization's scans by `created_at`, and the 30-day Blocked and Failed counts filter on `state` and `finished_at`. No `scans` index leads with `organization_id` except the partial running one, so each read is a scan of every tenant's rows filtered by RLS. Invisible at today's volumes; it grows with the platform, not the tenant. **Fix**: an `(organization_id, created_at DESC, id DESC)` index, and `EXPLAIN` the counts against it, in a migration of its own with a plan test like T077's. |
+| ~~**The dashboard's scan reads are not indexed by tenant**~~ — **closed 2026-10-21** by migration 0015; see the entry of that date |
 | **`password_changed_at` is written but never read** | `password_reset.py` opens by claiming it "invalidates refresh tokens by comparison". Nothing compares it — revocation is explicit, so nothing is broken. Either wire it as the belt-and-braces check the docstring describes, or delete the column and the claim. Belongs with US5's session work; **decide, don't leave a third state.** |
 | **Two stale labels** | The styleguide's `<h1>` reads "Specimen", naming the direction reversed on 2026-08-04; the Account nav lands on a page titled "Settings". Both are one-word changes and both were outside the 2026-08-06 ruling, which answered the other four decisions. **D5 in `DESIGN-REVIEW.md`** — the wording is the product owner's. |
 | **`ConfirmDelete` is a dialog primitive under another name** | The 2026-08-06 modal work put a correct focus trap, focus restore, scroll lock and Escape handler inside one component. Extract it when the second dialog arrives — **from the working one**, not by writing a second copy of the trap. |

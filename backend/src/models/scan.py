@@ -229,6 +229,9 @@ class Scan(Base):
         Index(
             "ix_scans_org_running", "organization_id", postgresql_where=text("state = 'running'")
         ),
+        # Migration 0015: the dashboard's newest five and its 30-day counts, by tenant.
+        Index("ix_scans_org_recent", "organization_id", text("created_at DESC"), text("id DESC")),
+        Index("ix_scans_org_state_finished", "organization_id", "state", "finished_at"),
     )
 
 
