@@ -7591,6 +7591,14 @@ history; reverted). Both of T077's assertions now accept either tenant-ordered i
 forbid a sort, which was always the claim its docstring makes. Five consecutive runs of both
 plan files passed.
 
+**The sweep had a race, found on this PR's first run.** Run `39504045479` reported the register
+form's fields at 1.29:1 contrast in dark/comfortable at 1280 px only: dark-palette text on the
+light background, measured mid cross-fade. Fields animate their background over `--motion-fast`
+(120 ms) and the sweep slept a fixed 150 ms after switching appearance. A transition starts only
+at the next style recalculation, which a slow runner can delay past that margin. The same code
+passed on PR #6 hours earlier. The sweep now waits two animation frames, then for every running
+animation to finish (capped at 2 s), instead of sleeping.
+
 ## Open items
 
 Carried deliberately. **The npm advisories no longer hold CI red** — the scan job is green

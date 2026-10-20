@@ -80,6 +80,26 @@ const switchers = {
   },
 };
 
+/**
+ * Wait until switching appearance or density has finished painting.
+ *
+ * A fixed 150 ms sleep used to stand here, and fields cross-fade their background over
+ * `--motion-fast` (120 ms). CI run 39504045479 measured the register form mid-fade, dark text
+ * on the light background (1.29:1), on one of 168 checks: a transition only starts at the next
+ * style recalculation, which a slow runner can push past the margin. Two animation frames make
+ * the new styles apply and their transitions exist; then every running animation is awaited,
+ * capped so a looping one cannot hang the sweep.
+ */
+async function settleAnimations(page) {
+  await page.evaluate(async () => {
+    const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
+    await frame();
+    await frame();
+    const running = document.getAnimations().map((a) => a.finished.catch(() => undefined));
+    await Promise.race([Promise.all(running), new Promise((resolve) => setTimeout(resolve, 2000))]);
+  });
+}
+
 async function setRootAttributes(page, appearance, density) {
   await page.evaluate(
     ([a, d]) => {
@@ -212,7 +232,7 @@ async function sweep(page, states) {
           await page.setViewportSize({ width, height: 900 });
           // One reach serves twelve checks; see `switchers` for why the method varies.
           await (switchers[name] ?? setRootAttributes)(page, appearance, density);
-          await page.waitForTimeout(150);
+          await settleAnimations(page);
           const where = `${name} @${width} ${appearance}/${density}`;
           const found = await page.evaluate(measure, { axeSource: AXE, floor: FLOOR });
           checks += 1;
