@@ -7,6 +7,7 @@ test in the suite rather than after a container spins up.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -132,22 +133,44 @@ def test_every_validation_rule_is_asserted_by_a_contract_test() -> None:
 # ── T129 — the response bodies, not only the routes ───────────────────────────────────
 
 
-def _shape(schema: dict[str, Any], components: dict[str, Any], depth: int = 0) -> object:
+def _shape(
+    schema: dict[str, Any],
+    components: dict[str, Any],
+    depth: int = 0,
+    base: Path | None = None,
+) -> object:
     """A schema reduced to what a client can rely on: field names, nesting, and kinds.
 
     Formats, descriptions and `required` are left out on purpose — this asks whether a
     client written from the contract would read the body it is sent, and `attested_by.id`
     against a documented string is exactly the kind of answer it exists to give. `null` is
     stripped from unions because both generators spell optionality differently.
+
+    **Enums are compared by their values**, and a `const` is a one-value enum. Pydantic
+    writes a single-value `Literal` as `const`, which this used to read as a bare string, so
+    `token_type: Bearer` documented and served identically was reported as drift, and two
+    enums with different values were reported as equal. (Spec 001 drift fix, 2026-10-20.)
+
+    `base` is the contract file `schema` came from, so a reference into another contract
+    (`../../004-scan-engine/contracts/openapi.yaml#/components/schemas/Scan`) resolves there.
     """
     if depth > 40:  # pragma: no cover — only a reference cycle gets this deep
         raise AssertionError("schema nesting too deep to be anything but a cycle")
     if "$ref" in schema:
-        return _shape(components[schema["$ref"].rsplit("/", 1)[-1]], components, depth + 1)
+        location, _, pointer = schema["$ref"].partition("#")
+        name = pointer.rsplit("/", 1)[-1]
+        if location:
+            from tests.contract.conftest import _load
+
+            assert base is not None, f"{schema['$ref']} needs the file it was written in"
+            other = (base.parent / location).resolve()
+            target = _load(other)["components"]["schemas"]
+            return _shape(target[name], target, depth + 1, other)
+        return _shape(components[name], components, depth + 1, base)
     if "allOf" in schema:
         merged: dict[str, object] = {}
         for part in schema["allOf"]:
-            inner = _shape(part, components, depth + 1)
+            inner = _shape(part, components, depth + 1, base)
             if isinstance(inner, dict):
                 merged.update(inner)
             else:
@@ -156,19 +179,23 @@ def _shape(schema: dict[str, Any], components: dict[str, Any], depth: int = 0) -
     for union in ("anyOf", "oneOf"):
         if union in schema:
             kinds = [
-                _shape(s, components, depth + 1) for s in schema[union] if s.get("type") != "null"
+                _shape(s, components, depth + 1, base)
+                for s in schema[union]
+                if s.get("type") != "null"
             ]
             return kinds[0] if len(kinds) == 1 else repr(kinds)
     if "enum" in schema:
-        return "enum"
+        return ("enum", tuple(sorted(str(v) for v in schema["enum"] if v is not None)))
+    if "const" in schema:
+        return ("enum", (str(schema["const"]),))
     kind = schema.get("type")
     if isinstance(kind, list):
         kind = next(k for k in kind if k != "null")
     if kind == "array":
-        return ["array", _shape(schema.get("items", {}), components, depth + 1)]
+        return ["array", _shape(schema.get("items", {}), components, depth + 1, base)]
     if kind == "object" or "properties" in schema:
         return {
-            name: _shape(prop, components, depth + 1)
+            name: _shape(prop, components, depth + 1, base)
             for name, prop in schema.get("properties", {}).items()
         }
     return kind
@@ -205,8 +232,14 @@ def _success_bodies(document: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return bodies
 
 
-def _body_drift(contract_path: Any, *, minimum: int) -> list[str]:
-    """Every documented success body against the one the app declares, as drift lines."""
+def _body_drift(
+    contract_path: Path, *, minimum: int, fieldless: frozenset[str] = frozenset()
+) -> list[str]:
+    """Every documented success body against the one the app declares, as drift lines.
+
+    `fieldless` names operations the app declares only as an open map (`dict[str, str]`),
+    which names no field to compare; each caller says where those bodies are asserted.
+    """
     from src.main import create_app
     from tests.contract.conftest import _load
 
@@ -218,11 +251,15 @@ def _body_drift(contract_path: Any, *, minimum: int) -> list[str]:
     assert len(documented) >= minimum, "too few success bodies parsed — the check is vacuous"
     drift: list[str] = []
     for operation, body in sorted(documented.items()):
+        if operation in fieldless:
+            declared = _shape(served[operation], generated["components"]["schemas"])
+            assert declared == {}, f"{operation} now names its fields; drop its exemption"
+            continue
         assert operation in served, f"{operation} documents a body the app does not declare"
         drift += [
             f"{operation} {d}"
             for d in _differences(
-                _shape(body, contract["components"]["schemas"]),
+                _shape(body, contract["components"]["schemas"], base=contract_path),
                 _shape(served[operation], generated["components"]["schemas"]),
             )
         ]
@@ -305,3 +342,31 @@ def test_every_spec_004_rule_is_asserted_by_a_contract_test() -> None:
     assert len(named) >= 4, f"too few rules found — the check would be vacuous: {named}"
     unasserted = named - _asserted_rule_literals()
     assert not unasserted, f"documented and asserted by no contract test: {sorted(unasserted)}"
+
+
+#: Not drift, and named so that anything else is. The app declares the two probes only as
+#: open maps; their documented bodies are what they send, asserted in `test_health.py`.
+#: `auth_factors` is declared `list[str]` but only ever written as `["password"]`
+#: (`SessionService.issue`), which is what the contract's `enum: [password]` documents.
+SPEC_001_FIELDLESS = frozenset({"GET /health", "GET /ready"})
+SPEC_001_ACCEPTED = frozenset(
+    {
+        "GET /me/sessions .items[].auth_factors[]: "
+        "documented ('enum', ('password',)), served 'string'"
+    }
+)
+
+
+@pytest.mark.contract
+def test_spec_001_success_bodies_have_the_documented_shape() -> None:
+    """The open item T129 left: Spec 001's contract had drifted from the code it describes.
+
+    Measured 2026-10-20 at 24 differences. Most were this comparison misreading `const`. The
+    real ones were corrected in the contract, never in the code: three acknowledgements
+    documented a `status` they never sent, logout documented `204` and returns `200` with a
+    message, and the dashboard's `scans` area was still the Spec 001 placeholder Spec 004
+    replaced.
+    """
+    drift = _body_drift(CONTRACT_PATHS_BY_SPEC["001"], minimum=15, fieldless=SPEC_001_FIELDLESS)
+    drift = [line for line in drift if line not in SPEC_001_ACCEPTED]
+    assert not drift, "contract and served bodies disagree:\n" + "\n".join(drift)
