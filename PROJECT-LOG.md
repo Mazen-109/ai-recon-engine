@@ -7513,6 +7513,60 @@ CI run `39311718261` on `d776c71` is green on all four jobs: 1,933 passed with n
 local check's output was cut off in a combined command, so the failure went unread. Read the
 formatter's own last line, not the command's exit, before pushing.
 
+## 2026-10-20 — Spec 001's contract corrected to the code, and the 21-second connect explained
+
+Two open threads, both measured before anything was changed.
+
+### Spec 001's contract described an API that does not exist in four places
+
+The body comparison T129 wrote for Spec 003, pointed at Spec 001's contract, now reported **24**
+differences (19 when the open item was written; Spec 004 added five on the dashboard). Most were the
+comparison misreading its input, not drift. Pydantic writes a single-value `Literal` as `const`, which
+`_shape` read as a bare string, so `token_type: Bearer`, `role: owner`, `status: accepted` and the
+panels' `state` were reported as "documented enum, served string" while both sides said the same
+value. Worse, two enums with different values compared equal. `_shape` now treats `const` as a
+one-value enum and compares the values, and it follows a reference into another contract.
+
+The real drift, corrected **in the contract, not the code**, as directed:
+
+- **`confirm-email`, `password-reset/confirm` and `me/password`** documented `{status: "ok",
+  message?}` and send `{message}`. A client written from the contract reads a required field that
+  never arrives. Now `SimpleMessage`.
+- **`auth/logout`** was documented as `204`, no body, idempotent. It returns `200` with
+  `{"message": "You are signed out."}`, and a second call with the same token is `401`, because the
+  first revoked it. The body comparison could not see this (the contract documented no body), and
+  no test asserted logout's success at all, which is how it went unnoticed since Spec 001. A
+  contract test now pins both calls.
+- **The dashboard's `scans` area** was still Spec 001's `UnavailablePanel`. Spec 004 made it live
+  and documented it nowhere. The contract now has a `ScansPanel`, whose `recent` items reference
+  Spec 004's `Scan` schema instead of copying it.
+- **`/ready`'s example** gained `broker`, which Spec 004 added.
+
+Kept, with reasons in the test: `/health` and `/ready` are declared by the app only as open maps,
+so there is no field to compare (their bodies are asserted by `test_health.py`), and `auth_factors`
+is declared `list[str]` but only ever written as `["password"]`, which is what the contract says.
+`test_spec_001_success_bodies_have_the_documented_shape` now runs beside the Spec 003 and 004 ones.
+Run against the old contract it reports exactly the ten real differences and none of the `const`
+noise.
+
+### The 21-second connect: every new connection through `localhost`, consistently
+
+Spec 004's quickstart saw a 23 s first email, recorded as unexplained. It is the cause this log
+found for the test suite on 2026-10-17, still live in the development configuration. On this
+machine `localhost` resolves to `::1` first, Docker Desktop publishes Postgres on `[::]` and never
+answers there, and Windows abandons the connect after 21 s before asyncpg tries `127.0.0.1`.
+The test containers were moved to `127.0.0.1` then; `.env.example` and the local `.env` were not,
+and `.env.example` said asyncpg's fallback meant they "work either way".
+
+Measured, five fresh connections each: **`localhost` 21.1 s every time; `127.0.0.1` 0.08 s every
+time**; `::1` alone fails after 21 s. `alembic current` (one connection) took **30.4 s** against
+**6 s**. So it is not a first-connection quirk and not intermittent. Every process pays it on its
+first query and again on every new pooled connection: the API's two engines, each worker, the
+relay, and every Alembic run.
+
+`.env.example` now uses `127.0.0.1` in all five database URLs, with the measurement beside them.
+**A local `.env` copied before today still says `localhost` and keeps paying until it is edited.**
+
 ## Open items
 
 Carried deliberately. **The npm advisories no longer hold CI red** — the scan job is green
@@ -7524,7 +7578,7 @@ release gate, which had been true of a run that never executed.
 | Item | Note |
 |---|---|
 | ~~**A revoked or expired grant is invisible on the target it authorized**~~ — **closed 2026-10-17** | Found at T129; closed by a separate `lapsed_grant` field on `Target` rather than a `state` on the basis. See the entry *"A lapsed grant is named on the target it authorized"* for why. |
-| **Spec 001's contract bodies have drifted from the code** | The body-shape comparison T129 added for Spec 003 (`test_spec_003_success_bodies_have_the_documented_shape`) reports nineteen entries when pointed at Spec 001's contract: mostly enums documented in the contract and served as plain `str` (`token_type`, `organization.role`, the dashboard panel `state`/`reason`, `status` on the auth acknowledgements), plus `/health`, `/ready` and three `SimpleMessage` routes whose documented bodies the app does not declare. **Fix**: decide per field whether the code tightens to a `Literal` or the contract loosens, then extend the test to both contracts. |
+| ~~**Spec 001's contract bodies have drifted from the code**~~ — **closed 2026-10-20**; see the entry of that date |
 | **A refused grant scope does not say which line** | Recording a grant with `10.0.0.0/24` on line three of the scope returned the private-use sentence with no indication of which entry it was about. Harmless at three lines, real at forty. The refusal could carry the offending entry, as target validation does for its single value. |
 | **The daily history scan is red on 22 false positives** ⛔ | Every scheduled CI run since 2026-10-03 fails gitleaks on `89ae3d1`: a fake credential-shaped URL in `backend/tests/unit/test_log_redaction.py:72` and 21 content hashes in the since-deleted `graphify-out/cache/stat-index.json`. Verified false positives (2026-10-17 merge entry). **Fix**: a `.gitleaksignore` listing those fingerprints, or a gitleaks config allowlisting the path and the test — a change to a security gate, so it is the owner's call and is not made inside a merge. Until then the daily signal is noise, which is worse than no signal. |
 | **Full-tree `npm audit`: `source-map-js` 1.2.1, high, dev-only** | GHSA-68fv-2mgg-jv7q via `vite`/`postcss` and `@vitest/coverage-v8`. Not shipped; the production gate passes. Fix is an override or upstream bumps, in its own change with the frontend gates rerun. |

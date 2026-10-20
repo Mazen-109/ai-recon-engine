@@ -83,6 +83,27 @@ class TestLogout:
         )
         assert response.status_code == 401
 
+    async def test_logout_succeeds_once_with_a_message(
+        self, api_client, confirmed_user, clean_redis
+    ) -> None:
+        """The success path, which no test had asserted, so its contract drifted unnoticed.
+
+        Spec 001's contract documented `204`, no body, and idempotency. The implementation
+        returns `200` with a message, and a second call with the same access token is `401`,
+        because the first one revoked it. The contract was corrected on 2026-10-20 to match.
+        """
+        login = await api_client.post(
+            LOGIN, json={"email": confirmed_user, "password": VALID_PASSWORD}
+        )
+        headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+        first = await api_client.post(LOGOUT, headers=headers)
+        assert first.status_code == 200
+        assert first.json() == {"message": "You are signed out."}
+
+        again = await api_client.post(LOGOUT, headers=headers)
+        assert again.status_code == 401
+
 
 class TestTokenResponseShape:
     async def test_successful_login_returns_the_documented_shape(

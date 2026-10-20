@@ -90,7 +90,7 @@ paths:
           description: Account activated.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/GenericOkResponse' }
+              schema: { $ref: '#/components/schemas/SimpleMessage' }
         '400':
           description: |
             Token is invalid, expired, or already consumed. These are not distinguished —
@@ -186,10 +186,18 @@ paths:
     post:
       tags: [auth]
       summary: Sign out
-      description: Revokes the current session immediately and clears the refresh cookie (FR-007).
+      description: |
+        Revokes the current session immediately and clears the refresh cookie (FR-007).
+
+        Corrected 2026-10-20 to match the implementation: this was documented as `204` with no
+        body and as idempotent. It returns `200` with a message, and a second call with the same
+        access token is `401`, because the first call revoked that token.
       responses:
-        '204':
-          description: Signed out. Idempotent — an already-revoked session also returns `204`.
+        '200':
+          description: Signed out.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SimpleMessage' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
 
   /auth/password-reset/request:
@@ -235,7 +243,7 @@ paths:
           description: Password changed and all sessions ended.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/GenericOkResponse' }
+              schema: { $ref: '#/components/schemas/SimpleMessage' }
         '400':
           description: Token invalid, expired, or already used; or the new password was rejected.
           content:
@@ -301,7 +309,7 @@ paths:
           description: Password changed; other sessions revoked.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/GenericOkResponse' }
+              schema: { $ref: '#/components/schemas/SimpleMessage' }
         '400': { $ref: '#/components/responses/ValidationError' }
         '401':
           description: Current password incorrect. The attempt is audited (US4 scenario 3).
@@ -552,6 +560,9 @@ paths:
         `{ "state": "unavailable", "reason": "not_yet_implemented" }` — never as a zero count
         (FR-023, US3 scenario 4). A zeroed metric would be read as "no vulnerabilities found",
         which is false.
+
+        Since Spec 004 the `scans` area is available (`ScansPanel`), and its zeros are readings.
+        `findings` remains unavailable until Spec 006.
       responses:
         '200':
           description: Summary.
@@ -803,7 +814,7 @@ components:
           maxItems: 10
           items: { $ref: '#/components/schemas/SecurityActivityEntry' }
         scans:
-          $ref: '#/components/schemas/UnavailablePanel'
+          $ref: '#/components/schemas/ScansPanel'
         findings:
           $ref: '#/components/schemas/UnavailablePanel'
 
@@ -821,6 +832,23 @@ components:
           type: string
           description: The specification that will supply this data, e.g. `spec-004`.
 
+    ScansPanel:
+      type: object
+      required: [state, active_count, recent, blocked_count_30d, failed_count_30d]
+      description: |
+        The scan area, live since Spec 004 (its T076). `active_count: 0` is a measurement, not a
+        placeholder. Blocked (policy stopped the scan) and Failed (the scan broke) are counted
+        apart, never summed; both count scans that ended in the last 30 days.
+      properties:
+        state: { type: string, enum: [available] }
+        active_count: { type: integer, minimum: 0 }
+        recent:
+          type: array
+          maxItems: 5
+          items: { $ref: '../../004-scan-engine/contracts/openapi.yaml#/components/schemas/Scan' }
+        blocked_count_30d: { type: integer, minimum: 0 }
+        failed_count_30d: { type: integer, minimum: 0 }
+
     ReadinessResponse:
       type: object
       required: [status, dependencies]
@@ -828,7 +856,9 @@ components:
         status: { type: string, enum: [ready, not_ready] }
         dependencies:
           type: object
-          description: Keyed by dependency *class*, never by host or connection string.
+          description: |
+            Keyed by dependency *class*, never by host or connection string. Spec 001 reports
+            `database`, `cache` and `schema_version`; Spec 004 adds `broker` (its FR-039).
           additionalProperties:
             type: object
             required: [status]
@@ -838,12 +868,15 @@ components:
             database: { status: ok }
             cache: { status: failing }
             schema_version: { status: ok }
+            broker: { status: ok }
 
-    GenericOkResponse:
+    SimpleMessage:
       type: object
-      required: [status]
+      required: [message]
+      description: |
+        A plain acknowledgement. Replaces `GenericOkResponse` (`{status: ok, message?}`), which
+        documented a `status` field these routes have never sent (corrected 2026-10-20).
       properties:
-        status: { type: string, enum: [ok] }
         message: { type: string }
 
     GenericAcceptedResponse:
