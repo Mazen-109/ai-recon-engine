@@ -1097,6 +1097,13 @@ components:
                 - grant_revoked
                 - outside_grant_scope
             field: { type: [string, 'null'] }
+            entry:
+              type: string
+              description: |
+                Present when `field` is `scope`: the scope entry the refusal is about,
+                trimmed, exactly as submitted. `detail` begins with it too. Added
+                2026-10-21, because a long scope refused by one sentence left the user
+                to find the line.
 
   responses:
     Unauthenticated:

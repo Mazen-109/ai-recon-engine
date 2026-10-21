@@ -27,6 +27,12 @@ export const problemSchema = z.object({
   rule: z.string().optional(),
   /** The field the rule refused, so a form can point at it rather than at itself. */
   field: z.string().nullable().optional(),
+  /**
+   * For a refused grant scope (`field: 'scope'`): the entry the refusal is about, as typed.
+   * Declared because this object drops keys it does not name, and without it the screen
+   * could not say which of forty lines was refused.
+   */
+  entry: z.string().optional(),
   errors: z
     .array(
       z.object({

@@ -560,12 +560,20 @@ class GrantService:
         why that is right here and wrong on `POST /targets`. Every entry still goes
         through `validate_target`, which is what stops a published scope declaring
         reserved space.
+
+        A refusal names the entry it is about, as `entry` and at the head of its sentence.
+        The target sentence alone was written for one value; in a forty-line scope it left
+        the user to find the line (open item, closed 2026-10-21).
         """
         try:
             return validate_target(infer_kind(value), value)
         except TargetRefusedError as exc:
             raise ValidationFailedError(
-                exc.message, rule=exc.rule, field="scope", **exc.detail
+                f"Scope entry “{value}”: {exc.message}",
+                rule=exc.rule,
+                field="scope",
+                entry=value,
+                **exc.detail,
             ) from exc
 
     async def _require_grant(self, grant_id: UUID) -> AuthorizationGrant:

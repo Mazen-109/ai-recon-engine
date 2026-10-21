@@ -24,6 +24,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { problemSchema } from '../src/lib/schemas';
 import * as apiModule from '../src/services/api';
 import { ApiError } from '../src/services/api';
 import {
@@ -272,5 +273,38 @@ describe('the display vocabulary', () => {
     });
 
     expect(describeGrantRefusal(error)).toMatch(/outside its effective window/i);
+  });
+
+  it('names the scope entry a refusal is about, ahead of the rule’s sentence', () => {
+    // A forty-line scope refused with the private-use sentence alone left the user to find
+    // the line. The server now sends the entry as typed (open item, closed 2026-10-21).
+    const error = new ApiError(400, {
+      type: 'https://recon.local/problems/validation_error',
+      title: 'Validation Error',
+      status: 400,
+      detail: 'Scope entry “10.0.0.0/24”: refused.',
+      rule: 'address_private',
+      field: 'scope',
+      entry: '10.0.0.0/24',
+    });
+
+    const message = describeGrantRefusal(error);
+    expect(message.startsWith('Scope entry “10.0.0.0/24”: ')).toBe(true);
+    expect(message).toMatch(/private/i);
+  });
+
+  it('keeps `entry` when it parses a refusal', () => {
+    // The problem schema is a Zod object, which drops keys it does not declare: without the
+    // field there, the server could send the entry and the screen would never see it.
+    const parsed = problemSchema.parse({
+      type: 'https://recon.local/problems/validation_error',
+      title: 'Validation Error',
+      status: 400,
+      rule: 'address_private',
+      field: 'scope',
+      entry: '10.0.0.0/24',
+    });
+
+    expect(parsed.entry).toBe('10.0.0.0/24');
   });
 });
