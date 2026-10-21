@@ -168,9 +168,7 @@ class TestScopeEntriesAreValidatedAsTargetsAre:
         as typed, as `entry`, and its sentence begins with it."""
         scope = [routable_domain(), routable_domain(), "  10.0.0.0/24  ", routable_domain()]
         if method == "record":
-            response = await api_client.post(
-                GRANTS, headers=auth, json=grant_payload(scope=scope)
-            )
+            response = await api_client.post(GRANTS, headers=auth, json=grant_payload(scope=scope))
         else:
             grant = await _record(api_client, auth, grant_payload())
             response = await api_client.request(

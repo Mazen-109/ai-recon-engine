@@ -7690,6 +7690,10 @@ never see it.
 `10.0.0.0/24` on line three of four was refused with "Scope entry “10.0.0.0/24”: That address is
 private-use (RFC 1918) and is never reachable from here." No grant was recorded.
 
+CI's first run failed `ruff format --check` on the new test, which passed locally only because the
+local check was piped through `tail -1`, so the pipeline returned `tail`'s exit code and the chain
+never stopped. The same slip as 2026-10-19's. Gates are now judged by their own exit code.
+
 ## Open items
 
 Carried deliberately. **The npm advisories no longer hold CI red** — the scan job is green
