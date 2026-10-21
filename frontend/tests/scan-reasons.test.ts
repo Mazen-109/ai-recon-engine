@@ -23,14 +23,23 @@ import {
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '../..');
 
+/**
+ * A file's text with Windows line endings normalised. The regexes below match `\n`, and a
+ * checkout with `core.autocrlf=true` gives these files CRLF, so on Windows both readers
+ * returned nothing and this suite failed while CI's Linux checkout passed (2026-10-21).
+ */
+function source(path: string): string {
+  return readFileSync(resolve(ROOT, path), 'utf8').replace(/\r\n/g, '\n');
+}
+
 function contractScanReasons(): string[] {
-  const text = readFileSync(resolve(ROOT, 'specs/004-scan-engine/contracts/openapi.yaml'), 'utf8');
+  const text = source('specs/004-scan-engine/contracts/openapi.yaml');
   const block = /ScanReason:\n\s+type: string\n\s+enum:\n((?:\s+- \w+\n)+)/.exec(text)?.[1] ?? '';
   return [...block.matchAll(/- (\w+)/g)].map((m) => m[1] ?? '');
 }
 
 function backendEligibilityReasons(): string[] {
-  const text = readFileSync(resolve(ROOT, 'backend/src/services/targets/eligibility.py'), 'utf8');
+  const text = source('backend/src/services/targets/eligibility.py');
   const body = /class Reason\(StrEnum\):([\s\S]*?)\nclass /.exec(text)?.[1] ?? '';
   return [...body.matchAll(/^\s+[A-Z_]+ = "(\w+)"/gm)].map((m) => m[1] ?? '');
 }

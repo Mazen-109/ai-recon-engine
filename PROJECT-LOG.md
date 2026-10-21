@@ -7644,6 +7644,27 @@ A filesystem scan (`--no-git`) still reports the line-72 fixture, because withou
 fingerprints carry none, plus 18 hits in the untracked `.venv`. CI scans git history, never the
 disk, so neither touches the gate; widening the allowlist for a mode nothing runs was declined.
 
+## 2026-10-21 — The full-tree npm audit is clean again, and a test that only failed on Windows
+
+The open item named one dev-only advisory, `source-map-js` 1.2.1. The audit run today showed two
+highs: that one, and five newer advisories against `vite` 6.4.3. Three are Windows-specific
+command-execution and file-check bypasses in `launch-editor`, and two concern the dev server
+(cross-origin script execution through custom middleware; files outside `server.fs.allow`).
+None ships to users, but this project is developed on Windows with that dev server, so the
+"dev-only" label understated it.
+
+Both fixes sat inside the declared ranges (`vite ^6.0.3`; `postcss` and `magicast` take
+`source-map-js ^1.2.1`), so no override was needed: `npm update vite source-map-js` moved exactly
+two packages, `vite` 6.4.3 → 6.4.5 and `source-map-js` 1.2.1 → 1.2.2, with no other version in
+the lockfile changing. `npm audit` reports 0 vulnerabilities, the production gate is unchanged,
+and `npm run build` succeeds on the new `vite`.
+
+**A local-only red found on the way.** `tests/scan-reasons.test.ts` reads Spec 004's contract and
+`eligibility.py` with regexes written for `\n`. With `core.autocrlf=true`, a Windows checkout gives
+those files CRLF, both readers returned nothing, and two tests failed locally while CI's Linux
+checkout passed. It had passed for me earlier only because the contract had just been written with
+LF. The test now normalises line endings when it reads. Frontend: 941 passed, 90.82%.
+
 ## Open items
 
 Carried deliberately. **The npm advisories no longer hold CI red** — the scan job is green
@@ -7658,7 +7679,7 @@ release gate, which had been true of a run that never executed.
 | ~~**Spec 001's contract bodies have drifted from the code**~~ — **closed 2026-10-20**; see the entry of that date |
 | **A refused grant scope does not say which line** | Recording a grant with `10.0.0.0/24` on line three of the scope returned the private-use sentence with no indication of which entry it was about. Harmless at three lines, real at forty. The refusal could carry the offending entry, as target validation does for its single value. |
 | ~~**The daily history scan is red on 22 false positives**~~ — **closed 2026-10-21** by `.gitleaksignore`, at the owner's direction; see the entry of that date |
-| **Full-tree `npm audit`: `source-map-js` 1.2.1, high, dev-only** | GHSA-68fv-2mgg-jv7q via `vite`/`postcss` and `@vitest/coverage-v8`. Not shipped; the production gate passes. Fix is an override or upstream bumps, in its own change with the frontend gates rerun. |
+| ~~**Full-tree `npm audit`: `source-map-js` 1.2.1, high, dev-only**~~ — **closed 2026-10-21**: `source-map-js` 1.2.2 and `vite` 6.4.5; see the entry of that date |
 | ~~**Local backend coverage overstates CI's by ~9 points, and nobody knows why**~~ — **closed 2026-09-27** | It was the reverse: CI **under**-measured. coverage.py's 3.12 tracer loses every line run after an `await` through SQLAlchemy's greenlet bridge; the Windows venv is 3.14, where `sys.monitoring` sees them. `concurrency = ["greenlet", "thread"]` in `pyproject.toml` makes both runs measure the same set — 86.85% → 96.06% on one Linux checkout with nothing else changed. See the Phase 10 entry. |
 | ~~**The target list index cannot order the target list**~~ — **closed 2026-09-29** | Migration `0012` adds `ix_targets_project_listing` on `(project_id, created_at DESC, id DESC)` partial on `status <> 'retired'`. At 10,000 rows on analyzed statistics, with sequential scans *allowed*, the first page, a cursor page and `order=asc` are all index reads with no Sort node. The pinned test failed on cue and was rewritten to assert the new plan. |
 | ~~**`npm audit` (full tree): dev-only advisories**~~ — **closed 2026-09-30** | Eleven, then six, then one; now **0**. vitest 2 → 5 and `npm audit fix` cleared five (2026-09-29); a postcss-scoped `overrides` entry pins nanoid to `^3.3.18` for the last. The dependency scan also runs daily now, so the next feed-driven advisory surfaces on its own rather than on an unrelated push. The threshold question — a gate at `high` that once fired on test tooling while an auth-relevant moderate passed — is moot while the tree is clean, and should be reopened with the next advisory rather than argued in the abstract. |
