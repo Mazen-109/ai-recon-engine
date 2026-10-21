@@ -7599,6 +7599,51 @@ at the next style recalculation, which a slow runner can delay past that margin.
 passed on PR #6 hours earlier. The sweep now waits two animation frames, then for every running
 animation to finish (capped at 2 s), instead of sleeping.
 
+## 2026-10-21 — The daily history scan: 22 false positives ignored by fingerprint, and proven narrow
+
+The scheduled full-history gitleaks scan had failed every day since 2026-10-03. Allowlisting was a
+change to a security gate and so the owner's call; the owner asked for it on 2026-10-21, narrowly,
+with each finding documented and proof that nothing else is suppressed.
+
+### What the 22 were
+
+All 22 come from one commit, `89ae3d1`, and one rule, `generic-api-key`, under two fingerprints:
+
+- **1** at `backend/tests/unit/test_log_redaction.py:72`: `abcdefghijklmnopqrstuvwxyz012345` in
+  `https://app.local/confirm?token=…`, an input to the test proving the log filter scrubs
+  credential-shaped strings. The alphabet, on a host that does not exist. The line is unchanged
+  since, so only a full-history scan, which reads each commit's diff, ever sees it.
+- **21** at `graphify-out/cache/stat-index.json:1`, a local indexing tool's cache committed by
+  accident and untracked in `e0afb62`. Each record is `{size, mtime_ns, word_count, hashes: {path:
+  <64 hex>}}`; the rule fired on the hash wherever the path held `auth`, `token` or `password`.
+  All 21 are distinct lowercase-hex SHA-256 digests, each the `hashes` entry for exactly one
+  path (listed in the ignore file). They could not be recomputed from the committed files,
+  which fits a cache that hashed the working tree when it ran; nothing in a record is a
+  credential.
+
+### How they are ignored, and why that way
+
+`.gitleaksignore` holds exactly those two fingerprints, with the evidence for every one of the 22
+beside them. A fingerprint is `commit:file:rule:line`, so it can only match inside `89ae3d1`, whose
+content cannot change. Every other commit, any future edit to those files, and any other rule on
+those lines is still scanned. That is narrower than `.gitleaks.toml`'s value regexes, which apply to
+every commit; the toml now points at the ignore file so the two are not separate surprises.
+
+### Proof, with gitleaks 8.24.3 (CI's version, downloaded with the owner's permission, checksum-verified)
+
+- **Before**: full history, 22 findings under those two fingerprints, exit 1, identical to CI's
+  scheduled run `39595674120`.
+- **After**: full history, 0 findings, exit 0.
+- **Negative control**, in a throwaway local clone that was deleted afterwards and never pushed:
+  freshly generated values planted in four new commits — line 72 of the test file, line 1 of a
+  recreated `stat-index.json` (the same file, line and rule as the ignored fingerprints), an
+  AWS-key-shaped and a GitHub-token-shaped value. **All four were detected**, exit 1, and nothing
+  from `89ae3d1` was.
+
+A filesystem scan (`--no-git`) still reports the line-72 fixture, because without commits its
+fingerprints carry none, plus 18 hits in the untracked `.venv`. CI scans git history, never the
+disk, so neither touches the gate; widening the allowlist for a mode nothing runs was declined.
+
 ## Open items
 
 Carried deliberately. **The npm advisories no longer hold CI red** — the scan job is green
@@ -7612,7 +7657,7 @@ release gate, which had been true of a run that never executed.
 | ~~**A revoked or expired grant is invisible on the target it authorized**~~ — **closed 2026-10-17** | Found at T129; closed by a separate `lapsed_grant` field on `Target` rather than a `state` on the basis. See the entry *"A lapsed grant is named on the target it authorized"* for why. |
 | ~~**Spec 001's contract bodies have drifted from the code**~~ — **closed 2026-10-20**; see the entry of that date |
 | **A refused grant scope does not say which line** | Recording a grant with `10.0.0.0/24` on line three of the scope returned the private-use sentence with no indication of which entry it was about. Harmless at three lines, real at forty. The refusal could carry the offending entry, as target validation does for its single value. |
-| **The daily history scan is red on 22 false positives** ⛔ | Every scheduled CI run since 2026-10-03 fails gitleaks on `89ae3d1`: a fake credential-shaped URL in `backend/tests/unit/test_log_redaction.py:72` and 21 content hashes in the since-deleted `graphify-out/cache/stat-index.json`. Verified false positives (2026-10-17 merge entry). **Fix**: a `.gitleaksignore` listing those fingerprints, or a gitleaks config allowlisting the path and the test — a change to a security gate, so it is the owner's call and is not made inside a merge. Until then the daily signal is noise, which is worse than no signal. |
+| ~~**The daily history scan is red on 22 false positives**~~ — **closed 2026-10-21** by `.gitleaksignore`, at the owner's direction; see the entry of that date |
 | **Full-tree `npm audit`: `source-map-js` 1.2.1, high, dev-only** | GHSA-68fv-2mgg-jv7q via `vite`/`postcss` and `@vitest/coverage-v8`. Not shipped; the production gate passes. Fix is an override or upstream bumps, in its own change with the frontend gates rerun. |
 | ~~**Local backend coverage overstates CI's by ~9 points, and nobody knows why**~~ — **closed 2026-09-27** | It was the reverse: CI **under**-measured. coverage.py's 3.12 tracer loses every line run after an `await` through SQLAlchemy's greenlet bridge; the Windows venv is 3.14, where `sys.monitoring` sees them. `concurrency = ["greenlet", "thread"]` in `pyproject.toml` makes both runs measure the same set — 86.85% → 96.06% on one Linux checkout with nothing else changed. See the Phase 10 entry. |
 | ~~**The target list index cannot order the target list**~~ — **closed 2026-09-29** | Migration `0012` adds `ix_targets_project_listing` on `(project_id, created_at DESC, id DESC)` partial on `status <> 'retired'`. At 10,000 rows on analyzed statistics, with sequential scans *allowed*, the first page, a cursor page and `order=asc` are all index reads with no Sort node. The pinned test failed on cue and was rewritten to assert the new plan. |

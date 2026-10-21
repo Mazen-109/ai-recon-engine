@@ -1,0 +1,56 @@
+# Verified false positives in this repository's git history, ignored by exact fingerprint.
+#
+# A gitleaks fingerprint is `commit:file:rule:line`. Each entry below can therefore match only
+# findings inside commit 89ae3d1, whose content can never change. Every other commit, file,
+# rule and line, including any future change to the files named here, is still scanned, and so
+# is any finding of a *different* rule on these same lines. This is narrower than the value
+# regexes in .gitleaks.toml, which is why history-only findings live here rather than there.
+#
+# These were the cause of the daily scheduled scan failing since 2026-10-03. That scan reads the
+# full history (`git log -p --all`); push and pull-request scans read only new commits, which is
+# why they never saw these. Verified 2026-10-21 with gitleaks 8.24.3, the version CI runs; see
+# PROJECT-LOG.md of that date for the method.
+#
+# Before adding a line here: verify the finding by reading the content at that commit, and write
+# down why it is not a credential. Never ignore a fingerprint from a commit that is not yet in
+# the default branch's history; fix the commit instead.
+
+# 1 finding. backend/tests/unit/test_log_redaction.py, line 72 as added in 89ae3d1.
+# The value is "abcdefghijklmnopqrstuvwxyz012345" (the alphabet, then 012345) in the URL
+# https://app.local/confirm?token=..., a parametrized input to
+# test_credential_shaped_value_is_scrubbed. It exists to prove the log redaction filter scrubs
+# credential-shaped strings, so it has to look like one. `app.local` is not a real host and
+# the string authorizes nothing. The line is unchanged since, so only the full-history scan
+# sees it.
+89ae3d15a62d1c96ee1c0c886fd04d6e81fbb396:backend/tests/unit/test_log_redaction.py:generic-api-key:72
+
+# 21 findings, one fingerprint: graphify-out/cache/stat-index.json, line 1 (the file is a single
+# line of JSON). The file was a local code-indexing tool's cache, committed by accident in
+# 89ae3d1 and untracked in e0afb62. Each record maps a repository path to
+# {size, mtime_ns, word_count, hashes: {path: <64 hex>}}. generic-api-key fired on the 64-hex
+# hash wherever the path contained a keyword such as auth, token or password. All 21 values
+# are lowercase hex SHA-256 digests, distinct, each the `hashes` entry for exactly one path:
+#   backend/migrations/versions/0004_preauth_policies.py
+#   backend/src/api/v1/auth.py
+#   backend/src/models/one_time_token.py
+#   backend/src/schemas/auth.py
+#   backend/src/services/authentication.py
+#   backend/src/services/password_policy.py
+#   backend/src/services/password_reset.py
+#   backend/src/services/preauth.py
+#   backend/src/services/tokens.py
+#   backend/tests/contract/test_auth_registration.py
+#   backend/tests/contract/test_auth_reset.py
+#   backend/tests/contract/test_auth_session.py
+#   backend/tests/integration/test_audit_auth.py
+#   backend/tests/integration/test_one_time_tokens.py
+#   backend/tests/integration/test_password_change.py
+#   backend/tests/integration/test_password_reset_revokes.py
+#   backend/tests/integration/test_token_clock_skew.py
+#   backend/tests/security/test_auth_role_scope.py
+#   backend/tests/unit/test_password_breach_check.py
+#   backend/tests/unit/test_password_policy.py
+#   specs/001-project-foundation/contracts/openapi.yaml
+# They are file digests of the working tree when the tool ran, not credentials: nothing in
+# the record is a key, and the file holds only paths, sizes, times, counts and digests.
+89ae3d15a62d1c96ee1c0c886fd04d6e81fbb396:graphify-out/cache/stat-index.json:generic-api-key:1

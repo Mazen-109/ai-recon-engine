@@ -3,6 +3,10 @@ title = "AI Recon Engine — secret scan configuration"
 # Inherit every default gitleaks rule; this file only ever subtracts specific
 # known-synthetic values, never whole paths. A real credential committed to an
 # allowlisted file must still be caught.
+#
+# Findings that exist only in old commits are ignored in .gitleaksignore instead,
+# by exact fingerprint (commit:file:rule:line), which cannot match anything
+# outside the commit it names.
 [extend]
 useDefault = true
 
