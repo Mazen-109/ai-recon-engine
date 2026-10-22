@@ -23,7 +23,7 @@ in a Pydantic model, because a validator holds only for the callers that went th
 **T016 — narrowing, proving, and inheriting.** `target_exclusions` carries FR-013's
 absolute precedence at both levels a scope can be narrowed from, `verification_challenges`
 and `verification_attempts` carry the ownership basis, and `derived_targets` ships empty
-for Spec 005. Two shapes here are worth reading before changing anything:
+for Spec 006. Two shapes here are worth reading before changing anything:
 
 * `ux_challenges_one_live` cannot express the predicate the data model asked for, because
   `now()` is not immutable. What it does express ignores expiry, so an expired challenge
@@ -528,7 +528,7 @@ def upgrade() -> None:
 
     # **Ships empty.** No production path in Spec 003 inserts here (plan Gate I, T124). It
     # exists now because FR-027 must already answer for hosts that are not stored targets,
-    # and because giving Spec 005 a compliant place to put them is cheaper than reshaping
+    # and because giving Spec 006 a compliant place to put them is cheaper than reshaping
     # the resolver later.
     op.create_table(
         "derived_targets",

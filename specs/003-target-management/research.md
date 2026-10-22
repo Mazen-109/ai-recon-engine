@@ -134,7 +134,7 @@ worker and a stale cache would authorize traffic.
 **Rationale**: The resolver tests exclusions by **containment** (`>>=`) and by **domain ancestry**.
 Neither is indexable inside a JSON array, so a JSON column would force loading every exclusion in
 the organization into the application on every eligibility call — the exact per-host call path
-Spec 005 will hammer. This is the reason the plan's Complexity Tracking names five tables and does
+Spec 006 will hammer. This is the reason the plan's Complexity Tracking names five tables and does
 not treat the count as complexity.
 
 ---

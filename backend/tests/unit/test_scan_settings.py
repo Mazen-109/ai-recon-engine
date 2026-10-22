@@ -2,7 +2,7 @@
 
 The defaults are pinned because each is a policy value the plan names (plan.md,
 Technical Context → Constraints), and a changed default changes how hard the platform
-can push at a target once Spec 005 sends traffic. The guards matter more than the
+can push at a target once Spec 006 sends traffic. The guards matter more than the
 values: the dev switches make the dispatch layer answer something other than the truth,
 and a validator nobody has watched refuse is indistinguishable from a comment.
 

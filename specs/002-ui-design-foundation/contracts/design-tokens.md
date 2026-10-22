@@ -1,7 +1,7 @@
 # Contract — Design Tokens
 
 The interface this phase exposes to every later specification. Spec 003's target screens, Spec 004's
-scan views, and Spec 006's findings tables are all written against these names. Adding a token is a
+scan views, and Spec 007's findings tables are all written against these names. Adding a token is a
 compatible change; **renaming or removing one is breaking** and follows the same deprecation
 discipline the constitution requires of a published API contract.
 

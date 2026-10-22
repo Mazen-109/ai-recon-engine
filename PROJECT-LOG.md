@@ -46,6 +46,14 @@ Spec 001 is complete pending a CI run on a clean Linux checkout.
 > after it shifted by one: targets moved from 002 to **003**, the scan engine from 003 to
 > **004**, results from 005 to **006**. References written before that insertion name the
 > old numbers and are wrong.
+>
+> **Renumbered again on 2026-10-22**, the same way: MFA was inserted as **Spec 005**, so every
+> spec after Spec 004 moved up by one. The recon pipeline went from 005 to **006**, results from
+> 006 to **007**, AI analysis to 008, reporting to 009, continuous monitoring to 010, team
+> collaboration to 011, integrations to 012, enterprise features to 013, and the plugin
+> marketplace to 014. `plan.md`, `PRODUCT.md`, `specs/` and code comments use the new numbers.
+> Dated entries in this log keep the numbers they were written with, so "Spec 005's discovery"
+> in an entry before 2026-10-22 means the recon pipeline, which is now Spec 006.
 
 ### Verification state
 
@@ -7694,6 +7702,121 @@ CI's first run failed `ruff format --check` on the new test, which passed locall
 local check was piped through `tail -1`, so the pipeline returned `tail`'s exit code and the chain
 never stopped. The same slip as 2026-10-19's. Gates are now judged by their own exit code.
 
+## 2026-10-22 — Six open items decided by the product owner, and the history scan confirmed by CI
+
+The owner ruled on six open items in one pass. Two needed code, two needed only a word each, and
+two needed nothing built: one was already done, and one was a decision not to build something.
+
+### `password_changed_at` is compared, and the session that changed it is spared
+
+It had been written on every password change and reset and read nowhere, while the reset module's
+docstring said it "invalidates refresh tokens by comparison". The decision was to keep it as a
+second line behind explicit revocation, not to delete it. Refresh (`SessionService.rotate`, and
+`find_live` for sign-out) now refuses a session minted before the user's last password change,
+and revokes it as `password_change`.
+
+**What it is compared against.** Not the session's `issued_at`. That is the family's start and
+survives rotation, so a session refreshed a minute after a change would still look older than the
+change. `last_active_at` is written when each row is minted, so it is the right stamp. The pure
+comparison is `session_policy.predates_password_change`, next to the idle and absolute limits.
+
+**The caller's session.** FR-026 keeps the session that made a password change. Its row predates
+the change, so a plain comparison would have signed the user out at their next refresh, about
+fifteen minutes after a deliberate security action. `change_password` therefore re-stamps that
+one row (`SessionService.restamp`) with the same instant it writes to `password_changed_at`, and
+the comparison is strict: equal means "the session that made the change". A reset re-stamps
+nothing, because it spares nobody.
+
+**One clock.** `password_changed_at` defaulted to the database's `now()` at registration, while
+session stamps come from the application's `utcnow()`. A database clock running slightly ahead,
+which is normal for a Docker VM on Windows, would have refused a user's first refresh after
+signing up. The column now defaults on the application clock (`default=utcnow`), keeping the
+server default for rows written outside the ORM.
+
+**Test-first.** Two new integration tests, one on the change path and one on the reset path,
+undo the explicit revocation by hand to stand in for a session the bulk update never saw. Both
+failed first with a 200 refresh. A third proves the caller's own refresh survives a change, so
+the comparison cannot pass by signing everyone out. Four unit tests pin the boundary. The new
+check also caught `test_session_idle_expiry.py`'s helper, which pushed sessions back in time
+past their own account's password; it now ages `password_changed_at` with them.
+
+Scope: refresh only. Access tokens are not checked against the column. They live fifteen
+minutes, the revocation cache already ends them by session id, and the check would cost a
+database read on every request.
+
+### A reopened confirmation link says it has been used
+
+Decided: **no single-use token goes into browser storage**, and tokens stay single-use. A
+spent token kept in web storage is still a credential where any script on the origin can read
+it, and keeping one would only tell the page something the server already knows.
+
+The server deliberately answers spent, expired and unknown tokens with one `invalid_token`
+refusal, so the page cannot tell them apart. It now leads with the case users actually hit, a
+link reopened from the inbox: the heading is *"This link has already been used"*, a polite
+`status` notice says the account is active if they confirmed with it, and the footer offers
+**Sign in**. The resend form stays below for the expired case. Any other failure (no response,
+a 429) keeps *"That link did not work"*, because the page knows nothing about the link then.
+Two tests: the refusal shows the new heading, sign-in and resend; a transport failure does not
+claim the link was used. **Checked in a browser** against the dev stack: one `POST
+/confirm-email`, a 400 `invalid_token`, and the new screen.
+
+### Two labels, ruled (D5)
+
+The styleguide's `<h1>` is now "Styleguide", and the nav item that opens `/settings` is
+"Settings", matching that page's title. `styleguide.test.tsx` asserts the heading;
+`frames.test.tsx` asserts the nav label, and now also checks the Authorizations link it had left
+out. `DESIGN-REVIEW.md` records the ruling.
+
+### `Dialog` was already extracted, and the open item had not caught up
+
+The item asked for the modal half of `ConfirmDelete` to be extracted when a second dialog
+arrived. Spec 004 T064 did exactly that on 2026-10-18 (see *"Spec 004 US3"*):
+`components/Dialog.tsx` holds the scrim, focus trap, focus restore, Escape and scroll lock, and
+`ConfirmDelete` and `CancelScan` both render through it. Nothing was duplicated or changed. The
+row is closed, and so is the matching recommendation in `DESIGN-REVIEW.md`.
+
+### No lint rule for `useOncePerKey`
+
+Decided: no rule. Recognising "this effect performs a single-use mutation" depends on what a
+request does on the server, which nothing in the effect's syntax shows. A rule would either
+miss real cases or flag every effect that calls the API, and neither can be trusted. Pointing
+new single-use or rotating-token effects at the hook is a **code-review responsibility**.
+
+### MFA is Spec 005, and the roadmap shifts by one
+
+MFA gets its own specification, scheduled before the recon pipeline, which is what will bring
+in real customer data. It takes **Spec 005**, and every later spec moves up by one, the same
+way the roadmap shifted when Spec 002 was inserted: recon pipeline 006, results 007, AI analysis
+008, reporting 009, continuous monitoring 010, team collaboration 011, integrations 012,
+enterprise 013, plugin marketplace 014.
+
+`plan.md` has a Phase 5 / Spec 005 section for MFA, with later phase headings and the
+development-flow list shifted to match. `PRODUCT.md`, the four existing specs, and the code
+comments that name a future spec were updated: 94 references in 37 files, by one scripted pass
+so that nothing was bumped twice. Spec 001's assumption and its out-of-scope list now name
+Spec 005 as MFA's owner. Dated entries in this log keep the numbers they were written with; the
+note under *Current status* gives the mapping. No `specs/005-*` directory exists yet: writing
+the specification is the next step, not part of this one.
+
+Two phase references in Spec 001 were already wrong before today and were not touched: "Phase
+9 (Spec 011)" for teams and "Phase 11 (Spec 013)" for SSO. `plan.md` has no phase for either.
+
+### The history scan is confirmed by CI
+
+The 2026-10-21 fix (`.gitleaksignore`) had been proven only locally. It was kept as
+unconfirmed until a scheduled run, rather than counting earlier runs, because every scheduled
+run before it had failed and none carried the ignore file. Today's scheduled run
+**`39774652321`** (11:58 UTC, on `1c68734`) is green. Its *Secret scan* step ran gitleaks 8.24.3
+on a full clone (`fetch-depth: 0`), loaded `.gitleaksignore`, scanned 158 commits and reported
+*"no leaks found"*. 158 is not the local count of commits reachable from `1c68734` (160): CI's
+clone fetches every remote branch, and gitleaks counts commits with a diff. Commit `89ae3d1`,
+the source of the 22 findings, is an ancestor of the scanned head.
+
+### Numbers
+
+Backend: **1949 passed, 0 failed, 0 skipped** (pytest exit 0, counted from a JUnit report), ruff,
+format and mypy clean. Frontend: **944 passed** in 41 files, `tsc` clean, ESLint and the direction check clean. Not pushed; CI has not seen this.
+
 ## Open items
 
 Carried deliberately. **The npm advisories no longer hold CI red** — the scan job is green
@@ -7707,7 +7830,7 @@ release gate, which had been true of a run that never executed.
 | ~~**A revoked or expired grant is invisible on the target it authorized**~~ — **closed 2026-10-17** | Found at T129; closed by a separate `lapsed_grant` field on `Target` rather than a `state` on the basis. See the entry *"A lapsed grant is named on the target it authorized"* for why. |
 | ~~**Spec 001's contract bodies have drifted from the code**~~ — **closed 2026-10-20**; see the entry of that date |
 | ~~**A refused grant scope does not say which line**~~ — **closed 2026-10-21**; see the entry of that date |
-| ~~**The daily history scan is red on 22 false positives**~~ — **closed 2026-10-21** by `.gitleaksignore`, at the owner's direction; see the entry of that date |
+| ~~**The daily history scan is red on 22 false positives**~~ — **closed 2026-10-21** by `.gitleaksignore`, at the owner's direction; see the entry of that date. **Confirmed by CI 2026-10-22**: scheduled run `39774652321` on `1c68734`, the first scheduled scan to carry the ignore file, scanned the full history (`fetch-depth: 0`), loaded `.gitleaksignore`, and found no leaks. Until that run, the fix had been proven only locally. |
 | ~~**Full-tree `npm audit`: `source-map-js` 1.2.1, high, dev-only**~~ — **closed 2026-10-21**: `source-map-js` 1.2.2 and `vite` 6.4.5; see the entry of that date |
 | ~~**Local backend coverage overstates CI's by ~9 points, and nobody knows why**~~ — **closed 2026-09-27** | It was the reverse: CI **under**-measured. coverage.py's 3.12 tracer loses every line run after an `await` through SQLAlchemy's greenlet bridge; the Windows venv is 3.14, where `sys.monitoring` sees them. `concurrency = ["greenlet", "thread"]` in `pyproject.toml` makes both runs measure the same set — 86.85% → 96.06% on one Linux checkout with nothing else changed. See the Phase 10 entry. |
 | ~~**The target list index cannot order the target list**~~ — **closed 2026-09-29** | Migration `0012` adds `ix_targets_project_listing` on `(project_id, created_at DESC, id DESC)` partial on `status <> 'retired'`. At 10,000 rows on analyzed statistics, with sequential scans *allowed*, the first page, a cursor page and `order=asc` are all index reads with no Sort node. The pinned test failed on cue and was rewritten to assert the new plan. |
@@ -7718,18 +7841,18 @@ release gate, which had been true of a run that never executed.
 | ~~**Spec 004 US6 needs the constitution's security review before merge**~~ — **done 2026-10-19**, two findings fixed; see the entry of that date |
 | ~~**Spec 004's scan-dispatch path needs the constitution's security review before merge (T093a)**~~ — **done 2026-10-19**, no findings; see the entry of that date |
 | ~~**The dashboard's scan reads are not indexed by tenant**~~ — **closed 2026-10-21** by migration 0015; see the entry of that date |
-| **`password_changed_at` is written but never read** | `password_reset.py` opens by claiming it "invalidates refresh tokens by comparison". Nothing compares it — revocation is explicit, so nothing is broken. Either wire it as the belt-and-braces check the docstring describes, or delete the column and the claim. Belongs with US5's session work; **decide, don't leave a third state.** |
-| **Two stale labels** | The styleguide's `<h1>` reads "Specimen", naming the direction reversed on 2026-08-04; the Account nav lands on a page titled "Settings". Both are one-word changes and both were outside the 2026-08-06 ruling, which answered the other four decisions. **D5 in `DESIGN-REVIEW.md`** — the wording is the product owner's. |
-| **`ConfirmDelete` is a dialog primitive under another name** | The 2026-08-06 modal work put a correct focus trap, focus restore, scroll lock and Escape handler inside one component. Extract it when the second dialog arrives — **from the working one**, not by writing a second copy of the trap. |
-| **No lint rule points new effects at `useOncePerKey`** | The hook exists and `ConfirmEmail` uses it, so the shape is no longer unowned — but nothing *stops* the next single-use mutation being written as a raw effect. A rule would have to recognise "this effect performs a single-use mutation", which is not statically decidable; the realistic substitute is review. Downgraded from the ⚠️ it carried, not closed. |
+| ~~**`password_changed_at` is written but never read**~~ — **closed 2026-10-22**: wired into refresh as the check behind explicit revocation; see the entry of that date |
+| ~~**Two stale labels**~~ — **closed 2026-10-22** by the product owner's ruling on D5: "Styleguide" and "Settings" |
+| ~~**`ConfirmDelete` is a dialog primitive under another name**~~ — **closed 2026-10-22, stale since 2026-10-18** | Done by Spec 004 T064, as the item asked: when `CancelScan` became the second dialog, the scrim, focus trap, focus restore, Escape and scroll lock moved out of `ConfirmDelete` into `components/Dialog.tsx`, and both render through it (see *"Spec 004 US3"*). Nothing was left to extract; the row had simply not been closed. |
+| ~~**No lint rule points new effects at `useOncePerKey`**~~ — **closed 2026-10-22 by decision: no rule** | A rule would have to recognise "this effect performs a single-use or rotating-token mutation". That is a property of what the request does on the server, not of anything in the effect's syntax, so a rule would either miss real cases or flag every effect that calls the API. Neither can be trusted, so none is added. **This is code review's job**: a reviewer who sees a single-use token or a rotating credential redeemed inside an effect asks for `useOncePerKey`. The hook's header records the bug it exists for. |
 | ~~**Gates cover screens, and this spec ships primitives before screens**~~ — **closed 2026-09-30** | Closed for axe on 2026-08-07 (`/_styleguide` as a surface); for the live-DOM checks on 2026-09-29 (`npm run sweep`); and now **run by CI** as its own job on every push and pull request. The job starts the real stack — Postgres and Redis services, the API on the `filesystem` mail adapter, vite — seeds an account through the real confirmation link (`scripts/sweep-seed.mjs`), and sweeps the styleguide, the public screens and the Spec 003 screens in the runner's Chrome. `contrast.test.ts` still computes from tokens, which is the right tool for what it checks. |
 | ~~**No test asks whether a route is reachable**~~ — **closed 2026-09-29** | `tests/route-reachability.test.ts`: every path `routes.tsx` declares must be the target of a link somewhere else in `src/`, and every link must land on a declared path. Two exemptions carry stated reasons — `/confirm-email` (reached from the email, and the test asserts the backend template still links there) and `/_styleguide` (dev-only). Proven against the original bug: removing `Settings.tsx`'s one link to `/settings/sessions` fails it by name. |
 | ~~**`auth.py` module docstring still carries the disproved pre-auth claim**~~ — **closed 2026-09-29** | Rewritten against the code: all five unscoped paths bind the tenant context themselves before touching a row, and the docstring now says why that binding is load-bearing (bug #1). |
 | ~~**`Retry-After ≈ 900` in T064/T143 task text**~~ — **closed 2026-09-29** | Both now state the asserted bounds. |
 | ~~**T016 describes grants that migration 0001 cannot make**~~ — **closed 2026-09-29** | The task text now says where each grant is actually made — `0001`, `0003_identity`, `0004_preauth_policies` — checked against the migrations rather than the old wording. |
 | ~~**CI has not run green since 2026-08-04**~~ — **closed 2026-08-16** | Run `31952374710` is green on **all three jobs**, on a clean Linux checkout: *Backend* (1390 tests, lint, types, coverage), *Frontend* (777 tests, lint, types, coverage), *Dependency and secret scanning* (gitleaks, `pip-audit`, `npm audit`). The first fully green run since 2026-08-04, and the first ever to witness Spec 003's Phases 5–7. The preceding run `31951464397` failed the scan job on a Phase 5 test fixture — see the Phase 7 entry — which is what four days without CI costs and is the cheap version of it. Two cache-service warnings on the backend job (`Failed to save` / `Failed to restore: 400`) are GitHub-side and did not affect the result. |
-| **Revisiting a spent confirmation link still says "That link did not work"** | Not the original race — that one lied while confirming, and is fixed and browser-verified. This one is accurate and unhelpful: the token *is* spent, and the account behind it is already active. `useOncePerKey`'s map cannot reach it, because clicking an email link is a full document load and the map starts empty on every mount; the header says so in place. Closing it means either recognising an already-confirmed account on the failure path or persisting redemption outside React — and **persisting single-use tokens in web storage is a security decision, not a refactor.** Decide before Spec 003 adds a second token-redeeming screen. |
-| **MFA has no owning specification** | FR-035 keeps the door open and `auth_factors` ships, but the work is unscheduled across all twelve phases. Schedule before real customer data. |
+| ~~**Revisiting a spent confirmation link still says "That link did not work"**~~ — **closed 2026-10-22** | Decided: **no single-use token goes into browser storage**, and the token stays single-use. The refused link now says *"This link has already been used"* and offers sign-in, keeping the resend for the expired case. See the entry of that date. |
+| ~~**MFA has no owning specification**~~ — **closed 2026-10-22**: MFA is **Spec 005**, ahead of the recon pipeline (now Spec 006) and so before real customer data; see the entry of that date |
 | ~~**CI pins no Python version, and the local venv is 3.14.2**~~ — **closed 2026-09-29** | `backend/.python-version` says `3.12`, which `uv` and `setup-uv` both read. The Dockerfile, ruff, mypy and the constitution already said 3.12; the interpreter was the one thing that did not. **The Windows venv moves from 3.14 to 3.12 on the next `uv sync`** — expected, and the point. |
 | ~~**Quickstart Scenarios 3 and 4 not yet run by hand**~~ — *Spec 001's*, **closed 2026-09-29** | Driven request by request against a database created empty (`DROP DATABASE` then `alembic upgrade head` to `0012`), with both accounts confirmed through **Mailpit** rather than a database write: **18 / 18**. That is every expectation the two scenarios state, plus one they do not — that Mallory's security activity is *non-empty*, since an empty list would pass the isolation check vacuously. T138 was already checked as covering every scenario, so this item and that checkbox disagreed. Which one was wrong is not recoverable from the record; both are now true. |
 

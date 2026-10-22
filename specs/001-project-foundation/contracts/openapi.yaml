@@ -562,7 +562,7 @@ paths:
         which is false.
 
         Since Spec 004 the `scans` area is available (`ScansPanel`), and its zeros are readings.
-        `findings` remains unavailable until Spec 006.
+        `findings` remains unavailable until Spec 007.
       responses:
         '200':
           description: Summary.
@@ -741,7 +741,7 @@ components:
             role:
               type: string
               enum: [owner]
-              description: Only `owner` exists in Spec 001. Further roles arrive in Spec 010.
+              description: Only `owner` exists in Spec 001. Further roles arrive in Spec 011.
 
     Project:
       type: object

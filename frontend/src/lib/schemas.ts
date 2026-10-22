@@ -105,7 +105,7 @@ export const currentUserSchema = z.object({
     id: z.string().uuid(),
     name: z.string(),
     slug: z.string(),
-    // Only `owner` exists in Spec 001; further roles arrive in Spec 010.
+    // Only `owner` exists in Spec 001; further roles arrive in Spec 011.
     role: z.literal('owner'),
   }),
 });

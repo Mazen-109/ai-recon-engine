@@ -1,9 +1,11 @@
 """Password reset completion (FR-011, FR-009).
 
-Completing a reset ends every existing session. That is done two ways at once and both
-are needed: `password_changed_at` invalidates refresh tokens by comparison, and the
-revocation cache kills already-issued *access* tokens immediately rather than leaving
-them live for up to fifteen minutes (see `core/revocation.py`).
+Completing a reset ends every existing session. Every live session is revoked
+explicitly, and the revocation cache kills its already-issued *access* tokens
+immediately rather than leaving them live for up to fifteen minutes (see
+`core/revocation.py`). Behind that, refresh compares each session against
+`password_changed_at` (`SessionService`), so a session the bulk revocation missed, such
+as one created concurrently with the reset, still cannot refresh.
 """
 
 from __future__ import annotations

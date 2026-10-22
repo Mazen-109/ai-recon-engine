@@ -22,12 +22,13 @@ from sqlalchemy.types import DateTime, String, Uuid
 
 from src.core.db import Base
 from src.core.ids import new_id
+from src.core.security import utcnow
 
 
 class UserStatus(enum.StrEnum):
     PENDING_CONFIRMATION = "pending_confirmation"
     ACTIVE = "active"
-    #: Defined now so Spec 012 does not have to migrate the enum. Nothing in this
+    #: Defined now so Spec 013 does not have to migrate the enum. Nothing in this
     #: specification transitions into it.
     SUSPENDED = "suspended"
 
@@ -52,11 +53,14 @@ class User(Base):
     email_confirmed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
-    #: Any session issued before this instant is invalid (FR-009). Compared rather
-    #: than deleted, so a session created concurrently with a password change cannot
-    #: slip through the gap a bulk delete would leave.
+    #: Refresh refuses any session last stamped before this instant (FR-009). The
+    #: second line behind explicit revocation: it catches a session created
+    #: concurrently with a password change, which the bulk revocation cannot see. A
+    #: password change re-stamps the caller's own session with this same instant, so
+    #: that one survives (FR-026). Defaults on the application clock, not the
+    #: database's, because it is compared with session stamps the application writes.
     password_changed_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, server_default=func.now()
+        DateTime(timezone=True), nullable=False, default=utcnow, server_default=func.now()
     )
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(

@@ -107,7 +107,7 @@ describe('the workspace shell', () => {
   it('offers every workspace destination as a named link', async () => {
     renderShell();
     const nav = await screen.findByRole('navigation', { name: /workspace/i });
-    for (const label of ['Dashboard', 'Projects', 'Account']) {
+    for (const label of ['Dashboard', 'Projects', 'Authorizations', 'Settings']) {
       expect(within(nav).getByRole('link', { name: label })).toBeInTheDocument();
     }
   });

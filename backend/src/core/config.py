@@ -209,7 +209,7 @@ class Settings(BaseSettings):
     #: forbids a retry loop with no ceiling, and an uncapped exponent is one in time.
     scan_retry_base_seconds: float = Field(default=5.0, gt=0)
     scan_retry_cap_seconds: float = Field(default=300.0, gt=0)
-    #: FR-022 — the wall-clock ceiling on a Running scan. Spec 005 raises it with tools.
+    #: FR-022 — the wall-clock ceiling on a Running scan. Spec 006 raises it with tools.
     scan_max_duration_seconds: int = Field(default=900, ge=10)
     #: Research R3. The lease must lapse in under a minute (spec Assumptions), and
     #: renewal must happen well inside it, or a healthy step loses its own scan.

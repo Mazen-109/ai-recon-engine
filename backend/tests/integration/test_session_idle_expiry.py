@@ -26,7 +26,23 @@ async def _login(api_client, email: str) -> str:
 
 
 async def _age_sessions(session, *, minutes: int = 0, days: int = 0) -> None:
-    """Push every live session back in time rather than waiting for the clock."""
+    """Push every live session back in time rather than waiting for the clock.
+
+    The owners' `password_changed_at` moves with them. Otherwise the sessions would
+    predate their own account's password, which refresh refuses on its own grounds and
+    which the idle window is not what these tests are about.
+    """
+    await session.execute(
+        text(
+            """
+            UPDATE users
+               SET password_changed_at = password_changed_at
+                                         - make_interval(mins => :m, days => :d)
+             WHERE id IN (SELECT user_id FROM sessions WHERE revoked_at IS NULL)
+            """
+        ),
+        {"m": minutes, "d": days},
+    )
     await session.execute(
         text(
             """

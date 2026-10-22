@@ -7,7 +7,7 @@ form and the model module is the second description `test_model_metadata.py` com
 
 **`state` and `reason` are text under CHECK constraints, not enum types.** `0010` shows the
 cost of the alternative: a PostgreSQL enum label cannot be removed, so each label added
-later is a migration with no clean way back. Spec 005 will add scan reasons. A CHECK is
+later is a migration with no clean way back. Spec 006 will add scan reasons. A CHECK is
 replaced in one statement in either direction. The lists below restate `models/scan.py`
 rather than importing it, because a migration must describe the schema as it was when the
 migration was written, not as the application module says it is today.

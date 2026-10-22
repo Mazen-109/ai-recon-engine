@@ -83,7 +83,7 @@ that, and the dev switches are the first settings this project refuses in produc
 
 **Scale/Scope**: Designed for a few hundred scans per organization per day and history in the tens
 of thousands per project. The history indexes copy `0012`'s measured shape. Fleet sizing is
-out of scope, since the work is one DNS lookup until Spec 005.
+out of scope, since the work is one DNS lookup until Spec 006.
 
 **Deviations from the mandated stack**: none. Celery, Redis and the non-root worker container are
 exactly what the constitution names. The outbox sits in front of Celery rather than replacing it
@@ -106,8 +106,8 @@ exactly what the constitution names. The outbox sits in front of Celery rather t
 ### Design notes
 
 - **I — PASS.** Every story can be exercised when it ships. The preflight step is real work, not a
-  placeholder that only makes sense once Spec 005 lands: it closes Spec 003's deferred
-  *"a name that resolves into reserved space is caught at scan dispatch"*, and Spec 005's tools will
+  placeholder that only makes sense once Spec 006 lands: it closes Spec 003's deferred
+  *"a name that resolves into reserved space is caught at scan dispatch"*, and Spec 006's tools will
   run after it. US6 is not scope creep. Spec 001's R7 assigned the email migration to "the queue
   Spec 004 supplies", and the clarification confirmed it. No published contract changes. `Target`
   and the dashboard panel gain fields additively (see the footer of `contracts/openapi.yaml`).
@@ -124,7 +124,7 @@ exactly what the constitution names. The outbox sits in front of Celery rather t
   | Rate limits enforced by the worker | One active scan per target (index) and N Running per organization (take-time count) | FR-008, FR-019, R9 |
   | Attributable to user, tenant, basis | `created_by_user_id`, `organization_id`, the basis snapshot and `correlation_id` on every row and audit entry | FR-032, FR-033 |
 
-  Per-target *request-rate* limits on tool traffic belong to Spec 005, which introduces that
+  Per-target *request-rate* limits on tool traffic belong to Spec 006, which introduces that
   traffic. Building them now would mean limiting nothing, which Gate I rules out.
 
 - **III — PASS.** Five tables, all with non-nullable `organization_id`, RLS forced, reached through
@@ -157,7 +157,7 @@ exactly what the constitution names. The outbox sits in front of Celery rather t
   - "Tool output is untrusted": the only outside input is DNS answers, parsed into `ipaddress`
     objects and bounded to 64 before storage. No resolver text reaches a log, a column, or a shell.
   - *Wall-clock timeout and CPU/memory limits* apply per scan (the deadline) and per container
-    (compose limits). Per-tool sandboxing is Spec 005's, with the tools.
+    (compose limits). Per-tool sandboxing is Spec 006's, with the tools.
 
 - **VI — PASS.**
   - The correlation ID is carried in the instruction and bound into structlog context by the worker
@@ -213,7 +213,7 @@ backend/
 │   │   ├── lifecycle.py             #   the transition table and the one function that applies it (R10)
 │   │   ├── dispatch.py              #   create/retry: eligibility → scan + instruction, one transaction
 │   │   ├── execution.py             #   take, per-step guard (eligibility + value + cancel), lease
-│   │   ├── preflight.py             #   resolve + denylist (R5). The step Spec 005 extends
+│   │   ├── preflight.py             #   resolve + denylist (R5). The step Spec 006 extends
 │   │   └── resolver.py              #   DNS port + dnspython adapter + fake
 │   ├── services/email/outbox.py     # NEW — seal, enqueue, deliver, scrub (R7)
 │   ├── workers/                     # NEW
@@ -255,7 +255,7 @@ docker-compose.yml   # + relay, worker (same image, different command, non-root,
 - `execution.py` and `preflight.py` run in the worker;
 - `lifecycle.py` is the only module that changes a scan's state, wherever that happens.
 
-`preflight.py` is deliberately named as a step rather than as "the job". Spec 005 adds steps after
+`preflight.py` is deliberately named as a step rather than as "the job". Spec 006 adds steps after
 it, and the per-step guard in `execution.py` already runs before each one.
 
 ## Phase Breakdown

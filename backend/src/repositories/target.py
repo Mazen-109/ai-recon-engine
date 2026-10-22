@@ -227,7 +227,7 @@ class TargetRepository(TenantRepository[Target]):
 
         **Nothing in Spec 003 writes to `derived_targets`** (plan Gate I, T124), so this
         path is exercised by fixture-inserted rows alone. That is the point of defining
-        the storage now: Spec 005 arrives to a resolver that already answers for hosts
+        the storage now: Spec 006 arrives to a resolver that already answers for hosts
         nobody entered, rather than to one that has to be reshaped first.
         """
         stmt = (

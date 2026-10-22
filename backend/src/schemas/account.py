@@ -59,7 +59,7 @@ class OrganizationSummary(BaseModel):
     id: UUID
     name: str
     slug: str
-    #: Spec 001 has exactly one role. Spec 010 widens the enum; typing it as a literal now
+    #: Spec 001 has exactly one role. Spec 011 widens the enum; typing it as a literal now
     #: means the day it widens is a deliberate contract change rather than a silent one.
     role: Literal["owner"] = "owner"
 

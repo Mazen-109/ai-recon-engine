@@ -1218,7 +1218,7 @@ class TestVerificationAttempts:
 
 
 class TestDerivedTargets:
-    """Defined by Spec 003, populated by Spec 005. It ships empty on purpose."""
+    """Defined by Spec 003, populated by Spec 006. It ships empty on purpose."""
 
     async def test_a_derived_host_records_its_parent_and_its_source(
         self, owner_session: AsyncSession, tenant: dict[str, object]

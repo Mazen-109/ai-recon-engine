@@ -379,7 +379,7 @@ falls out of date on the first busy week.
 | Scale | 1,000 organizations, 5,000 users, 50 projects/org at the close of Phase 1 | Early-stage SaaS; single Postgres instance is comfortable well past this |
 | Concurrency | 100 concurrent authenticated users | Follows from the scale figure |
 | Auth latency budget | Argon2id verify ~100 ms by design | R3; deliberate cost, excluded from the CRUD p95 target |
-| Availability | Single region, no HA requirement in Spec 001 | HA is Spec 012 per `plan.md` |
+| Availability | Single region, no HA requirement in Spec 001 | HA is Spec 013 per `plan.md` |
 | Data retention | Audit ≥ 1 year; consumed tokens purged after 30 days; expired sessions after 30 days | Spec Assumptions |
 | Failed sign-in throttle | 5 failures / 15 min sliding window → 15 min throttle, per account **and** per source | R6; clarified 2026-07-29 |
 | Other rate limits | 5/min registration per source; 3/hour password reset per account | R6 |

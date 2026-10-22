@@ -203,8 +203,18 @@ describe('sign in', () => {
 });
 
 describe('email confirmation', () => {
-  it('offers a resend when the link has already been used', async () => {
+  /**
+   * The expected failure on this screen is a reopened link: the email is still in the inbox
+   * and the account behind it is already active. The server refuses spent, expired and unknown
+   * tokens with one code on purpose, so the page cannot tell them apart. It leads with the
+   * likely case and its next step, signing in, and keeps the resend for an expired link.
+   *
+   * Nothing is remembered in browser storage to tell the cases apart. A single-use token kept
+   * in web storage is a credential kept where any script on the origin can read it.
+   */
+  it('says a refused link has already been used and suggests signing in', async () => {
     mocked.confirmEmail.mockRejectedValue({
+      error_code: 'invalid_token',
       detail: 'That link is invalid, expired, or has already been used.',
     });
 
@@ -216,10 +226,27 @@ describe('email confirmation', () => {
       </MemoryRouter>,
     );
 
-    // Expired, consumed, and unknown are indistinguishable by design, so one
-    // recovery path has to cover all three.
-    expect(await screen.findByText(/did not work/i)).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: /this link has already been used/i }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /^sign in$/i })).toHaveAttribute('href', '/sign-in');
+    // Expired is the other case the code covers, so the resend stays.
     expect(screen.getByRole('button', { name: /send a new link/i })).toBeInTheDocument();
+  });
+
+  it('does not claim the link was used when the request itself failed', async () => {
+    mocked.confirmEmail.mockRejectedValue({ detail: 'Something went wrong. Please try again.' });
+
+    render(
+      <MemoryRouter initialEntries={['/confirm-email?token=' + 'f'.repeat(43)]}>
+        <Routes>
+          <Route path="/confirm-email" element={<ConfirmEmailPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole('heading', { name: /did not work/i })).toBeInTheDocument();
+    expect(screen.queryByText(/already been used/i)).not.toBeInTheDocument();
   });
 
   it('confirms successfully with a valid token', async () => {

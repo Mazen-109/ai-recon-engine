@@ -349,7 +349,7 @@ internal details; trace one request through the logs by its correlation identifi
   Items 6 and 11 are bolded because they are the two an incident responder reaches for first: a
   throttle trip is the signature of a credential-stuffing attempt, and a refresh-token replay is
   the signature of a stolen session.
-- **CR-AI**: N/A — this specification makes no model calls. AI analysis is Spec 007. No prompt,
+- **CR-AI**: N/A — this specification makes no model calls. AI analysis is Spec 008. No prompt,
   model client, or AI-derived content appears in this increment.
 
 ### Key Entities
@@ -404,16 +404,16 @@ internal details; trace one request through the logs by its correlation identifi
   therefore load-bearing, not optional hardening.
 - **No multi-factor authentication in this specification** *(confirmed 2026-07-29)*: Sign-in is
   password-only. FR-035 requires the design to leave room for a second factor, but no enrollment,
-  challenge, or recovery-code flow ships here. ⚠️ `plan.md` does not currently name a
-  specification that owns MFA — this needs to be scheduled before the platform holds real
-  customer data.
+  challenge, or recovery-code flow ships here. MFA is owned by **Spec 005** *(scheduled
+  2026-10-22)*, ahead of the recon pipeline, so it lands before the platform holds real customer
+  data.
 - **Personal organization by default**: Registration silently creates a single-member organization
   for the new user. Multi-member organizations, invitations, roles beyond owner, and team
-  management are Phase 9 (Spec 010) and are explicitly out of scope here.
+  management are Phase 9 (Spec 011) and are explicitly out of scope here.
 - **Email delivery is an external dependency**: A transactional email provider is available for
   confirmation, password-reset, and security-notification messages. Choosing the provider is a
   planning concern; this specification only requires that delivery is observable and retryable.
-- **Password-based authentication only**: Single-sign-on and SCIM are Phase 11 (Spec 012) and are
+- **Password-based authentication only**: Single-sign-on and SCIM are Phase 11 (Spec 013) and are
   out of scope. The account model must not preclude adding them later.
 - **English-only interface**: Localization is not in scope for this specification.
 - **Projects are containers only**: A project holds no targets, scans, or findings in this
@@ -440,15 +440,14 @@ Explicitly deferred, with the specification that owns each:
 
 - Targets, target validation, and target metadata — Spec 003
 - Scan creation, queueing, workers, and lifecycle — Spec 004
-- Reconnaissance tooling and pipeline execution — Spec 005
-- Findings, assets, technologies, ports, and vulnerability storage — Spec 006
-- AI analysis, summarization, and prioritization — Spec 007
-- Report generation and export — Spec 008
-- Scheduled scans, monitoring, and alerting — Spec 009
-- Teams, invitations, roles beyond owner, and shared organizations — Spec 010
-- Third-party integrations, webhooks, and the public API — Spec 011
-- Single-sign-on, SCIM, advanced RBAC, and compliance features — Spec 012
-- Plugins and the extension marketplace — Spec 013
-- Multi-factor authentication — **no owning specification yet**; see Assumptions. FR-035 keeps the
-  door open, but the work is unscheduled.
+- Reconnaissance tooling and pipeline execution — Spec 006
+- Findings, assets, technologies, ports, and vulnerability storage — Spec 007
+- AI analysis, summarization, and prioritization — Spec 008
+- Report generation and export — Spec 009
+- Scheduled scans, monitoring, and alerting — Spec 010
+- Teams, invitations, roles beyond owner, and shared organizations — Spec 011
+- Third-party integrations, webhooks, and the public API — Spec 012
+- Single-sign-on, SCIM, advanced RBAC, and compliance features — Spec 013
+- Plugins and the extension marketplace — Spec 014
+- Multi-factor authentication — Spec 005; see Assumptions. FR-035 keeps the door open.
 - Signup gating (waitlist, approval queue, invitations) — not planned; see Assumptions.

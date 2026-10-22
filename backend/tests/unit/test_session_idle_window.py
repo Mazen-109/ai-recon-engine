@@ -20,6 +20,7 @@ from src.core.session_policy import (
     absolute_expiry,
     idle_expiry,
     is_session_live,
+    predates_password_change,
 )
 
 IDLE_MINUTES = 30
@@ -97,6 +98,30 @@ class TestAbsoluteCap:
         assert not is_session_live(last_active_at=_at(minutes_ago=45), issued_at=_at(days_ago=1))
         # Absolute breached, idle fine.
         assert not is_session_live(last_active_at=_at(minutes_ago=1), issued_at=_at(days_ago=40))
+
+
+class TestPasswordChangeComparison:
+    """Strict on purpose: the change re-stamps the caller's session with the same instant
+    it writes to `password_changed_at`, so equal is the session FR-026 keeps."""
+
+    def test_a_session_stamped_before_the_change_predates_it(self) -> None:
+        changed = _at()
+        assert predates_password_change(
+            last_active_at=changed - timedelta(microseconds=1), password_changed_at=changed
+        )
+
+    def test_the_session_stamped_with_the_change_does_not(self) -> None:
+        changed = _at()
+        assert not predates_password_change(last_active_at=changed, password_changed_at=changed)
+
+    def test_a_session_minted_after_the_change_does_not(self) -> None:
+        changed = _at(minutes_ago=1)
+        assert not predates_password_change(last_active_at=_at(), password_changed_at=changed)
+
+    def test_a_naive_stamp_is_read_as_utc(self) -> None:
+        changed = _at()
+        naive_before = (changed - timedelta(minutes=1)).replace(tzinfo=None)
+        assert predates_password_change(last_active_at=naive_before, password_changed_at=changed)
 
 
 class TestRevocationReasons:
