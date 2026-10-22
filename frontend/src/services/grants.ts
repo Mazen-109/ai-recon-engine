@@ -25,7 +25,7 @@
 
 import { z } from 'zod';
 
-import { api } from './api';
+import { ApiError, api } from './api';
 import { describeRefusal, exclusionSchema, refusalRule, targetKinds } from './targets';
 
 export const grantKinds = ['bounty_program', 'pentest_engagement', 'customer_authorization'] as const;
@@ -238,12 +238,17 @@ const GRANT_RULE_MESSAGES: Record<string, string> = {
  * A grant refusal, or a target refusal — because a scope entry is validated by exactly the
  * rules a target is (FR-039), and a program page naming `127.0.0.1` is refused by the same
  * sentence that refuses it as a target.
+ *
+ * That sentence was written for one value, so a refused scope entry is named ahead of it:
+ * in a long scope, "private-use space" alone left the user to find the line.
  */
 export function describeGrantRefusal(error: unknown): string {
   const rule = refusalRule(error);
   const known = rule === undefined ? undefined : GRANT_RULE_MESSAGES[rule];
   if (known !== undefined) return known;
-  return describeRefusal(error);
+  const sentence = describeRefusal(error);
+  const entry = error instanceof ApiError ? error.problem.entry : undefined;
+  return entry === undefined ? sentence : `Scope entry “${entry}”: ${sentence}`;
 }
 
 /** Exposed for the test that asserts the table covers every grant rule the API can send. */

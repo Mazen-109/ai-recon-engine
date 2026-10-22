@@ -7665,6 +7665,35 @@ those files CRLF, both readers returned nothing, and two tests failed locally wh
 checkout passed. It had passed for me earlier only because the contract had just been written with
 LF. The test now normalises line endings when it reads. Frontend: 941 passed, 90.82%.
 
+## 2026-10-21 — A refused grant scope names the entry it is about
+
+Every scope entry is validated exactly as a target is (FR-039), and a refusal reused the target's
+sentence, which was written for one value. In a forty-line scope, "That address is private-use"
+left the user to find the line.
+
+**Server.** `GrantService._validate_entry`, the one place both recording and amending go through,
+now raises with `entry`, the value trimmed and as typed, and starts the sentence with it: `Scope
+entry “10.0.0.0/24”: …`. Spec 003's `ValidationProblem` documents `entry`. Contract tests on both
+paths submit four entries with the private range third and assert the rule, the field, `entry`
+and the sentence. They failed first on the missing field, with rule and field already right.
+
+**Why a value and not a line number.** The screen drops blank lines before sending, so a
+position counted by the server would not match the line the user sees. The value is what they
+typed; it cannot drift from the textarea.
+
+**UI.** Two changes, each with a failing test first. `describeGrantRefusal` prefixes its usual
+sentence with the entry. And `problemSchema` had to declare `entry`, because it is a Zod object that
+drops keys it does not name: without that, the server could send the entry and the screen would
+never see it.
+
+**Checked on screen** against the dev stack on the separate quickstart database. A grant with
+`10.0.0.0/24` on line three of four was refused with "Scope entry “10.0.0.0/24”: That address is
+private-use (RFC 1918) and is never reachable from here." No grant was recorded.
+
+CI's first run failed `ruff format --check` on the new test, which passed locally only because the
+local check was piped through `tail -1`, so the pipeline returned `tail`'s exit code and the chain
+never stopped. The same slip as 2026-10-19's. Gates are now judged by their own exit code.
+
 ## Open items
 
 Carried deliberately. **The npm advisories no longer hold CI red** — the scan job is green
@@ -7677,7 +7706,7 @@ release gate, which had been true of a run that never executed.
 |---|---|
 | ~~**A revoked or expired grant is invisible on the target it authorized**~~ — **closed 2026-10-17** | Found at T129; closed by a separate `lapsed_grant` field on `Target` rather than a `state` on the basis. See the entry *"A lapsed grant is named on the target it authorized"* for why. |
 | ~~**Spec 001's contract bodies have drifted from the code**~~ — **closed 2026-10-20**; see the entry of that date |
-| **A refused grant scope does not say which line** | Recording a grant with `10.0.0.0/24` on line three of the scope returned the private-use sentence with no indication of which entry it was about. Harmless at three lines, real at forty. The refusal could carry the offending entry, as target validation does for its single value. |
+| ~~**A refused grant scope does not say which line**~~ — **closed 2026-10-21**; see the entry of that date |
 | ~~**The daily history scan is red on 22 false positives**~~ — **closed 2026-10-21** by `.gitleaksignore`, at the owner's direction; see the entry of that date |
 | ~~**Full-tree `npm audit`: `source-map-js` 1.2.1, high, dev-only**~~ — **closed 2026-10-21**: `source-map-js` 1.2.2 and `vite` 6.4.5; see the entry of that date |
 | ~~**Local backend coverage overstates CI's by ~9 points, and nobody knows why**~~ — **closed 2026-09-27** | It was the reverse: CI **under**-measured. coverage.py's 3.12 tracer loses every line run after an `await` through SQLAlchemy's greenlet bridge; the Windows venv is 3.14, where `sys.monitoring` sees them. `concurrency = ["greenlet", "thread"]` in `pyproject.toml` makes both runs measure the same set — 86.85% → 96.06% on one Linux checkout with nothing else changed. See the Phase 10 entry. |

@@ -159,6 +159,29 @@ class TestScopeEntriesAreValidatedAsTargetsAre:
         assert response.status_code == 400, response.text
         assert response.json()["rule"] == rule
 
+    @pytest.mark.parametrize("method", ["record", "amend"])
+    async def test_a_refusal_names_the_entry_it_is_about(
+        self, api_client, auth, grant_payload, routable_domain, method: str
+    ) -> None:
+        """Open item, closed 2026-10-21: a forty-line scope refused with the private-use
+        sentence alone left the user to find the line. The refusal now carries the entry,
+        as typed, as `entry`, and its sentence begins with it."""
+        scope = [routable_domain(), routable_domain(), "  10.0.0.0/24  ", routable_domain()]
+        if method == "record":
+            response = await api_client.post(GRANTS, headers=auth, json=grant_payload(scope=scope))
+        else:
+            grant = await _record(api_client, auth, grant_payload())
+            response = await api_client.request(
+                "PATCH", f"{GRANTS}/{grant['id']}", headers=auth, json={"scope": scope}
+            )
+
+        assert response.status_code == 400, response.text
+        body = response.json()
+        assert body["rule"] == "address_private"
+        assert body["field"] == "scope"
+        assert body["entry"] == "10.0.0.0/24", "the entry, trimmed, exactly as typed"
+        assert body["detail"].startswith("Scope entry “10.0.0.0/24”: "), body["detail"]
+
     async def test_a_refused_entry_leaves_no_grant_behind(
         self, api_client, auth, grant_payload
     ) -> None:
