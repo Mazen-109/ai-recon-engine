@@ -65,8 +65,13 @@ class TestDevSwitchesRefusedInProduction:
         assert s.dev_resolver_fail == "servfail"
 
     def test_production_without_switches_starts(self) -> None:
+        # Spec 005 made FACTOR_SEALING_KEY required in production too
+        # (tests/unit/test_mfa_settings.py), so a production build carries both keys.
         assert _build(
-            environment="production", message_sealing_key="ab" * 32, email_adapter="smtp"
+            environment="production",
+            message_sealing_key="ab" * 32,
+            factor_sealing_key="cd" * 32,
+            email_adapter="smtp",
         ).is_production
 
 
@@ -124,7 +129,10 @@ class TestEmailAdapterInProduction:
     def test_smtp_starts(self) -> None:
         assert (
             _build(
-                environment="production", message_sealing_key="ab" * 32, email_adapter="smtp"
+                environment="production",
+                message_sealing_key="ab" * 32,
+                factor_sealing_key="cd" * 32,
+                email_adapter="smtp",
             ).email_adapter
             == "smtp"
         )

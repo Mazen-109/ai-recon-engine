@@ -7998,6 +7998,45 @@ alternative was a test that skips that half when SMS is missing, and a skip read
 
 Documentation only. The contract was parsed with PyYAML (all `$ref`s resolve); no test was run.
 
+## 2026-10-23 — Spec 005 implementation, MVP (Phases 1–3): authenticator sign-in
+
+Branch `005-mfa`, cut from `9d74ba7` so it carries the day's spec work. Scope as agreed:
+`tasks.md` T001–T034, the authenticator path end to end. Phases 4–7, T066's security
+review, pushing and merging are out of scope. Each phase is committed separately. This
+entry is updated as each phase lands, and ends with the exact stopping point.
+
+### Baseline (T004)
+
+Measured earlier today and unchanged in code since: **1949** backend and **944** frontend
+tests locally. CI on `master` `1c68734` (run `39730229734`): 1942 backend, 943 frontend,
+coverage 95.92% backend and 93.35% frontend lines.
+
+### Phase 1: setup (T001–T004)
+
+- **T001.** `segno` 1.6.6 added, with no transitive dependency. `pip-audit --strict` over
+  the exported lockfile, as CI runs it: no known vulnerabilities.
+- **T002, test-first.** `tests/unit/test_mfa_settings.py` was written first and failed on
+  the missing settings; it passes with them (14 tests). The factor sealing key follows the message key's rules
+  and adds one: it is refused when equal to the message key, compared as bytes, so `AB…`
+  and `ab…` count as the same key. The console and filesystem SMS adapters are refused in
+  production while SMS is on, for the reason email's are.
+- **A default the tasks did not state.** `MFA_SMS_ENABLED` defaults to **off**. With it on,
+  production would refuse to start until an SMS provider account existed, which
+  contradicts the plan's "SMS stays off in production until the account exists".
+  `.env.example` turns it on for development, with the filesystem adapter.
+- **Two existing tests changed, for a stated reason.** `test_scan_settings.py` built a
+  production configuration without `FACTOR_SEALING_KEY`, which production now requires.
+  Both cases gained the key; nothing they assert changed.
+- **T003.** `.env.example` documents the new variables; `.gitignore` ignores
+  `backend/.sms/`, where the development SMS adapter writes texts that carry sign-in codes.
+
+**Checkpoint, measured:** backend **1963 passed, 0 failed, 0 skipped**, coverage **95.91%**,
+ruff, format and mypy clean. Frontend unchanged by this phase: **944 passed**, 93.36% lines,
+ESLint 0 errors (the same 8 warnings), `tsc` clean. The backend run took about 30 minutes
+with coverage on this machine, roughly twice the uncovered run, so later checkpoints run in
+the background while the next phase is drafted, and nothing under `src/` is edited while
+one runs (coverage reads source files from disk when it reports).
+
 ## Open items
 
 Carried deliberately. **The npm advisories no longer hold CI red** — the scan job is green
