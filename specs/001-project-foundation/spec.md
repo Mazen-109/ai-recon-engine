@@ -409,12 +409,14 @@ internal details; trace one request through the logs by its correlation identifi
   data.
 - **Personal organization by default**: Registration silently creates a single-member organization
   for the new user. Multi-member organizations, invitations, roles beyond owner, and team
-  management are Phase 9 (Spec 011) and are explicitly out of scope here.
+  management are Spec 011, team collaboration, and are explicitly out of scope here. `plan.md`
+  does not yet give that specification a roadmap phase.
 - **Email delivery is an external dependency**: A transactional email provider is available for
   confirmation, password-reset, and security-notification messages. Choosing the provider is a
   planning concern; this specification only requires that delivery is observable and retryable.
-- **Password-based authentication only**: Single-sign-on and SCIM are Phase 11 (Spec 013) and are
-  out of scope. The account model must not preclude adding them later.
+- **Password-based authentication only**: Single-sign-on and SCIM are Spec 013, enterprise
+  features, and are out of scope; `plan.md` does not yet give that specification a roadmap phase.
+  The account model must not preclude adding them later.
 - **English-only interface**: Localization is not in scope for this specification.
 - **Projects are containers only**: A project holds no targets, scans, or findings in this
   specification, because those entities do not yet exist. Targets arrive in Spec 003.

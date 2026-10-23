@@ -9,7 +9,7 @@ records *what happened and what we learned* — especially decisions that were r
 assumptions that turned out wrong, and bugs that only surfaced under real infrastructure.
 Those are the things a task list cannot carry and the next person most needs.
 
-**Last updated**: 2026-09-29 · **Spec**: 003 Target Management — **complete at 142 of 142 tasks, CI green on a clean Linux checkout — Phases 1 through 10 complete, all seven user stories delivered, both authorization bases work, scope can be narrowed as precisely as it can be granted, and a netblock is one target whose addresses actually resolve**, on branch `003-target-management`. It carries Principle II and separates the authorization *attestation* (a claim, gates creation) from ownership *verification* (a proof, gates traffic). The plan gate failed Gate II on ruling D2 and Complexity Tracking was deliberately left **empty** rather than laundering a non-negotiable violation into a justification — and the failure then turned out to indict **Principle II itself**, which required *ownership* where `PRODUCT.md` had always said *authorized to test*. **Principle II is now v1.1.0**, distinguishing ownership verification from a scoped, evidenced, expiring authorization grant; the amendment is stricter than what it replaced. Research also measured four things that contradict the obvious implementation — `is_private` misses CGNAT, `is_global` accepts multicast, network flags miss partial reserved overlap, and the IPv6 cap excluded every real netblock. `/speckit-tasks` then produced **139 task lines** (T001–T132 plus seven lettered inserts) and `/speckit-analyze` cleared them — zero critical, zero constitution violations, eighteen findings all reconciled. **Phase 1 landed 2026-08-09**: the three new dependencies, the pinned Public Suffix List, the target policy settings, the routable-by-default test factories, and the pre-change baseline — **backend 603 tests / 94.39%, frontend 565 tests / 95.79%**, both local. It also found that the IDN example used in four artifacts, `münchen.example`, is a name FR-003 requires refusing — **ruled the same day as D6**: the example moved to `münchen-fixture.com`, the reserved-use rule stands, and the old value is now a refusal fixture. **D5** fixed the attestation wording verbatim in the spec, pinned by a deliberately brittle test. **Phase 2's validation core then landed (T006–T013)** — `denylist.py` and `validation.py`, 100% covered, tests first, and the tests caught two real defects before either module shipped. **Phase 2's schema then landed across T014–T019 and T027** — migration `0008`'s six enums, eight tables, containment indexes and forced RLS, plus `0009`'s resolver boundary. Four of those tasks found something the schema could not have told anyone by being read: a state machine and a lifecycle constraint that contradicted each other (`retired_from_status` was ruled in), an evidence check that trimmed less than it read as, a start-up RLS assertion that **failed open** because it only checked the tables it was told about, and containment indexes the owner could use and the application role could not — which became **D7**. **T019** then found that the rollback had been passing without asking anything: its fixture seeded four of fourteen tables, and no assertion covered the cluster-wide role D7 introduced. **T020–T024** mapped the eight tables and found a third instance of the same shape — the model registry `migrations/env.py` depends on had imported one model module since Spec 001, so `Base.metadata` described one table in six; it is now complete and gated by a parity test rather than by a comment. The task count moved from 139 to 140: **T024a** records that repair. **T025** then found the same shape twice more — `audit_action` is a PostgreSQL enum, so fourteen new members is a schema change no unit test could catch (migration `0010`, and a new enum-label gate), and `PROJECT_ACTIONS` was a subtraction that would have silently adopted all fourteen. **T025a** records the migration; the count is now 141. **T026** then landed the org-scoped repository, whose one hard question — does `find_duplicate` see what the partial unique index sees — is answered by comparing against the database's verdict rather than a second Python opinion. **T028–T030 then closed Phase 2** with the fail-closed resolver skeleton, and implementing the contract's own "any error resolves ineligible" guarantee found that the contract had no vocabulary for it: thirteen reasons, every one a claim about the tenant's data, and none for *the resolver could not complete*. `contracts/eligibility.md` gained `resolution_failed`, and the resolver's refusal constructor gained no parameter for a basis, which makes FR-046's failure mode unreachable rather than merely untested. **Phase 3 (US1) then landed the MVP**: a target cannot be created without an affirmed authorization statement, every refusal names its own category, and a created target is *matched and refused* by the resolver rather than merely unknown — which is what made US1 touch `eligibility.py` at all. Building the form found a second contract gap (`GET /attestation-statement`), and registering the first Spec 003 route found three test harnesses that had quietly become single-contract. **Phase 4 (US2) then made the inventory a screen** — filtered, sorted, paged and openable — and decided this product's first breakpoint in JavaScript rather than in a media query, because two element trees cannot be one DOM. **Phase 5 (US3) landed the first `eligible: true` the product can produce**: a published DNS or HTTP challenge is checked, and a verified domain becomes scan-eligible with `basis: "ownership"`, inherited by every host beneath it (ruling D1). Building it found that the eligibility contract names one fact twice, that deciding on the *nearest* match would have made entering a host reduce what you can scan, and that `ck_targets_verified_at_consistent` — not a design meeting — decides both how verification expires and that an ownership proof supersedes a grant. The HTTP file method is an SSRF sink by construction and each of research R6's five mitigations has its own assertion, with the test seam at the transport rather than at the client so no hardening flag can be faked along with the socket. **Phase 6 (US4) then landed the second basis, which is the one constitution v1.1.0 was amended for**: a bug bounty hunter records a program with a scope, an artifact and an expiry, attaches the targets it covers, and reaches full eligibility **without controlling DNS for any of it**. Building it found that scope containment has to be re-asked at resolve time rather than read off `authorization_grant_id` — narrowing a scope changes no target row, so a resolver reading the column would keep authorizing every host the old scope used to cover — and that `ck_targets_verified_at_consistent` decides the precedence between the two bases for the third time in this spec. Revocation is an event that can be acted on and expiry is time passing that cannot, which is why one of them writes the status column back and the other is a documented, asserted lag. **Phase 7 (US5) then landed the first rule that can overrule a yes**: an exclusion, at the target and at the grant, absolute and evaluated organization-wide (FR-013, FR-043). Writing its docstring found that migration `0009` had given all four resolver functions the same containment operator — right for the three that authorize, and wrong for the one that denies, because a range candidate merely *overlapping* a carve-out matched nothing and resolved eligible. **Migration `0011`** changes that one function to `&&`; the answer is identical for every address candidate, which is why no existing test moved. **T101a** records it, and the count is now 142. The phase also fixed the direction a narrowing must never move on its own: a retired target's or a revoked grant's exclusion still denies, because an exclusion that lapsed with its owner would widen scope by the passage of time with no act to audit. Two of the suite's own guards failed on cue — the stale-exemption list and the function-body probe — which is what they are for. **Phase 8 (US6) then landed the maintenance surface** — edit, retire, restore, delete, each conditional on the version the client read (FR-034) — and found that the resolver had been **authorizing retired targets since Phase 5**: `contracts/eligibility.md`'s step 5 was scheduled for this phase, `find_by_value` returns retired rows deliberately so they can answer `target_retired` rather than `no_matching_target`, and step 4 returned on the first basis it found before anything looked at the status. Every surface a user can see was correct — the row said `retired`, the list hid it, `scan_eligible` said false — and only the resolver, the one Spec 004 will consult, disagreed. Implementing it also showed the contract's numbered order is about **precedence, not sequence**: written literally the rule never fires, so suspended rows leave the match set before the basis is asked. The phase also found **T111's premise backwards** — `ON DELETE RESTRICT` protects the grant from the target, not the reverse, as `repositories/target.py` recorded at T026 — and honoured the deferral T087 wrote down, so all six documented target mutations enforce `If-Match` rather than four. `NOT_YET_IMPLEMENTED` is now an **empty** frozenset: every operation the contract documents is served. **Phase 9 (US7) then completed all seven user stories** — a netblock is one target, and the addresses inside it now resolve. Most of the phase was already built at T012; what had never shipped was containment, so a stored `1.1.1.0/24` left `1.1.1.1` answering `no_matching_target` while every visible surface said otherwise — **the second time this spec found a rule whose only reader was the resolver**, after Phase 8's retired targets. Containment *replaced* the exact-match lookup rather than joining it (`>>=` is equality for a host address), so `find_by_value` is deleted rather than left as a second way to decide what a match is; the match set is ordered by prefix length in Python because "nearest" is otherwise whichever row the planner returned. T119's "storing the address count" is not stored — it is a total function of the CIDR — and is **null for IPv6**, because R8's cap is by prefix for the same reason a `/48` has no count worth printing. The phase also found that **the add-target form suggested three values the validator refuses** — TEST-NET-2, the RFC 2544 benchmarking block, and both `range_malformed` messages recommending the latter by name — which is research R9's predicted trap, acted on for fixtures two phases ago and left sitting in the shipped UI. There is no literal that fixes it, so the placeholders now describe a shape. **Phase 10 then closed the spec** (T123–T132): the release gates ran in a Linux container that reproduces CI to the hundredth, which found that the nine-point coverage gap carried since July was coverage.py losing lines to SQLAlchemy's greenlets — CI under-measured, the local number was right — and that T125's own audit log line had turned CI red through a security test that checked values where it meant keys. The live-DOM sweep found one control under the 24px floor across 96 checks, and running the quickstart's SQL rather than reading it found three commands that could not work. **PR #1 then ran the workflow under `pull_request` for the first time**, which found the scan job lacking a permission no push had needed and, behind it, a pyjwt CVE published after the last green run — upgraded, not allowlisted. See the last eighteen timeline entries. · **Spec 002** UI Design Foundation — **closed at 52 / 52**, all five open design decisions ruled and SC-001 carried out by the product owner. Post-close work since: the masthead's settings moved behind an `AccountMenu` disclosure, and **all three items gated on Spec 003 are done** — the checkbox/radio primitive (retiring three hand-rolled copies), the value card's standalone half, and the StrictMode double-fire extracted to `useOncePerKey`. The first two were the defects Spec 002 identified in its own delivery. A review of that work then found two defects in it and one hole in the gates; all three are closed, and the review's own severity call was wrong in a way worth reading. See the last five timeline entries.
+**Last updated**: 2026-10-23 · **Specs 001–004 are complete and merged to `master`** (178/178, 52/52, 142/142 and 97/97 tasks; Spec 004 through PR #5). `master` is at `1c68734`, green on every CI job (push run `39730229734`, and the scheduled full-history secret scan `39774652321`). **Spec 005, multi-factor authentication, is drafted** at `specs/005-mfa/spec.md`; the owner ruled on D1–D3 and D11 and `/speckit-clarify` confirmed the remaining defaults the same day, and `/speckit-plan` produced its design the same day (`plan.md`, research, data model, contract, quickstart) and `/speckit-tasks` its 67 tasks; nothing is implemented. The recon pipeline is Spec 006 and has not started. In progress and **not pushed**: branch `chore/owner-decisions-2026-10-22` (commit `bea236b`, the owner's 2026-10-22 decisions) with this documentation pass and the Spec 005 draft uncommitted on top. The header this replaces dated from 2026-09-29, mid-Spec 003; that history is in the dated entries.
 
 ---
 
@@ -63,20 +63,21 @@ developer machine. The distinction was not available before 2026-07-31; see
 
 | Check | Result | Verified by |
 |---|---|---|
-| Backend tests | **1584 passed, 0 failed, 0 skipped** — 1582 before the commit-ordering test's two, 1497 before D7's two rules became tests (80 static placement checks, one per module, and five boundary tests), 1496 before the 2026-09-29 open-items pass (one plan test rewritten, one added), 1475 before Phase 10's twenty-one (the Phase 9 figure), 1461 before T116–T120's fourteen, 1390 before T105–T115's seventy-one, 1335 before T095–T104's fifty-five, 1269 before T077–T094's sixty-six, 1216 before T062–T076's fifty-three, 1180 before T051–T056's thirty-six, 1115 before Phase 3's sixty-five, 1059 before T028–T030's fifty-six, 1045 before T026's fourteen, 1038 before T025's seven, 1032 before T020's six (603 before Spec 003) | CI ✅ |
-| Frontend tests | **831 passed** in 33 files — 819 before the route-reachability test's twelve, 803 before Phase 10's sixteen (four new a11y surfaces among them), 794 before T121–T122's nine, 777 before T115's seventeen, 755 before T103–T104's twenty-two, 689 before T091–T093's sixty-six, 667 before T062–T076's twenty-two, 629 before T057–T061's thirty-eight, 597 before T046–T050's thirty-two, 565 before Spec 003 | CI ✅ |
-| Frontend coverage on `src/` | **93.29%** lines, 90.96% statements, 88.63% functions, 87.89% branches (each floor 80%) — **measured by vitest 5's v8 reporter, which counts executable lines only**. Under vitest 2 the same tree read 94.85%: that reporter counted every physical line, 5,579 of them against 1,446 executable, and comments and type-only lines always read as covered. The drop is the measurement becoming accurate, not tests lost; see the 2026-09-29 vitest entry. Measured from an **unpiped** `npm run test:coverage` | CI ✅ |
-| `ruff check` / `ruff format --check` | clean — 184 files | CI ✅ |
-| `mypy --strict` | clean (80 source files) | CI ✅ |
-| `eslint` / `tsc` | clean (0 errors, 8 pre-existing warnings) | CI ✅ |
-| Coverage gates | backend **96.06%** · frontend **93.29%** lines (vitest 5; 94.85% under vitest 2's physical-line count) (floor 80%, both exit 0), as measured by run `36342557413`. **Local and CI now agree**: the nine-point gap was coverage.py's tracer losing lines run after an `await` through SQLAlchemy's greenlets, closed by `concurrency = ["greenlet", "thread"]` — see the Phase 10 entry. Before it, CI read 86.85% for `ed585aa`, which a Linux container reproduced to the hundredth | CI ✅ |
-| Migrations | `0001` → `0012`, applied from empty **and** round-tripped through `downgrade base` with data present, with all **fourteen** tenant tables coming back RLS-forced and `0009`'s resolver role, policies, grants and functions all removed. `0011` replaces one of those four functions in place — dropped and recreated through `0009`'s own create-then-hand-over sequence, so the ownership, the `REVOKE … FROM PUBLIC` and the single `GRANT EXECUTE` cannot drift | CI ✅ |
-| Cross-tenant / security suite | zero failures; matrix covers **26 of 26** id-addressed tenant routes — it discovers them from the OpenAPI schema, so T054, T056, the two verification routes, the five grant routes the six exclusion routes and now US6's four entered it without a test edit — the four needed one change, and it was to the *request* rather than to the assertion: a missing `If-Match` is judged before any tenant table is read, so every one of them answered `428` and the matrix stopped reaching the scoping it exists to measure. It now sends a plausible version, which drives them through to the 404. Widening the accepted status set would have fixed the test by deleting its subject. T063/T080/T105 add the cases the generator cannot produce (identifiers that are real and belong to somebody else — including a foreign *grant* named on a request whose project and target are the caller's own, which is the only shape that tests the grant lookup's scoping rather than the project's), and RLS is **enabled and forced on all 14 tenant tables** — verified by removing `FORCE` from each in turn and watching the startup assertion refuse | CI ✅ |
-| `npm audit` (production deps) | **no blocking advisories** — gate green, one dated exception | CI ✅ |
-| Quickstart scenarios 1–9 | **all pass** against a database created empty by `docker compose down -v` (Spec 001). Spec 003: Scenarios 1–4 and 6–9 **59 / 59** scripted against an empty database, Scenario 10 driven in a browser; Scenario 5's live DNS publish **not run** — no controlled zone | local |
-| Definition of Done | **9 of 9** checked by execution | local |
-| Production image | builds, runs as uid 10001 under `--read-only`, serves 24/24 operations | local |
-| API operations | Spec 001: **24 of 24**. Spec 003: **23 of 23** — the attestation statement, the four target routes, the two verification routes, the five grant routes, the two attach/detach routes, the six exclusion routes and US6's four. US7 added no operation: a range was always creatable through `POST /targets`, and what Phase 9 changed was the resolver and one derived response field (`address_count`), which is now in the contract rather than waiting for T127. `NOT_YET_IMPLEMENTED` is an **empty** frozenset, kept rather than deleted because the reconciliation test reads it and an empty one is the strongest form of that assertion. (T127's task text says 22 operations; the contract holds 23. The list is right and the sentence is off by one — reconciling it is T127's job and it is noted here so the discrepancy is not discovered as a surprise.) | local ⚠️ |
+| Backend tests | **1942 passed, 0 failed, 0 skipped** on `master` `1c68734`. The branch above measures **1949** locally (seven tests added for `password_changed_at`), not yet seen by CI. Per-phase counts are in the dated entries; this row read 1584 at the 2026-09-29 refresh | CI ✅ run `39730229734` |
+| Backend coverage | **95.92%** (floor 80%) | CI ✅ run `39730229734` |
+| Security suite (`tests/security`) | **275 passed**, 0 failed, run as its own step. The cross-tenant matrix discovers id-addressed routes from the OpenAPI schema, so routes Spec 004 added are in it without a test edit; the route count was last stated as 26 (Spec 003) and has not been recounted since | CI ✅ run `39730229734` |
+| Frontend tests | **943 passed** in 41 files on `master`. The branch measures **944** locally | CI ✅ run `39730229734` |
+| Frontend coverage on `src/` | **93.35%** lines, 90.83% statements, 88.69% functions, 87.13% branches (each floor 80%), vitest 5's v8 reporter, which counts executable lines only | CI ✅ run `39730229734` |
+| `ruff check` / `ruff format --check` | clean, 230 files | CI ✅ run `39730229734` |
+| `mypy --strict` | clean, 100 source files | CI ✅ run `39730229734` |
+| `eslint` / `tsc` / direction check | 0 errors, 8 warnings (the same eight fast-refresh warnings as before); `tsc` clean; 26 stylesheets clean against 7 rules | CI ✅ run `39730229734` |
+| Live-DOM sweep | **168 checks, 0 findings** against the real stack, with 20 notes where axe could not decide a node (styleguide and delete dialog) | CI ✅ run `39730229734` |
+| Secret scan | gitleaks 8.24.3: no leaks on the push run; the scheduled **full-history** scan is green for the first time since 2026-10-03, with `.gitleaksignore` loaded | CI ✅ `39730229734`, `39774652321` |
+| `npm audit` (production deps) | **no blocking advisories**; the feed returned no entries, so the one dated exception (`GHSA-qwww-vcr4-c8h2`, reviewed 2026-08-01) currently matches nothing | CI ✅ run `39730229734` |
+| Migrations | `0001` → `0015` applied to an empty database by CI. `tests/integration/test_migration_downgrade.py`, the round trip through `downgrade base`, passes in the same run | CI ✅ run `39730229734` |
+| API operations | The contract tests pass with `NOT_YET_IMPLEMENTED` empty, so every operation in the three API contracts (Specs 001, 003, 004) is served. Spec 001's contract was corrected to the code on 2026-10-20 | CI ✅ `39730229734` |
+| Quickstart scenarios | Spec 004: all nine, by hand, with its Definition of Done, on **2026-10-19** (two deviations recorded in that entry). Spec 003: 59 / 59 scripted plus Scenario 10 in a browser, **2026-10-17**; Scenario 5's live DNS publish **not run**, no controlled zone. Spec 001: all nine pass and its Definition of Done is 9 of 9; Scenarios 3 and 4 were last run on **2026-09-29**. None re-run since | local, dated |
+| Production image | builds, runs as uid 10001 under `--read-only`, serves 24/24 operations. **Recorded during Spec 001 and not rebuilt since**: Specs 003 and 004 added operations and migrations the image has not been checked against | local, stale |
 
 **The coverage row above corrects two earlier ones.** This table once said 94.27% when CI
 measured 87.10%, and later 95.78% against 86.87%; both times the local figure was recorded as the
@@ -7816,6 +7817,186 @@ the source of the 22 findings, is an ancestor of the scanned head.
 
 Backend: **1949 passed, 0 failed, 0 skipped** (pytest exit 0, counted from a JUnit report), ruff,
 format and mypy clean. Frontend: **944 passed** in 41 files, `tsc` clean, ESLint and the direction check clean. Not pushed; CI has not seen this.
+
+## 2026-10-23 — The dashboard refreshed from CI, two phase numbers traced, and Spec 005 drafted
+
+### The header and verification table, from CI records
+
+The header still described 2026-09-29, mid-Spec 003, and the verification table read 1584 backend
+tests against a suite that is now 1942. Both now come from records, not memory. Every CI row cites
+the push run on `master` `1c68734` (`39730229734`, all four jobs green) or the scheduled scan
+(`39774652321`), and each figure was read from that run's log: 1942 backend tests and 95.92%
+coverage, 275 in the separate security step, 943 frontend tests and 93.35% lines, 230 files
+through ruff, 100 through mypy, the sweep's 168 checks with no findings.
+
+Rows that CI does not measure say when they were last measured. The quickstarts were last run on
+2026-10-19 (Spec 004) and 2026-10-17 (Spec 003). The production image row is marked **stale**: it
+was recorded during Spec 001 and has not been rebuilt since Specs 003 and 004 added operations and
+migrations. Two figures were not restated because nothing current supports them: the cross-tenant
+matrix's route count (last given as 26, before Spec 004's routes) and the image's operation count.
+The branch's own local figures (1949 and 944) are shown beside CI's and labelled as not yet seen
+by CI.
+
+### Spec 001's two phase references
+
+Spec 001 said team management was "Phase 9" and SSO "Phase 11". Both were right when written: in
+the first `plan.md` (`89ae3d1`), Team Collaboration was Phase 9 and Enterprise Features Phase 11.
+Inserting Spec 002 shifted the spec numbers in that sentence but not the phase numbers, and
+`c37d1ac` then rewrote `plan.md` and dropped the team, integrations, enterprise and plugin phases
+entirely. They survive only in `PRODUCT.md`'s list. So there was no correct phase number to put
+back. The assumptions now name Spec 011 (team collaboration) and Spec 013 (enterprise features) and
+say that `plan.md` does not yet give either a phase. Spec 001's `tasks.md` carried neither
+reference. `research.md` has a third reference of the same kind ("HA is Spec 013 per `plan.md`",
+which `plan.md` no longer says) and was left for the owner, since it was not one of the two.
+
+### A quotation the renumbering should not have touched
+
+The 2026-10-22 renumbering also changed Spec 004's **Input** line, which quotes the description as
+it was typed, from "Spec 005" to "Spec 006". A quotation records what was said, so the original
+wording is restored; the rest of Spec 004 keeps the new numbers.
+
+### Spec 005 drafted: `specs/005-mfa/spec.md`
+
+Written with `/speckit-specify` against `.specify/templates/spec-template.md`, after reading the
+constitution, `PRODUCT.md`, Spec 001's authentication requirements and research, and the session,
+throttle, audit and email code. `.specify/feature.json` now points at it. No branch was created and
+nothing was implemented.
+
+Three stories: enroll a second factor and be asked for it at every sign-in (P1); recover with
+single-use recovery codes (P2); replace or remove the factor and see it on sessions and in security
+activity (P3). The requirements reuse what Spec 001 built for this purpose instead of adding
+parallel mechanisms: FR-035's multi-step sign-in and per-session `auth_factors`, FR-010's
+throttle terms, the session handling of a password change, and Spec 004's outbox for the security
+emails. Three requirements carry the security model:
+
+- **No session on the password alone for an enrolled account, on any path** (FR-009). Sign-in and
+  refresh exist today; any later path inherits the rule.
+- **A password reset does not remove the second factor** (FR-016). Otherwise anyone who controls
+  the mailbox could remove it, which is the attack MFA exists to stop.
+- **An accepted code is never accepted again** (FR-010), so an observed code cannot be replayed.
+
+**Ten decisions were recorded rather than made** in the first draft. D1–D3 block planning and carry the spec's three
+`[NEEDS CLARIFICATION]` markers: which factor kinds ship; whether MFA is optional or required; and
+what happens to someone who has lost both the authenticator and every recovery code. D4–D10 are
+proposed defaults the requirements are written against, each with its alternative: the email is
+never a factor; other sessions end when factors change; no action beyond account security requires
+a two-factor session yet; a recent re-confirmation before security changes; one authenticator per
+account; a five-minute pending sign-in; ten recovery codes, with a warning at three. The quality
+checklist passes except for the three markers, which are intended.
+
+### The owner's rulings on D1–D3, the same day
+
+- **D1: authenticator app, email codes, and SMS codes.** Security keys and passkeys are out. Two
+  consequences went into the spec as requirements: sending codes is limited (FR-030), because a
+  sent code costs money and can flood someone; and an enrolled phone number is personal data, shown
+  only in part and never logged (FR-031). SMS adds a paid delivery provider as a new dependency.
+- **D2: optional per user.** An account without a second factor signs in with the password alone,
+  and no enrollment prompt may block sign-in (FR-026).
+- **D3: recoverable, by delayed self-service.** The first answer was "unrecoverable"; the owner
+  changed it the same day, and chose delayed self-service over a support process. Recovery starts
+  from sign-in with the password, is announced at once and again before it takes effect, and takes
+  effect only after a waiting period that nothing shortens (FR-033 to FR-037). Any sign-in with a
+  second factor, or a cancel from a session or an announcement, stops it, and cancelling needs no
+  password, so the owner can stop a recovery started by someone who has it. There is no operator
+  path.
+
+**What the rulings opened.** D1's email codes withdrew D4, the default that the email address is
+never a factor, and raise **D11, now the one blocking decision**: the mailbox that receives the
+email code can also reset the password, so for an account whose only second factor is email, the
+two factors collapse into one. D3's recovery leans on the same mailbox: someone who controls it
+can reset the password, start recovery, and delete the announcement, and only enrolled phones,
+active sessions and the length of the wait still reach the owner. The spec records both
+exposures and suggests deciding them together. **D12** is a new default: a 7-day wait, a second
+announcement 24 hours before it ends, and a password change during the wait does not cancel it.
+D8 was revised to one active factor *of each kind*.
+
+**D11, ruled the same day: an email code is never the only second factor.** It may be enrolled only
+alongside an authenticator or SMS (FR-032). That settles D11's exposure, and narrows D3's: every
+enrolled account now has an authenticator or a phone, though an authenticator receives no
+announcement, so an owner protected by one alone still hears of a recovery only by email and on
+their sessions. It needed one more rule, FR-038: removing the last authenticator or SMS factor
+removes the email factor with it, after a confirmation, so the account is never left on email
+alone. How that removal behaves is a new default, **D13**.
+
+No `[NEEDS CLARIFICATION]` marker remains and the checklist passes.
+
+**`/speckit-clarify` confirmed the eight defaults unchanged**, in five questions (the skill's
+limit), asked in order of impact: the 7-day recovery wait (D12), ending other sessions when factors
+change (D5), no action outside account security requiring a two-factor session (D6), password plus
+a current factor within 5 minutes before security changes (D7), and then D8, D9, D10 and D13
+together. The answers are in the spec's *Clarifications* section, and every requirement that had
+said "as D*n* decides" now states the value. The spec is ready for `/speckit-plan`.
+
+### Numbers
+
+Documentation only: no code changed, and no test was run for this entry. The figures above are
+CI's, for `1c68734`.
+
+## 2026-10-23 — Spec 005 planned: almost nothing in MFA is a new mechanism
+
+`/speckit-plan` produced `plan.md`, `research.md` (R1–R10), `data-model.md`,
+`contracts/openapi.yaml` (11 paths, 12 operations), `contracts/component-states.md` and
+`quickstart.md`. Nothing was implemented, and no branch was created.
+
+### What the design reuses, and why that was checked rather than assumed
+
+Each piece was read in the code before it was relied on:
+
+- **The pending sign-in** (the state between password and second factor) is a row reached through
+  an `HttpOnly` cookie shaped `<organization_id>.<secret>`, the refresh token's shape. Spec 001
+  needed that prefix because nothing tenant-scoped can be read before a session exists; a pending
+  sign-in has the same problem, and so does the recovery-cancel link (R2).
+- **The seven-day recovery** rides the outbox's `available_at`. The project has no scheduler
+  process, and a seven-day Celery ETA on the Redis transport would be redelivered after
+  `visibility_timeout`. Spec 004 built the outbox's timing column for exactly this (R6).
+- **Secrets are sealed** with the AES-GCM already used for outbound messages, under a separate
+  `FACTOR_SEALING_KEY`, because messages live a day and factors live for years (R3).
+- **Codes and notices leave through the outbox**, which gains a `channel` column for SMS, so every
+  property Spec 004 US6 proved for emails holds for texts (R7).
+- **Session handling on factor changes** calls the password change's revoke-by-id path, keeping
+  Spec 001's finding that a cutoff would also kill the caller's own token (R10).
+- **The authenticator algorithm** is RFC 6238 on the standard library, pinned by the RFC's own
+  test vectors before it is written, instead of a dependency on the authentication path (R1).
+
+The only change to an existing operation is additive: `POST /auth/login` gains a second `200`
+body for enrolled accounts, which cannot exist before this ships. Constitution Check: I, III, IV,
+V and VI pass; II and VII are N/A; Complexity Tracking is empty.
+
+### Two things that need the owner
+
+- **SMS needs a provider account** (R8): Twilio's REST API is recommended, through a port, so any
+  HTTPS provider fits. Until an account, a sender and a spending limit exist, SMS enrollment stays
+  off in production; the rest of the feature does not depend on it.
+- **A wording tension with FR-005** (R7): the spec says sent codes are stored only in an
+  unrecoverable form. Their own record is an HMAC, but the outgoing message must contain the code,
+  so the outbox holds it sealed for up to five minutes before delivery, as it already holds reset
+  links. The plan reads FR-005 as covering the code's record. **Ruled the same day: accepted.**
+  FR-005 now states the exception: a sent code may sit encrypted in its outgoing message for at
+  most five minutes, and is erased then whether or not it was delivered. The ruling is in the
+  spec's *Clarifications*. Checking how that bound is met found a dependency: the outbox erases an
+  expired body only when a worker next runs, so during a worker outage the sealed body outlives
+  five minutes, though the code in it is already useless because its own record has expired. The
+  plan adds a `message.scrub` instruction at each code's expiry, which narrows the gap once
+  workers are back but cannot close it while nothing runs. Raised with the owner, who qualified
+  FR-005 to match: the code stops working after five minutes in all cases, and its encrypted
+  message is erased at expiry while workers run, or at the first worker pass after an outage.
+
+### Tasks generated
+
+`/speckit-tasks` wrote `tasks.md`: **67 tasks** in seven phases. 4 setup, 14 foundational, 23 for
+US1 (split into the authenticator MVP and then email and SMS), 10 for US2, 6 for US3, and 10 for
+polish. **22 are test-first (⚠️)**, because the whole feature is authentication, which the
+constitution makes test-first; 33 can run in parallel. Every requirement from FR-001 to FR-038 is
+named by at least one task, checked by script after a first pass found four that were not.
+
+Two ordering choices worth stating. The MVP stops after the authenticator (Phase 3), because that
+alone is the protection the spec exists for. And recovery (Phase 5) comes after email and SMS
+(Phase 4) rather than in parallel with them, because its test asserts the SMS announcement; the
+alternative was a test that skips that half when SMS is missing, and a skip reads as a pass.
+
+### Numbers
+
+Documentation only. The contract was parsed with PyYAML (all `$ref`s resolve); no test was run.
 
 ## Open items
 
