@@ -8163,13 +8163,24 @@ log does not overstate the TDD.
   `reauthenticated_at` to the new session row, so a refresh inside the five minutes does
   not make the user confirm again; it never extends the window.
 
-**An open question, recorded and not decided.** `users.last_login_at` is set when the
-password is accepted (`AuthenticationService.authenticate`), which for an enrolled account
-is *before* the second step. A user who passes the password and abandons the code
-therefore shows a "last signed in" time for a sign-in that never completed. Moving it to
-completion is a small change in `ChallengeService.complete`, but it changes what an
-existing column means for Spec 001's callers, so it is left for the owner. Nothing in
-Phase 3 depends on the answer.
+**`last_login_at` records a completed sign-in: an owner's ruling, 2026-10-25.** It was set
+when the password was accepted (`AuthenticationService.authenticate`), which for an
+enrolled account is *before* the second step, so a password followed by an abandoned code
+showed as "last signed in". Raised as an open question at the Phase 3 stopping point; the
+owner ruled that it is set when the second step completes. Test-first:
+`TestTheLastSignInTime` in `test_second_factor_sign_in.py` failed on the password-only
+case (the time moved from 21:57:14.216 to 21:57:14.548 with no session issued), then
+passed. Its two other cases, completing the second step sets it and an account without a
+factor still gets it at the password, passed before and after, and pin what the change
+must keep.
+
+The stamp moved into `record_success`, which already ran exactly when a session was issued
+on the password alone. `ChallengeService.complete` now calls it, with both factors, instead
+of writing its own copy of the `auth.login_succeeded` entry, so one method records a
+completed sign-in whichever path issued it. Verified with ruff, format and mypy, and the
+540 tests whose names touch sign-in, sessions, factors, accounts, throttles or the audit
+(contract, security, unit and integration): all passed. Not a phase checkpoint, so the full
+suite was not re-run for this change.
 
 **Checked in the browser against the dev stack** (API, worker, Postgres, Redis and Mailpit
 in containers; Vite on 5173). Port 8000 was held by an unrelated container
@@ -8215,13 +8226,12 @@ Run alone it passed 133 of 133, and the idle full run above passed everything. T
 
 ### Stopping point
 
-**Phases 1–3 are done: T001–T034, ticked in `tasks.md`.** Phase 3 is committed on
-`005-mfa` as the third commit after `b26e79c` and `2982252`. Not pushed, not merged.
-**Not started, by instruction:** Phases 4–7 (T035 onward: email and SMS codes,
-replacement and removal, recovery codes at sign-in, delayed recovery, polish) and T066's
-security review. The next task is **T035**. Open for the owner: the `last_login_at`
-question above. Before Phase 5's T046, the wrong-code sentence must gain the recovery-code
-mention.
+**Phases 1–3 are done: T001–T034, ticked in `tasks.md`.** They are committed on `005-mfa`
+as `b26e79c`, `2982252` and `6587615`, and the `last_login_at` ruling above as a follow-up
+commit. Not pushed, not merged. **Not started, by instruction:** Phases 4–7 (T035 onward:
+email and SMS codes, replacement and removal, recovery codes at sign-in, delayed recovery,
+polish) and T066's security review. The next task is **T035**. Before Phase 5's T046, the
+wrong-code sentence must gain the recovery-code mention.
 
 
 ## Open items

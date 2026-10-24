@@ -10,7 +10,9 @@ implementation that is wrong underneath:
 * one pending sign-in completes **once**, even when two completions race (FR-008);
 * an accepted code is refused afterwards with **the same body** as a wrong one, so the
   answer does not say which of the two it was (FR-010, FR-014);
-* drift of one step is accepted and two is not (FR-011).
+* drift of one step is accepted and two is not (FR-011);
+* "last signed in" records a sign-in that **completed**, so a password followed by an
+  abandoned second step leaves it alone (owner's ruling, 2026-10-25).
 """
 
 from __future__ import annotations
@@ -47,6 +49,15 @@ async def _session_count(session: AsyncSession, email: str) -> int:
     )
 
 
+async def _last_login(session: AsyncSession, email: str) -> Any:
+    return (
+        await session.execute(
+            text("SELECT last_login_at FROM users WHERE email_normalized = :e"),
+            {"e": email.lower()},
+        )
+    ).scalar_one()
+
+
 async def _verify(api_client: Any, code: str, method: str = "totp") -> Any:
     return await api_client.post(VERIFY, json={"method": method, "code": code})
 
@@ -81,6 +92,38 @@ class TestAValidCode:
 
         claims = jwt.decode(response.json()["access_token"], options={"verify_signature": False})
         assert claims["amr"] == ["password", "totp"]
+
+
+class TestTheLastSignInTime:
+    """`last_login_at` is shown as "last signed in", so it records a completed sign-in.
+    Set at the password step, it would report one the second step never finished."""
+
+    async def test_the_password_alone_leaves_it_alone(
+        self, api_client: Any, enrolled_user: dict[str, Any], owner_session: AsyncSession
+    ) -> None:
+        before = await _last_login(owner_session, enrolled_user["email"])
+        await sign_in_password(api_client, enrolled_user["email"])
+        assert await _last_login(owner_session, enrolled_user["email"]) == before
+
+    async def test_completing_the_second_step_sets_it(
+        self, api_client: Any, enrolled_user: dict[str, Any], owner_session: AsyncSession
+    ) -> None:
+        before = await _last_login(owner_session, enrolled_user["email"])
+        await sign_in_password(api_client, enrolled_user["email"])
+        response = await _verify(api_client, totp_now(enrolled_user["secret"]))
+        assert response.status_code == 200, response.text
+        assert await _last_login(owner_session, enrolled_user["email"]) > before
+
+    async def test_an_account_without_a_factor_still_sets_it_at_the_password(
+        self,
+        api_client: Any,
+        confirmed_user: str,
+        clean_redis: None,
+        owner_session: AsyncSession,
+    ) -> None:
+        assert await _last_login(owner_session, confirmed_user) is None
+        await sign_in_password(api_client, confirmed_user)
+        assert await _last_login(owner_session, confirmed_user) is not None
 
 
 class TestOnePendingSignInCompletesOnce:

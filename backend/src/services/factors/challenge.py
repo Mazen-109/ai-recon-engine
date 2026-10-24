@@ -33,6 +33,7 @@ from src.models.audit_entry import AuditAction
 from src.models.pending_sign_in import PendingSignIn
 from src.models.user import User
 from src.services.audit import AuditService
+from src.services.authentication import AuthenticationService
 from src.services.factors.enrollment import active_factors
 from src.services.factors.errors import (
     FactorThrottledError,
@@ -162,15 +163,8 @@ class ChallengeService:
             user_agent=user_agent,
             metadata={"method": method},
         )
-        await audit.record(
-            action=AuditAction.AUTH_LOGIN_SUCCEEDED,
-            organization_id=user.organization_id,
-            actor_user_id=user.id,
-            resource_type="user",
-            resource_id=user.id,
-            ip_address=ip_address,
-            user_agent=user_agent,
-            metadata={"auth_factors": factors},
+        await AuthenticationService(self._db).record_success(
+            user, ip_address=ip_address, user_agent=user_agent, auth_factors=factors
         )
         return Completed(issued=issued, user=user, method=method)
 
