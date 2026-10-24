@@ -28,7 +28,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.db import durable_tenant_transaction
 from src.core.ids import new_id
-from src.core.security import generate_token, hash_token, utcnow
+from src.core.security import (
+    build_tenant_token,
+    hash_token,
+    organization_from_tenant_token,
+    utcnow,
+)
 from src.core.session_policy import (
     absolute_expiry,
     idle_expiry,
@@ -51,29 +56,19 @@ class IssuedSession:
 def build_refresh_token(organization_id: UUID) -> str:
     """A refresh token that carries the organization it belongs to.
 
-    Shaped ``<organization_id>.<secret>``. The reason is an ordering constraint, not
-    convenience: refresh must work when the access token has already expired, and
-    ``sessions`` is deliberately unreadable by the pre-authentication role (research.md
-    R2), so there is nothing else to resolve a tenant context from before the row can be
-    read. Without the prefix, RLS correctly returns zero rows and every refresh fails.
-
-    The prefix is not a secret — the same identifier already travels in the ``org`` claim
-    of every access token — and it is not the credential: the secret half is 256 bits of
-    randomness, and the stored digest covers the whole string, so editing the prefix
-    invalidates the token rather than redirecting it at another tenant.
+    The reason is an ordering constraint, not convenience: refresh must work when the
+    access token has already expired, and ``sessions`` is deliberately unreadable by the
+    pre-authentication role (research.md R2), so there is nothing else to resolve a tenant
+    context from before the row can be read. Without the prefix, RLS correctly returns
+    zero rows and every refresh fails. The shape, and why the prefix is safe, are
+    `core.security.build_tenant_token`'s, which Spec 005 shares with two more tokens.
     """
-    return f"{organization_id}.{generate_token()}"
+    return build_tenant_token(organization_id)
 
 
 def organization_from_refresh_token(token: str) -> UUID | None:
     """Read the tenant hint back out. ``None`` for anything malformed."""
-    prefix, separator, _ = token.partition(".")
-    if not separator:
-        return None
-    try:
-        return UUID(prefix)
-    except ValueError:
-        return None
+    return organization_from_tenant_token(token)
 
 
 class ReuseDetectedError(Exception):

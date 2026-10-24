@@ -17,12 +17,14 @@ from src.api.pagination import MAX_LIMIT, Cursor, normalize_limit
 from src.core.ids import new_id
 from src.core.security import (
     AccessTokenError,
+    build_tenant_token,
     decode_access_token,
     generate_token,
     hash_token,
     is_expired,
     is_not_yet_valid,
     issue_access_token,
+    organization_from_tenant_token,
     tokens_equal,
 )
 
@@ -48,6 +50,23 @@ class TestTokenMaterial:
         a = hash_token("same")
         assert tokens_equal(a, hash_token("same"))
         assert not tokens_equal(a, hash_token("different"))
+
+
+class TestTenantTokens:
+    """Spec 005 T011 — the `<organization_id>.<secret>` shape refresh, the pending sign-in
+    and the recovery cancel link share (research R2)."""
+
+    def test_the_prefix_round_trips(self) -> None:
+        organization = uuid4()
+        assert organization_from_tenant_token(build_tenant_token(organization)) == organization
+
+    def test_the_secret_half_is_a_full_token(self) -> None:
+        _, secret = build_tenant_token(uuid4()).split(".", 1)
+        assert len(secret) >= 40
+
+    @pytest.mark.parametrize("value", ["", "no-separator", "not-a-uuid.secret", ".secret"])
+    def test_anything_malformed_has_no_organization(self, value: str) -> None:
+        assert organization_from_tenant_token(value) is None
 
 
 class TestClockSkewLeeway:

@@ -124,6 +124,22 @@ METADATA_ALLOWLIST: Final[dict[AuditAction, frozenset[str]]] = {
             AuditAction.SCAN_BLOCKED,
         )
     },
+    # Spec 005, data-model.md §Audit actions. No code, secret, phone number or digest.
+    AuditAction.MFA_ENROLLMENT_STARTED: frozenset({"kind"}),
+    AuditAction.MFA_FACTOR_ACTIVATED: frozenset({"kind", "sessions_revoked"}),
+    AuditAction.MFA_FACTOR_REPLACED: frozenset({"kind", "sessions_revoked"}),
+    AuditAction.MFA_FACTOR_REMOVED: frozenset({"kind", "sessions_revoked", "cascaded"}),
+    AuditAction.MFA_CHALLENGE_SUCCEEDED: frozenset({"method"}),
+    AuditAction.MFA_CHALLENGE_FAILED: frozenset({"method"}),
+    AuditAction.MFA_THROTTLED: frozenset({"scope"}),
+    AuditAction.MFA_CODE_SEND_LIMITED: frozenset({"channel"}),
+    AuditAction.MFA_RECOVERY_CODE_USED: frozenset({"remaining"}),
+    AuditAction.MFA_RECOVERY_CODES_REGENERATED: frozenset(),
+    AuditAction.MFA_REAUTHENTICATED: frozenset({"factors"}),
+    AuditAction.RECOVERY_STARTED: frozenset({"effective_at"}),
+    AuditAction.RECOVERY_REMINDED: frozenset(),
+    AuditAction.RECOVERY_CANCELLED: frozenset({"cancelled_by"}),
+    AuditAction.RECOVERY_COMPLETED: frozenset({"factors_removed", "sessions_revoked"}),
 }
 
 #: Belt-and-braces: even an allowlisted key is rejected if it looks credential-shaped.

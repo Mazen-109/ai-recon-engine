@@ -31,6 +31,25 @@ class MessageKind(enum.StrEnum):
     PASSWORD_RESET = "password_reset"  # noqa: S105
     DUPLICATE_REGISTRATION = "duplicate_registration"
     PASSWORD_CHANGED = "password_changed"  # noqa: S105
+    # Spec 005. Only `second_factor_code` carries a credential; the rest are notices.
+    SECOND_FACTOR_CODE = "second_factor_code"
+    FACTOR_ADDED = "factor_added"
+    FACTOR_REPLACED = "factor_replaced"
+    FACTOR_REMOVED = "factor_removed"
+    RECOVERY_CODE_USED = "recovery_code_used"
+    RECOVERY_CODES_REGENERATED = "recovery_codes_regenerated"
+    SECOND_FACTOR_THROTTLED = "second_factor_throttled"
+    RECOVERY_STARTED = "recovery_started"
+    RECOVERY_REMINDER = "recovery_reminder"
+    RECOVERY_CANCELLED = "recovery_cancelled"
+    RECOVERY_COMPLETED = "recovery_completed"
+
+
+class Channel(enum.StrEnum):
+    """Spec 005 research R7. Which sender delivers the row, and how its body is read."""
+
+    EMAIL = "email"
+    SMS = "sms"
 
 
 class MessageState(enum.StrEnum):
@@ -51,6 +70,9 @@ class OutboundMessage(Base):
         Uuid, ForeignKey("organizations.id"), nullable=False
     )
     kind: Mapped[str] = mapped_column(Text, nullable=False)
+    channel: Mapped[str] = mapped_column(
+        Text, nullable=False, server_default=Channel.EMAIL.value, default=Channel.EMAIL.value
+    )
     #: HMAC of the normalized address, so deliveries correlate without the address.
     recipient_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     sealed_body: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
@@ -69,6 +91,7 @@ class OutboundMessage(Base):
     __table_args__ = (
         CheckConstraint(_in("kind", MessageKind), name="ck_outbound_messages_kind"),
         CheckConstraint(_in("state", MessageState), name="ck_outbound_messages_state"),
+        CheckConstraint(_in("channel", Channel), name="ck_outbound_messages_channel"),
         # A finished message holds no link: the database refuses the row that would.
         CheckConstraint(
             "state = 'pending' OR sealed_body IS NULL", name="ck_outbound_messages_scrubbed"

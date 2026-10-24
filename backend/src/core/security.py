@@ -20,6 +20,7 @@ from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final
+from uuid import UUID
 
 import jwt
 import structlog
@@ -143,6 +144,34 @@ def generate_token() -> str:
 def hash_token(token: str) -> bytes:
     """Digest for storage. The plaintext token exists only in the user's hands."""
     return hashlib.sha256(token.encode("utf-8")).digest()
+
+
+def build_tenant_token(organization_id: UUID) -> str:
+    """An opaque token shaped ``<organization_id>.<secret>``.
+
+    For credentials read **before** any tenant context exists: the refresh token (refresh
+    must work after the access token has expired), the pending sign-in cookie, and the
+    delayed-recovery cancel link (Spec 005 research R2). Their tables are unreadable
+    without a tenant context, so the request binds the organization from the prefix
+    first, and only then looks the row up by the digest, under RLS.
+
+    The prefix is not a secret: the same identifier travels in every access token's
+    ``org`` claim. It is not the credential either: the secret half is 256 random bits and
+    the stored digest covers the whole string, so editing the prefix invalidates the
+    token rather than redirecting it at another tenant.
+    """
+    return f"{organization_id}.{generate_token()}"
+
+
+def organization_from_tenant_token(token: str) -> UUID | None:
+    """The tenant hint back out of a tenant token. ``None`` for anything malformed."""
+    prefix, separator, _ = token.partition(".")
+    if not separator:
+        return None
+    try:
+        return UUID(prefix)
+    except ValueError:
+        return None
 
 
 def tokens_equal(a: bytes, b: bytes) -> bool:

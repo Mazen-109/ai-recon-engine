@@ -30,7 +30,7 @@ from src.core.correlation import bind_request_context
 from src.models.outbox import InstructionKind, InstructionStatus, OutboxInstruction
 from src.repositories.base import OrganizationContext
 from src.repositories.outbox import OutboxRepository
-from src.services.email.outbox import handle_deliver
+from src.services.email.outbox import handle_deliver, handle_scrub
 from src.services.scans.execution import (
     handle_deadline,
     handle_lease_check,
@@ -49,6 +49,7 @@ HANDLERS: dict[InstructionKind, Handler] = {
     InstructionKind.SCAN_LEASE_CHECK: handle_lease_check,
     InstructionKind.SCAN_DEADLINE: handle_deadline,
     InstructionKind.MESSAGE_DELIVER: handle_deliver,
+    InstructionKind.MESSAGE_SCRUB: handle_scrub,
 }
 
 __all__ = ["HANDLERS", "execute", "tenant_transaction"]

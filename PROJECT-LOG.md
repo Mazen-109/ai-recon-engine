@@ -8037,6 +8037,74 @@ with coverage on this machine, roughly twice the uncovered run, so later checkpo
 the background while the next phase is drafted, and nothing under `src/` is edited while
 one runs (coverage reads source files from disk when it reports).
 
+### Phase 2: foundation (T005–T018)
+
+Each test below was written first and seen failing for the intended reason before its code
+existed: a missing module, a missing setting, a missing table.
+
+- **T005–T006, the authenticator algorithm.** `core/otp.py`, RFC 6238 on the standard
+  library, pinned by the RFC's Appendix B vectors at both eight and six digits, plus drift
+  (one step accepted, two refused) and the replay rule (any step at or below the last one
+  accepted is refused). 32 tests; failed on the missing module, then passed.
+- **T007–T008, sealing.** AES-GCM moved from the outbox to `core/sealing.py`. **A deviation
+  from research R3's wording, on purpose:** the message format is unchanged (`nonce ||
+  ciphertext`, the message id as associated data, no version byte). A message still queued
+  at deploy time was sealed that way, and a new format would have stranded it as
+  undeliverable. The version byte belongs to the new factor format only, whose associated
+  data binds a value to its row id **and** field name. A test opens a body built by hand in
+  the old format. 17 tests, and every existing outbox test passes unchanged.
+- **T009, redaction.** Eight new key cases failed first: `code`, `recovery_code(s)`,
+  `sent_code`, `phone`, `sealed_phone`, `pending_sign_in`. The rest (`otpauth_uri`,
+  `totp_secret`, `cancel_token`) were already caught by the `otp`, `secret` and `token`
+  fragments. `code` is matched **exactly**, not as a fragment, because as a fragment it
+  would also drop `error_code` and `status_code`; a test pins that both survive.
+- **T010, the throttle.** Separate counters for the second factor, keyed by user id, on
+  the password's terms, so guessing codes cannot spend the owner's password budget. Send
+  caps (3 per challenge, 10 per account per hour, 30 per source per hour) are settings.
+  9 tests failed first; all pass, as do the 14 existing throttle tests.
+- **T011.** `build_tenant_token` / `organization_from_tenant_token` in `core/security.py`;
+  the refresh token now uses them. Existing refresh and rotation tests pass unchanged.
+- **T012–T016, schema.** 31 schema tests failed first, then passed against migration
+  `0016`. Two choices the data model did not spell out:
+  - **Kinds and states are CHECK-constrained text, not PostgreSQL enums**, following
+    Spec 004's tables: a CHECK can be narrowed again on downgrade and an enum label
+    cannot. The two existing enums extended here (`audit_action`, `session_revoked_reason`)
+    stay enums, and their downgrade keeps `0010`'s gate: it refuses once a row uses a new
+    label.
+  - **The retention role can delete pending enrollments and never an active factor.** Its
+    policy on `second_factors` matches `status = 'pending'` only, so the limit is the
+    database's, not the purge's. A test deletes both kinds as `recon_maint` and finds only
+    the pending one gone.
+  The fifteen audit actions are a group of their own (`FACTOR_ACTIONS`), not part of
+  `IDENTITY_ACTIONS`, which `test_audit_auth.py` requires Spec 001's flows to produce in
+  full. Three enumerating tests were extended to the new sets (model metadata, action
+  groups, revoked reasons across `0003` and `0016`).
+- **T017.** The SMS port with console, filesystem and Twilio adapters; Twilio is tested
+  only through `httpx.MockTransport` and never surfaces provider text. 12 tests failed on
+  the missing module, then passed.
+- **T018.** The outbox gains a channel, and a `message.scrub` instruction is written beside
+  every code-bearing message, due at its expiry, which erases the sealed body if it is
+  still pending (FR-005 as qualified). The expiry and the scrub's due time come from **one
+  read of the database clock**, so the scrub can never be due before the expiry. 5 of 6
+  tests failed first; the sixth asserts a notice gets no scrub, which held trivially
+  before.
+
+**Checkpoint, measured.** Full backend run with coverage: **2108 passed, 2 failed, 1
+skipped**, coverage **96.04%**; mypy, ruff and format clean. Neither the failures nor the
+skip is hidden by the green re-run below; both are recorded:
+
+- **The 2 failures** were `test_audit_completeness.py`, which checks the audit enum against
+  each specification's data model and did not yet read Spec 005's. The run had started
+  before that was fixed. The fix adds Spec 005's data model as a fourth authority, with
+  its own guard that it parses fifteen actions (an empty parse would quietly weaken both
+  assertions). The file re-run alone: 11 passed.
+- **The skip** was the `0010` rollback test, which starts its own container and skips when
+  `docker info` does not answer within 20 seconds. It did not, because I was running the
+  Phase 3 red tests alongside, which start containers too. Re-run alone, it passed.
+
+Frontend: no change in this phase; the Phase 1 figures stand (944 passed).
+
+
 ## Open items
 
 Carried deliberately. **The npm advisories no longer hold CI red** — the scan job is green

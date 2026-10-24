@@ -54,10 +54,14 @@ EXPECTED_TABLES = frozenset(
         "organizations",
         "outbound_messages",
         "outbox_instructions",
+        "pending_sign_ins",
         "projects",
+        "recovery_codes",
+        "recovery_requests",
         "scan_attempts",
         "scan_transitions",
         "scans",
+        "second_factors",
         "sessions",
         "target_attestations",
         "target_exclusions",
@@ -258,9 +262,10 @@ class TestDeclaredConstraintsExist:
         fails on its first write, exactly as an enum label would — so the same parity is
         asserted here, against the CHECK's own definition.
         """
-        from src.models.outbound_message import MessageKind, MessageState
+        from src.models.outbound_message import Channel, MessageKind, MessageState
         from src.models.outbox import InstructionKind, InstructionStatus
         from src.models.scan import AttemptOutcome, ScanReason, ScanState
+        from src.models.second_factor import FactorKind, FactorStatus
 
         expected = {
             "ck_scans_state": {s.value for s in ScanState},
@@ -271,6 +276,9 @@ class TestDeclaredConstraintsExist:
             "ck_outbox_status": {s.value for s in InstructionStatus},
             "ck_outbound_messages_kind": {k.value for k in MessageKind},
             "ck_outbound_messages_state": {s.value for s in MessageState},
+            "ck_outbound_messages_channel": {c.value for c in Channel},
+            "ck_second_factors_kind": {k.value for k in FactorKind},
+            "ck_second_factors_status": {s.value for s in FactorStatus},
         }
         rows = await owner_session.execute(
             text(

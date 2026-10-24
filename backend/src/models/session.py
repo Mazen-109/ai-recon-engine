@@ -35,6 +35,12 @@ class RevokedReason(enum.StrEnum):
     #: fill the session list and any forensic read of this table with logouts the user
     #: never performed.
     ROTATED = "rotated"
+    #: Spec 005 research R10. A factor was activated, replaced or removed and this was one
+    #: of the *other* sessions (D5). Not `password_change`: the reason is what an incident
+    #: responder reads, and it must describe what happened.
+    FACTOR_CHANGE = "factor_change"
+    #: Delayed recovery took effect and ended every session (FR-037).
+    RECOVERY_COMPLETED = "recovery_completed"
 
 
 class Session(Base):
@@ -75,6 +81,11 @@ class Session(Base):
     )
     user_agent: Mapped[str | None] = mapped_column(String(512), nullable=True)
     ip_address: Mapped[str | None] = mapped_column(INET, nullable=True)
+    #: Spec 005 D7, research R9. When this session last confirmed the password, and a
+    #: second factor if one was active. Security changes need it within five minutes.
+    reauthenticated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     __table_args__ = (
         Index("ix_sessions_user_revoked", "user_id", "revoked_at"),

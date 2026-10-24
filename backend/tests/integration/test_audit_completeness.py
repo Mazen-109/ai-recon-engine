@@ -21,6 +21,7 @@ has no entry here, and the test fails naming the row.
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -44,6 +45,7 @@ DATA_MODEL_MD = SPEC_DIR / "data-model.md"
 #: is an action nobody agreed to. The fix is a second authority, not a looser assertion.
 SPEC_003_DATA_MODEL_MD = BACKEND_ROOT.parent / "specs" / "003-target-management" / "data-model.md"
 SPEC_004_DATA_MODEL_MD = BACKEND_ROOT.parent / "specs" / "004-scan-engine" / "data-model.md"
+SPEC_005_DATA_MODEL_MD = BACKEND_ROOT.parent / "specs" / "005-mfa" / "data-model.md"
 
 #: The CR-Audit table in `spec.md` names actions in prose; the enum names them as
 #: machine values. Neither is derivable from the other, so the correspondence is
@@ -123,7 +125,17 @@ def parse_spec_004_actions() -> set[str]:
     the first column only, because the table's other columns name actions too (`scan.retried`
     "names both scans"), and a looser match would count a mention as a definition.
     """
-    text_content = SPEC_004_DATA_MODEL_MD.read_text(encoding="utf-8")
+    return _first_column_actions(SPEC_004_DATA_MODEL_MD)
+
+
+def parse_spec_005_actions() -> set[str]:
+    """The fifteen second-factor actions from Spec 005's `## Audit actions` table, which
+    has Spec 004's shape."""
+    return _first_column_actions(SPEC_005_DATA_MODEL_MD)
+
+
+def _first_column_actions(path: Path) -> set[str]:
+    text_content = path.read_text(encoding="utf-8")
     start = text_content.index("## Audit actions")
     following = text_content.find("\n## ", start + 1)
     section = text_content[start : following if following != -1 else None]
@@ -167,6 +179,7 @@ class TestTheEnumMatchesTheSpecification:
             {a.value for a in SPEC_LABEL_TO_ACTION.values()}
             | parse_spec_003_actions()
             | parse_spec_004_actions()
+            | parse_spec_005_actions()
         )
         orphaned = {a.value for a in AuditAction} - authorised
 
@@ -177,7 +190,10 @@ class TestTheEnumMatchesTheSpecification:
 
     def test_data_model_lists_the_same_actions_as_the_enum(self) -> None:
         documented = (
-            parse_data_model_actions() | parse_spec_003_actions() | parse_spec_004_actions()
+            parse_data_model_actions()
+            | parse_spec_003_actions()
+            | parse_spec_004_actions()
+            | parse_spec_005_actions()
         )
         implemented = {a.value for a in AuditAction}
 
@@ -206,6 +222,14 @@ class TestTheEnumMatchesTheSpecification:
         actions = parse_spec_004_actions()
         assert len(actions) == 7, (
             f"parsed {len(actions)} actions out of {SPEC_004_DATA_MODEL_MD}, expected 7: "
+            f"{sorted(actions)}"
+        )
+
+    def test_spec_005_still_enumerates_its_fifteen(self) -> None:
+        """Same guard again, for the fourth authority (Spec 005's data model)."""
+        actions = parse_spec_005_actions()
+        assert len(actions) == 15, (
+            f"parsed {len(actions)} actions out of {SPEC_005_DATA_MODEL_MD}, expected 15: "
             f"{sorted(actions)}"
         )
 

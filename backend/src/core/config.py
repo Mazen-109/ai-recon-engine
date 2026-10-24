@@ -285,6 +285,12 @@ class Settings(BaseSettings):
     sms_from: str = ""
     sms_timeout_seconds: float = 5.0
     sms_output_dir: str = ".sms"
+    #: FR-030 — caps on sending email and SMS codes (research R5). Separate from the
+    #: failure throttle: a sent code costs money and lands on someone's phone even when
+    #: nobody is guessing.
+    factor_code_sends_per_challenge: int = Field(default=3, ge=1)
+    factor_code_sends_per_account_per_hour: int = Field(default=10, ge=1)
+    factor_code_sends_per_source_per_hour: int = Field(default=30, ge=1)
 
     public_app_url: str = "http://localhost:5173"
     cors_allowed_origins: str = "http://localhost:5173"

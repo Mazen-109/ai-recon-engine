@@ -173,6 +173,100 @@ class AuthThrottle:
         if count == s.login_max_failures_per_source:
             metrics.increment(metrics.AUTH_THROTTLE_TRIPS, labels={"scope": "source"})
 
+    # ── Spec 005 — the second factor (FR-012, research R5) ────────────────────
+    #
+    # The password's terms, five failures in fifteen minutes per account and per source,
+    # on **separate counters keyed by user id**. Sharing the password's counters would let
+    # someone who already has the password spend the account's sign-in budget guessing
+    # codes, and lock the owner out of the step they need. Keyed by id rather than by
+    # address because the pending sign-in already names the user; an address can be
+    # re-cased to dodge a counter, an id cannot.
+
+    @staticmethod
+    def _factor_account_key(user_id: UUID) -> str:
+        return f"throttle:factor:account:{user_id}"
+
+    @staticmethod
+    def _factor_source_key(ip: str) -> str:
+        return f"throttle:factor:source:{ip}"
+
+    async def check_factor(self, *, user_id: UUID, ip: str | None) -> ThrottleState:
+        """Checked **before** the code is compared, so a correct code cannot get through a
+        tripped throttle (FR-012)."""
+        s = get_settings()
+        account_key = self._factor_account_key(user_id)
+        failures = int(await self.redis.get(account_key) or 0)
+        if failures >= s.login_max_failures_per_account:
+            ttl = await self.redis.ttl(account_key)
+            return ThrottleState(
+                allowed=False, retry_after_seconds=max(ttl, 1), scope="second_factor_account"
+            )
+        if ip:
+            source_key = self._factor_source_key(ip)
+            await self.redis.zremrangebyscore(
+                source_key, 0, time.time() - s.login_source_window_seconds
+            )
+            if int(await self.redis.zcard(source_key)) >= s.login_max_failures_per_source:
+                return ThrottleState(
+                    allowed=False,
+                    retry_after_seconds=s.login_throttle_duration_seconds,
+                    scope="second_factor_source",
+                )
+        return ThrottleState(allowed=True)
+
+    async def record_factor_failure(self, *, user_id: UUID, ip: str | None) -> int:
+        """Count one failed code. Returns the account's failures in the window."""
+        s = get_settings()
+        key = self._factor_account_key(user_id)
+        failures = int(await self.redis.incr(key))
+        tripped = failures >= s.login_max_failures_per_account
+        await self.redis.expire(
+            key, s.login_throttle_duration_seconds if tripped else s.login_source_window_seconds
+        )
+        if failures == s.login_max_failures_per_account:
+            metrics.increment(
+                metrics.AUTH_THROTTLE_TRIPS, labels={"scope": "second_factor_account"}
+            )
+        if ip:
+            source_key = self._factor_source_key(ip)
+            now = time.time()
+            pipe = self.redis.pipeline()
+            # Unique members, for the reason `record_source_failure` explains.
+            pipe.zadd(source_key, {f"{now}:{uuid4().hex}": now})
+            pipe.zremrangebyscore(source_key, 0, now - s.login_source_window_seconds)
+            pipe.zcard(source_key)
+            pipe.expire(source_key, s.login_source_window_seconds)
+            results = await pipe.execute()
+            if int(results[2]) == s.login_max_failures_per_source:
+                metrics.increment(
+                    metrics.AUTH_THROTTLE_TRIPS, labels={"scope": "second_factor_source"}
+                )
+        return failures
+
+    async def clear_factor(self, *, user_id: UUID) -> None:
+        await self.redis.delete(self._factor_account_key(user_id))
+
+    async def check_code_send(self, *, user_id: UUID, ip: str | None) -> ThrottleState:
+        """FR-030's per-account and per-source caps on sending a code, counted on each
+        attempt. The per-challenge cap is a column on the challenge row, not here."""
+        s = get_settings()
+        account = await self.check_fixed_window(
+            f"factor_send_account:{user_id}",
+            limit=s.factor_code_sends_per_account_per_hour,
+            window_seconds=3600,
+        )
+        if not account.allowed:
+            return account
+        if ip:
+            source = await self.check_fixed_window(
+                f"factor_send_source:{ip}",
+                limit=s.factor_code_sends_per_source_per_hour,
+                window_seconds=3600,
+            )
+            if not source.allowed:
+                return source
+        return ThrottleState(allowed=True)
+
     # ── generic fixed-window limiter (registration, reset requests) ───────────
 
     async def check_fixed_window(

@@ -152,7 +152,16 @@ class TestRevocationReasons:
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
 
-        assert set(module.REVOKED_REASON) == {r.value for r in RevokedReason}
+        # Spec 005's `0016` added two labels; the migrations together are the type.
+        later = migration.with_name("0016_second_factors.py")
+        spec16 = importlib.util.spec_from_file_location("m0016", later)
+        assert spec16 is not None and spec16.loader is not None
+        module16 = importlib.util.module_from_spec(spec16)
+        spec16.loader.exec_module(module16)
+
+        assert set(module.REVOKED_REASON) | set(module16.NEW_REVOKED_REASONS) == {
+            r.value for r in RevokedReason
+        }
 
 
 class TestNaiveDatetimes:
