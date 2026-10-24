@@ -22,7 +22,17 @@ import {
   login as apiLogin,
   logout as apiLogout,
   onAuthChange,
+  verifySecondFactor,
 } from './api';
+import type { SecondFactorChallenge, SecondFactorMethod, SignedIn } from '@/lib/schemas';
+
+/**
+ * What the password step led to (Spec 005). `undefined` is read as signed in, so a caller
+ * that predates second factors, or a test stub that resolves to nothing, still works.
+ */
+export type SignInOutcome =
+  | { kind: 'signed_in' }
+  | { kind: 'second_factor'; challenge: SecondFactorChallenge };
 
 /**
  * The subset of RFC 9457 the UI reads.
@@ -89,7 +99,8 @@ export async function confirmPasswordReset(
 interface AuthState {
   authenticated: boolean;
   ready: boolean;
-  signIn: (email: string, password: string) => Promise<void>;
+  signIn: (email: string, password: string) => Promise<SignInOutcome | undefined>;
+  completeSecondFactor: (method: SecondFactorMethod, code: string) => Promise<SignedIn>;
   signOut: () => Promise<void>;
 }
 
@@ -117,10 +128,26 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
   // `onAuthChange` reports a boolean, not the token itself.
   useEffect(() => onAuthChange((isAuthenticated) => { setAuthenticated(isAuthenticated); }), []);
 
-  const signIn = useCallback(async (email: string, password: string) => {
-    await apiLogin(email, password);
-    setAuthenticated(true);
-  }, []);
+  const signIn = useCallback(
+    async (email: string, password: string): Promise<SignInOutcome> => {
+      const result = await apiLogin(email, password);
+      if ('second_factor_required' in result) {
+        return { kind: 'second_factor', challenge: result };
+      }
+      setAuthenticated(true);
+      return { kind: 'signed_in' };
+    },
+    [],
+  );
+
+  const completeSecondFactor = useCallback(
+    async (method: SecondFactorMethod, code: string): Promise<SignedIn> => {
+      const result = await verifySecondFactor(method, code);
+      setAuthenticated(true);
+      return result;
+    },
+    [],
+  );
 
   const signOut = useCallback(async () => {
     await apiLogout();
@@ -128,8 +155,8 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
   }, []);
 
   const value = useMemo<AuthState>(
-    () => ({ authenticated, ready, signIn, signOut }),
-    [authenticated, ready, signIn, signOut],
+    () => ({ authenticated, ready, signIn, completeSecondFactor, signOut }),
+    [authenticated, ready, signIn, completeSecondFactor, signOut],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

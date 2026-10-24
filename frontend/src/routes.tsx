@@ -31,7 +31,10 @@ import { ProjectsPage } from './pages/projects/Projects';
 import { RegisterPage } from './pages/auth/Register';
 import { ResetPasswordPage } from './pages/auth/ResetPassword';
 import { ScanDetailPage } from './pages/scans/ScanDetail';
+import { SecondFactorPage } from './pages/auth/SecondFactor';
 import { SignInPage } from './pages/auth/SignIn';
+import { EnrollFactorPage } from './pages/settings/EnrollFactor';
+import { SecurityPage } from './pages/settings/Security';
 import { SessionsPage } from './pages/settings/Sessions';
 import { SettingsPage } from './pages/settings/Settings';
 
@@ -92,6 +95,7 @@ export function AppRoutes({ authenticated }: { authenticated: boolean }): JSX.El
   return (
     <Routes>
       <Route path="/sign-in" element={<SignInPage />} />
+      <Route path="/sign-in/second-factor" element={<SecondFactorPage />} />
       <Route path="/register" element={<RegisterPage />} />
       <Route path="/confirm-email" element={<ConfirmEmailPage />} />
       <Route path="/reset-password" element={<ResetPasswordPage />} />
@@ -144,6 +148,23 @@ export function AppRoutes({ authenticated }: { authenticated: boolean }): JSX.El
         element={
           <Protected authenticated={authenticated}>
             <SessionsPage />
+          </Protected>
+        }
+      />
+      {/* Spec 005. The kind being enrolled is `?kind=`, so one path serves every kind. */}
+      <Route
+        path="/settings/security"
+        element={
+          <Protected authenticated={authenticated}>
+            <SecurityPage />
+          </Protected>
+        }
+      />
+      <Route
+        path="/settings/security/enroll"
+        element={
+          <Protected authenticated={authenticated}>
+            <EnrollFactorPage />
           </Protected>
         }
       />

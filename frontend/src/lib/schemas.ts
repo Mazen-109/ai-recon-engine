@@ -54,6 +54,65 @@ export const tokenResponseSchema = z.object({
 });
 export type TokenResponse = z.infer<typeof tokenResponseSchema>;
 
+// ── Second factors (Spec 005, contracts/openapi.yaml) ──────────────────────────
+
+export const factorKindSchema = z.enum(['totp', 'email_code', 'sms_code']);
+export type FactorKind = z.infer<typeof factorKindSchema>;
+export type SecondFactorMethod = FactorKind | 'recovery_code';
+
+/**
+ * The second `200` answer of `POST /auth/login`, for an account with a factor. It is told
+ * apart from `TokenResponse` by `second_factor_required`, which only this one carries.
+ */
+export const secondFactorChallengeSchema = z.object({
+  second_factor_required: z.literal(true),
+  methods: z.array(z.string()),
+  phone_last_digits: z.string().nullable(),
+  expires_in: z.number(),
+  recovery_pending: z.boolean(),
+});
+export type SecondFactorChallenge = z.infer<typeof secondFactorChallengeSchema>;
+
+export const loginResponseSchema = z.union([secondFactorChallengeSchema, tokenResponseSchema]);
+
+export const signedInSchema = tokenResponseSchema.extend({
+  recovery_codes_remaining: z.number().nullable().optional(),
+  recovery_cancelled: z.boolean().optional(),
+});
+export type SignedIn = z.infer<typeof signedInSchema>;
+
+export const factorSummarySchema = z.object({
+  kind: factorKindSchema,
+  proved_at: z.string(),
+  last_used_at: z.string().nullable(),
+  phone_last_digits: z.string().nullable(),
+});
+export type FactorSummary = z.infer<typeof factorSummarySchema>;
+
+export const secondFactorOverviewSchema = z.object({
+  factors: z.array(factorSummarySchema),
+  recovery_codes_remaining: z.number(),
+  recovery: z.object({ started_at: z.string(), effective_at: z.string() }).nullable(),
+  enrollable: z.array(factorKindSchema),
+});
+export type SecondFactorOverview = z.infer<typeof secondFactorOverviewSchema>;
+
+export const pendingEnrollmentSchema = z.object({
+  kind: factorKindSchema,
+  expires_in: z.number(),
+  totp_secret: z.string().nullable().optional(),
+  totp_qr_svg: z.string().nullable().optional(),
+  code_sent: z.boolean(),
+});
+export type PendingEnrollment = z.infer<typeof pendingEnrollmentSchema>;
+
+export const factorActivatedSchema = z.object({
+  overview: secondFactorOverviewSchema,
+  sessions_ended: z.number(),
+  recovery_codes: z.array(z.string()).nullable(),
+});
+export type FactorActivated = z.infer<typeof factorActivatedSchema>;
+
 /**
  * Composition policy (FR-002, clarified 2026-07-29): minimum 8 characters with at
  * least one uppercase letter, one lowercase letter, one digit, and one symbol. The

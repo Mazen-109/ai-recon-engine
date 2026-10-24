@@ -1,0 +1,216 @@
+"""Spec 005 T029 — the pending sign-in and its completion (FR-006 to FR-009, research R2).
+
+For an account with an active factor, a correct password produces **no session**: only a
+pending sign-in, a five-minute row reached through an `HttpOnly` cookie shaped
+`<organization_id>.<secret>`. The cookie is the binding to the client that started it
+(FR-008): it is never in a body, so script on the page cannot read or forward it.
+
+**Completion happens once** (FR-008). It is an `UPDATE … WHERE completed_at IS NULL AND
+voided_at IS NULL AND expires_at > now() RETURNING id`, in the transaction that issues the
+session, so two concurrent completions cannot both win: the loser updates nothing and is
+refused, and its transaction (with whatever step it consumed) rolls back.
+
+**Failure bookkeeping is durable.** A wrong code answers 401, which rolls the request back,
+so the attempt count and the void at five are written in their own transaction, as the
+audit entries are in `verification.py`. Otherwise five wrong codes would void nothing.
+
+Phase 3 challenges with the authenticator. Email and SMS codes (Phase 4) and recovery
+codes (Phase 5) join the same `complete` path as methods.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import timedelta
+
+from sqlalchemy import func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.core import metrics
+from src.core.db import durable_tenant_transaction
+from src.core.security import build_tenant_token, hash_token, utcnow
+from src.models.audit_entry import AuditAction
+from src.models.pending_sign_in import PendingSignIn
+from src.models.user import User
+from src.services.audit import AuditService
+from src.services.factors.enrollment import active_factors
+from src.services.factors.errors import (
+    FactorThrottledError,
+    PendingSignInInvalidError,
+    SecondFactorInvalidError,
+)
+from src.services.factors.reauthentication import stamp
+from src.services.factors.verification import verify_code
+from src.services.sessions import IssuedSession, SessionService
+
+PENDING_LIFETIME = timedelta(minutes=5)
+COOKIE = "pending_sign_in"
+#: Five failures void the pending sign-in, so continuing needs the password again (R5).
+MAX_FAILED_ATTEMPTS = 5
+
+
+@dataclass(frozen=True, slots=True)
+class Challenge:
+    token: str
+    methods: list[str]
+    phone_last_digits: str | None
+    expires_in: int
+    recovery_pending: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class Completed:
+    issued: IssuedSession
+    user: User
+    method: str
+
+
+class ChallengeService:
+    def __init__(self, session: AsyncSession) -> None:
+        self._db = session
+
+    async def begin(
+        self, user: User, *, ip_address: str | None, user_agent: str | None
+    ) -> Challenge | None:
+        """A pending sign-in for `user`, or ``None`` when no factor is active."""
+        factors = await active_factors(self._db, user.id)
+        if not factors:
+            return None
+        token = build_tenant_token(user.organization_id)
+        self._db.add(
+            PendingSignIn(
+                organization_id=user.organization_id,
+                user_id=user.id,
+                token_hash=hash_token(token),
+                expires_at=func.now() + PENDING_LIFETIME,
+                user_agent=user_agent,
+                ip_address=ip_address,
+            )
+        )
+        await self._db.flush()
+        metrics.increment(metrics.MFA_CHALLENGES)
+        phone = next((f.phone_last_digits for f in factors if f.phone_last_digits), None)
+        return Challenge(
+            token=token,
+            methods=[f.kind for f in factors],
+            phone_last_digits=phone,
+            expires_in=int(PENDING_LIFETIME.total_seconds()),
+        )
+
+    async def complete(
+        self,
+        token: str,
+        *,
+        method: str,
+        code: str,
+        ip_address: str | None,
+        user_agent: str | None,
+    ) -> Completed:
+        pending = await self._live(token)
+        user = (await self._db.execute(select(User).where(User.id == pending.user_id))).scalar_one()
+
+        try:
+            await verify_code(
+                self._db,
+                user=user,
+                method=method,
+                code=code,
+                ip_address=ip_address,
+                user_agent=user_agent,
+            )
+        except FactorThrottledError:
+            await self._record_failure(pending, void=True)
+            raise
+        except SecondFactorInvalidError:
+            await self._record_failure(pending, void=False)
+            raise
+
+        completed = (
+            await self._db.execute(
+                update(PendingSignIn)
+                .where(
+                    PendingSignIn.id == pending.id,
+                    PendingSignIn.completed_at.is_(None),
+                    PendingSignIn.voided_at.is_(None),
+                    PendingSignIn.expires_at > func.now(),
+                )
+                .values(completed_at=func.now())
+                .returning(PendingSignIn.id)
+            )
+        ).first()
+        if completed is None:
+            raise PendingSignInInvalidError
+
+        factors = ["password", method]
+        issued = await SessionService(self._db).issue(
+            user_id=user.id,
+            organization_id=user.organization_id,
+            user_agent=user_agent,
+            ip_address=ip_address,
+            auth_factors=factors,
+        )
+        # Signing in with both factors is a recent confirmation (research R9).
+        await stamp(self._db, issued.session.id, utcnow())
+        audit = AuditService(self._db)
+        await audit.record(
+            action=AuditAction.MFA_CHALLENGE_SUCCEEDED,
+            organization_id=user.organization_id,
+            actor_user_id=user.id,
+            resource_type="session",
+            resource_id=issued.session.id,
+            ip_address=ip_address,
+            user_agent=user_agent,
+            metadata={"method": method},
+        )
+        await audit.record(
+            action=AuditAction.AUTH_LOGIN_SUCCEEDED,
+            organization_id=user.organization_id,
+            actor_user_id=user.id,
+            resource_type="user",
+            resource_id=user.id,
+            ip_address=ip_address,
+            user_agent=user_agent,
+            metadata={"auth_factors": factors},
+        )
+        return Completed(issued=issued, user=user, method=method)
+
+    async def _live(self, token: str) -> PendingSignIn:
+        """The pending sign-in `token` names, if it can still be completed.
+
+        The caller has bound the tenant from the token's prefix; a prefix naming another
+        organization therefore finds nothing here, and so does an edited one, because the
+        digest covers the whole value.
+        """
+        row = (
+            await self._db.execute(
+                select(PendingSignIn).where(
+                    PendingSignIn.token_hash == hash_token(token),
+                    PendingSignIn.completed_at.is_(None),
+                    PendingSignIn.voided_at.is_(None),
+                    PendingSignIn.expires_at > func.now(),
+                )
+            )
+        ).scalar_one_or_none()
+        if row is None:
+            raise PendingSignInInvalidError
+        return row
+
+    async def _record_failure(self, pending: PendingSignIn, *, void: bool) -> None:
+        async with durable_tenant_transaction(pending.organization_id) as durable:
+            values: dict[str, object] = {"failed_attempts": PendingSignIn.failed_attempts + 1}
+            if void:
+                values["voided_at"] = func.now()
+            row = (
+                await durable.execute(
+                    update(PendingSignIn)
+                    .where(PendingSignIn.id == pending.id)
+                    .values(**values)
+                    .returning(PendingSignIn.failed_attempts)
+                )
+            ).first()
+            if row is not None and row[0] >= MAX_FAILED_ATTEMPTS and not void:
+                await durable.execute(
+                    update(PendingSignIn)
+                    .where(PendingSignIn.id == pending.id, PendingSignIn.voided_at.is_(None))
+                    .values(voided_at=func.now())
+                )

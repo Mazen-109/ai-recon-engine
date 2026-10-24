@@ -9,7 +9,7 @@ records *what happened and what we learned* — especially decisions that were r
 assumptions that turned out wrong, and bugs that only surfaced under real infrastructure.
 Those are the things a task list cannot carry and the next person most needs.
 
-**Last updated**: 2026-10-23 · **Specs 001–004 are complete and merged to `master`** (178/178, 52/52, 142/142 and 97/97 tasks; Spec 004 through PR #5). `master` is at `1c68734`, green on every CI job (push run `39730229734`, and the scheduled full-history secret scan `39774652321`). **Spec 005, multi-factor authentication, is drafted** at `specs/005-mfa/spec.md`; the owner ruled on D1–D3 and D11 and `/speckit-clarify` confirmed the remaining defaults the same day, and `/speckit-plan` produced its design the same day (`plan.md`, research, data model, contract, quickstart) and `/speckit-tasks` its 67 tasks; nothing is implemented. The recon pipeline is Spec 006 and has not started. In progress and **not pushed**: branch `chore/owner-decisions-2026-10-22` (commit `bea236b`, the owner's 2026-10-22 decisions) with this documentation pass and the Spec 005 draft uncommitted on top. The header this replaces dated from 2026-09-29, mid-Spec 003; that history is in the dated entries.
+**Last updated**: 2026-10-25 · **Specs 001–004 are complete and merged to `master`** (178/178, 52/52, 142/142 and 97/97 tasks; Spec 004 through PR #5). `master` is at `1c68734`, green on every CI job (push run `39730229734`, and the scheduled full-history secret scan `39774652321`). **Spec 005, multi-factor authentication, is being implemented on branch `005-mfa`**: its MVP, Phases 1–3 (T001–T034 of 67, the authenticator end to end), is committed, phase by phase, and **not pushed**; Phases 4–7 have not started. The spec, plan and tasks were committed in `9d74ba7` on top of the owner's 2026-10-22 decisions (`bea236b`). The recon pipeline is Spec 006 and has not started.
 
 ---
 
@@ -8103,6 +8103,125 @@ skip is hidden by the green re-run below; both are recorded:
   Phase 3 red tests alongside, which start containers too. Re-run alone, it passed.
 
 Frontend: no change in this phase; the Phase 1 figures stand (944 passed).
+
+### Phase 3: User Story 1 with an authenticator (T019–T034)
+
+**Red first, as a block.** T019–T025 were written before any route existed, against helpers
+added to `tests/conftest.py` (`sign_in_password`, `enroll_totp`, `totp_now`, the
+`enrolled_user` fixture). The first run collected 62: **22 failed and 34 errored, every one
+on `404 Not Found`**, and 6 passed. The 6 assert behaviour that already held: an account
+without a factor gets Spec 001's answer, an unknown body is a validation error, and the
+like. Nothing failed for a reason other than the missing routes. On the frontend,
+`second-factor.test.tsx` (7 tests) and `security-settings.test.tsx` (9) were written
+first and failed to resolve the page modules they import.
+
+**Green.** With T026–T031 in place: the 44 integration and security tests and the 38
+contract tests pass (the contract run includes the existing suites' checks that every
+operation in every contract is served, or listed in `NOT_YET_IMPLEMENTED`). Two tests
+needed changing after they first went green or red, and both changes are recorded:
+
+- **The throttle email test counted the wrong email.** `test_second_factor_throttle.py`
+  asserted exactly one `second_factor_throttled` message per window, and found two
+  messages. The second was the `factor_added` notice from enrolling the fixture's
+  authenticator, still undelivered when the test cleared the captured mail. The fix
+  delivers what is queued before clearing (`await outbox.delivered()`), so the count
+  starts from zero; the assertion is unchanged and passes. The code was right; the test's
+  setup was not.
+- **The QR code did not render, found in the browser.** The contract test asserted only
+  that `totp_qr_svg` starts with `<svg`. In the browser check the enrollment screen
+  showed the alt text where the code should be: the page shows the SVG as an `<img>` from
+  a `data:` URI, an image is parsed as its own document, and `segno`'s `svg_inline()`
+  leaves out the SVG namespace, without which it does not render there. The assertion was
+  **strengthened first** to require `xmlns="http://www.w3.org/2000/svg"`, seen failing on
+  the inline output, then `_qr_svg` switched to `save(kind="svg", svgns=True,
+  xmldecl=False)`, and it passes. Showing it as an image rather than injecting the markup
+  keeps anything in it from running on the page.
+
+`tests/factors-service.test.ts` (T032) was written **after** `services/factors.ts` and the
+schemas, not before. It is not marked ⚠️ in `tasks.md`, but the order is recorded so the
+log does not overstate the TDD.
+
+**Decisions taken here, none of them reversing a ruling:**
+
+- **Phase 3 offers the authenticator only.** `enrollable` lists `totp`; email and SMS are
+  refused as `kind_not_enabled` until Phase 4 builds them. The challenge's `methods`
+  likewise lists only the factors the account holds, which in Phase 3 is `totp`.
+- **Recovery codes are issued but cannot yet sign anyone in.** Using one is Phase 5
+  (T046). So the wrong-code sentence says "That code didn't work. Check the code and try
+  again." and does **not** mention recovery codes: it must not offer what the screen does
+  not. A comment at the sentence says it gains the mention with T046.
+- **The login's contract tests live with the new contract tests.** T019 asked for the
+  amended login to be asserted in `test_auth_session.py`; it is asserted in
+  `test_second_factors_api.py` (`TestTheAmendedLogin`), beside the challenge it returns.
+  `test_auth_session.py` is unchanged and still passes, which is the evidence that an
+  account without a factor gets exactly the old answer.
+- **T025's route discovery has nothing new to find.** Phase 3's routes address a factor
+  by kind (`/me/second-factors/{kind}`), not by id, so `test_cross_tenant.py` correctly
+  discovers no new route; it passes unedited. Isolation of the new routes is asserted in
+  `test_pending_sign_in_isolation.py` directly.
+- **Re-confirmation survives refresh.** `SessionService.rotate` copies
+  `reauthenticated_at` to the new session row, so a refresh inside the five minutes does
+  not make the user confirm again; it never extends the window.
+
+**An open question, recorded and not decided.** `users.last_login_at` is set when the
+password is accepted (`AuthenticationService.authenticate`), which for an enrolled account
+is *before* the second step. A user who passes the password and abandons the code
+therefore shows a "last signed in" time for a sign-in that never completed. Moving it to
+completion is a small change in `ChallengeService.complete`, but it changes what an
+existing column means for Spec 001's callers, so it is left for the owner. Nothing in
+Phase 3 depends on the answer.
+
+**Checked in the browser against the dev stack** (API, worker, Postgres, Redis and Mailpit
+in containers; Vite on 5173). Port 8000 was held by an unrelated container
+(`alhuda-app`), so the API ran on 8010 through a temporary `launch.json` entry, since
+restored. Registered and confirmed an account through Mailpit, then: Settings → Security
+→ set up an authenticator → **Begin setup** showed the QR code and the secret (after the
+fix above); a code computed with the project's own `core/otp.py` and the recovery
+acknowledgement turned it on. The recovery-codes dialog could not be dismissed with Escape
+and its **Done** stayed disabled until "I've saved these codes somewhere safe" was
+ticked. Security then listed the authenticator with 10 of 10 codes. Signed out and in:
+the password led to the second step, a wrong code got the sentence above, the right code
+signed in and returned to `/settings/security`. `document.cookie` did not show
+`pending_sign_in` (it is `HttpOnly`). The console showed only the 500s from restarting the
+API and the expected 401s. The containers and preview servers were stopped afterwards.
+
+**A gap the checkpoint found, closed before committing.** The frontend coverage report
+showed `services/factors.ts` at **0%**, although `factors-service.test.ts` said in its
+header that it exercised the module. It did not: it tests `login` and
+`verifySecondFactor` under a mocked `fetch`, and every page test mocks `factors.ts`
+whole, which is the hole `account-service.test.ts` describes from Spec 001. The new
+`tests/factors-api.test.ts` (8 tests) runs it against a mocked `api` object, in its own
+file because a module mock is hoisted over the whole file and would break the `fetch`
+tests. To show the refusal tests can fail, parsing was removed from `getOverview` for one
+run: the unknown-kind test failed, and the module was restored. The header of
+`factors-service.test.ts` now says what it actually covers.
+
+**Checkpoint, measured** (run on an idle machine; nothing under `src/` edited while the
+backend ran):
+
+| Gate | Result |
+|---|---|
+| Backend, full run with coverage | **2186 passed, 0 failed, 0 skipped**, 1 warning (existing: a sync test in `test_log_leakage.py` marked `asyncio`); **96.19%** |
+| ruff check, ruff format, mypy (118 files) | clean |
+| Frontend, full run with coverage | **977 passed** in 45 files; **92.96%** lines (93.36% before Phase 3, after the new pages; floor 80%) |
+| ESLint | 0 errors, the same 8 warnings as the baseline |
+| `tsc --noEmit`, direction check | clean |
+
+One run is recorded rather than hidden: a frontend run made **while the backend suite was
+running** failed 4 of `a11y.test.tsx`'s tests on timeouts (20 s and 60 s) under the load.
+Run alone it passed 133 of 133, and the idle full run above passed everything. The
+`useAuth must be used inside an AuthProvider` trace in that output comes from
+`auth-service.test.tsx`, an existing test that checks exactly that error.
+
+### Stopping point
+
+**Phases 1–3 are done: T001–T034, ticked in `tasks.md`.** Phase 3 is committed on
+`005-mfa` as the third commit after `b26e79c` and `2982252`. Not pushed, not merged.
+**Not started, by instruction:** Phases 4–7 (T035 onward: email and SMS codes,
+replacement and removal, recovery codes at sign-in, delayed recovery, polish) and T066's
+security review. The next task is **T035**. Open for the owner: the `last_login_at`
+question above. Before Phase 5's T046, the wrong-code sentence must gain the recovery-code
+mention.
 
 
 ## Open items

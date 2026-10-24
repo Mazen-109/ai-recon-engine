@@ -398,7 +398,7 @@ components:
       required: [access_token, token_type, expires_in]
       properties:
         access_token: { type: string }
-        token_type: { const: bearer }
+        token_type: { const: Bearer }
         expires_in: { type: integer }
         recovery_codes_remaining:
           type: [integer, 'null']

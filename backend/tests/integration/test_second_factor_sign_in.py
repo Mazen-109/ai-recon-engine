@@ -1,0 +1,167 @@
+"""Spec 005 T021 — the second step of sign-in (US1; FR-006 to FR-011, FR-014).
+
+Written before the step existed. Each test is one enforcement point, and each is asserted
+against the database or the token where a status code alone could be satisfied by an
+implementation that is wrong underneath:
+
+* the password alone creates **no session row** (FR-006), not merely no token in the body;
+* the session that is created records **both** factors, and the access token carries them
+  (FR-007, Spec 001 FR-035);
+* one pending sign-in completes **once**, even when two completions race (FR-008);
+* an accepted code is refused afterwards with **the same body** as a wrong one, so the
+  answer does not say which of the two it was (FR-010, FR-014);
+* drift of one step is accepted and two is not (FR-011).
+"""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+import jwt
+import pytest
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from tests.conftest import (
+    VERIFY,
+    clear_of_step_boundary,
+    sign_in_password,
+    totp_now,
+)
+
+pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
+
+
+async def _session_count(session: AsyncSession, email: str) -> int:
+    return int(
+        (
+            await session.execute(
+                text(
+                    "SELECT count(*) FROM sessions s JOIN users u ON u.id = s.user_id"
+                    " WHERE u.email_normalized = :e"
+                ),
+                {"e": email.lower()},
+            )
+        ).scalar_one()
+    )
+
+
+async def _verify(api_client: Any, code: str, method: str = "totp") -> Any:
+    return await api_client.post(VERIFY, json={"method": method, "code": code})
+
+
+class TestThePasswordAlone:
+    async def test_creates_no_session(
+        self, api_client: Any, enrolled_user: dict[str, Any], owner_session: AsyncSession
+    ) -> None:
+        before = await _session_count(owner_session, enrolled_user["email"])
+        await sign_in_password(api_client, enrolled_user["email"])
+        assert await _session_count(owner_session, enrolled_user["email"]) == before
+
+
+class TestAValidCode:
+    async def test_issues_a_session_recording_both_factors(
+        self, api_client: Any, enrolled_user: dict[str, Any], owner_session: AsyncSession
+    ) -> None:
+        await sign_in_password(api_client, enrolled_user["email"])
+        response = await _verify(api_client, totp_now(enrolled_user["secret"]))
+        assert response.status_code == 200, response.text
+
+        factors = (
+            await owner_session.execute(
+                text(
+                    "SELECT s.auth_factors FROM sessions s JOIN users u ON u.id = s.user_id"
+                    " WHERE u.email_normalized = :e ORDER BY s.issued_at DESC LIMIT 1"
+                ),
+                {"e": enrolled_user["email"].lower()},
+            )
+        ).scalar_one()
+        assert list(factors) == ["password", "totp"]
+
+        claims = jwt.decode(response.json()["access_token"], options={"verify_signature": False})
+        assert claims["amr"] == ["password", "totp"]
+
+
+class TestOnePendingSignInCompletesOnce:
+    async def test_after_five_minutes_it_has_expired(
+        self, api_client: Any, enrolled_user: dict[str, Any], owner_session: AsyncSession
+    ) -> None:
+        await sign_in_password(api_client, enrolled_user["email"])
+        await owner_session.execute(
+            text(
+                "UPDATE pending_sign_ins SET expires_at = now() - interval '1 second'"
+                " FROM users u WHERE u.id = pending_sign_ins.user_id AND u.email_normalized = :e"
+            ),
+            {"e": enrolled_user["email"].lower()},
+        )
+        await owner_session.commit()
+        response = await _verify(api_client, totp_now(enrolled_user["secret"]))
+        assert response.status_code == 401
+        assert response.json()["error_code"] == "pending_sign_in_invalid"
+
+    async def test_two_racing_completions_yield_one_session(
+        self, api_client: Any, enrolled_user: dict[str, Any], owner_session: AsyncSession
+    ) -> None:
+        await sign_in_password(api_client, enrolled_user["email"])
+        before = await _session_count(owner_session, enrolled_user["email"])
+        secret = enrolled_user["secret"]
+        # Two *different* valid codes, so the replay guard is not what stops the second:
+        # whichever loses must lose to the completion itself.
+        first, second = await asyncio.gather(
+            _verify(api_client, totp_now(secret, 0)), _verify(api_client, totp_now(secret, 1))
+        )
+        statuses = sorted([first.status_code, second.status_code])
+        assert statuses == [200, 401], [first.text, second.text]
+        assert await _session_count(owner_session, enrolled_user["email"]) == before + 1
+
+    async def test_a_completed_one_cannot_be_used_again(
+        self, api_client: Any, enrolled_user: dict[str, Any]
+    ) -> None:
+        await sign_in_password(api_client, enrolled_user["email"])
+        cookie = api_client.cookies.get("pending_sign_in")
+        assert (await _verify(api_client, totp_now(enrolled_user["secret"], 0))).status_code == 200
+        api_client.cookies.set("pending_sign_in", cookie, path="/api/v1/auth")
+        replay = await _verify(api_client, totp_now(enrolled_user["secret"], 1))
+        assert replay.status_code == 401
+        assert replay.json()["error_code"] == "pending_sign_in_invalid"
+
+
+class TestACodeIsSingleUse:
+    async def test_an_accepted_code_is_refused_like_a_wrong_one(
+        self, api_client: Any, enrolled_user: dict[str, Any]
+    ) -> None:
+        await clear_of_step_boundary(margin=10.0)
+        secret = enrolled_user["secret"]
+        code = totp_now(secret)
+
+        await sign_in_password(api_client, enrolled_user["email"])
+        assert (await _verify(api_client, code)).status_code == 200
+
+        await sign_in_password(api_client, enrolled_user["email"])
+        replayed = await _verify(api_client, code)
+        await sign_in_password(api_client, enrolled_user["email"])
+        wrong = await _verify(api_client, f"{(int(code) + 1) % 10**6:06d}")
+
+        assert replayed.status_code == wrong.status_code == 401
+        assert replayed.json()["error_code"] == wrong.json()["error_code"]
+        assert replayed.json()["detail"] == wrong.json()["detail"]
+
+
+class TestClockDrift:
+    async def test_one_step_fast_is_accepted(
+        self, api_client: Any, enrolled_user: dict[str, Any]
+    ) -> None:
+        await clear_of_step_boundary()
+        await sign_in_password(api_client, enrolled_user["email"])
+        response = await _verify(api_client, totp_now(enrolled_user["secret"], 1))
+        assert response.status_code == 200, response.text
+
+    @pytest.mark.parametrize("offset", [-2, 2], ids=["two-steps-slow", "two-steps-fast"])
+    async def test_two_steps_are_refused(
+        self, api_client: Any, enrolled_user: dict[str, Any], offset: int
+    ) -> None:
+        await clear_of_step_boundary()
+        await sign_in_password(api_client, enrolled_user["email"])
+        response = await _verify(api_client, totp_now(enrolled_user["secret"], offset))
+        assert response.status_code == 401

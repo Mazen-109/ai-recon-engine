@@ -174,7 +174,7 @@ class SessionService:
             raise LookupError("session predates the password change")
 
         await self.revoke(row, RevokedReason.ROTATED)
-        return await self.issue(
+        successor = await self.issue(
             user_id=row.user_id,
             organization_id=row.organization_id,
             user_agent=user_agent or row.user_agent,
@@ -184,6 +184,11 @@ class SessionService:
             previous_session_id=row.id,
             issued_at_override=row.issued_at,
         )
+        # Spec 005 research R9: rotation continues one session, so the five-minute
+        # confirmation window continues with it rather than closing on every refresh.
+        successor.session.reauthenticated_at = row.reauthenticated_at
+        await self._db.flush()
+        return successor
 
     async def revoke(self, row: Session, reason: RevokedReason) -> None:
         row.revoked_at = utcnow()

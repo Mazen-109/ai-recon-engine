@@ -89,3 +89,56 @@ def password_changed_email(*, to: str) -> EmailMessage:
             "it has access to this inbox or your previous password."
         ),
     )
+
+
+# ── Spec 005 — second factors (FR-023) ─────────────────────────────────────────
+#
+# Notices only: none carries a code, a secret, or a link that completes anything, because
+# the reader may not be the person who made the change, and each one exists to tell the
+# owner about a change they did not make.
+
+FACTOR_NAMES = {
+    "totp": "an authenticator app",
+    "email_code": "email codes",
+    "sms_code": "text message codes",
+}
+
+
+def factor_added_email(*, to: str, kind: str) -> EmailMessage:
+    return EmailMessage(
+        to=to,
+        subject="A second factor was added to your account",
+        text_body=(
+            f"Your AI Recon Engine account now asks for {FACTOR_NAMES[kind]} after your "
+            "password, and every other signed-in session was ended.\n\n"
+            "If this was not you, someone has your password and a signed-in session. "
+            "Reset your password now, then sign in and review your security settings."
+        ),
+    )
+
+
+def factor_replaced_email(*, to: str, kind: str) -> EmailMessage:
+    return EmailMessage(
+        to=to,
+        subject="Your second factor was replaced",
+        text_body=(
+            f"The {FACTOR_NAMES[kind]} on your AI Recon Engine account was replaced, the "
+            "old one stopped working, and every other signed-in session was ended.\n\n"
+            "If this was not you, reset your password now, then sign in and review your "
+            "security settings."
+        ),
+    )
+
+
+def second_factor_throttled_email(*, to: str) -> EmailMessage:
+    pause = _hours(get_settings().login_throttle_duration_seconds)
+    return EmailMessage(
+        to=to,
+        subject="Repeated wrong sign-in codes on your account",
+        text_body=(
+            "Someone entered your correct password and then five wrong second-factor codes, "
+            f"so sign-in codes are paused on your AI Recon Engine account for {pause}.\n\n"
+            "If this was not you, your password is known to someone else. Change it as soon "
+            "as you can sign in. Your second factor is what stopped them."
+        ),
+    )

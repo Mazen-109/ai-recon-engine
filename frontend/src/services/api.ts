@@ -11,8 +11,19 @@
  * silently exchanges the cookie for a fresh one on startup.
  */
 
-import type { Problem, TokenResponse } from '@/lib/schemas';
-import { problemSchema, tokenResponseSchema } from '@/lib/schemas';
+import type {
+  Problem,
+  SecondFactorChallenge,
+  SecondFactorMethod,
+  SignedIn,
+  TokenResponse,
+} from '@/lib/schemas';
+import {
+  loginResponseSchema,
+  problemSchema,
+  signedInSchema,
+  tokenResponseSchema,
+} from '@/lib/schemas';
 
 const API_BASE = '/api/v1';
 
@@ -224,12 +235,39 @@ export const api = {
     request<T>(path, { method: 'DELETE', body, ifMatch }),
 };
 
-export async function login(email: string, password: string): Promise<TokenResponse> {
-  const result = await request<TokenResponse>('/auth/login', {
-    method: 'POST',
-    body: { email, password },
-    retryOnUnauthorized: false,
-  });
+/**
+ * The password step. An account with a second factor gets a challenge instead of a token
+ * (Spec 005 FR-006): no token is set, and the pending sign-in it started lives in an
+ * `HttpOnly` cookie this code never sees, which is the point (research R2).
+ */
+export async function login(
+  email: string,
+  password: string,
+): Promise<TokenResponse | SecondFactorChallenge> {
+  const result = loginResponseSchema.parse(
+    await request<unknown>('/auth/login', {
+      method: 'POST',
+      body: { email, password },
+      retryOnUnauthorized: false,
+    }),
+  );
+  if ('second_factor_required' in result) return result;
+  setAccessToken(result.access_token);
+  return result;
+}
+
+/** The second step. Completes the pending sign-in the cookie names, once. */
+export async function verifySecondFactor(
+  method: SecondFactorMethod,
+  code: string,
+): Promise<SignedIn> {
+  const result = signedInSchema.parse(
+    await request<unknown>('/auth/second-factor/verify', {
+      method: 'POST',
+      body: { method, code },
+      retryOnUnauthorized: false,
+    }),
+  );
   setAccessToken(result.access_token);
   return result;
 }

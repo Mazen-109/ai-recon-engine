@@ -948,3 +948,83 @@ def scan_resolver() -> Iterator[Any]:
 @pytest.fixture
 def engine(scan_resolver: Any, configured_environment: None) -> InlineEngine:
     return InlineEngine(scan_resolver)
+
+
+# ── Spec 005 — second factors ──────────────────────────────────────────────────
+
+LOGIN = "/api/v1/auth/login"
+VERIFY = "/api/v1/auth/second-factor/verify"
+FACTORS = "/api/v1/me/second-factors"
+REAUTHENTICATE = "/api/v1/me/reauthenticate"
+
+
+def bearer(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def totp_now(secret_b32: str, offset: int = 0) -> str:
+    """The code an authenticator would show now, `offset` steps away.
+
+    A step can be used once (FR-010), and drift tolerance accepts one step either side
+    (FR-011), so a test that needs several codes inside one thirty-second window uses
+    offsets -1, 0, +1 in that order: each is a later step than the one before.
+    """
+    import base64
+    import time
+
+    from src.core.otp import step_at, totp_at
+
+    padded = secret_b32 + "=" * (-len(secret_b32) % 8)
+    return totp_at(base64.b32decode(padded), step_at(time.time()) + offset)
+
+
+async def clear_of_step_boundary(margin: float = 4.0) -> None:
+    """Wait until at least `margin` seconds remain in the current step.
+
+    For assertions about *which* step is accepted: a code computed here and verified a
+    moment later must be checked against the same step, or a drift test can pass or fail
+    by the clock rather than by the code.
+    """
+    import asyncio
+    import time
+
+    from src.core.otp import STEP_SECONDS
+
+    remaining = STEP_SECONDS - (time.time() % STEP_SECONDS)
+    if remaining < margin:
+        await asyncio.sleep(remaining + 0.1)
+
+
+async def sign_in_password(api_client: Any, email: str, password: str = VALID_PASSWORD) -> Any:
+    response = await api_client.post(LOGIN, json={"email": email, "password": password})
+    assert response.status_code == 200, response.text
+    return response
+
+
+async def enroll_totp(api_client: Any, access_token: str) -> dict[str, Any]:
+    """Enroll an authenticator through the API. Proves with the step *before* now, so the
+    current and next steps stay available to the test (see `totp_now`)."""
+    started = await api_client.post(FACTORS, headers=bearer(access_token), json={"kind": "totp"})
+    assert started.status_code == 201, started.text
+    secret = str(started.json()["totp_secret"])
+    proved = await api_client.post(
+        f"{FACTORS}/totp/proof",
+        headers=bearer(access_token),
+        json={"code": totp_now(secret, -1), "acknowledged_recovery_terms": True},
+    )
+    assert proved.status_code == 200, proved.text
+    return {"secret": secret, "recovery_codes": proved.json()["recovery_codes"]}
+
+
+@pytest_asyncio.fixture
+async def enrolled_user(api_client: Any, confirmed_user: str, clean_redis: None) -> dict[str, Any]:
+    """A confirmed account with an active authenticator, enrolled through the real API.
+
+    Returns the address, the base32 secret, the recovery codes shown once, and the access
+    token of the session that enrolled (still signed in, FR-020).
+    """
+    await clear_of_step_boundary(margin=10.0)
+    signed_in = await sign_in_password(api_client, confirmed_user)
+    token = str(signed_in.json()["access_token"])
+    enrolled = await enroll_totp(api_client, token)
+    return {"email": confirmed_user, "access_token": token, **enrolled}

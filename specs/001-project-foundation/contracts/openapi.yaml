@@ -139,14 +139,22 @@ paths:
             schema: { $ref: '#/components/schemas/LoginRequest' }
       responses:
         '200':
-          description: Signed in.
+          description: |
+            Signed in, or, for an account with an active second factor, a challenge
+            (amended by Spec 005, additively: an account without a factor gets exactly the
+            `TokenResponse` it always did). The challenge sets `pending_sign_in` instead of
+            `refresh_token` and carries no access token; the second step is
+            `POST /auth/second-factor/verify` in Spec 005's contract.
           headers:
             Set-Cookie:
-              description: '`refresh_token=…; HttpOnly; Secure; SameSite=Strict; Path=/api/v1/auth`'
+              description: '`refresh_token=…; HttpOnly; Secure; SameSite=Strict; Path=/api/v1/auth`, or `pending_sign_in=…` with the same attributes and `Max-Age=300` for a challenge'
               schema: { type: string }
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/TokenResponse' }
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/TokenResponse'
+                  - $ref: '#/components/schemas/SecondFactorChallenge'
         '401':
           description: |
             Credentials rejected. The body does not reveal whether the address is registered
@@ -719,6 +727,17 @@ components:
         access_token: { type: string }
         token_type: { type: string, enum: [Bearer] }
         expires_in: { type: integer, description: Seconds until the access token expires. }
+
+    SecondFactorChallenge:
+      description: Spec 005. The password step's answer for an account with an active factor.
+      type: object
+      required: [second_factor_required, methods, phone_last_digits, expires_in, recovery_pending]
+      properties:
+        second_factor_required: { const: true }
+        methods: { type: array, items: { type: string } }
+        phone_last_digits: { type: [string, 'null'] }
+        expires_in: { type: integer, description: Seconds until the pending sign-in expires. }
+        recovery_pending: { type: boolean }
 
     CurrentUser:
       type: object
