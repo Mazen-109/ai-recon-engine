@@ -8224,14 +8224,293 @@ Run alone it passed 133 of 133, and the idle full run above passed everything. T
 `useAuth must be used inside an AuthProvider` trace in that output comes from
 `auth-service.test.tsx`, an existing test that checks exactly that error.
 
+### Phase 4, T035: the sent codes' contract tests, red (owner's go-ahead, 2026-10-25)
+
+The owner asked for T035 alone after Phase 3. T035 only writes tests; the code they test
+is T038 (enrollment) and T039 (sending), so it is finished when the tests exist and fail
+for the reason they should. Added to `tests/contract/test_second_factors_api.py`:
+
+- `POST /auth/second-factor/send`: no pending sign-in is `401 pending_sign_in_invalid`;
+  `totp` is not a method that sends (`400`); a method the account does not hold is
+  `409 method_not_enrolled`; an enrolled one answers `202` with exactly `expires_in`
+  (300) and `sends_remaining` (2 of 3), the code is not in the body, and the emailed code
+  completes the sign-in.
+- `POST /me/reauthenticate/send`: needs a session; a malformed method is `400`; a method
+  not held is `409`; an enrolled one answers `202` and its code confirms the session.
+- `POST /me/second-factors` with `email_code` and `sms_code`: email is offered only
+  beside another factor and otherwise refused `409 email_needs_another_factor` (FR-032);
+  beside an authenticator it answers `201` with `code_sent` and no secret or QR; SMS
+  sends a code and never echoes the number; five numbers that are not E.164 are `422`;
+  SMS is neither offered nor accepted (`422 kind_not_enabled`) while switched off.
+
+Shared helpers in `tests/conftest.py`: `latest_emailed_code`, `latest_texted_code`, the
+`sms_enabled` and `email_enrolled_user` fixtures, `enroll_email_code`, and `TEST_PHONE`,
+a number from Ofcom's range reserved for drama, so no test can text a real phone. The
+recording SMS sender moved there from `test_outbox_channels.py`, which now imports it;
+its tests pass unchanged.
+
+**Red, measured.** The contract suite: **367 passed, 16 failed, 3 errored**. Every
+failure is the missing behaviour: the two send routes answer `404`; Phase 3 offers only
+the authenticator, so `enrollable` lacks `email_code` and `sms_code` and starting either
+is `422 kind_not_enabled`; and the 3 errors are `email_enrolled_user` failing to enroll
+an emailed code for the same reason. Two new tests pass already and must keep passing:
+email is not offered to an account without a factor, and SMS is not offered while off.
+
+**A test tightened before it could pass wrongly.** With SMS enabled, the "missing number"
+case first *passed*: it got `422`, but the `422` was `kind_not_enabled`. It now also
+asserts that the error is not `kind_not_enabled`, and fails.
+
+**Two questions found while writing them:**
+
+1. **A malformed phone number is `422 invalid_phone_number`: the owner's ruling,
+   2026-10-25.** The contract listed `422` for "Invalid phone number", but its
+   `EnrollmentRequest` schema also carried the E.164 `pattern`, and everywhere in this API
+   a body that breaks its schema is `400 validation_error`. My Phase 3 Pydantic schema
+   carried the pattern too, so a malformed number was `400`. Ruled `422`, with the check
+   in the service. Done now: the contract drops the `pattern` from the schema, keeps it in
+   the description, and names `invalid_phone_number` beside `kind_not_enabled` (the name
+   follows `invalid_credentials` and `invalid_token`); the T035 test asserts that code
+   rather than only excluding `kind_not_enabled`; and T038 in `tasks.md` now says to move
+   the check and remove the Pydantic `pattern`. Left for T038, because it is code: the
+   change to `backend/src/schemas/factors.py` and the service check.
+2. **What `sends_remaining` counts during re-confirmation (T039's to settle).** At sign-in
+   it is clearly what is left of the 3 per pending sign-in. `POST /me/reauthenticate/send`
+   has no pending sign-in, and T010's caps are per pending sign-in or enrollment, per
+   account and per source. The test asserts only that it is a non-negative integer. The
+   reading I would take in T039, unless the owner says otherwise: the account's hourly
+   allowance that remains (10 per hour).
+
+Ruff and format clean. **Not committed**: the branch would stop being green at its head
+until T038 and T039 land, so whether to commit red tests on their own is the owner's
+call.
+
+### Phase 4, T036–T037: the sent codes' integration tests, red (2026-10-25)
+
+Written before the behaviour, at the owner's request, and left uncommitted with T035
+until T038–T039 make them pass.
+
+**T036, `tests/integration/test_sent_codes.py` (10 tests).** Nothing is queued by a wrong
+password, or by the right one until a send is asked for (FR-029); a second send voids the
+first code; the caps answer `429` and write `mfa.code_send_limited` with
+`{"channel": "email"}`: the 4th send for one pending sign-in; the 11th per account per
+hour (four sign-ins from four sources, so neither other cap can be what trips); and the
+31st per source per hour. A sent code's expiry is 5 minutes from sending by the database
+clock, and with it moved into the past the code is refused while the pending sign-in is
+still live, so the refusal is the code's. What is kept: the record is
+`sealing.sent_code_digest(code)` and not a bare SHA-256; the message is sealed, its
+`expires_at` **equals** the code's, and a `message.scrub` instruction is due at that same
+moment; an undelivered message is erased by the scrub and never delivered afterwards.
+
+**T037, `tests/integration/test_email_and_sms_factors.py` (12 tests).** Email without an
+authenticator or SMS factor is `409 email_needs_another_factor` and leaves no row and no
+message; email beside an SMS factor is allowed (D11 names both; the contract test covers
+the authenticator). Five numbers outside E.164 are `422 invalid_phone_number`, by the
+owner's ruling, with nothing stored and nothing texted. A valid number is sealed (no form
+of it in the sealed bytes, and it opens under its row id and field `phone`), and only the
+last two digits appear in the enrollment, proof, overview and challenge responses. No
+form of it appears in captured log output or in any audit metadata; both checks first
+assert they saw something, so an empty capture cannot pass them. SMS is neither offered
+nor accepted while switched off, and nothing is texted. An enrolled SMS factor signs in
+end to end, and its code is not also emailed.
+
+**Choices these tests fix for T038–T039, stated so they are not mistaken for the spec's:**
+the phone is sealed under the field name `phone`, as the secret is under `secret`; a code
+message's `expires_at` is the same value as the pending sign-in's
+`sent_code_expires_at`, from one read of the clock, as Phase 2 did for the scrub; and the
+per-source test lifts the per-account cap to 1000 for itself only, so one account can
+reach the source's real default of 30.
+
+**Red, measured.** T036: **10 errors**, every one in setup, where `email_enrolled_user`
+cannot enroll an emailed code (`422 kind_not_enabled`). Their own assertions therefore
+have not run yet; they will once T038 lands, and should then fail on the missing send
+route until T039. T037: **11 failed, 1 passed.** Five on `400` from the Pydantic pattern
+that T038 removes; one on `422 kind_not_enabled` where `409` is due; the rest stop where
+SMS cannot be enrolled. The one that passes is SMS-while-off, which must keep passing.
+One test first failed obscurely ("no code was texted") because it did not check that
+starting the enrollment succeeded; it now asserts `201` first, so it fails on the cause.
+
+**A gap in Phase 3, found while writing these, and closed.** T023, ticked, asked that "the
+source limit applies across accounts"; `test_second_factor_throttle.py` never asserted
+it through the API (only `test_mfa_throttle.py` did, against the throttle directly). Now
+`TestTheSourceLimit`: three wrong codes for one account and two for another, from one
+source, then the second account's correct code from that source is `429`, and from
+another source it signs in. It passes against the Phase 3 code. To show it can fail, it
+was run once with `LOGIN_MAX_FAILURES_PER_SOURCE=100`: `200 == 429`, as it should. On
+its first run it also showed a throttled attempt voids the pending sign-in (research R5),
+so the test signs in again before trying the other source.
+
+### Phase 4, T038 (and T040): email and SMS enrollment, green (2026-10-25)
+
+At the owner's request, uncommitted with T035–T037.
+
+**What changed.**
+- `services/factors/sent_codes.py` (new): one place that makes a six-digit code
+  (`secrets.randbelow`), keeps it as `sealing.sent_code_digest`, compares it in constant
+  time, checks E.164 (`\+[1-9][0-9]{6,14}`, full match), applies FR-030's per-account and
+  per-source caps with a durable `mfa.code_send_limited` audit, and sends it. T039 uses it
+  for sign-in and re-confirmation.
+- `services/email/outbox.py`: `enqueue_sent_code` sends a `second_factor_code` message by
+  either channel and **returns its expiry**, so the code's record carries the same
+  instant as the message and its scrub (`_enqueue` now returns the id and the expiry).
+- `services/factors/enrollment.py`: SMS is offered while `mfa_sms_enabled` is on; email is
+  in `enrollable` only beside an active authenticator or SMS factor. Starting checks, in
+  this order: the kind is offered, the session re-confirmed in the last 5 minutes, the
+  phone is E.164, email has a companion (FR-032, under `SELECT … FOR UPDATE`), the send
+  caps; only then is a row written. The phone is sealed under its row id and the field
+  `phone` and kept with its last two digits. Proving a sent code checks its expiry by the
+  database clock and its digest, re-checks FR-032 for email under the same lock, and
+  clears the code's record on activation.
+- **The owner's 422 ruling, applied.** `EnrollmentRequest.phone` lost its Pydantic
+  `pattern`, and has no length bound either: a bound would make a very long number a
+  schema `400` again. A malformed number is `422 invalid_phone_number`; email without a
+  companion is `409 email_needs_another_factor`; a reached send cap is `429`.
+- **T040 was pulled forward, and is ticked.** Enrollment cannot send without the message
+  bodies, so `second_factor_code_email` and `services/sms/templates.py` were written here:
+  one line, the code and its 5-minute lifetime, no link, as T040 says.
+
+**Green, measured.** T037: **11 of 12 pass**; T035's enrollment class: **all 12 pass**.
+The one T037 test still failing is the SMS sign-in end to end, on `404` from
+`POST /auth/second-factor/send`, which is T039's. Full backend suite: **2215 passed, 20
+failed**, and the 20 are exactly T039's: 9 contract tests of the two send routes, that
+SMS sign-in, and the 10 of T036. Ruff, format and mypy clean.
+
+**A test that passed for the wrong reason, caught here.** With enrollment working, T036's
+"an undelivered code is scrubbed at its expiry" *passed*, while sending still answered
+`404`: the latest code message it found was the one that enrolled the fixture's email
+factor, already delivered, so its body was already gone. Every T036 test that inspects a
+sent code now first asserts the send answered `202`, and the scrub test asserts the body
+is still there before the scrub runs. All 10 now fail on the missing route, as they should.
+
+**Two notes on sending during enrollment.** The per-enrollment cap (3) is never reached:
+there is no route to resend an enrollment code, and starting again replaces the pending
+row, so each enrollment sends once; restarts are bounded by the per-account and per-source
+caps, which do apply. And **proving an enrollment has no failure limit**: within a sent
+code's 5 minutes, or the authenticator's 15-minute enrollment, wrong proofs can be retried
+freely. Guessing needs the victim's own session with a confirmation in the last 5
+minutes, and wins only the ability to add a factor of the attacker's to that account, so
+the risk is low but real. It is not in T038's scope and is recorded for **T066's security
+review** (Open items), not decided here.
+
+### Phase 4, T039: sending and verifying email and SMS codes, green (2026-10-25)
+
+At the owner's request, uncommitted with T035–T038 and T040. The owner was away for this
+part; every decision below is recorded so it can be reviewed and overturned.
+
+**What changed.**
+- `POST /auth/second-factor/send` (`ChallengeService.send`): only for a live pending
+  sign-in, so nothing is sent before the password (FR-029); `409 method_not_enrolled` for
+  a method the account does not hold. The per-pending-sign-in cap is the row's
+  `codes_sent`, claimed by `UPDATE … WHERE codes_sent < 3 RETURNING`, so concurrent sends
+  cannot overshoot it; then the per-account and per-source caps; each cap reached is a
+  `429` with a durable `mfa.code_send_limited`. Each send replaces the row's code, so
+  only the newest works, and the row's `sent_code_expires_at` is the message's own expiry.
+- **Verifying a sent code.** `verify_code` takes a `sent` check from its caller, because a
+  sign-in code lives on the pending sign-in and a re-confirmation code does not. At sign-in
+  it is one `UPDATE … WHERE kind, digest and expiry match RETURNING`, which spends the code
+  and **takes no lock when it does not match**. A lock would have deadlocked: a wrong
+  code's failure count is written to the same row from a separate, durable transaction.
+  The throttle, the single-use rule and the one refusal for every failure (FR-012, FR-010,
+  FR-014) apply unchanged, and the factor must still be active.
+- `POST /me/reauthenticate/send` (`ReauthenticationService.send`), and `confirm` accepting
+  an emailed or texted code. `sends_remaining` there is what is left of the account's
+  hourly allowance, the reading proposed at T035 and not objected to.
+- The two operations left `NOT_YET_IMPLEMENTED` in `tests/contract/conftest.py`, so the
+  contract-coverage test now requires them served.
+
+**A decision the design left open: where a re-confirmation code is kept.** The data model
+keeps a sign-in code on its pending sign-in and an enrollment code on its factor row, and
+research R9 covers only the timestamp. It is kept in **Redis**, keyed by the session, for
+the code's 5 minutes, as `kind:digest` (a keyed digest only, FR-005), one per session (a
+newer send replaces it), and spent once by a compare-and-delete script, so a wrong guess
+spends nothing. No migration; losing Redis loses only an unexpired code, and the user asks
+for another. The alternative was three columns on `sessions` in a new migration.
+**Ruled by the owner, 2026-10-25: keep it in Redis, as implemented.**
+
+**Green, measured.** T035 (the whole contract file), T036 and T037: **61 of 61 pass.** Full
+backend suite with coverage: **2235 passed, 0 failed, 0 skipped**, coverage **96.28%** (96.19% at the Phase 3 checkpoint). Ruff, format and mypy clean.
+
+**Two tests were wrong, and were corrected, not loosened:**
+- *The eleventh send per account* came at the tenth. The fixture's enrollment had already
+  sent one code, and research R5's 10 per account per hour counts enrollment sends too. The
+  test now says so and expects nine sign-in sends before the cap, which also pins that an
+  enrollment's code counts.
+- *A code lives five minutes* measured 300.09 seconds. The test read the database clock
+  with `now()`, which is the start of its own transaction, begun before the send; it now
+  reads `clock_timestamp()`. The bound, 290 to 300 seconds, is unchanged.
+
+### Phase 4, T041: the screens for email and SMS codes; Phase 4 complete (2026-10-25)
+
+**Test-first.** `second-factor.test.tsx` gained 6 tests and `security-settings.test.tsx` 6;
+11 failed first, each on a control the screens did not yet have. The twelfth, "no choice
+when there is only one way", held already. `factors-api.test.ts` and
+`factors-service.test.ts` gained tests for the three new service functions, so the
+service layer is not left untested the way Phase 3's checkpoint found `factors.ts`.
+
+**What changed.**
+- **Second step** (`SecondFactor.tsx`): with more than one factor, a `ChoiceGroup` ("How
+  do you want to get your code?"), the phone shown as `•• 23`. An emailed or texted code
+  is sent only on "Send a code to …"; then the code field with its 5-minute lifetime, and
+  "Send another (N left)", disabled at none with "No more codes can be sent for this
+  sign-in. Use the last one, or sign in again to get more." A refused send disables
+  sending only, since a code already sent may still work.
+- **Security** (`Security.tsx`): an add link for each kind offered and not held; email
+  shown disabled, "Email codes can't be your only second factor. Add an authenticator app
+  or text message codes first.", until one of those is active (FR-032); an SMS factor's
+  row shows `•• 23` only.
+- **Enrollment** (`EnrollFactor.tsx`): SMS asks for the number in international form and
+  stays on it when the server answers `422 invalid_phone_number`; email and SMS send on
+  "Send code", then take the code, with "Send another", the acknowledgement and "Turn on".
+- **The confirmation dialog** (`Reauthenticate.tsx`), **a change T041 did not name**: it
+  asked only for an authenticator's code, so an account whose only factor sends codes
+  could not have confirmed any security change. It now takes the account's factors,
+  offers a choice when there are several, and sends a code on request.
+- **A copy bug found in the browser, fixed test-first.** The recovery-codes dialog said
+  "If you lose your authenticator", shown after an SMS enrollment. An assertion for "If you
+  lose your second factor" failed, then passed with the wording changed.
+
+**Not done, and recorded:** component-states.md wants the throttle notice to carry the
+wait from `Retry-After`. The API client does not expose that header and Phase 3 did not
+use it either; the notices show the server's sentence. Recovery codes as a sign-in method
+are Phase 5.
+
+**Checked in the browser against the dev stack** (Postgres, Redis and Mailpit in
+containers; the API on 8010 with `MFA_SMS_ENABLED=true` and the filesystem SMS adapter set
+in the launch command only, because `alhuda-app` still holds 8000; messages delivered with
+the worker's own entry point). With a new account: Security offered the authenticator and
+SMS, and showed email disabled with its reason. SMS setup refused `07700900123` with the
+international-form sentence and stayed on the number; `+447700900123` got a one-line text
+("Your AI Recon Engine code is …. It expires in 5 minutes."), which turned it on and showed
+the recovery codes. Security then showed `•• 23` and offered email; an emailed code turned
+that on, with no recovery codes the second time. Signing out and in: the choice of SMS or
+email, nothing sent until asked, "Send another" counting 2 then 1 then 0 and disabled with
+its reason; a fourth send made from the page itself was refused `429` with
+`Retry-After: 300`; the oldest of the three texted codes was refused with the usual
+sentence and the newest signed in, back to Security with "last used" set. With the
+session's confirmation set ten minutes back in the database, starting a setup opened the
+dialog offering both factors; confirming with an emailed code went ahead with the setup
+once. The console showed only the 401, 403, 422 and 429 answers caused on purpose. The
+temporary launch entries were removed and the containers stopped afterwards.
+
+**Phase 4 checkpoint, measured.**
+
+| Gate | Result |
+|---|---|
+| Backend, full run with coverage (after T039; no backend change since) | **2235 passed, 0 failed, 0 skipped**; **96.28%** |
+| ruff check, ruff format, mypy (120 files) | clean |
+| Frontend, full run with coverage | **993 passed** in 45 files; **93.03%** lines |
+| ESLint, direction check | 0 errors, the same 8 warnings; 26 stylesheets clean |
+| `tsc --noEmit` | clean |
+
 ### Stopping point
 
-**Phases 1–3 are done: T001–T034, ticked in `tasks.md`.** They are committed on `005-mfa`
-as `b26e79c`, `2982252` and `6587615`, and the `last_login_at` ruling above as a follow-up
-commit. Not pushed, not merged. **Not started, by instruction:** Phases 4–7 (T035 onward:
-email and SMS codes, replacement and removal, recovery codes at sign-in, delayed recovery,
-polish) and T066's security review. The next task is **T035**. Before Phase 5's T046, the
-wrong-code sentence must gain the recovery-code mention.
+**Phases 1–4 are done: T001–T041, ticked in `tasks.md`.** Phases 1–3 are committed on
+`005-mfa` as `b26e79c`, `2982252` and `6587615`, and the `last_login_at` ruling as
+`caf221b`. **Phase 4 (T035–T041), with the T023 test added beside it, is green at its
+checkpoint and committed as one commit**, "Spec 005 Phase 4: email and SMS codes as
+second factors". Not pushed, not merged. Not started: Phase 5 (T042 onward: recovery codes at sign-in, delayed
+recovery) and T066's security review, which should take up the enrollment-proof limit in
+Open items. Before Phase 5's T046, the wrong-code sentence must gain the recovery-code
+mention.
 
 
 ## Open items
@@ -8244,6 +8523,7 @@ release gate, which had been true of a run that never executed.
 
 | Item | Note |
 |---|---|
+| **Proving an enrollment has no failure limit** — *found 2026-10-25, Spec 005 T038* | Wrong proof codes can be retried freely within the enrollment's window (a sent code's 5 minutes, the authenticator's 15). Guessing needs the victim's own session, re-confirmed in the last 5 minutes. For T066's security review to rule on. |
 | ~~**A revoked or expired grant is invisible on the target it authorized**~~ — **closed 2026-10-17** | Found at T129; closed by a separate `lapsed_grant` field on `Target` rather than a `state` on the basis. See the entry *"A lapsed grant is named on the target it authorized"* for why. |
 | ~~**Spec 001's contract bodies have drifted from the code**~~ — **closed 2026-10-20**; see the entry of that date |
 | ~~**A refused grant scope does not say which line**~~ — **closed 2026-10-21**; see the entry of that date |

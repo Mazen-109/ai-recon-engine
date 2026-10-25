@@ -35,6 +35,17 @@ class VerifyRequest(BaseModel):
     code: Code
 
 
+class SendCodeRequest(BaseModel):
+    method: Literal["email_code", "sms_code"]
+
+
+class CodeSent(BaseModel):
+    """A code is committed for delivery. Nothing is said about delivery itself."""
+
+    expires_in: int
+    sends_remaining: int
+
+
 class SignedIn(TokenResponse):
     #: Set when a recovery code was used, or when three or fewer remain (D10).
     recovery_codes_remaining: int | None = None
@@ -49,8 +60,10 @@ class ReauthenticateRequest(BaseModel):
 
 class EnrollmentRequest(BaseModel):
     kind: FactorKindName
-    #: E.164, for SMS only (FR-031).
-    phone: Annotated[str, Field(pattern=r"^\+[1-9][0-9]{6,14}$")] | None = None
+    #: E.164, for SMS only (FR-031). Checked by the enrollment service, not here, so a
+    #: malformed number is `422 invalid_phone_number` and not a schema `400` (owner's
+    #: ruling, 2026-10-25), however long it is.
+    phone: str | None = None
 
 
 class PendingEnrollmentResponse(BaseModel):

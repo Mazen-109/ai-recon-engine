@@ -267,6 +267,11 @@ class AuthThrottle:
                 return source
         return ThrottleState(allowed=True)
 
+    async def code_sends_remaining(self, *, user_id: UUID) -> int:
+        """What is left of the account's hourly allowance of sent codes (FR-030)."""
+        used = int(await self.redis.get(f"throttle:fixed:factor_send_account:{user_id}") or 0)
+        return max(get_settings().factor_code_sends_per_account_per_hour - used, 0)
+
     # ── generic fixed-window limiter (registration, reset requests) ───────────
 
     async def check_fixed_window(

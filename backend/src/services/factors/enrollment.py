@@ -13,8 +13,13 @@ the caller's own token. Pending sign-ins waiting on the old state are voided wit
 is deleted in the same transaction the new one becomes active, so the old code stops
 working at the moment the new one starts.
 
-Phase 3 enrolls an authenticator only. Email and SMS arrive with Phase 4, behind the same
-methods; until then `start` refuses them as not offered.
+**An emailed or texted code proves the address or phone** (FR-031): starting sends a code
+(`sent_codes`), and only that code activates the factor. **An emailed code is never the
+only factor** (FR-032, D11): checked when starting and again when proving, under `SELECT …
+FOR UPDATE` of the user's active factors, so no concurrent change can slip between the
+check and the activation. **The phone is personal data**: checked for E.164 form before
+anything is stored or sent, sealed to its row and field, and shown only by its last two
+digits.
 """
 
 from __future__ import annotations
@@ -44,8 +49,9 @@ from src.models.user import User
 from src.services.audit import AuditService
 from src.services.email.outbox import enqueue_email
 from src.services.email.templates import factor_added_email, factor_replaced_email
-from src.services.factors import recovery_codes
+from src.services.factors import recovery_codes, sent_codes
 from src.services.factors.errors import (
+    EmailNeedsAnotherFactorError,
     EnrollmentNotFoundError,
     KindNotEnabledError,
     SecondFactorInvalidError,
@@ -57,13 +63,16 @@ ENROLLMENT_LIFETIME = timedelta(minutes=15)
 ISSUER = "AI Recon Engine"
 #: The order factors are listed and offered in: strongest first.
 KIND_ORDER = (FactorKind.TOTP, FactorKind.SMS_CODE, FactorKind.EMAIL_CODE)
+#: The factors an emailed code may stand beside (FR-032, D11).
+EMAIL_COMPANIONS = (FactorKind.TOTP.value, FactorKind.SMS_CODE.value)
 
 
 def enrollable_kinds() -> list[FactorKind]:
-    """What this deployment offers. Phase 3 offers the authenticator only."""
-    if not get_settings().mfa_enrollment_enabled:
+    """What this deployment offers: SMS only while it is switched on."""
+    settings = get_settings()
+    if not settings.mfa_enrollment_enabled:
         return []
-    return [FactorKind.TOTP]
+    return [k for k in KIND_ORDER if k is not FactorKind.SMS_CODE or settings.mfa_sms_enabled]
 
 
 @dataclass(frozen=True, slots=True)
@@ -162,16 +171,31 @@ class EnrollmentService:
                 for f in factors
             ],
             recovery_codes_remaining=await recovery_codes.remaining(self._db, self._user_id),
-            # Offered kinds. Starting one already held is how it is replaced (US3).
-            enrollable=[k.value for k in enrollable_kinds()],
+            # Offered kinds, less email until another factor is active (FR-032). Starting
+            # one already held is how it is replaced (US3).
+            enrollable=[
+                k.value
+                for k in enrollable_kinds()
+                if k is not FactorKind.EMAIL_CODE
+                or any(f.kind in EMAIL_COMPANIONS for f in factors)
+            ],
         )
 
-    async def start(self, kind: FactorKind) -> PendingEnrollment:
+    async def start(self, kind: FactorKind, phone: str | None = None) -> PendingEnrollment:
         if kind not in enrollable_kinds():
             raise KindNotEnabledError
         await require_recent(self._db, self._session_id)
+        # A number given with any other kind is ignored, never stored.
+        phone = sent_codes.valid_phone(phone) if kind is FactorKind.SMS_CODE else None
 
         user = (await self._db.execute(select(User).where(User.id == self._user_id))).scalar_one()
+        if kind is FactorKind.EMAIL_CODE:
+            await self._require_email_companion()
+        if kind is not FactorKind.TOTP:
+            await sent_codes.check_caps(
+                user=user, kind=kind, ip_address=self._ip, user_agent=self._ua
+            )
+
         await self._db.execute(
             delete(SecondFactor).where(
                 SecondFactor.user_id == self._user_id,
@@ -179,20 +203,35 @@ class EnrollmentService:
                 SecondFactor.status == FactorStatus.PENDING.value,
             )
         )
-        secret = otp.generate_secret()
         row_id = new_id()
-        self._db.add(
-            SecondFactor(
-                id=row_id,
-                organization_id=self._organization_id,
-                user_id=self._user_id,
-                kind=kind.value,
-                status=FactorStatus.PENDING.value,
-                sealed_secret=sealing.seal_factor_value(row_id, "secret", secret),
-                expires_at=func.now() + ENROLLMENT_LIFETIME,
-            )
+        row = SecondFactor(
+            id=row_id,
+            organization_id=self._organization_id,
+            user_id=self._user_id,
+            kind=kind.value,
+            status=FactorStatus.PENDING.value,
+            expires_at=func.now() + ENROLLMENT_LIFETIME,
         )
+        secret: bytes | None = None
+        code: str | None = None
+        if kind is FactorKind.TOTP:
+            secret = otp.generate_secret()
+            row.sealed_secret = sealing.seal_factor_value(row_id, "secret", secret)
+        else:
+            code = sent_codes.new_code()
+            row.enrollment_code_hash = sealing.sent_code_digest(code)
+            row.enrollment_codes_sent = 1
+        if phone is not None:
+            row.sealed_phone = sealing.seal_factor_value(row_id, "phone", phone.encode())
+            row.phone_last_digits = phone[-2:]
+        self._db.add(row)
         await self._db.flush()
+        if code is not None:
+            row.enrollment_code_expires_at = await sent_codes.send(
+                self._db, user=user, kind=kind, code=code, phone=phone
+            )
+            await self._db.flush()
+
         await self._audit.record(
             action=AuditAction.MFA_ENROLLMENT_STARTED,
             organization_id=self._organization_id,
@@ -203,10 +242,13 @@ class EnrollmentService:
             user_agent=self._ua,
             metadata={"kind": kind.value},
         )
+        lifetime = int(ENROLLMENT_LIFETIME.total_seconds())
+        if secret is None:
+            return PendingEnrollment(kind=kind.value, expires_in=lifetime, code_sent=True)
         uri = otp.provisioning_uri(secret, account=user.email, issuer=ISSUER)
         return PendingEnrollment(
             kind=kind.value,
-            expires_in=int(ENROLLMENT_LIFETIME.total_seconds()),
+            expires_in=lifetime,
             totp_secret=otp.encode_secret(secret),
             totp_qr_svg=_qr_svg(uri),
         )
@@ -225,13 +267,11 @@ class EnrollmentService:
                 .with_for_update()
             )
         ).scalar_one_or_none()
-        if pending is None or pending.sealed_secret is None:
+        if pending is None:
             raise EnrollmentNotFoundError
-
-        secret = sealing.unseal_factor_value(pending.id, "secret", bytes(pending.sealed_secret))
-        step = otp.verify(secret, code, now=time.time(), last_accepted_step=None)
-        if step is None:
-            raise SecondFactorInvalidError
+        step = await self._check_proof(pending, kind, code)
+        if kind is FactorKind.EMAIL_CODE:
+            await self._require_email_companion()
 
         previous = await active_factors(self._db, self._user_id)
         replacing = any(f.kind == kind.value for f in previous)
@@ -250,6 +290,8 @@ class EnrollmentService:
         pending.proved_at = now
         pending.expires_at = None
         pending.last_accepted_step = step
+        pending.enrollment_code_hash = None
+        pending.enrollment_code_expires_at = None
         await self._db.flush()
 
         ended = await self._end_other_sessions(now)
@@ -285,6 +327,45 @@ class EnrollmentService:
         return Activation(
             overview=await self.overview(), sessions_ended=ended, recovery_codes=codes
         )
+
+    async def _check_proof(self, pending: SecondFactor, kind: FactorKind, code: str) -> int | None:
+        """The authenticator's accepted step, or ``None`` for a sent code. A wrong or
+        expired code raises `SecondFactorInvalidError`."""
+        if kind is FactorKind.TOTP:
+            if pending.sealed_secret is None:
+                raise EnrollmentNotFoundError
+            secret = sealing.unseal_factor_value(pending.id, "secret", bytes(pending.sealed_secret))
+            step = otp.verify(secret, code, now=time.time(), last_accepted_step=None)
+            if step is None:
+                raise SecondFactorInvalidError
+            return step
+        now = (await self._db.execute(select(func.now()))).scalar_one()
+        expires = pending.enrollment_code_expires_at
+        if expires is None or expires <= now:
+            raise SecondFactorInvalidError
+        if not sent_codes.matches(code, pending.enrollment_code_hash):
+            raise SecondFactorInvalidError
+        return None
+
+    async def _require_email_companion(self) -> None:
+        """FR-032, under `SELECT … FOR UPDATE` of the user's active factors."""
+        companions = (
+            (
+                await self._db.execute(
+                    select(SecondFactor.id)
+                    .where(
+                        SecondFactor.user_id == self._user_id,
+                        SecondFactor.status == FactorStatus.ACTIVE.value,
+                        SecondFactor.kind.in_(EMAIL_COMPANIONS),
+                    )
+                    .with_for_update()
+                )
+            )
+            .scalars()
+            .all()
+        )
+        if not companions:
+            raise EmailNeedsAnotherFactorError
 
     async def _end_other_sessions(self, now: datetime) -> int:
         """D5: every other session ends, by id in the revocation cache too (research R10),

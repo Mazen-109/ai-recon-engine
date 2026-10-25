@@ -29,28 +29,11 @@ from src.core.db import durable_tenant_transaction
 from src.models.outbound_message import MessageKind
 from src.services.email import outbox
 from src.services.email.base import EmailMessage
-from src.services.sms.adapters import set_sms_sender
 from src.services.sms.base import SmsMessage
 from src.workers import tasks
-from tests.conftest import role_sessions, seed_scan_tenant
+from tests.conftest import RecordingSmsSender, role_sessions, seed_scan_tenant
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
-
-
-class RecordingSmsSender:
-    def __init__(self) -> None:
-        self.sent: list[SmsMessage] = []
-
-    async def send(self, message: SmsMessage) -> None:
-        self.sent.append(message)
-
-
-@pytest.fixture
-def texts(configured_environment: None) -> Any:
-    sender = RecordingSmsSender()
-    set_sms_sender(sender)  # type: ignore[arg-type]
-    yield sender
-    set_sms_sender(None)
 
 
 @pytest.fixture

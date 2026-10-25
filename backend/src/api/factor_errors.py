@@ -12,6 +12,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 
 from src.api.errors import (
+    ConflictError,
     ForbiddenError,
     NotFoundError,
     RateLimitedError,
@@ -19,9 +20,13 @@ from src.api.errors import (
     UnprocessableError,
 )
 from src.services.factors.errors import (
+    CodeSendLimitedError,
+    EmailNeedsAnotherFactorError,
     EnrollmentNotFoundError,
     FactorThrottledError,
+    InvalidPhoneNumberError,
     KindNotEnabledError,
+    MethodNotEnrolledError,
     PasswordIncorrectError,
     PendingSignInInvalidError,
     ReauthenticationRequiredError,
@@ -65,4 +70,24 @@ def factor_errors() -> Iterator[None]:
     except KindNotEnabledError as exc:
         raise UnprocessableError(
             "That kind of second factor isn't available here.", error_code="kind_not_enabled"
+        ) from exc
+    except EmailNeedsAnotherFactorError as exc:
+        raise ConflictError(
+            "Email codes can only be added beside an authenticator app or text message codes.",
+            error_code="email_needs_another_factor",
+        ) from exc
+    except InvalidPhoneNumberError as exc:
+        raise UnprocessableError(
+            "Enter the phone number in international form, starting with + and the country code.",
+            error_code="invalid_phone_number",
+        ) from exc
+    except CodeSendLimitedError as exc:
+        raise RateLimitedError(
+            "Too many codes have been sent. Wait before asking for another.",
+            retry_after=exc.retry_after_seconds,
+        ) from exc
+    except MethodNotEnrolledError as exc:
+        raise ConflictError(
+            "That way of getting a code isn't set up on this account. Choose another.",
+            error_code="method_not_enrolled",
         ) from exc

@@ -43,12 +43,14 @@ from src.schemas.account import (
 from src.schemas.auth import SimpleMessage
 from src.schemas.dashboard import SecurityActivityEntry
 from src.schemas.factors import (
+    CodeSent,
     EnrollmentRequest,
     FactorActivated,
     PendingEnrollmentResponse,
     ProofRequest,
     ReauthenticateRequest,
     SecondFactorOverview,
+    SendCodeRequest,
 )
 from src.services.audit import AuditService
 from src.services.factors.enrollment import EnrollmentService, Overview
@@ -283,6 +285,31 @@ async def reauthenticate(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+@router.post(
+    "/me/reauthenticate/send",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=CodeSent,
+    summary="Send a confirmation code by email or SMS",
+)
+async def send_reauthentication_code(
+    payload: SendCodeRequest,
+    session: TenantSession,
+    principal: CurrentPrincipal,
+    ip: ClientIP,
+    ua: UserAgent,
+) -> CodeSent:
+    with factor_errors():
+        sent = await ReauthenticationService(
+            session,
+            user_id=principal.user_id,
+            organization_id=principal.organization_id,
+            session_id=principal.session_id,
+            ip_address=ip,
+            user_agent=ua,
+        ).send(payload.method)
+    return CodeSent(expires_in=sent.expires_in, sends_remaining=sent.sends_remaining)
+
+
 @router.get(
     "/me/second-factors",
     response_model=SecondFactorOverview,
@@ -308,7 +335,9 @@ async def start_enrollment(
     ua: UserAgent,
 ) -> PendingEnrollmentResponse:
     with factor_errors():
-        pending = await _enrollment(session, principal, ip, ua).start(FactorKind(payload.kind))
+        pending = await _enrollment(session, principal, ip, ua).start(
+            FactorKind(payload.kind), payload.phone
+        )
     return PendingEnrollmentResponse.model_validate(pending, from_attributes=True)
 
 

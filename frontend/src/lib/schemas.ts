@@ -97,6 +97,13 @@ export const secondFactorOverviewSchema = z.object({
 });
 export type SecondFactorOverview = z.infer<typeof secondFactorOverviewSchema>;
 
+/** A sent code committed for delivery (`CodeSent`). Nothing is said about delivery. */
+export const codeSentSchema = z.object({
+  expires_in: z.number(),
+  sends_remaining: z.number(),
+});
+export type CodeSent = z.infer<typeof codeSentSchema>;
+
 export const pendingEnrollmentSchema = z.object({
   kind: factorKindSchema,
   expires_in: z.number(),

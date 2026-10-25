@@ -15,6 +15,7 @@ import {
   getOverview,
   proveEnrollment,
   reauthenticate,
+  sendReauthenticationCode,
   startEnrollment,
 } from '../src/services/factors';
 import * as apiModule from '../src/services/api';
@@ -71,6 +72,15 @@ describe('startEnrollment', () => {
     expect(pending.totp_secret).toBe('JBSWY3DPEHPK3PXP');
   });
 
+  it('sends the number with a texted factor, and only then', async () => {
+    api.post.mockResolvedValue({ kind: 'sms_code', expires_in: 900, code_sent: true });
+    await startEnrollment('sms_code', '+447700900123');
+    expect(api.post).toHaveBeenCalledWith('/me/second-factors', {
+      kind: 'sms_code',
+      phone: '+447700900123',
+    });
+  });
+
   it('refuses a response without `code_sent`', async () => {
     api.post.mockResolvedValue({ kind: 'totp', expires_in: 900 });
     await expect(startEnrollment('totp')).rejects.toThrow();
@@ -110,5 +120,19 @@ describe('reauthenticate', () => {
       method: 'totp',
       code: '123456',
     });
+  });
+});
+
+describe('sendReauthenticationCode', () => {
+  it('asks for a code by the method, and parses what is left', async () => {
+    api.post.mockResolvedValue({ expires_in: 300, sends_remaining: 9 });
+    const sent = await sendReauthenticationCode('email_code');
+    expect(api.post).toHaveBeenCalledWith('/me/reauthenticate/send', { method: 'email_code' });
+    expect(sent.sends_remaining).toBe(9);
+  });
+
+  it('refuses a body without the count', async () => {
+    api.post.mockResolvedValue({ expires_in: 300 });
+    await expect(sendReauthenticationCode('sms_code')).rejects.toThrow();
   });
 });

@@ -13,6 +13,7 @@ import { useCallback, useRef, useState } from 'react';
 import type { JSX } from 'react';
 
 import { ReauthenticateDialog } from './Reauthenticate';
+import type { FactorSummary } from '../../lib/schemas';
 import { problemCode } from '../../services/auth';
 
 /**
@@ -20,7 +21,7 @@ import { problemCode } from '../../services/auth';
  * dialog to render; `run` resolves with the change's result, or `undefined` when the user
  * cancelled the confirmation.
  */
-export function useReauthentication(needsCode: boolean): {
+export function useReauthentication(factors: readonly FactorSummary[]): {
   run: <T>(change: () => Promise<T>) => Promise<T | undefined>;
   dialog: JSX.Element | null;
 } {
@@ -57,7 +58,7 @@ export function useReauthentication(needsCode: boolean): {
 
   const dialog = open ? (
     <ReauthenticateDialog
-      needsCode={needsCode}
+      factors={factors}
       onConfirmed={() => {
         settle(true);
       }}

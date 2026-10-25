@@ -14,8 +14,18 @@ refused, and its transaction (with whatever step it consumed) rolls back.
 so the attempt count and the void at five are written in their own transaction, as the
 audit entries are in `verification.py`. Otherwise five wrong codes would void nothing.
 
-Phase 3 challenges with the authenticator. Email and SMS codes (Phase 4) and recovery
-codes (Phase 5) join the same `complete` path as methods.
+**A sent code is asked for, never sent unasked** (FR-029): `send` is the only way one is
+made, and only for a live pending sign-in, so nothing is sent before the password is
+accepted. Each send replaces the previous code on the row, so only the newest works. The
+per-pending-sign-in cap is that row's `codes_sent`, claimed by a conditional `UPDATE` so
+concurrent sends cannot overshoot it; the per-account and per-source caps are
+`sent_codes.check_caps` (FR-030).
+
+**A sent code is spent by one conditional `UPDATE`**, matching kind, digest and expiry.
+It takes no lock when it does not match: a wrong code's durable failure bookkeeping
+updates the same row from another transaction, and a lock held here would deadlock it.
+
+Recovery codes (Phase 5) join the same `complete` path as a method.
 """
 
 from __future__ import annotations
@@ -26,17 +36,22 @@ from datetime import timedelta
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.core import metrics
+from src.core import metrics, sealing
+from src.core.config import get_settings
 from src.core.db import durable_tenant_transaction
 from src.core.security import build_tenant_token, hash_token, utcnow
 from src.models.audit_entry import AuditAction
 from src.models.pending_sign_in import PendingSignIn
+from src.models.second_factor import FactorKind, FactorStatus, SecondFactor
 from src.models.user import User
 from src.services.audit import AuditService
 from src.services.authentication import AuthenticationService
+from src.services.factors import sent_codes
 from src.services.factors.enrollment import active_factors
 from src.services.factors.errors import (
+    CodeSendLimitedError,
     FactorThrottledError,
+    MethodNotEnrolledError,
     PendingSignInInvalidError,
     SecondFactorInvalidError,
 )
@@ -98,6 +113,76 @@ class ChallengeService:
             expires_in=int(PENDING_LIFETIME.total_seconds()),
         )
 
+    async def send(
+        self,
+        token: str,
+        *,
+        method: str,
+        ip_address: str | None,
+        user_agent: str | None,
+    ) -> sent_codes.CodeSent:
+        """Send a code for `method` for this pending sign-in, replacing any earlier one."""
+        pending = await self._live(token)
+        user = (await self._db.execute(select(User).where(User.id == pending.user_id))).scalar_one()
+        kind = FactorKind(method)
+        factor = (
+            await self._db.execute(
+                select(SecondFactor).where(
+                    SecondFactor.user_id == user.id,
+                    SecondFactor.kind == kind.value,
+                    SecondFactor.status == FactorStatus.ACTIVE.value,
+                )
+            )
+        ).scalar_one_or_none()
+        if factor is None:
+            raise MethodNotEnrolledError
+
+        cap = get_settings().factor_code_sends_per_challenge
+        if pending.codes_sent >= cap:
+            await sent_codes.record_limited(
+                user=user, kind=kind, ip_address=ip_address, user_agent=user_agent
+            )
+            raise CodeSendLimitedError(int(PENDING_LIFETIME.total_seconds()))
+        await sent_codes.check_caps(
+            user=user, kind=kind, ip_address=ip_address, user_agent=user_agent
+        )
+
+        code = sent_codes.new_code()
+        claimed = (
+            await self._db.execute(
+                update(PendingSignIn)
+                .where(PendingSignIn.id == pending.id, PendingSignIn.codes_sent < cap)
+                .values(
+                    codes_sent=PendingSignIn.codes_sent + 1,
+                    sent_code_hash=sealing.sent_code_digest(code),
+                    sent_code_kind=kind.value,
+                )
+                .returning(PendingSignIn.codes_sent)
+            )
+        ).scalar_one_or_none()
+        if claimed is None:
+            # A concurrent send took the last one between the read above and here.
+            await sent_codes.record_limited(
+                user=user, kind=kind, ip_address=ip_address, user_agent=user_agent
+            )
+            raise CodeSendLimitedError(int(PENDING_LIFETIME.total_seconds()))
+
+        phone = (
+            sealing.unseal_factor_value(factor.id, "phone", bytes(factor.sealed_phone)).decode()
+            if factor.sealed_phone is not None
+            else None
+        )
+        expires_at = await sent_codes.send(self._db, user=user, kind=kind, code=code, phone=phone)
+        await self._db.execute(
+            update(PendingSignIn)
+            .where(PendingSignIn.id == pending.id)
+            .values(sent_code_expires_at=expires_at)
+        )
+        return sent_codes.CodeSent(
+            expires_in=int(sent_codes.CODE_LIFETIME.total_seconds()),
+            sends_remaining=cap - int(claimed),
+        )
+
     async def complete(
         self,
         token: str,
@@ -110,6 +195,20 @@ class ChallengeService:
         pending = await self._live(token)
         user = (await self._db.execute(select(User).where(User.id == pending.user_id))).scalar_one()
 
+        async def spend_sent_code(kind: str, presented: str) -> bool:
+            spent = await self._db.execute(
+                update(PendingSignIn)
+                .where(
+                    PendingSignIn.id == pending.id,
+                    PendingSignIn.sent_code_kind == kind,
+                    PendingSignIn.sent_code_hash == sealing.sent_code_digest(presented),
+                    PendingSignIn.sent_code_expires_at > func.now(),
+                )
+                .values(sent_code_hash=None, sent_code_expires_at=None)
+                .returning(PendingSignIn.id)
+            )
+            return spent.first() is not None
+
         try:
             await verify_code(
                 self._db,
@@ -118,6 +217,7 @@ class ChallengeService:
                 code=code,
                 ip_address=ip_address,
                 user_agent=user_agent,
+                sent=spend_sent_code,
             )
         except FactorThrottledError:
             await self._record_failure(pending, void=True)

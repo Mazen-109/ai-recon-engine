@@ -7,11 +7,13 @@
  */
 import { api } from './api';
 import {
+  codeSentSchema,
   factorActivatedSchema,
   pendingEnrollmentSchema,
   secondFactorOverviewSchema,
 } from '@/lib/schemas';
 import type {
+  CodeSent,
   FactorActivated,
   FactorKind,
   PendingEnrollment,
@@ -23,8 +25,13 @@ export async function getOverview(): Promise<SecondFactorOverview> {
   return secondFactorOverviewSchema.parse(await api.get<unknown>('/me/second-factors'));
 }
 
-export async function startEnrollment(kind: FactorKind): Promise<PendingEnrollment> {
-  return pendingEnrollmentSchema.parse(await api.post<unknown>('/me/second-factors', { kind }));
+/** Starting an emailed or texted factor sends its code; SMS needs the number (E.164). */
+export async function startEnrollment(
+  kind: FactorKind,
+  phone?: string,
+): Promise<PendingEnrollment> {
+  const body = phone === undefined ? { kind } : { kind, phone };
+  return pendingEnrollmentSchema.parse(await api.post<unknown>('/me/second-factors', body));
 }
 
 export async function proveEnrollment(kind: FactorKind, code: string): Promise<FactorActivated> {
@@ -42,4 +49,11 @@ export async function reauthenticate(
   factor?: { method: SecondFactorMethod; code: string },
 ): Promise<void> {
   await api.post<undefined>('/me/reauthenticate', { password, ...(factor ?? {}) });
+}
+
+/** A code for the confirmation, by email or text, when that is the factor held. */
+export async function sendReauthenticationCode(
+  method: 'email_code' | 'sms_code',
+): Promise<CodeSent> {
+  return codeSentSchema.parse(await api.post<unknown>('/me/reauthenticate/send', { method }));
 }

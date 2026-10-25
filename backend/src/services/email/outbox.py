@@ -44,7 +44,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-from datetime import timedelta
+from datetime import datetime, timedelta
 from uuid import UUID
 
 import structlog
@@ -166,7 +166,7 @@ async def enqueue_email(
     `lifetime` is for a message carrying a sign-in code (Spec 005): it expires with the
     code, and a `message.scrub` at that moment erases it if it is still pending (FR-005).
     """
-    return await _enqueue(
+    message_id, _ = await _enqueue(
         session,
         organization_id,
         kind,
@@ -175,6 +175,7 @@ async def enqueue_email(
         message,
         lifetime,
     )
+    return message_id
 
 
 async def enqueue_sms(
@@ -186,9 +187,35 @@ async def enqueue_sms(
     lifetime: timedelta | None = None,
 ) -> UUID:
     """`enqueue_email` for a text (Spec 005 research R7). The same guarantees hold."""
-    return await _enqueue(
+    message_id, _ = await _enqueue(
         session, organization_id, kind, Channel.SMS, phone_hash(message.to), message, lifetime
     )
+    return message_id
+
+
+async def enqueue_sent_code(
+    session: AsyncSession,
+    organization_id: UUID,
+    message: EmailMessage | SmsMessage,
+    *,
+    lifetime: timedelta,
+) -> datetime:
+    """A `second_factor_code` message by either channel. Returns its expiry, so the code's
+    own record can carry the same instant and the two never disagree (FR-005)."""
+    if isinstance(message, SmsMessage):
+        channel, recipient = Channel.SMS, phone_hash(message.to)
+    else:
+        channel, recipient = Channel.EMAIL, recipient_hash(message.to)
+    _, expires_at = await _enqueue(
+        session,
+        organization_id,
+        MessageKind.SECOND_FACTOR_CODE,
+        channel,
+        recipient,
+        message,
+        lifetime,
+    )
+    return expires_at
 
 
 async def _enqueue(
@@ -199,7 +226,7 @@ async def _enqueue(
     recipient: str,
     message: EmailMessage | SmsMessage,
     lifetime: timedelta | None,
-) -> UUID:
+) -> tuple[UUID, datetime]:
     context = OrganizationContext(organization_id)
     message_id = new_id()
     # The database's clock, read once: the expiry and the scrub that enforces it are then
@@ -220,7 +247,7 @@ async def _enqueue(
     outbox.enqueue(InstructionKind.MESSAGE_DELIVER, message_id)
     if lifetime is not None:
         outbox.enqueue(InstructionKind.MESSAGE_SCRUB, message_id, available_at=expires_at)
-    return message_id
+    return message_id, expires_at
 
 
 # ── The worker side: `message.deliver` ─────────────────────────────────────────

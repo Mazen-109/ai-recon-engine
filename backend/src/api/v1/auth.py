@@ -19,6 +19,8 @@ Cross-cutting rules applied throughout:
 
 from __future__ import annotations
 
+from uuid import UUID
+
 import structlog
 from fastapi import APIRouter, Request, Response, status
 
@@ -47,7 +49,13 @@ from src.schemas.auth import (
     SimpleMessage,
     TokenResponse,
 )
-from src.schemas.factors import SecondFactorChallenge, SignedIn, VerifyRequest
+from src.schemas.factors import (
+    CodeSent,
+    SecondFactorChallenge,
+    SendCodeRequest,
+    SignedIn,
+    VerifyRequest,
+)
 from src.services.audit import AuditService
 from src.services.authentication import AuthenticationService, AuthFailure, AuthResult
 from src.services.email.outbox import enqueue_email
@@ -344,6 +352,39 @@ async def login(
     return TokenResponse(access_token=access_token, expires_in=expires_in)
 
 
+def _pending_organization(request: Request) -> tuple[str, UUID]:
+    """The pending sign-in cookie, and the tenant its prefix names; `401` without one."""
+    presented = request.cookies.get(PENDING_COOKIE)
+    organization_id = organization_from_tenant_token(presented) if presented else None
+    if presented is None or organization_id is None:
+        raise UnauthenticatedError(PENDING_SIGN_IN_INVALID, error_code="pending_sign_in_invalid")
+    return presented, organization_id
+
+
+@router.post(
+    "/second-factor/send",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=CodeSent,
+    summary="Send a sign-in code by email or SMS",
+)
+async def send_second_factor_code(
+    payload: SendCodeRequest,
+    request: Request,
+    session: UnscopedSession,
+    ip: ClientIP,
+    ua: UserAgent,
+) -> CodeSent:
+    """Spec 005 FR-029, FR-030. Only for a live pending sign-in, so nothing is sent before
+    the password is accepted; the tenant is bound from the cookie's prefix, as for verify."""
+    presented, organization_id = _pending_organization(request)
+    await set_org_context(session, organization_id)
+    with factor_errors():
+        sent = await ChallengeService(session).send(
+            presented, method=payload.method, ip_address=ip, user_agent=ua
+        )
+    return CodeSent(expires_in=sent.expires_in, sends_remaining=sent.sends_remaining)
+
+
 @router.post(
     "/second-factor/verify",
     response_model=SignedIn,
@@ -359,10 +400,7 @@ async def verify_second_factor(
 ) -> SignedIn:
     """Spec 005 FR-007, FR-008. The pending sign-in names its tenant in its prefix, which
     is bound before the row is read, exactly as refresh does (research R2)."""
-    presented = request.cookies.get(PENDING_COOKIE)
-    organization_id = organization_from_tenant_token(presented) if presented else None
-    if presented is None or organization_id is None:
-        raise UnauthenticatedError(PENDING_SIGN_IN_INVALID, error_code="pending_sign_in_invalid")
+    presented, organization_id = _pending_organization(request)
     await set_org_context(session, organization_id)
 
     with factor_errors():

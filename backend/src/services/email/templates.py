@@ -142,3 +142,12 @@ def second_factor_throttled_email(*, to: str) -> EmailMessage:
             "as you can sign in. Your second factor is what stopped them."
         ),
     )
+
+
+def second_factor_code_email(*, to: str, code: str) -> EmailMessage:
+    """Spec 005 T040: one line, the code and its lifetime, and no link to follow."""
+    return EmailMessage(
+        to=to,
+        subject="Your AI Recon Engine code",
+        text_body=f"Your AI Recon Engine code is {code}. It expires in 5 minutes.\n",
+    )

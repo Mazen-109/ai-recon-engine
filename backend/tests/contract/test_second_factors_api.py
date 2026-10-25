@@ -7,9 +7,12 @@ the properties a refactor would break silently are asserted directly:
   body, so script on the page cannot read or forward it (research R2);
 * a password alone, for an enrolled account, yields no access token and no refresh cookie;
 * the authenticator's secret is returned once, while enrolling, and never again;
-* recovery codes are returned once, on first activation, and never again (FR-004).
+* recovery codes are returned once, on first activation, and never again (FR-004);
+* a sent code travels only by email or text, never in a response body, and the phone
+  number is never echoed back (FR-005, FR-031).
 
-Written before any of these routes existed.
+Written before any of these routes existed: the authenticator's for Phase 3 (T019),
+the sent codes' for Phase 4 (T035).
 """
 
 from __future__ import annotations
@@ -23,9 +26,16 @@ from tests.conftest import (
     FACTORS,
     LOGIN,
     REAUTHENTICATE,
+    REAUTHENTICATE_SEND,
+    SEND,
+    TEST_PHONE,
     VALID_PASSWORD,
     VERIFY,
+    RecordingEmailSender,
+    RecordingSmsSender,
     bearer,
+    latest_emailed_code,
+    latest_texted_code,
     sign_in_password,
     totp_now,
 )
@@ -39,6 +49,10 @@ CHALLENGE_KEYS = {
     "expires_in",
     "recovery_pending",
 }
+CODE_SENT_KEYS = {"expires_in", "sends_remaining"}
+#: Sent codes live 5 minutes (FR-005); a pending sign-in allows 3 sends (FR-030).
+SENT_CODE_LIFETIME = 300
+SENDS_PER_PENDING_SIGN_IN = 3
 
 
 def _set_cookies(response: Any) -> dict[str, str]:
@@ -253,3 +267,230 @@ class TestProof:
         assert len(codes) == 10
         assert len(set(codes)) == 10
         assert body["overview"]["recovery_codes_remaining"] == 10
+
+
+# ── T035 — codes sent by email or SMS ─────────────────────────────────────────────────
+
+
+class TestSendDuringSignIn:
+    async def test_without_a_pending_sign_in(self, api_client: Any, clean_redis: None) -> None:
+        response = await api_client.post(SEND, json={"method": "email_code"})
+        assert response.status_code == 401
+        assert response.json()["error_code"] == "pending_sign_in_invalid"
+
+    async def test_the_authenticator_is_not_a_method_that_sends(
+        self, api_client: Any, enrolled_user: dict[str, Any]
+    ) -> None:
+        await sign_in_password(api_client, enrolled_user["email"])
+        response = await api_client.post(SEND, json={"method": "totp"})
+        assert response.status_code == 400
+
+    async def test_a_method_the_account_does_not_hold(
+        self, api_client: Any, enrolled_user: dict[str, Any]
+    ) -> None:
+        await sign_in_password(api_client, enrolled_user["email"])
+        response = await api_client.post(SEND, json={"method": "email_code"})
+        assert response.status_code == 409
+        assert response.json()["error_code"] == "method_not_enrolled"
+
+    async def test_an_enrolled_method_is_sent_and_the_code_stays_out_of_the_body(
+        self,
+        api_client: Any,
+        email_enrolled_user: dict[str, Any],
+        outbox: RecordingEmailSender,
+    ) -> None:
+        challenge = await sign_in_password(api_client, email_enrolled_user["email"])
+        assert "email_code" in challenge.json()["methods"]
+
+        response = await api_client.post(SEND, json={"method": "email_code"})
+        assert response.status_code == 202, response.text
+        body = response.json()
+        assert set(body) == CODE_SENT_KEYS
+        assert body["expires_in"] == SENT_CODE_LIFETIME
+        assert body["sends_remaining"] == SENDS_PER_PENDING_SIGN_IN - 1
+        code = await latest_emailed_code(outbox, email_enrolled_user["email"])
+        assert code not in response.text
+
+    async def test_the_sent_code_completes_the_sign_in(
+        self,
+        api_client: Any,
+        email_enrolled_user: dict[str, Any],
+        outbox: RecordingEmailSender,
+    ) -> None:
+        await sign_in_password(api_client, email_enrolled_user["email"])
+        await api_client.post(SEND, json={"method": "email_code"})
+        code = await latest_emailed_code(outbox, email_enrolled_user["email"])
+        response = await api_client.post(VERIFY, json={"method": "email_code", "code": code})
+        assert response.status_code == 200, response.text
+        assert response.json()["token_type"] == "Bearer"
+
+
+class TestSendDuringReconfirmation:
+    async def test_needs_a_session(self, api_client: Any, clean_redis: None) -> None:
+        response = await api_client.post(REAUTHENTICATE_SEND, json={"method": "email_code"})
+        assert response.status_code == 401
+
+    async def test_a_malformed_method_is_a_validation_error(
+        self, api_client: Any, enrolled_user: dict[str, Any]
+    ) -> None:
+        response = await api_client.post(
+            REAUTHENTICATE_SEND,
+            headers=bearer(enrolled_user["access_token"]),
+            json={"method": "carrier-pigeon"},
+        )
+        assert response.status_code == 400
+
+    async def test_a_method_the_account_does_not_hold(
+        self, api_client: Any, enrolled_user: dict[str, Any]
+    ) -> None:
+        response = await api_client.post(
+            REAUTHENTICATE_SEND,
+            headers=bearer(enrolled_user["access_token"]),
+            json={"method": "sms_code"},
+        )
+        assert response.status_code == 409
+        assert response.json()["error_code"] == "method_not_enrolled"
+
+    async def test_an_enrolled_method_is_sent_and_confirms_the_session(
+        self,
+        api_client: Any,
+        email_enrolled_user: dict[str, Any],
+        outbox: RecordingEmailSender,
+    ) -> None:
+        headers = bearer(email_enrolled_user["access_token"])
+        response = await api_client.post(
+            REAUTHENTICATE_SEND, headers=headers, json={"method": "email_code"}
+        )
+        assert response.status_code == 202, response.text
+        body = response.json()
+        assert set(body) == CODE_SENT_KEYS
+        assert body["expires_in"] == SENT_CODE_LIFETIME
+        # What this counts outside a pending sign-in is T039's to settle (PROJECT-LOG).
+        assert body["sends_remaining"] >= 0
+        code = await latest_emailed_code(outbox, email_enrolled_user["email"])
+        assert code not in response.text
+
+        confirmed = await api_client.post(
+            REAUTHENTICATE,
+            headers=headers,
+            json={"password": VALID_PASSWORD, "method": "email_code", "code": code},
+        )
+        assert confirmed.status_code == 204, confirmed.text
+
+
+class TestStartEnrollingASentCode:
+    async def test_email_is_not_offered_to_an_account_without_a_factor(
+        self, api_client: Any, confirmed_user: str, clean_redis: None
+    ) -> None:
+        """FR-032: an emailed code is never the only factor."""
+        token = (await sign_in_password(api_client, confirmed_user)).json()["access_token"]
+        overview = (await api_client.get(FACTORS, headers=bearer(token))).json()
+        assert "email_code" not in overview["enrollable"]
+
+    async def test_email_is_offered_once_an_authenticator_is_active(
+        self, api_client: Any, enrolled_user: dict[str, Any]
+    ) -> None:
+        headers = bearer(enrolled_user["access_token"])
+        overview = (await api_client.get(FACTORS, headers=headers)).json()
+        assert "email_code" in overview["enrollable"]
+
+    async def test_email_without_another_factor_is_refused(
+        self, api_client: Any, confirmed_user: str, clean_redis: None
+    ) -> None:
+        token = (await sign_in_password(api_client, confirmed_user)).json()["access_token"]
+        response = await api_client.post(
+            FACTORS, headers=bearer(token), json={"kind": "email_code"}
+        )
+        assert response.status_code == 409
+        assert response.json()["error_code"] == "email_needs_another_factor"
+
+    async def test_email_beside_an_authenticator_sends_a_code(
+        self,
+        api_client: Any,
+        enrolled_user: dict[str, Any],
+        outbox: RecordingEmailSender,
+    ) -> None:
+        response = await api_client.post(
+            FACTORS,
+            headers=bearer(enrolled_user["access_token"]),
+            json={"kind": "email_code"},
+        )
+        assert response.status_code == 201, response.text
+        body = response.json()
+        assert body["kind"] == "email_code"
+        assert body["code_sent"] is True
+        # The enrollment's own 15 minutes (data model, `expires_at`), as for an
+        # authenticator; the code inside it lives 5 (`enrollment_code_expires_at`).
+        assert body["expires_in"] == 900
+        assert body.get("totp_secret") is None
+        assert body.get("totp_qr_svg") is None
+        code = await latest_emailed_code(outbox, enrolled_user["email"])
+        assert code not in response.text
+
+    async def test_sms_sends_a_code_and_never_echoes_the_number(
+        self,
+        api_client: Any,
+        confirmed_user: str,
+        clean_redis: None,
+        sms_enabled: None,
+        texts: RecordingSmsSender,
+    ) -> None:
+        token = (await sign_in_password(api_client, confirmed_user)).json()["access_token"]
+        response = await api_client.post(
+            FACTORS, headers=bearer(token), json={"kind": "sms_code", "phone": TEST_PHONE}
+        )
+        assert response.status_code == 201, response.text
+        body = response.json()
+        assert body["kind"] == "sms_code"
+        assert body["code_sent"] is True
+        assert TEST_PHONE.lstrip("+") not in response.text
+        code = await latest_texted_code(texts, TEST_PHONE)
+        assert code not in response.text
+
+    @pytest.mark.parametrize(
+        "phone",
+        [None, "07700900123", "+0447700900123", "+44 7700 900123", "+1234"],
+        ids=["missing", "no-plus", "leading-zero", "spaces", "too-short"],
+    )
+    async def test_sms_without_an_e164_number_is_unprocessable(
+        self,
+        api_client: Any,
+        confirmed_user: str,
+        clean_redis: None,
+        sms_enabled: None,
+        phone: str | None,
+    ) -> None:
+        """`422 invalid_phone_number` (FR-031), not the `400` a schema violation gets: the
+        number is checked by the service, by the owner's ruling of 2026-10-25. Asserting
+        the code, not only the status, keeps `kind_not_enabled`, the contract's other
+        `422` here, from passing it."""
+        token = (await sign_in_password(api_client, confirmed_user)).json()["access_token"]
+        request: dict[str, str] = {"kind": "sms_code"}
+        if phone is not None:
+            request["phone"] = phone
+        response = await api_client.post(FACTORS, headers=bearer(token), json=request)
+        assert response.status_code == 422, response.text
+        assert response.json()["error_code"] == "invalid_phone_number"
+
+    async def test_sms_is_not_offered_while_it_is_switched_off(
+        self, api_client: Any, confirmed_user: str, clean_redis: None
+    ) -> None:
+        token = (await sign_in_password(api_client, confirmed_user)).json()["access_token"]
+        overview = (await api_client.get(FACTORS, headers=bearer(token))).json()
+        assert "sms_code" not in overview["enrollable"]
+        response = await api_client.post(
+            FACTORS, headers=bearer(token), json={"kind": "sms_code", "phone": TEST_PHONE}
+        )
+        assert response.status_code == 422
+        assert response.json()["error_code"] == "kind_not_enabled"
+
+    async def test_sms_is_offered_while_it_is_switched_on(
+        self,
+        api_client: Any,
+        confirmed_user: str,
+        clean_redis: None,
+        sms_enabled: None,
+    ) -> None:
+        token = (await sign_in_password(api_client, confirmed_user)).json()["access_token"]
+        overview = (await api_client.get(FACTORS, headers=bearer(token))).json()
+        assert "sms_code" in overview["enrollable"]

@@ -11,6 +11,12 @@
  *   says they saved them (FR-004);
  * - a `reauthentication_required` refusal opens the confirmation and the change is retried
  *   once it succeeds (FR-003, D7), with no second prompt.
+ *
+ * T041 adds email and SMS, written before the screens offered them: email is disabled with
+ * its reason until another factor is active (FR-032); a texted factor shows only `•• 23`
+ * (FR-031); SMS setup asks for the number, and a refused number keeps the user on that
+ * step; an emailed or texted code is proved like an authenticator's, with "Send another";
+ * and the confirmation offers a sent code for an account whose factor sends one.
  */
 
 import { render, screen, within } from '@testing-library/react';
@@ -28,6 +34,7 @@ vi.mock('../src/services/factors', () => ({
   startEnrollment: vi.fn(),
   proveEnrollment: vi.fn(),
   reauthenticate: vi.fn(),
+  sendReauthenticationCode: vi.fn(),
 }));
 
 const mocked = factors as unknown as {
@@ -35,6 +42,7 @@ const mocked = factors as unknown as {
   startEnrollment: ReturnType<typeof vi.fn>;
   proveEnrollment: ReturnType<typeof vi.fn>;
   reauthenticate: ReturnType<typeof vi.fn>;
+  sendReauthenticationCode: ReturnType<typeof vi.fn>;
 };
 
 const EMPTY = {
@@ -162,6 +170,9 @@ describe('enrolling an authenticator', () => {
 
     const dialog = await screen.findByRole('dialog', { name: 'Save your recovery codes' });
     for (const code of CODES) expect(dialog).toHaveTextContent(code);
+    // Shown after any first factor, so it names none in particular (found in T041's
+    // browser check, where it said "authenticator" after an SMS enrollment).
+    expect(dialog).toHaveTextContent('If you lose your second factor');
 
     const done = screen.getByRole('button', { name: 'Done' });
     expect(done).toBeDisabled();
@@ -223,6 +234,124 @@ describe('the five-minute confirmation', () => {
 
     expect(mocked.reauthenticate).toHaveBeenCalledWith('Recon!Engine7', {
       method: 'totp',
+      code: '482193',
+    });
+  });
+});
+
+const SMS_FACTOR = {
+  kind: 'sms_code',
+  proved_at: '2026-10-23T10:00:00Z',
+  last_used_at: null,
+  phone_last_digits: '23',
+};
+
+const SENT = {
+  kind: 'sms_code',
+  expires_in: 900,
+  totp_secret: null,
+  totp_qr_svg: null,
+  code_sent: true,
+};
+
+describe('email and SMS in the overview', () => {
+  it('disables email, with the reason, until another factor is active', async () => {
+    mocked.getOverview.mockResolvedValue({ ...EMPTY, enrollable: ['totp', 'sms_code'] });
+    renderAt('/settings/security');
+    expect(await screen.findByRole('link', { name: 'Add text message codes' })).toHaveAttribute(
+      'href',
+      '/settings/security/enroll?kind=sms_code',
+    );
+    expect(screen.queryByRole('link', { name: 'Add email codes' })).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/Add an authenticator app or text message codes first/),
+    ).toBeInTheDocument();
+  });
+
+  it('offers email once another factor is active, and shows only two digits of the phone', async () => {
+    mocked.getOverview.mockResolvedValue({
+      ...ENROLLED,
+      factors: [SMS_FACTOR],
+      enrollable: ['totp', 'sms_code', 'email_code'],
+    });
+    renderAt('/settings/security');
+    expect(await screen.findByText(/•• 23/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Add email codes' })).toHaveAttribute(
+      'href',
+      '/settings/security/enroll?kind=email_code',
+    );
+    expect(screen.getByRole('link', { name: 'Add an authenticator app' })).toBeInTheDocument();
+  });
+});
+
+describe('enrolling a texted or emailed code', () => {
+  it('asks for the number, sends a code to it, and proves it', async () => {
+    mocked.startEnrollment.mockResolvedValue(SENT);
+    mocked.proveEnrollment.mockResolvedValue({
+      overview: ENROLLED,
+      sessions_ended: 0,
+      recovery_codes: null,
+    });
+    renderAt('/settings/security/enroll?kind=sms_code');
+    await userEvent.type(await screen.findByLabelText('Phone number'), '+447700900123');
+    await userEvent.click(screen.getByRole('button', { name: 'Send code' }));
+    expect(mocked.startEnrollment).toHaveBeenCalledWith('sms_code', '+447700900123');
+
+    await userEvent.type(await screen.findByLabelText('Code'), '482193');
+    await userEvent.click(screen.getByLabelText(/recovering this account takes 7 days/));
+    await userEvent.click(screen.getByRole('button', { name: 'Turn on' }));
+    expect(mocked.proveEnrollment).toHaveBeenCalledWith('sms_code', '482193');
+  });
+
+  it('keeps the user on the number when it is refused', async () => {
+    mocked.startEnrollment.mockRejectedValue(
+      new ApiError(422, {
+        type: 'about:blank',
+        title: 'Unprocessable',
+        status: 422,
+        detail:
+          'Enter the phone number in international form, starting with + and the country code.',
+        error_code: 'invalid_phone_number',
+      }),
+    );
+    renderAt('/settings/security/enroll?kind=sms_code');
+    await userEvent.type(await screen.findByLabelText('Phone number'), '07700900123');
+    await userEvent.click(screen.getByRole('button', { name: 'Send code' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('international form');
+    expect(screen.getByLabelText('Phone number')).toHaveValue('07700900123');
+    expect(screen.queryByLabelText('Code')).not.toBeInTheDocument();
+  });
+
+  it('sends an email code on request, and another on "Send another"', async () => {
+    mocked.getOverview.mockResolvedValue(ENROLLED);
+    mocked.startEnrollment.mockResolvedValue({ ...SENT, kind: 'email_code' });
+    renderAt('/settings/security/enroll?kind=email_code');
+    expect(screen.queryByLabelText('Phone number')).not.toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: 'Send code' }));
+    expect(mocked.startEnrollment).toHaveBeenCalledWith('email_code');
+    await userEvent.click(await screen.findByRole('button', { name: 'Send another' }));
+    expect(mocked.startEnrollment).toHaveBeenCalledTimes(2);
+    expect(screen.getByLabelText('Code')).toBeInTheDocument();
+  });
+});
+
+describe('the confirmation with a sent code', () => {
+  it('sends a code to the phone and confirms with it', async () => {
+    mocked.getOverview.mockResolvedValue({ ...ENROLLED, factors: [SMS_FACTOR] });
+    mocked.startEnrollment.mockRejectedValueOnce(reauthRequired()).mockResolvedValueOnce(PENDING);
+    mocked.sendReauthenticationCode.mockResolvedValue({ expires_in: 300, sends_remaining: 9 });
+    mocked.reauthenticate.mockResolvedValue(undefined);
+    renderAt('/settings/security/enroll?kind=totp');
+    await userEvent.click(await screen.findByRole('button', { name: 'Begin setup' }));
+
+    const dialog = await screen.findByRole('dialog', { name: "Confirm it's you" });
+    await userEvent.type(within(dialog).getByLabelText('Password'), 'Recon!Engine7');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Send a code to •• 23' }));
+    expect(mocked.sendReauthenticationCode).toHaveBeenCalledWith('sms_code');
+    await userEvent.type(await within(dialog).findByLabelText('Authentication code'), '482193');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+    expect(mocked.reauthenticate).toHaveBeenCalledWith('Recon!Engine7', {
+      method: 'sms_code',
       code: '482193',
     });
   });

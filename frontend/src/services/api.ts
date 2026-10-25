@@ -12,6 +12,7 @@
  */
 
 import type {
+  CodeSent,
   Problem,
   SecondFactorChallenge,
   SecondFactorMethod,
@@ -19,6 +20,7 @@ import type {
   TokenResponse,
 } from '@/lib/schemas';
 import {
+  codeSentSchema,
   loginResponseSchema,
   problemSchema,
   signedInSchema,
@@ -278,4 +280,16 @@ export async function logout(): Promise<void> {
   } finally {
     setAccessToken(null);
   }
+}
+
+/** Spec 005 FR-029: ask for an emailed or texted code for the pending sign-in. It goes with
+ * the `pending_sign_in` cookie, like `verifySecondFactor`, and sets no token. */
+export async function sendSecondFactorCode(method: 'email_code' | 'sms_code'): Promise<CodeSent> {
+  return codeSentSchema.parse(
+    await request<unknown>('/auth/second-factor/send', {
+      method: 'POST',
+      body: { method },
+      retryOnUnauthorized: false,
+    }),
+  );
 }

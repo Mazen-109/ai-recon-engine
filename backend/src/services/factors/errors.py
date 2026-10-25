@@ -36,3 +36,23 @@ class EnrollmentNotFoundError(Exception):
 
 class KindNotEnabledError(Exception):
     """This deployment does not offer that kind of factor (yet)."""
+
+
+class EmailNeedsAnotherFactorError(Exception):
+    """An emailed code may be enrolled only beside an authenticator or SMS (FR-032, D11)."""
+
+
+class InvalidPhoneNumberError(Exception):
+    """An SMS enrollment without a phone number in E.164 form (FR-031)."""
+
+
+class CodeSendLimitedError(Exception):
+    """One of FR-030's caps on sending a code was reached."""
+
+    def __init__(self, retry_after_seconds: int) -> None:
+        super().__init__("code send limited")
+        self.retry_after_seconds = retry_after_seconds
+
+
+class MethodNotEnrolledError(Exception):
+    """A code was asked for by a method this account does not hold."""

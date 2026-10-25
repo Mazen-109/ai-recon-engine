@@ -63,7 +63,7 @@ export function RecoveryCodes({ codes, onDone }: RecoveryCodesProps): JSX.Elemen
     >
       <div className={styles.stack}>
         <p className={styles.prose}>
-          If you lose your authenticator, each of these codes signs you in once. They will not be
+          If you lose your second factor, each of these codes signs you in once. They will not be
           shown again. Without them, getting back into your account takes 7 days.
         </p>
         <ol className={styles.codeList} aria-label="Recovery codes">

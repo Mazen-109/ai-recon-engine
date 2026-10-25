@@ -321,6 +321,8 @@ OTHER_VALID_PASSWORD = "Different!Pass8"
 
 #: Matches the 256-bit URL-safe tokens minted by ``core.security.generate_token``.
 TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{40,}")
+#: A sent second-factor code: six digits standing alone (Spec 005 FR-005).
+SENT_CODE_PATTERN = re.compile(r"(?<![0-9])[0-9]{6}(?![0-9])")
 
 
 async def deliver_pending_messages() -> int:
@@ -391,6 +393,35 @@ class RecordingEmailSender:
 
     def clear(self) -> None:
         self.outbox.clear()
+
+
+class RecordingSmsSender:
+    """Captures texts, as `RecordingEmailSender` captures mail. ``sent`` is what has been
+    delivered so far; `codes_for` delivers first."""
+
+    def __init__(self) -> None:
+        self.sent: list[Any] = []
+
+    async def send(self, message: Any) -> None:
+        self.sent.append(message)
+
+    async def codes_for(self, number: str) -> list[str]:
+        await deliver_pending_messages()
+        found: list[str] = []
+        for message in self.sent:
+            if message.to == number:
+                found.extend(SENT_CODE_PATTERN.findall(message.body))
+        return found
+
+
+@pytest.fixture
+def texts(configured_environment: None) -> Iterator[RecordingSmsSender]:
+    from src.services.sms.adapters import set_sms_sender
+
+    sender = RecordingSmsSender()
+    set_sms_sender(sender)  # type: ignore[arg-type]
+    yield sender
+    set_sms_sender(None)
 
 
 @pytest.fixture
@@ -956,6 +987,11 @@ LOGIN = "/api/v1/auth/login"
 VERIFY = "/api/v1/auth/second-factor/verify"
 FACTORS = "/api/v1/me/second-factors"
 REAUTHENTICATE = "/api/v1/me/reauthenticate"
+SEND = "/api/v1/auth/second-factor/send"
+REAUTHENTICATE_SEND = "/api/v1/me/reauthenticate/send"
+#: A number in the range reserved for fiction (Ofcom's drama numbers), so no test can
+#: text a real phone even if a real adapter were wired in by mistake.
+TEST_PHONE = "+447700900123"
 
 
 def bearer(token: str) -> dict[str, str]:
@@ -1028,3 +1064,85 @@ async def enrolled_user(api_client: Any, confirmed_user: str, clean_redis: None)
     token = str(signed_in.json()["access_token"])
     enrolled = await enroll_totp(api_client, token)
     return {"email": confirmed_user, "access_token": token, **enrolled}
+
+
+async def latest_emailed_code(outbox: RecordingEmailSender, address: str) -> str:
+    codes: list[str] = []
+    for message in await outbox.delivered():
+        if message.to.lower() == address.lower():
+            codes.extend(SENT_CODE_PATTERN.findall(message.text_body))
+    if not codes:
+        raise AssertionError(f"no code was emailed to {address}")
+    return codes[-1]
+
+
+async def latest_texted_code(texts: RecordingSmsSender, number: str) -> str:
+    codes = await texts.codes_for(number)
+    if not codes:
+        raise AssertionError(f"no code was texted to {number}")
+    return codes[-1]
+
+
+@pytest.fixture
+def sms_enabled(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """SMS on, through the console adapter; tests capture texts with `texts`."""
+    from src.core.config import get_settings
+
+    monkeypatch.setenv("MFA_SMS_ENABLED", "true")
+    monkeypatch.setenv("SMS_PROVIDER", "console")
+    get_settings.cache_clear()
+    yield
+    monkeypatch.undo()
+    get_settings.cache_clear()
+
+
+async def enroll_email_code(
+    api_client: Any, access_token: str, address: str, outbox: RecordingEmailSender
+) -> dict[str, Any]:
+    """Enroll an emailed code through the API. Needs another active factor (FR-032)."""
+    started = await api_client.post(
+        FACTORS, headers=bearer(access_token), json={"kind": "email_code"}
+    )
+    assert started.status_code == 201, started.text
+    proved = await api_client.post(
+        f"{FACTORS}/email_code/proof",
+        headers=bearer(access_token),
+        json={
+            "code": await latest_emailed_code(outbox, address),
+            "acknowledged_recovery_terms": True,
+        },
+    )
+    assert proved.status_code == 200, proved.text
+    return dict(proved.json())
+
+
+@pytest_asyncio.fixture
+async def email_enrolled_user(
+    api_client: Any, enrolled_user: dict[str, Any], outbox: RecordingEmailSender
+) -> dict[str, Any]:
+    """`enrolled_user`, with an emailed code enrolled beside the authenticator."""
+    await enroll_email_code(
+        api_client, enrolled_user["access_token"], enrolled_user["email"], outbox
+    )
+    outbox.clear()
+    return enrolled_user
+
+
+async def enroll_sms_code(
+    api_client: Any, access_token: str, phone: str, texts: RecordingSmsSender
+) -> dict[str, Any]:
+    """Enroll a texted code through the API. Needs SMS on (`sms_enabled`)."""
+    started = await api_client.post(
+        FACTORS, headers=bearer(access_token), json={"kind": "sms_code", "phone": phone}
+    )
+    assert started.status_code == 201, started.text
+    proved = await api_client.post(
+        f"{FACTORS}/sms_code/proof",
+        headers=bearer(access_token),
+        json={
+            "code": await latest_texted_code(texts, phone),
+            "acknowledged_recovery_terms": True,
+        },
+    )
+    assert proved.status_code == 200, proved.text
+    return dict(proved.json())

@@ -5,6 +5,8 @@ between them and a million six-digit guesses, so the properties asserted are the
 make it a throttle and not a delay:
 
 * the **fifth** wrong code trips it, and the answer is `429` with `Retry-After`;
+* the **source** limit counts across accounts, so spreading guesses over stolen
+  passwords does not multiply the budget (research R5);
 * once tripped, a **correct** code is refused too, because the check runs before the
   comparison, which is the same rule the password throttle keeps (Spec 001 FR-010);
 * the owner is told **once** per trip, by email (FR-013), not once per attempt;
@@ -14,12 +16,19 @@ make it a throttle and not a delay:
 from __future__ import annotations
 
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from tests.conftest import VERIFY, sign_in_password, totp_now
+from tests.conftest import (
+    VALID_PASSWORD,
+    VERIFY,
+    enroll_totp,
+    sign_in_password,
+    totp_now,
+)
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 
@@ -67,6 +76,56 @@ class TestTheThrottle:
         the password step they need to get back in."""
         await _guess_five_times(api_client, enrolled_user)
         assert (await sign_in_password(api_client, enrolled_user["email"])).status_code == 200
+
+
+class TestTheSourceLimit:
+    async def test_it_counts_across_accounts(
+        self, api_client: Any, enrolled_user: dict[str, Any], outbox: Any
+    ) -> None:
+        """Three wrong codes for one account and two for another, from one source: neither
+        account has reached its own five, but the source has.
+
+        Added after Phase 3 was committed: T023 asked for this through the API, and only
+        `test_mfa_throttle.py` asserted it, against the throttle directly."""
+        source = {"X-Forwarded-For": "198.51.100.23"}
+        other = await _second_enrolled_user(api_client, outbox)
+
+        await sign_in_password(api_client, enrolled_user["email"])
+        for _ in range(3):
+            await api_client.post(
+                VERIFY,
+                json={"method": "totp", "code": _wrong(enrolled_user["secret"])},
+                headers=source,
+            )
+        await sign_in_password(api_client, other["email"])
+        for _ in range(2):
+            await api_client.post(
+                VERIFY, json={"method": "totp", "code": _wrong(other["secret"])}, headers=source
+            )
+
+        right = {"method": "totp", "code": totp_now(other["secret"])}
+        refused = await api_client.post(VERIFY, json=right, headers=source)
+        assert refused.status_code == 429, refused.text
+        # The throttled attempt voided that pending sign-in (research R5), so the password
+        # comes first again; from another source the same account is then let through.
+        await sign_in_password(api_client, other["email"])
+        elsewhere = await api_client.post(
+            VERIFY, json=right, headers={"X-Forwarded-For": "198.51.100.24"}
+        )
+        assert elsewhere.status_code == 200, elsewhere.text
+
+
+async def _second_enrolled_user(api_client: Any, outbox: Any) -> dict[str, Any]:
+    email = f"user-{uuid4().hex[:12]}@example.com"
+    await api_client.post(
+        "/api/v1/auth/register", json={"email": email, "password": VALID_PASSWORD}
+    )
+    confirmed = await api_client.post(
+        "/api/v1/auth/confirm-email", json={"token": await outbox.latest_token(email)}
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    token = str((await sign_in_password(api_client, email)).json()["access_token"])
+    return {"email": email, **(await enroll_totp(api_client, token))}
 
 
 class TestTheOwnerIsTold:

@@ -5,9 +5,15 @@
  * needs no confirmation; the changes it links to ask for one when the server says so
  * (`Reauthenticate.tsx`).
  *
- * Phase 3 offers an authenticator app only. Replace goes through the same enrollment as
- * adding: starting a factor of a kind already held is how it is replaced (US3), and the old
- * one keeps working until the new one is proved.
+ * Each kind the deployment offers (`enrollable`) and the account does not hold gets an add
+ * link. Email codes are offered only beside an authenticator or text message codes
+ * (FR-032); until then they are shown disabled, with the reason. A texted factor is shown
+ * only by the last two digits of its number (FR-031). Replace goes through the same
+ * enrollment as adding: starting a factor of a kind already held is how it is replaced
+ * (US3), and the old one keeps working until the new one is proved.
+ *
+ * The enrollment links are literals, one per kind, because `route-reachability.test.ts`
+ * finds a route's links by reading them.
  */
 import { useEffect, useState } from 'react';
 import type { JSX } from 'react';
@@ -15,12 +21,58 @@ import { Link } from 'react-router-dom';
 
 import { Notice } from '../../components/Notice';
 import { Skeleton } from '../../components/Skeleton';
-import { FACTOR_LABELS } from './factorLabels';
+import { FACTOR_LABELS, maskedPhone } from './factorLabels';
 import { formatWhen } from '../../lib/format';
-import type { SecondFactorOverview } from '../../lib/schemas';
+import type { FactorKind, SecondFactorOverview } from '../../lib/schemas';
 import { describeProblem } from '../../services/auth';
 import { getOverview } from '../../services/factors';
 import styles from '../workspace.module.css';
+
+function AddFactors({ overview }: { overview: SecondFactorOverview }): JSX.Element | null {
+  const held = new Set<FactorKind>(overview.factors.map((f) => f.kind));
+  const offered = (kind: FactorKind): boolean =>
+    overview.enrollable.includes(kind) && !held.has(kind);
+  const emailWaits =
+    overview.enrollable.length > 0 &&
+    !held.has('email_code') &&
+    !held.has('totp') &&
+    !held.has('sms_code');
+  if (!offered('totp') && !offered('sms_code') && !offered('email_code') && !emailWaits) {
+    return null;
+  }
+  return (
+    <ul className={styles.cardStack} aria-label="Add a second factor">
+      {offered('totp') && (
+        <li>
+          <Link to="/settings/security/enroll?kind=totp" className={styles.panelLink}>
+            Add an authenticator app
+          </Link>
+        </li>
+      )}
+      {offered('sms_code') && (
+        <li>
+          <Link to="/settings/security/enroll?kind=sms_code" className={styles.panelLink}>
+            Add text message codes
+          </Link>
+        </li>
+      )}
+      {offered('email_code') ? (
+        <li>
+          <Link to="/settings/security/enroll?kind=email_code" className={styles.panelLink}>
+            Add email codes
+          </Link>
+        </li>
+      ) : (
+        emailWaits && (
+          <li className={styles.prose}>
+            Email codes can't be your only second factor. Add an authenticator app or text message
+            codes first.
+          </li>
+        )
+      )}
+    </ul>
+  );
+}
 
 export function SecurityPage(): JSX.Element {
   const [overview, setOverview] = useState<SecondFactorOverview | null>(null);
@@ -66,13 +118,7 @@ export function SecurityPage(): JSX.Element {
               A second factor asks for a code from your phone after your password, so a stolen
               password alone cannot sign in.
             </p>
-            {overview.enrollable.includes('totp') && (
-              <p>
-                <Link to="/settings/security/enroll?kind=totp" className={styles.panelLink}>
-                  Add an authenticator app
-                </Link>
-              </p>
-            )}
+            <AddFactors overview={overview} />
           </div>
         ) : overview !== null ? (
           <div className={styles.stack}>
@@ -81,6 +127,7 @@ export function SecurityPage(): JSX.Element {
                 <div key={factor.kind} className={styles.detailRow}>
                   <dt className={styles.detailLabel}>{FACTOR_LABELS[factor.kind]}</dt>
                   <dd className={styles.detailValue}>
+                    {factor.kind === 'sms_code' ? `${maskedPhone(factor.phone_last_digits)}. ` : ''}
                     Added {formatWhen(factor.proved_at)}
                     {factor.last_used_at !== null
                       ? `, last used ${formatWhen(factor.last_used_at)}`
@@ -98,8 +145,9 @@ export function SecurityPage(): JSX.Element {
             </dl>
             <p className={styles.prose}>
               {overview.recovery_codes_remaining} of 10 recovery codes unused. Each signs you in
-              once if you lose your authenticator.
+              once if you lose your second factor.
             </p>
+            <AddFactors overview={overview} />
           </div>
         ) : null}
       </section>

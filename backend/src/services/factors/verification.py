@@ -10,6 +10,9 @@ rules hold for both or for neither:
    read the old step; the second waits for the first to commit, then sees it.
 3. **Every refusal looks the same** (FR-014): wrong, expired, replayed and missing all raise
    `SecondFactorInvalidError`, and the router has one sentence for it.
+4. **A sent code is checked where it is kept.** A sign-in's code is on its pending sign-in
+   and a re-confirmation's is per session, so the caller passes the check (`sent`), which
+   must spend the code only if it matches. The rules above apply to it unchanged.
 
 **Failures are recorded durably.** The caller answers 401 or 429, which rolls the request
 transaction back; the audit entries, and the throttle notice email, are the record an owner
@@ -20,6 +23,7 @@ do, `services/authentication.py`).
 from __future__ import annotations
 
 import time
+from collections.abc import Awaitable, Callable
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -37,6 +41,10 @@ from src.services.audit import AuditService
 from src.services.email.outbox import enqueue_email
 from src.services.email.templates import second_factor_throttled_email
 from src.services.factors.errors import FactorThrottledError, SecondFactorInvalidError
+from src.services.factors.sent_codes import SENT_KINDS
+
+#: Spends a sent code of the given kind if it matches; ``False`` otherwise.
+SentCodeCheck = Callable[[str, str], Awaitable[bool]]
 
 
 async def _check_totp(db: AsyncSession, user: User, code: str) -> bool:
@@ -63,6 +71,27 @@ async def _check_totp(db: AsyncSession, user: User, code: str) -> bool:
     return True
 
 
+async def _check_sent(
+    db: AsyncSession, user: User, method: str, code: str, sent: SentCodeCheck
+) -> bool:
+    """The factor must still be active: a code sent before it was removed is spent on
+    nothing."""
+    factor = (
+        await db.execute(
+            select(SecondFactor).where(
+                SecondFactor.user_id == user.id,
+                SecondFactor.kind == method,
+                SecondFactor.status == FactorStatus.ACTIVE.value,
+            )
+        )
+    ).scalar_one_or_none()
+    if factor is None or not await sent(method, code):
+        return False
+    factor.last_used_at = utcnow()
+    await db.flush()
+    return True
+
+
 async def verify_code(
     db: AsyncSession,
     *,
@@ -71,6 +100,7 @@ async def verify_code(
     code: str | None,
     ip_address: str | None,
     user_agent: str | None,
+    sent: SentCodeCheck | None = None,
 ) -> str:
     """Check `code` against the user's active factor of kind `method`. Returns `method`.
 
@@ -88,6 +118,8 @@ async def verify_code(
     ok = False
     if method == FactorKind.TOTP.value and code is not None:
         ok = await _check_totp(db, user, code)
+    elif method in SENT_KINDS and code is not None and sent is not None:
+        ok = await _check_sent(db, user, method, code, sent)
     if ok:
         await throttle.clear_factor(user_id=user.id)
         metrics.increment(metrics.MFA_OUTCOMES, labels={"method": label, "outcome": "success"})

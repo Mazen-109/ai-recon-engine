@@ -123,16 +123,16 @@ sent code works and that sending is capped (quickstart Scenario 4).
 
 ### Tests ⚠️
 
-- [ ] T035 [P] [US1] ⚠️ Extend `backend/tests/contract/test_second_factors_api.py` for `POST /auth/second-factor/send`, `POST /me/reauthenticate/send`, and `POST /me/second-factors` with `email_code` and `sms_code`
-- [ ] T036 [P] [US1] ⚠️ `backend/tests/integration/test_sent_codes.py`: nothing is sent before the password is accepted (FR-029); a newer code voids the older; the fourth send for one pending sign-in, the eleventh per account per hour and the thirty-first per source per hour answer `429` and are audited (FR-030); a sent code stops working 5 minutes after sending; the code's record is an HMAC, and its message is sealed and scrubbed by `message.scrub` at expiry (FR-005)
-- [ ] T037 [P] [US1] ⚠️ `backend/tests/integration/test_email_and_sms_factors.py`: email enrollment without an active authenticator or SMS factor answers `409 email_needs_another_factor` (FR-032); a phone number outside E.164 is refused; the phone is sealed, only two digits are returned, and it appears in no log record or audit metadata (FR-031); SMS enrollment is not offered while `mfa_sms_enabled` is off
+- [X] T035 [P] [US1] ⚠️ Extend `backend/tests/contract/test_second_factors_api.py` for `POST /auth/second-factor/send`, `POST /me/reauthenticate/send`, and `POST /me/second-factors` with `email_code` and `sms_code`
+- [X] T036 [P] [US1] ⚠️ `backend/tests/integration/test_sent_codes.py`: nothing is sent before the password is accepted (FR-029); a newer code voids the older; the fourth send for one pending sign-in, the eleventh per account per hour and the thirty-first per source per hour answer `429` and are audited (FR-030); a sent code stops working 5 minutes after sending; the code's record is an HMAC, and its message is sealed and scrubbed by `message.scrub` at expiry (FR-005)
+- [X] T037 [P] [US1] ⚠️ `backend/tests/integration/test_email_and_sms_factors.py`: email enrollment without an active authenticator or SMS factor answers `409 email_needs_another_factor` (FR-032); a phone number outside E.164 is refused; the phone is sealed, only two digits are returned, and it appears in no log record or audit metadata (FR-031); SMS enrollment is not offered while `mfa_sms_enabled` is off
 
 ### Implementation
 
-- [ ] T038 [US1] Add email and SMS enrollment and proof to `backend/src/services/factors/enrollment.py`, with the FR-032 check under `SELECT … FOR UPDATE` of the user's active factors. T037 passes
-- [ ] T039 [US1] Add sending and verification of email and SMS codes to `backend/src/services/factors/challenge.py`, writing each code-bearing message with `expires_at` at the code's expiry and a `message.scrub` instruction beside it (research R7); expose `POST /auth/second-factor/send` and `POST /me/reauthenticate/send`. T035 and T036 pass
-- [ ] T040 [P] [US1] Add the `second_factor_code` email and SMS bodies (one line, the code, its lifetime, no link) to `backend/src/services/email/templates.py` and `backend/src/services/sms/templates.py`
-- [ ] T041 [US1] Extend `frontend/src/pages/auth/SecondFactor.tsx` (method choice, send, send another with sends remaining, masked phone) and `frontend/src/pages/settings/EnrollFactor.tsx` (phone entry, sent-code proof, email disabled with its reason); extend the tests from T033 and T034
+- [X] T038 [US1] Add email and SMS enrollment and proof to `backend/src/services/factors/enrollment.py`, with the FR-032 check under `SELECT … FOR UPDATE` of the user's active factors.; check the phone's E.164 form in the service and answer `422 invalid_phone_number`, removing the `pattern` from `EnrollmentRequest` in `backend/src/schemas/factors.py` (owner's ruling, 2026-10-25: not a schema `400`). T037 passes
+- [X] T039 [US1] Add sending and verification of email and SMS codes to `backend/src/services/factors/challenge.py`, writing each code-bearing message with `expires_at` at the code's expiry and a `message.scrub` instruction beside it (research R7); expose `POST /auth/second-factor/send` and `POST /me/reauthenticate/send`. T035 and T036 pass
+- [X] T040 [P] [US1] Add the `second_factor_code` email and SMS bodies (one line, the code, its lifetime, no link) to `backend/src/services/email/templates.py` and `backend/src/services/sms/templates.py`
+- [X] T041 [US1] Extend `frontend/src/pages/auth/SecondFactor.tsx` (method choice, send, send another with sends remaining, masked phone) and `frontend/src/pages/settings/EnrollFactor.tsx` (phone entry, sent-code proof, email disabled with its reason); extend the tests from T033 and T034
 
 **Checkpoint**: all three kinds work; quickstart Scenario 4 passes.
 

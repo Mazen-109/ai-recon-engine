@@ -13,7 +13,13 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { getAccessToken, login, setAccessToken, verifySecondFactor } from '../src/services/api';
+import {
+  getAccessToken,
+  login,
+  sendSecondFactorCode,
+  setAccessToken,
+  verifySecondFactor,
+} from '../src/services/api';
 
 const CHALLENGE = {
   second_factor_required: true,
@@ -93,5 +99,20 @@ describe('verifySecondFactor', () => {
       RequestInit,
     ];
     expect(JSON.parse(init.body as string)).toEqual({ method: 'totp', code: '654321' });
+  });
+});
+
+describe('sendSecondFactorCode', () => {
+  it('asks for a code by the method and sets no token', async () => {
+    respond(202, { expires_in: 300, sends_remaining: 2 });
+    const sent = await sendSecondFactorCode('sms_code');
+    expect(sent).toEqual({ expires_in: 300, sends_remaining: 2 });
+    const [path, init] = (fetch as unknown as ReturnType<typeof vi.fn>).mock.calls[0] as [
+      string,
+      RequestInit,
+    ];
+    expect(path).toMatch(/\/auth\/second-factor\/send$/);
+    expect(JSON.parse(init.body as string)).toEqual({ method: 'sms_code' });
+    expect(getAccessToken()).toBeNull();
   });
 });

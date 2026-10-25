@@ -13,3 +13,8 @@ export const FACTOR_LABELS: Record<FactorKind, string> = {
   email_code: 'Email codes',
   sms_code: 'Text message codes',
 };
+
+/** How a phone is shown: its last two digits only (FR-031). */
+export function maskedPhone(lastDigits: string | null): string {
+  return `•• ${lastDigits ?? '??'}`;
+}

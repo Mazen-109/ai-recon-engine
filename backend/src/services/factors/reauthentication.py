@@ -8,6 +8,11 @@ credential to store and revoke.
 
 Signing in sets it, so a user who has just signed in is not asked again. Cancelling a
 delayed recovery is exempt (FR-036): it can only keep a factor, never remove one.
+
+An emailed or texted factor confirms with a code asked for by `send`, kept per session
+(`sent_codes.keep_reconfirmation_code`), and capped per account and per source like any
+sent code (FR-030). There is no pending sign-in here to hold a per-challenge count, so
+`sends_remaining` is what is left of the account's hourly allowance.
 """
 
 from __future__ import annotations
@@ -18,13 +23,17 @@ from uuid import UUID
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core import sealing
+from src.core.rate_limit import get_throttle
 from src.core.security import get_password_service, utcnow
 from src.models.audit_entry import AuditAction
-from src.models.second_factor import FactorStatus, SecondFactor
+from src.models.second_factor import FactorKind, FactorStatus, SecondFactor
 from src.models.session import Session
 from src.models.user import User
 from src.services.audit import AuditService
+from src.services.factors import sent_codes
 from src.services.factors.errors import (
+    MethodNotEnrolledError,
     PasswordIncorrectError,
     ReauthenticationRequiredError,
     SecondFactorInvalidError,
@@ -81,6 +90,36 @@ class ReauthenticationService:
         self._ip = ip_address
         self._ua = user_agent
 
+    async def send(self, method: str) -> sent_codes.CodeSent:
+        """Send a code for confirming this session by `method`, replacing any earlier one."""
+        user = (await self._db.execute(select(User).where(User.id == self._user_id))).scalar_one()
+        kind = FactorKind(method)
+        factor = (
+            await self._db.execute(
+                select(SecondFactor).where(
+                    SecondFactor.user_id == user.id,
+                    SecondFactor.kind == kind.value,
+                    SecondFactor.status == FactorStatus.ACTIVE.value,
+                )
+            )
+        ).scalar_one_or_none()
+        if factor is None:
+            raise MethodNotEnrolledError
+        await sent_codes.check_caps(user=user, kind=kind, ip_address=self._ip, user_agent=self._ua)
+
+        code = sent_codes.new_code()
+        phone = (
+            sealing.unseal_factor_value(factor.id, "phone", bytes(factor.sealed_phone)).decode()
+            if factor.sealed_phone is not None
+            else None
+        )
+        await sent_codes.send(self._db, user=user, kind=kind, code=code, phone=phone)
+        await sent_codes.keep_reconfirmation_code(self._session_id, kind, code)
+        return sent_codes.CodeSent(
+            expires_in=int(sent_codes.CODE_LIFETIME.total_seconds()),
+            sends_remaining=await get_throttle().code_sends_remaining(user_id=user.id),
+        )
+
     async def confirm(self, *, password: str, method: str | None, code: str | None) -> None:
         user = (await self._db.execute(select(User).where(User.id == self._user_id))).scalar_one()
         verification = await get_password_service().verify(user.password_hash, password)
@@ -99,6 +138,7 @@ class ReauthenticationService:
                     code=code,
                     ip_address=self._ip,
                     user_agent=self._ua,
+                    sent=self._spend_sent_code,
                 )
             )
 
@@ -113,3 +153,6 @@ class ReauthenticationService:
             user_agent=self._ua,
             metadata={"factors": factors},
         )
+
+    async def _spend_sent_code(self, kind: str, code: str) -> bool:
+        return await sent_codes.spend_reconfirmation_code(self._session_id, kind, code)
