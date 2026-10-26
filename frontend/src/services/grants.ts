@@ -46,7 +46,7 @@ export const evidenceSchema = z.object({
 });
 
 export const grantSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   kind: z.enum(grantKinds),
   name: z.string(),
   evidence: evidenceSchema,
@@ -61,7 +61,7 @@ export const grantSchema = z.object({
 export type Grant = z.infer<typeof grantSchema>;
 
 export const scopeEntrySchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   kind: z.enum(targetKinds),
   value: z.string(),
 });

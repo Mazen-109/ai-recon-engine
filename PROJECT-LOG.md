@@ -8699,6 +8699,33 @@ findings, both fixed test-first:**
 | Frontend, full run with coverage | **1047 passed** in 46 files; **92.67%** lines |
 | ESLint, direction check, `tsc` | 0 errors (the same 8 warnings); clean; clean |
 
+### PR #11's first CI run: two failing jobs, fixed (2026-10-26)
+
+PR #11 (`005-mfa` into `master`) ran CI for the first time: backend and frontend green, two
+jobs red. The owner chose both fixes below.
+
+- **Live-DOM sweep, 40 findings, all mine.** Every one a footer link on the three new
+  sign-in screens (the second step's "I've lost my factor and my recovery codes" and "Use a
+  different account", `/sign-in/recover`'s "Back to sign in", `/recovery/cancel`'s "Sign
+  in"), 15 px tall against the 24 px target-size floor. The existing auth screens put each
+  footer link in a `<p>`, which the sweep treats as a link in text (WCAG 2.5.8's inline
+  exception); mine left them bare. They now follow the convention. The jsdom suites cannot
+  measure a target's size, which is why only the live sweep found it; CI's next run is the
+  check.
+- **Dependency scan: a new advisory, not from this branch.** GHSA-mrhx-c7xc-m3w5, high: Zod
+  can exhaust memory validating oversized constrained collections, every version before
+  4.6.6. `master` fails the same gate today. Upgraded to **zod 4.6.7**, a major version, with
+  the full frontend suite as the check. The first run failed 56 tests in 9 files and ESLint
+  28 errors, two causes: zod 4's `uuid()` is RFC-strict (version and variant digits), which
+  the fixtures' `11111111-…` ids are not, and `z.string().uuid()` / `.email()` are deprecated.
+  **`z.guid()` keeps zod 3's check exactly** (any 8-4-4-4-12 hex), which is right here: the
+  server is the authority on ids and issues UUIDv7, and the client only checks shape.
+  `.email()` became `z.email()`. Then: **1047 of 1047**, 92.67% lines, ESLint 0 errors,
+  `tsc` and the build clean, and `npm run audit:ci` reports no blocking advisory.
+  `projects.ts` is stored with CRLF line endings (git treats it as binary because its
+  line-break check holds literal control characters); the first edit rewrote it with LF, so
+  it was restored and edited byte for byte, and its diff is the one line.
+
 ### Stopping point
 
 **Spec 005 is implemented: T001-T063 and T066 are done, ticked in `tasks.md`, and committed

@@ -32,7 +32,7 @@ export type TargetKind = (typeof targetKinds)[number];
 
 export const authorizationBasisSchema = z.object({
   form: z.enum(['ownership', 'grant']),
-  grant_id: z.string().uuid().nullable().optional(),
+  grant_id: z.guid().nullable().optional(),
   grant_name: z.string().nullable().optional(),
   expires_at: z.string().nullable().optional(),
 });
@@ -44,7 +44,7 @@ export const authorizationBasisSchema = z.object({
  * before this field existed omit it, and absent and null both mean "nothing lapsed".
  */
 export const lapsedGrantSchema = z.object({
-  grant_id: z.string().uuid(),
+  grant_id: z.guid(),
   grant_name: z.string(),
   state: z.enum(['expired', 'revoked']),
   expires_at: z.string(),
@@ -52,8 +52,8 @@ export const lapsedGrantSchema = z.object({
 });
 
 export const targetSchema = z.object({
-  id: z.string().uuid(),
-  project_id: z.string().uuid(),
+  id: z.guid(),
+  project_id: z.guid(),
   kind: z.enum(targetKinds),
   value: z.string(),
   status: z.enum(['unverified', 'verified', 'verification_failed', 'authorized', 'retired']),
@@ -118,7 +118,7 @@ export type TargetPage = z.infer<typeof targetPageSchema>;
  * through the module that owns the endpoints.
  */
 export const exclusionSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   kind: z.enum(targetKinds),
   /** As entered: an address reads `1.0.0.1`, not the `1.0.0.1/32` the column holds. */
   value: z.string(),
@@ -127,7 +127,7 @@ export const exclusionSchema = z.object({
 export type Exclusion = z.infer<typeof exclusionSchema>;
 
 export const attestationSchema = z.object({
-  attested_by: z.object({ id: z.string().uuid() }),
+  attested_by: z.object({ id: z.guid() }),
   attested_at: z.string(),
   statement_text: z.string(),
   statement_version: z.string(),
@@ -203,7 +203,7 @@ export const verificationMethods = ['dns_txt', 'http_file'] as const;
 export type VerificationMethod = (typeof verificationMethods)[number];
 
 export const challengeSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   method: z.enum(verificationMethods),
   expected_record: z.string(),
   record_name: z.string().nullable().optional(),

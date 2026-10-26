@@ -25,25 +25,25 @@ import type { ScanState as ScanStateValue } from '../lib/scanReasons';
 /** How often a live scan is re-read (research R8). */
 export const SCAN_POLL_MS = 2_000;
 
-const userRefSchema = z.object({ id: z.string().uuid(), display_name: z.string() });
+const userRefSchema = z.object({ id: z.guid(), display_name: z.string() });
 
 export const scanSchema = z.object({
-  id: z.string().uuid(),
-  project_id: z.string().uuid(),
-  target_id: z.string().uuid(),
+  id: z.guid(),
+  project_id: z.guid(),
+  target_id: z.guid(),
   target_value: z.string(),
   state: z.enum(scanStates),
   reason: z.enum(scanReasons).nullable().optional(),
   eligibility_reason: z.string().nullable().optional(),
   basis: z.object({
     form: z.enum(['ownership', 'grant']),
-    grant_id: z.string().uuid().nullable().optional(),
+    grant_id: z.guid().nullable().optional(),
   }),
   created_by: userRefSchema,
   cancelled_by: userRefSchema.nullable().optional(),
-  retry_of_scan_id: z.string().uuid().nullable().optional(),
+  retry_of_scan_id: z.guid().nullable().optional(),
   attempt_count: z.number(),
-  correlation_id: z.string().uuid(),
+  correlation_id: z.guid(),
   created_at: z.string(),
   started_at: z.string().nullable().optional(),
   finished_at: z.string().nullable().optional(),
@@ -73,14 +73,14 @@ export const scanAttemptSchema = z.object({
 export type ScanAttempt = z.infer<typeof scanAttemptSchema>;
 
 export const scanDetailSchema = scanSchema.extend({
-  retried_by_scan_id: z.string().uuid().nullable().optional(),
+  retried_by_scan_id: z.guid().nullable().optional(),
   transitions: z.array(scanTransitionSchema),
   attempts: z.array(scanAttemptSchema),
 });
 export type ScanDetail = z.infer<typeof scanDetailSchema>;
 
 /** `Target.active_scan` / `Target.last_scan` (FR-030), as the target endpoints send them. */
-export const activeScanSchema = z.object({ id: z.string().uuid(), state: z.enum(scanStates) });
+export const activeScanSchema = z.object({ id: z.guid(), state: z.enum(scanStates) });
 export const lastScanSchema = activeScanSchema.extend({
   reason: z.enum(scanReasons).nullable().optional(),
   finished_at: z.string().nullable().optional(),

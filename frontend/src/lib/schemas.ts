@@ -153,29 +153,29 @@ export const passwordSchema = z
   .refine((v) => SYMBOL_PATTERN.test(v), 'Include at least one symbol, such as ! ? @ or #.');
 
 export const registerSchema = z.object({
-  email: z.string().email('Enter a valid email address.').max(254),
+  email: z.email('Enter a valid email address.').max(254),
   password: passwordSchema,
   display_name: z.string().max(100).optional(),
   organization_name: z.string().max(100).optional(),
 });
 
 export const loginSchema = z.object({
-  email: z.string().email('Enter a valid email address.').max(254),
+  email: z.email('Enter a valid email address.').max(254),
   password: z.string().min(1, 'Enter your password.').max(128),
 });
 
 // ── Account ───────────────────────────────────────────────────────────────────
 
 export const currentUserSchema = z.object({
-  id: z.string().uuid(),
-  email: z.string().email(),
+  id: z.guid(),
+  email: z.email(),
   display_name: z.string().nullable().optional(),
   status: z.enum(['pending_confirmation', 'active', 'suspended']),
   timezone: z.string(),
   last_login_at: z.string().nullable().optional(),
   created_at: z.string(),
   organization: z.object({
-    id: z.string().uuid(),
+    id: z.guid(),
     name: z.string(),
     slug: z.string(),
     // Only `owner` exists in Spec 001; further roles arrive in Spec 011.
@@ -185,7 +185,7 @@ export const currentUserSchema = z.object({
 export type CurrentUser = z.infer<typeof currentUserSchema>;
 
 export const sessionSummarySchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   is_current: z.boolean(),
   device_description: z.string().nullable().optional(),
   approximate_location: z.string().nullable().optional(),
@@ -197,7 +197,7 @@ export const sessionSummarySchema = z.object({
 export type SessionSummary = z.infer<typeof sessionSummarySchema>;
 
 export const securityActivitySchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   action: z.string(),
   outcome: z.enum(['success', 'failure']),
   approximate_location: z.string().nullable().optional(),
@@ -209,14 +209,12 @@ export type SecurityActivityEntry = z.infer<typeof securityActivitySchema>;
 // ── Projects ──────────────────────────────────────────────────────────────────
 
 export const projectSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   name: z.string(),
   description: z.string().nullable().optional(),
   status: z.enum(['active', 'archived']),
   archived_at: z.string().nullable().optional(),
-  created_by: z
-    .object({ id: z.string().uuid(), display_name: z.string().nullable().optional() })
-    .optional(),
+  created_by: z.object({ id: z.guid(), display_name: z.string().nullable().optional() }).optional(),
   created_at: z.string(),
   updated_at: z.string(),
 });
