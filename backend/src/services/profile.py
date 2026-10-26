@@ -121,6 +121,9 @@ class ProfileService:
         revoked_ids = await self._sessions.revoke_all_for_user(
             user.id, RevokedReason.PASSWORD_CHANGE, except_session_id=self._session_id
         )
+        # The same instant as `password_changed_at`, so refresh's comparison spares the
+        # session that made the change.
+        await self._sessions.restamp(self._session_id, now)
 
         # Access tokens are stateless, so the database change alone leaves them working
         # until they expire. Revoked **by id**, never by cutoff — see the module

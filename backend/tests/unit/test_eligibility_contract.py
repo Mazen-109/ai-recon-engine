@@ -3,7 +3,7 @@
 Two things are checked here and neither needs a database.
 
 **The reason set is read out of `contracts/eligibility.md`.** That file is what Spec 004's
-dispatcher and Spec 005's discovery are written against, and a reason that exists only in
+dispatcher and Spec 006's discovery are written against, and a reason that exists only in
 Python is one a caller can receive and nobody can look up. The same argument
 `test_audit_completeness.py` makes for the audit actions: the document is a second
 authority, not a copy.

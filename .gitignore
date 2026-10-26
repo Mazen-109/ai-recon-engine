@@ -27,6 +27,8 @@ coverage/
 
 # Local mail sink output (dev email adapter writes here)
 backend/.mail/
+# Local SMS sink output (dev SMS adapter, Spec 005), which holds sign-in codes
+backend/.sms/
 backend/.logs/
 
 # Editors and OS

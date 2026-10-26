@@ -445,6 +445,23 @@
   word-break: break-all;
 }
 
+/* Spec 005 — the enrollment QR code. Its own light background is baked into the image,
+   because a scanner needs dark-on-light in either appearance. */
+.qr {
+  display: block;
+  inline-size: 200px;
+  block-size: 200px;
+}
+
+/* Spec 005 — recovery codes, two columns where they fit, read and copied as values. */
+.codeList {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(12ch, 1fr));
+  gap: var(--space-2) var(--space-5);
+  margin: 0;
+  padding-inline-start: var(--space-5);
+}
+
 /* Actions inside a table cell, kept from stretching to the cell's width. */
 .rowActions {
   display: flex;

@@ -54,6 +54,79 @@ export const tokenResponseSchema = z.object({
 });
 export type TokenResponse = z.infer<typeof tokenResponseSchema>;
 
+// ── Second factors (Spec 005, contracts/openapi.yaml) ──────────────────────────
+
+export const factorKindSchema = z.enum(['totp', 'email_code', 'sms_code']);
+export type FactorKind = z.infer<typeof factorKindSchema>;
+export type SecondFactorMethod = FactorKind | 'recovery_code';
+
+/**
+ * The second `200` answer of `POST /auth/login`, for an account with a factor. It is told
+ * apart from `TokenResponse` by `second_factor_required`, which only this one carries.
+ */
+export const secondFactorChallengeSchema = z.object({
+  second_factor_required: z.literal(true),
+  methods: z.array(z.string()),
+  phone_last_digits: z.string().nullable(),
+  expires_in: z.number(),
+  recovery_pending: z.boolean(),
+});
+export type SecondFactorChallenge = z.infer<typeof secondFactorChallengeSchema>;
+
+export const loginResponseSchema = z.union([secondFactorChallengeSchema, tokenResponseSchema]);
+
+export const signedInSchema = tokenResponseSchema.extend({
+  recovery_codes_remaining: z.number().nullable().optional(),
+  recovery_cancelled: z.boolean().optional(),
+});
+export type SignedIn = z.infer<typeof signedInSchema>;
+
+export const factorSummarySchema = z.object({
+  kind: factorKindSchema,
+  proved_at: z.string(),
+  last_used_at: z.string().nullable(),
+  phone_last_digits: z.string().nullable(),
+});
+export type FactorSummary = z.infer<typeof factorSummarySchema>;
+
+/** A pending delayed recovery: when it started, and when it takes effect (FR-034). */
+export const recoveryStatusSchema = z.object({ started_at: z.string(), effective_at: z.string() });
+export type RecoveryStatus = z.infer<typeof recoveryStatusSchema>;
+
+/** A new set of recovery codes, returned once (`POST /me/recovery-codes`). */
+export const recoveryCodesSchema = z.object({ codes: z.array(z.string()).length(10) });
+
+export const secondFactorOverviewSchema = z.object({
+  factors: z.array(factorSummarySchema),
+  recovery_codes_remaining: z.number(),
+  recovery: recoveryStatusSchema.nullable(),
+  enrollable: z.array(factorKindSchema),
+});
+export type SecondFactorOverview = z.infer<typeof secondFactorOverviewSchema>;
+
+/** A sent code committed for delivery (`CodeSent`). Nothing is said about delivery. */
+export const codeSentSchema = z.object({
+  expires_in: z.number(),
+  sends_remaining: z.number(),
+});
+export type CodeSent = z.infer<typeof codeSentSchema>;
+
+export const pendingEnrollmentSchema = z.object({
+  kind: factorKindSchema,
+  expires_in: z.number(),
+  totp_secret: z.string().nullable().optional(),
+  totp_qr_svg: z.string().nullable().optional(),
+  code_sent: z.boolean(),
+});
+export type PendingEnrollment = z.infer<typeof pendingEnrollmentSchema>;
+
+export const factorActivatedSchema = z.object({
+  overview: secondFactorOverviewSchema,
+  sessions_ended: z.number(),
+  recovery_codes: z.array(z.string()).nullable(),
+});
+export type FactorActivated = z.infer<typeof factorActivatedSchema>;
+
 /**
  * Composition policy (FR-002, clarified 2026-07-29): minimum 8 characters with at
  * least one uppercase letter, one lowercase letter, one digit, and one symbol. The
@@ -80,39 +153,39 @@ export const passwordSchema = z
   .refine((v) => SYMBOL_PATTERN.test(v), 'Include at least one symbol, such as ! ? @ or #.');
 
 export const registerSchema = z.object({
-  email: z.string().email('Enter a valid email address.').max(254),
+  email: z.email('Enter a valid email address.').max(254),
   password: passwordSchema,
   display_name: z.string().max(100).optional(),
   organization_name: z.string().max(100).optional(),
 });
 
 export const loginSchema = z.object({
-  email: z.string().email('Enter a valid email address.').max(254),
+  email: z.email('Enter a valid email address.').max(254),
   password: z.string().min(1, 'Enter your password.').max(128),
 });
 
 // ── Account ───────────────────────────────────────────────────────────────────
 
 export const currentUserSchema = z.object({
-  id: z.string().uuid(),
-  email: z.string().email(),
+  id: z.guid(),
+  email: z.email(),
   display_name: z.string().nullable().optional(),
   status: z.enum(['pending_confirmation', 'active', 'suspended']),
   timezone: z.string(),
   last_login_at: z.string().nullable().optional(),
   created_at: z.string(),
   organization: z.object({
-    id: z.string().uuid(),
+    id: z.guid(),
     name: z.string(),
     slug: z.string(),
-    // Only `owner` exists in Spec 001; further roles arrive in Spec 010.
+    // Only `owner` exists in Spec 001; further roles arrive in Spec 011.
     role: z.literal('owner'),
   }),
 });
 export type CurrentUser = z.infer<typeof currentUserSchema>;
 
 export const sessionSummarySchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   is_current: z.boolean(),
   device_description: z.string().nullable().optional(),
   approximate_location: z.string().nullable().optional(),
@@ -124,7 +197,7 @@ export const sessionSummarySchema = z.object({
 export type SessionSummary = z.infer<typeof sessionSummarySchema>;
 
 export const securityActivitySchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   action: z.string(),
   outcome: z.enum(['success', 'failure']),
   approximate_location: z.string().nullable().optional(),
@@ -136,14 +209,12 @@ export type SecurityActivityEntry = z.infer<typeof securityActivitySchema>;
 // ── Projects ──────────────────────────────────────────────────────────────────
 
 export const projectSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   name: z.string(),
   description: z.string().nullable().optional(),
   status: z.enum(['active', 'archived']),
   archived_at: z.string().nullable().optional(),
-  created_by: z
-    .object({ id: z.string().uuid(), display_name: z.string().nullable().optional() })
-    .optional(),
+  created_by: z.object({ id: z.guid(), display_name: z.string().nullable().optional() }).optional(),
   created_at: z.string(),
   updated_at: z.string(),
 });

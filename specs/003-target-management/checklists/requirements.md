@@ -94,7 +94,7 @@ the requirements as **D1**, **D2**, and **D3**:
 **D1 and D3 together reshaped the eligibility answer.** It was originally a per-target flag; it is
 now FR-027 to FR-029 — resolving an arbitrary candidate host against the organization's stored
 scope (inclusions, inheritance, exclusions) and stating the reason when the answer is no. That shape
-is what Spec 004 dispatches against and what Spec 005's discovery output is evaluated by.
+is what Spec 004 dispatches against and what Spec 006's discovery output is evaluated by.
 
 Requirement count grew from 27 to 46, user stories from 5 to 7, success criteria from 10 to 15.
 

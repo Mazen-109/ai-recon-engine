@@ -88,9 +88,18 @@ export function SignInPage(): JSX.Element {
     setError(null);
     setUnconfirmed(false);
     try {
-      await signIn(email, password);
+      const outcome = await signIn(email, password);
       // Return the user where they were headed before the guard intercepted them.
       const from = (location.state as { from?: string } | null)?.from ?? '/';
+      if (outcome?.kind === 'second_factor') {
+        // Spec 005: the password was right and the account has a factor. The challenge
+        // travels in navigation state; the pending sign-in itself is a cookie this page
+        // never sees. `from` goes along so the second step can finish the same journey.
+        void navigate('/sign-in/second-factor', {
+          state: { challenge: outcome.challenge, from },
+        });
+        return;
+      }
       // `void`, not `await`: react-router 7 returns a promise from navigate() where 6
       // returned void. Awaiting it would hold `finally` open until the navigation
       // settles — by which point this component is unmounted — and would route a

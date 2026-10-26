@@ -30,6 +30,13 @@ exceed the provider timeout, so the retry cannot start while the attempt it back
 still waiting on SMTP.
 
 Nothing here logs a body, an address, or a token. Logs carry the message id and kind.
+
+**Spec 005 added a channel and a scrub.** A row's `channel` says whether its sealed body
+is an email or a text, and which sender delivers it; email rows keep Spec 004's exact
+format, so a body sealed before the change still opens. A message carrying a sign-in code
+also gets a `message.scrub` instruction at its expiry, which erases the body if it is still
+pending then: the delivery path only erases an expired body when it next runs, and FR-005
+bounds how long a code may sit sealed here. AES-GCM itself now lives in `core/sealing.py`.
 """
 
 from __future__ import annotations
@@ -37,33 +44,29 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-import os
-from datetime import timedelta
+from datetime import datetime, timedelta
 from uuid import UUID
 
 import structlog
-from cryptography.exceptions import InvalidTag
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from cryptography.hazmat.primitives.hashes import SHA256
-from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.core import metrics
+from src.core import metrics, sealing
 from src.core.config import get_settings
 from src.core.db import durable_tenant_transaction
 from src.core.ids import new_id
-from src.models.outbound_message import MessageKind, MessageState, OutboundMessage
+from src.models.outbound_message import Channel, MessageKind, MessageState, OutboundMessage
 from src.models.outbox import InstructionKind, InstructionStatus, OutboxInstruction
 from src.models.user import normalize_email
 from src.repositories.base import OrganizationContext, TenantRepository
 from src.repositories.outbox import OutboxRepository
 from src.services.email.adapters import get_email_sender
 from src.services.email.base import EmailDeliveryError, EmailMessage
+from src.services.sms.adapters import get_sms_sender
+from src.services.sms.base import SmsDeliveryError, SmsMessage, SmsRejectedError
 
 log = structlog.get_logger(__name__)
 
-_NONCE_BYTES = 12
 #: A notice carries no link, so nothing expires with it; a day is long enough to outlast
 #: any provider outage the retries cover, and short enough that the row is soon inert.
 _NOTICE_LIFETIME_SECONDS = 86_400
@@ -86,37 +89,30 @@ class OutboundMessageRepository(TenantRepository[OutboundMessage]):
 # ── Sealing (research R7) ──────────────────────────────────────────────────────
 
 
-def _sealing_key() -> bytes:
-    settings = get_settings()
-    if settings.message_sealing_key is not None:
-        return bytes.fromhex(settings.message_sealing_key.get_secret_value())
-    # Development and CI only: settings refuse to start production without a key.
-    return HKDF(algorithm=SHA256(), length=32, salt=None, info=b"recon/message-sealing/v1").derive(
-        settings.secret_key.get_secret_value().encode()
-    )
-
-
-def seal(message_id: UUID, message: EmailMessage) -> bytes:
+def seal(message_id: UUID, message: EmailMessage | SmsMessage) -> bytes:
     """Encrypt the rendered message. The id is associated data, so a body moved onto
-    another row does not open there."""
-    plaintext = json.dumps(
-        {
+    another row does not open there. An email's JSON is Spec 004's, field for field."""
+    if isinstance(message, SmsMessage):
+        payload: dict[str, str | None] = {"to": message.to, "body": message.body}
+    else:
+        payload = {
             "to": message.to,
             "subject": message.subject,
             "text_body": message.text_body,
             "html_body": message.html_body,
         }
-    ).encode()
-    nonce = os.urandom(_NONCE_BYTES)
-    return nonce + AESGCM(_sealing_key()).encrypt(nonce, plaintext, message_id.bytes)
+    return sealing.seal(sealing.message_key(), json.dumps(payload).encode(), message_id.bytes)
 
 
-def unseal(message_id: UUID, sealed: bytes) -> EmailMessage:
-    nonce, ciphertext = sealed[:_NONCE_BYTES], sealed[_NONCE_BYTES:]
+def unseal(
+    message_id: UUID, sealed: bytes, channel: str = Channel.EMAIL.value
+) -> EmailMessage | SmsMessage:
     try:
-        plaintext = AESGCM(_sealing_key()).decrypt(nonce, ciphertext, message_id.bytes)
-    except (InvalidTag, ValueError) as exc:
+        plaintext = sealing.unseal(sealing.message_key(), sealed, message_id.bytes)
+    except sealing.SealError as exc:
         raise UnsealError(str(message_id)) from exc
+    if channel == Channel.SMS.value:
+        return SmsMessage(**json.loads(plaintext))
     return EmailMessage(**json.loads(plaintext))
 
 
@@ -124,6 +120,12 @@ def recipient_hash(address: str) -> str:
     """A keyed digest of the normalized address: correlatable, not reversible by lookup."""
     key = get_settings().secret_key.get_secret_value().encode()
     return hmac.new(key, normalize_email(address).encode(), hashlib.sha256).hexdigest()
+
+
+def phone_hash(phone: str) -> str:
+    """`recipient_hash` for an E.164 number, under the same key and a distinct prefix."""
+    key = get_settings().secret_key.get_secret_value().encode()
+    return hmac.new(key, f"tel:{phone}".encode(), hashlib.sha256).hexdigest()
 
 
 def _lifetime_seconds(kind: MessageKind) -> int:
@@ -149,26 +151,103 @@ def retry_delay(attempt: int) -> timedelta:
 
 
 async def enqueue_email(
-    session: AsyncSession, organization_id: UUID, kind: MessageKind, message: EmailMessage
+    session: AsyncSession,
+    organization_id: UUID,
+    kind: MessageKind,
+    message: EmailMessage,
+    *,
+    lifetime: timedelta | None = None,
 ) -> UUID:
     """Record `message` in the caller's transaction. Nothing is sent here.
 
     The caller must already have bound `organization_id` on `session`: the row and its
     instruction are tenant rows, and `WITH CHECK` refuses them otherwise.
+
+    `lifetime` is for a message carrying a sign-in code (Spec 005): it expires with the
+    code, and a `message.scrub` at that moment erases it if it is still pending (FR-005).
     """
+    message_id, _ = await _enqueue(
+        session,
+        organization_id,
+        kind,
+        Channel.EMAIL,
+        recipient_hash(message.to),
+        message,
+        lifetime,
+    )
+    return message_id
+
+
+async def enqueue_sms(
+    session: AsyncSession,
+    organization_id: UUID,
+    kind: MessageKind,
+    message: SmsMessage,
+    *,
+    lifetime: timedelta | None = None,
+) -> UUID:
+    """`enqueue_email` for a text (Spec 005 research R7). The same guarantees hold."""
+    message_id, _ = await _enqueue(
+        session, organization_id, kind, Channel.SMS, phone_hash(message.to), message, lifetime
+    )
+    return message_id
+
+
+async def enqueue_sent_code(
+    session: AsyncSession,
+    organization_id: UUID,
+    message: EmailMessage | SmsMessage,
+    *,
+    lifetime: timedelta,
+) -> datetime:
+    """A `second_factor_code` message by either channel. Returns its expiry, so the code's
+    own record can carry the same instant and the two never disagree (FR-005)."""
+    if isinstance(message, SmsMessage):
+        channel, recipient = Channel.SMS, phone_hash(message.to)
+    else:
+        channel, recipient = Channel.EMAIL, recipient_hash(message.to)
+    _, expires_at = await _enqueue(
+        session,
+        organization_id,
+        MessageKind.SECOND_FACTOR_CODE,
+        channel,
+        recipient,
+        message,
+        lifetime,
+    )
+    return expires_at
+
+
+async def _enqueue(
+    session: AsyncSession,
+    organization_id: UUID,
+    kind: MessageKind,
+    channel: Channel,
+    recipient: str,
+    message: EmailMessage | SmsMessage,
+    lifetime: timedelta | None,
+) -> tuple[UUID, datetime]:
     context = OrganizationContext(organization_id)
     message_id = new_id()
+    # The database's clock, read once: the expiry and the scrub that enforces it are then
+    # the same instant, rather than two `now()`s that the scrub could precede.
+    now = (await session.execute(select(func.now()))).scalar_one()
+    expires_at = now + (lifetime or timedelta(seconds=_lifetime_seconds(kind)))
     OutboundMessageRepository(session, context).add(
         OutboundMessage(
             id=message_id,
             kind=kind.value,
-            recipient_hash=recipient_hash(message.to),
+            channel=channel.value,
+            recipient_hash=recipient,
             sealed_body=seal(message_id, message),
-            expires_at=func.now() + timedelta(seconds=_lifetime_seconds(kind)),
+            expires_at=expires_at,
         )
     )
-    OutboxRepository(session, context).enqueue(InstructionKind.MESSAGE_DELIVER, message_id)
-    return message_id
+    outbox = OutboxRepository(session, context)
+    outbox.enqueue(InstructionKind.MESSAGE_DELIVER, message_id)
+    if lifetime is not None:
+        outbox.enqueue(InstructionKind.MESSAGE_SCRUB, message_id, available_at=expires_at)
+    return message_id, expires_at
 
 
 # ── The worker side: `message.deliver` ─────────────────────────────────────────
@@ -234,17 +313,23 @@ async def handle_deliver(context: OrganizationContext, instruction: OutboxInstru
             .id
         )
         sealed = bytes(message.sealed_body)
-        message_id, kind = message.id, message.kind
+        message_id, kind, channel = message.id, message.kind, message.channel
 
     # 2. Send, holding no transaction open across the provider.
     error: str | None = None
     retryable = False
     try:
-        await get_email_sender().send(unseal(message_id, sealed))
+        opened = unseal(message_id, sealed, channel)
+        if isinstance(opened, SmsMessage):
+            await get_sms_sender().send(opened)
+        else:
+            await get_email_sender().send(opened)
     except UnsealError:
         error = "unseal_failed"  # a wrong key does not get better with time
-    except EmailDeliveryError:
+    except (EmailDeliveryError, SmsDeliveryError):
         error, retryable = "provider_unavailable", True
+    except SmsRejectedError:
+        error = "provider_rejected"  # a bad number does not get better with time either
 
     # 3. Record the outcome.
     async with durable_tenant_transaction(context.organization_id) as session:
@@ -267,3 +352,25 @@ async def handle_deliver(context: OrganizationContext, instruction: OutboxInstru
         else:
             _finish(message, MessageState.UNDELIVERED, error)
         await OutboxRepository(session, context).finish(follow_up_id)
+
+
+# ── The worker side: `message.scrub` (Spec 005, FR-005) ─────────────────────────
+
+
+async def handle_scrub(context: OrganizationContext, instruction: OutboxInstruction) -> None:
+    """Erase a code-bearing message that is still pending once its code has expired.
+
+    Delivery erases an expired body too, but only when a delivery attempt next runs, which
+    may be minutes after expiry. This runs at the expiry itself. Idempotent: a message that
+    was delivered, already scrubbed, or is somehow not yet expired is left alone.
+    """
+    async with durable_tenant_transaction(context.organization_id) as session:
+        if not await _claim(session, context, instruction.id):
+            return
+        message = await OutboundMessageRepository(session, context).lock(instruction.subject_id)
+        if message is None or message.state != MessageState.PENDING.value:
+            return
+        now = (await session.execute(select(func.now()))).scalar_one()
+        if message.expires_at > now:
+            return
+        _finish(message, MessageState.UNDELIVERED, "expired")

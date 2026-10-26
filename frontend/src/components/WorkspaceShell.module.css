@@ -130,6 +130,15 @@
  * full-bleed under the masthead is not replaced — see `AccountMenu.tsx` for why a message
  * about a control belongs beside the control, and why below 768px it has to. */
 
+/* Spec 005 T051 — recovery notices, above every signed-in page and in the page's gutter.
+ * Stacked with the density gap so two notices read as two, not one. */
+.notices {
+  display: grid;
+  gap: var(--density-gap);
+  padding-block: var(--space-4) 0;
+  padding-inline: var(--density-pad-x);
+}
+
 .content {
   flex: 1 1 auto;
   padding: var(--space-6) var(--density-pad-x);

@@ -16,12 +16,19 @@
  *
  *   RECON_SWEEP_MAIL_DIR=../backend/.mail node scripts/sweep-seed.mjs
  *
+ * Spec 005 (T059) adds a second account with an authenticator, so the second sign-in step
+ * and the security settings are swept as an enrolled user sees them. A separate account,
+ * because the first one must keep signing in with its password alone for every other
+ * screen. Its base32 secret is printed so the sweep can compute the codes.
+ *
  * Prints `RECON_SWEEP_EMAIL=…` and `RECON_SWEEP_PASSWORD=…` lines, the shape `$GITHUB_ENV`
  * takes, so the sweep can read them.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+
+import { totp } from './sweep-totp.mjs';
 
 const API = process.env.RECON_SWEEP_API ?? 'http://127.0.0.1:8000/api/v1';
 const MAIL_DIR = process.env.RECON_SWEEP_MAIL_DIR ?? '../backend/.mail';
@@ -45,8 +52,8 @@ async function call(method, path, { token, body, expect } = {}) {
   return text ? JSON.parse(text) : null;
 }
 
-async function confirmationToken() {
-  const marker = EMAIL.replace('@', '_at_');
+async function confirmationToken(email = EMAIL) {
+  const marker = email.replace('@', '_at_');
   for (let attempt = 0; attempt < 40; attempt += 1) {
     let files = [];
     try {
@@ -61,7 +68,7 @@ async function confirmationToken() {
     }
     await sleep(250);
   }
-  throw new Error(`no confirmation mail for ${EMAIL} in ${MAIL_DIR}`);
+  throw new Error(`no confirmation mail for ${email} in ${MAIL_DIR}`);
 }
 
 await call('POST', '/auth/register', { body: { email: EMAIL, password: PASSWORD }, expect: 202 });
@@ -181,3 +188,26 @@ for (const [outcome, id] of Object.entries(scans)) {
 console.log(`RECON_SWEEP_EMAIL=${EMAIL}`);
 console.log(`RECON_SWEEP_PASSWORD=${PASSWORD}`);
 console.log(`RECON_SWEEP_SCANS=${Object.entries(scans).map(([o, id]) => `${o}:${id}`).join(',')}`);
+
+const MFA_EMAIL = `sweep-mfa-${Date.now()}@example.com`;
+await call('POST', '/auth/register', { body: { email: MFA_EMAIL, password: PASSWORD }, expect: 202 });
+await call('POST', '/auth/confirm-email', {
+  body: { token: await confirmationToken(MFA_EMAIL) },
+  expect: 200,
+});
+const { access_token: mfaToken } = await call('POST', '/auth/login', {
+  body: { email: MFA_EMAIL, password: PASSWORD },
+  expect: 200,
+});
+const { totp_secret: mfaSecret } = await call('POST', '/me/second-factors', {
+  token: mfaToken,
+  body: { kind: 'totp' },
+  expect: 201,
+});
+await call('POST', '/me/second-factors/totp/proof', {
+  token: mfaToken,
+  body: { code: totp(mfaSecret), acknowledged_recovery_terms: true },
+  expect: 200,
+});
+console.log(`RECON_SWEEP_MFA_EMAIL=${MFA_EMAIL}`);
+console.log(`RECON_SWEEP_MFA_SECRET=${mfaSecret}`);

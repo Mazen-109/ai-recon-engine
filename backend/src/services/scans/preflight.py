@@ -1,6 +1,6 @@
 """T042, T057 — the preflight step: resolve, then apply the denylist (FR-020, research R5).
 
-The scan's one real step until Spec 005 adds tools after it, and it is real work rather
+The scan's one real step until Spec 006 adds tools after it, and it is real work rather
 than a placeholder: it closes Spec 003's deferred *"a name that resolves into reserved
 space is caught at scan dispatch"*.
 

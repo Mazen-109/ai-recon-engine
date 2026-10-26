@@ -56,17 +56,23 @@ import { DashboardPage } from '../src/pages/Dashboard';
 import { ConfirmEmailPage } from '../src/pages/auth/ConfirmEmail';
 import { RegisterPage } from '../src/pages/auth/Register';
 import { ResetPasswordPage } from '../src/pages/auth/ResetPassword';
+import { CancelRecoveryPage } from '../src/pages/auth/CancelRecovery';
+import { SecondFactorPage } from '../src/pages/auth/SecondFactor';
 import { SignInPage } from '../src/pages/auth/SignIn';
+import { StartRecoveryPage } from '../src/pages/auth/StartRecovery';
 import { GrantsPage } from '../src/pages/grants/Grants';
 import { Exclusions } from '../src/pages/targets/Exclusions';
 import { ProjectsPage } from '../src/pages/projects/Projects';
 import { ScanDetailPage } from '../src/pages/scans/ScanDetail';
+import { EnrollFactorPage } from '../src/pages/settings/EnrollFactor';
+import { SecurityPage } from '../src/pages/settings/Security';
 import { SessionsPage } from '../src/pages/settings/Sessions';
 import { SettingsPage } from '../src/pages/settings/Settings';
 import { Styleguide } from '../src/pages/styleguide/Styleguide';
 import * as accountApi from '../src/services/account';
 import * as auth from '../src/services/auth';
 import * as dashboardApi from '../src/services/dashboard';
+import * as factorsApi from '../src/services/factors';
 import * as grantsApi from '../src/services/grants';
 import * as projectsApi from '../src/services/projects';
 import * as scansApi from '../src/services/scans';
@@ -83,6 +89,12 @@ vi.mock('../src/services/auth', async () => {
     confirmPasswordReset: vi.fn(),
     useAuth: vi.fn(),
   };
+});
+
+// Spec 005 T059 — the second-factor overview, read by Security, Sessions and enrollment.
+vi.mock('../src/services/factors', async () => {
+  const actual = await vi.importActual<typeof factorsApi>('../src/services/factors');
+  return { ...actual, getOverview: vi.fn() };
 });
 
 vi.mock('../src/services/projects', async () => {
@@ -184,7 +196,12 @@ function scanDetail(state: 'running' | 'succeeded' | 'failed' | 'blocked') {
     retried_by_scan_id: null,
     transitions: [
       { from_state: null, to_state: 'queued', occurred_at: '2026-07-30T12:00:00Z' },
-      { from_state: 'queued', to_state: 'running', attempt: 1, occurred_at: '2026-07-30T12:00:01Z' },
+      {
+        from_state: 'queued',
+        to_state: 'running',
+        attempt: 1,
+        occurred_at: '2026-07-30T12:00:01Z',
+      },
       ...(ended
         ? [
             {
@@ -211,9 +228,8 @@ function scanDetail(state: 'running' | 'succeeded' | 'failed' | 'blocked') {
 }
 
 vi.mock('../src/services/scans', async () => {
-  const actual = await vi.importActual<typeof import('../src/services/scans')>(
-    '../src/services/scans',
-  );
+  const actual =
+    await vi.importActual<typeof import('../src/services/scans')>('../src/services/scans');
   return {
     ...actual,
     listScans: vi.fn(),
@@ -238,6 +254,35 @@ const mockedAuth = auth as unknown as {
   confirmPasswordReset: ReturnType<typeof vi.fn>;
 };
 const mockedProjects = projectsApi as unknown as { listProjects: ReturnType<typeof vi.fn> };
+const mockedFactors = factorsApi as unknown as { getOverview: ReturnType<typeof vi.fn> };
+
+const FACTOR_OVERVIEW = {
+  factors: [
+    {
+      kind: 'totp',
+      proved_at: '2026-10-23T10:00:00Z',
+      last_used_at: null,
+      phone_last_digits: null,
+    },
+    {
+      kind: 'sms_code',
+      proved_at: '2026-10-24T10:00:00Z',
+      last_used_at: null,
+      phone_last_digits: '23',
+    },
+  ],
+  recovery_codes_remaining: 7,
+  recovery: null,
+  enrollable: ['totp', 'sms_code', 'email_code'],
+};
+
+const CHALLENGE = {
+  second_factor_required: true as const,
+  methods: ['totp', 'sms_code', 'recovery_code'],
+  phone_last_digits: '23',
+  expires_in: 300,
+  recovery_pending: true,
+};
 const mockedTargets = targetsApi as unknown as {
   fetchAttestationStatement: ReturnType<typeof vi.fn>;
   listTargets: ReturnType<typeof vi.fn>;
@@ -360,6 +405,7 @@ const GRANT = {
 beforeEach(() => {
   vi.clearAllMocks();
   window.sessionStorage.clear();
+  mockedFactors.getOverview.mockResolvedValue(FACTOR_OVERVIEW);
   mockedAuth.useAuth.mockReturnValue({
     authenticated: true,
     ready: true,
@@ -538,11 +584,64 @@ function at(path: string, element: React.JSX.Element) {
   );
 }
 
+/** `at`, with navigation state: the second step and recovery are reached carrying one. */
+function atWith(path: string, element: React.JSX.Element, state: unknown) {
+  return render(
+    <MemoryRouter initialEntries={[{ pathname: path, state }]}>
+      <Routes>
+        <Route path="*" element={element} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+/**
+ * Spec 005 T059 — the second-factor screens, in their busiest states: a choice of three
+ * methods with a pending recovery announced, recovery explained, the cancel link answered,
+ * Security with two factors, and SMS setup asking for the number.
+ *
+ * **Their own list, swept by their own tests,** rather than appended to `SURFACES`: the
+ * four presentation sweeps over `SURFACES` already run close to their 60 s limit on a
+ * loaded machine (Phase 5's checkpoint recorded them timing out there), and five more
+ * surfaces would make that failure routine. The rules applied are the same.
+ */
+const SECOND_FACTOR_SURFACES: typeof SURFACES = [
+  {
+    name: 'Second step (choice, recovery pending)',
+    mount: () => atWith('/sign-in/second-factor', <SecondFactorPage />, { challenge: CHALLENGE }),
+    settle: () => screen.findByRole('group', { name: 'How do you want to get your code?' }),
+  },
+  {
+    name: 'Start recovery',
+    mount: () => atWith('/sign-in/recover', <StartRecoveryPage />, { challenge: CHALLENGE }),
+    settle: () => screen.findByRole('button', { name: 'Start recovery' }),
+  },
+  {
+    name: 'Cancel recovery',
+    mount: () => at('/recovery/cancel', <CancelRecoveryPage />),
+    settle: () => screen.findByText(/If a recovery was pending for this link/),
+  },
+  {
+    name: 'Security',
+    mount: () => at('/settings/security', <SecurityPage />),
+    settle: () => screen.findByRole('button', { name: 'Generate new codes' }),
+  },
+  {
+    name: 'Add text message codes',
+    mount: () => at('/settings/security/enroll?kind=sms_code', <EnrollFactorPage />),
+    settle: () => screen.findByLabelText('Phone number'),
+  },
+];
+
 /**
  * Each surface, with a settle condition. The settle matters: scanning before the
  * page's first fetch resolves would audit a loading spinner and pass trivially.
  */
-const SURFACES: { name: string; mount: () => { container: HTMLElement }; settle: () => Promise<unknown> }[] = [
+const SURFACES: {
+  name: string;
+  mount: () => { container: HTMLElement };
+  settle: () => Promise<unknown>;
+}[] = [
   {
     name: 'Register',
     mount: () => at('/register', <RegisterPage />),
@@ -835,13 +934,17 @@ const SURFACES: { name: string; mount: () => { container: HTMLElement }; settle:
 ];
 
 describe('axe-core — WCAG 2.1 AA', () => {
-  it.each(SURFACES)('$name has no violations', async ({ mount, settle }) => {
-    const { container } = mount();
-    await settle();
+  it.each(SURFACES)(
+    '$name has no violations',
+    async ({ mount, settle }) => {
+      const { container } = mount();
+      await settle();
 
-    const results = await scan(container);
-    expect(describeViolations(results)).toBe('');
-  }, 20_000);
+      const results = await scan(container);
+      expect(describeViolations(results)).toBe('');
+    },
+    20_000,
+  );
 
   it.each(PRESENTATIONS)(
     'every surface is clean in $appearance / $density',
@@ -868,7 +971,13 @@ describe('axe-core — WCAG 2.1 AA', () => {
     // an incorrectly wired `aria-modal` / `aria-labelledby` pair is invisible
     // to every other test in the suite.
     const { container } = render(
-      <ConfirmDelete subject="Acme Corp Engagement" noun="project" reversibleAlternative="archive" onConfirm={vi.fn()} onCancel={vi.fn()} />,
+      <ConfirmDelete
+        subject="Acme Corp Engagement"
+        noun="project"
+        reversibleAlternative="archive"
+        onConfirm={vi.fn()}
+        onCancel={vi.fn()}
+      />,
     );
     const results = await scan(container);
     expect(describeViolations(results)).toBe('');
@@ -935,34 +1044,36 @@ describe('axe-core — WCAG 2.1 AA', () => {
 });
 
 describe('the presentation does not change the markup (R10)', () => {
-  it.each(SURFACES)('$name renders identically in all four presentations', async ({ mount, settle }) => {
-    // The direct form of R10: appearance and density are resolved by the cascade, so a
-    // component may not branch on either in JavaScript. The way that rule breaks is a
-    // `density === 'compact' ? <TightRow/> : <Row/>` that passes every test rendering only
-    // the default — and it would change the markup here.
-    //
-    // Compared as HTML rather than by a re-scan, because this is the assertion that
-    // actually carries signal in jsdom: identical markup in all four presentations is the
-    // property, and it is one a stylesheet cannot fake.
-    const rendered: string[] = [];
+  it.each(SURFACES)(
+    '$name renders identically in all four presentations',
+    async ({ mount, settle }) => {
+      // The direct form of R10: appearance and density are resolved by the cascade, so a
+      // component may not branch on either in JavaScript. The way that rule breaks is a
+      // `density === 'compact' ? <TightRow/> : <Row/>` that passes every test rendering only
+      // the default — and it would change the markup here.
+      //
+      // Compared as HTML rather than by a re-scan, because this is the assertion that
+      // actually carries signal in jsdom: identical markup in all four presentations is the
+      // property, and it is one a stylesheet cannot fake.
+      const rendered: string[] = [];
 
-    for (const { appearance, density } of PRESENTATIONS) {
-      present(appearance, density);
-      const { container } = mount();
-      await settle();
-      rendered.push(container.innerHTML);
-      cleanup();
-    }
+      for (const { appearance, density } of PRESENTATIONS) {
+        present(appearance, density);
+        const { container } = mount();
+        await settle();
+        rendered.push(container.innerHTML);
+        cleanup();
+      }
 
-    const [first, ...rest] = rendered;
-    for (const html of rest) expect(html).toBe(first);
-  }, 30_000);
+      const [first, ...rest] = rendered;
+      for (const html of rest) expect(html).toBe(first);
+    },
+    30_000,
+  );
 });
 
 function unnamedControls(container: HTMLElement): string[] {
-  const controls = [
-    ...container.querySelectorAll<HTMLElement>('input, select, textarea'),
-  ].filter(
+  const controls = [...container.querySelectorAll<HTMLElement>('input, select, textarea')].filter(
     (el) =>
       // A control that is not in the accessibility tree cannot carry an accessible name,
       // and does not need one: this assertion is about the controls a user can actually
@@ -1120,7 +1231,13 @@ describe('keyboard navigation', () => {
     const user = userEvent.setup();
     const onConfirm = vi.fn();
     render(
-      <ConfirmDelete subject="Acme Corp Engagement" noun="project" reversibleAlternative="archive" onConfirm={onConfirm} onCancel={vi.fn()} />,
+      <ConfirmDelete
+        subject="Acme Corp Engagement"
+        noun="project"
+        reversibleAlternative="archive"
+        onConfirm={onConfirm}
+        onCancel={vi.fn()}
+      />,
     );
 
     const confirm = screen.getByRole('button', { name: /delete permanently/i });
@@ -1145,7 +1262,13 @@ describe('keyboard navigation', () => {
     // screen-reader user gets no event at all when the name starts matching.
     const user = userEvent.setup();
     render(
-      <ConfirmDelete subject="Acme Corp Engagement" noun="project" reversibleAlternative="archive" onConfirm={vi.fn()} onCancel={vi.fn()} />,
+      <ConfirmDelete
+        subject="Acme Corp Engagement"
+        noun="project"
+        reversibleAlternative="archive"
+        onConfirm={vi.fn()}
+        onCancel={vi.fn()}
+      />,
     );
 
     const field = screen.getByLabelText(/type .* to confirm/i);
@@ -1332,9 +1455,7 @@ describe('page structure', () => {
     // jsdom prints an unimplemented-getContext trace for it. Stubbed to keep the
     // suite's output readable — the stub is itself evidence for the claim this
     // test makes, since a real renderer would have answered.
-    const getContext = vi
-      .spyOn(HTMLCanvasElement.prototype, 'getContext')
-      .mockReturnValue(null);
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
 
     const { container } = at('/sign-in', <SignInPage />);
     const results = await axe.run(container, { runOnly: ['color-contrast'] });
@@ -1344,4 +1465,49 @@ describe('page structure', () => {
     expect(results.violations).toHaveLength(0);
     expect(results.passes).toHaveLength(0);
   }, 20_000);
+});
+
+describe('the second-factor screens (Spec 005 T059)', () => {
+  it.each(SECOND_FACTOR_SURFACES)(
+    '$name has no violations',
+    async ({ mount, settle }) => {
+      const { container } = mount();
+      await settle();
+      expect(describeViolations(await scan(container))).toBe('');
+    },
+    20_000,
+  );
+
+  it.each(PRESENTATIONS)(
+    'every second-factor screen is clean in $appearance / $density',
+    async ({ appearance, density }) => {
+      present(appearance, density);
+      for (const { name, mount, settle } of SECOND_FACTOR_SURFACES) {
+        const { container } = mount();
+        await settle();
+        expect(`${name}: ${describeViolations(await scan(container))}`).toBe(`${name}: `);
+        cleanup();
+      }
+    },
+    60_000,
+  );
+
+  it.each(SECOND_FACTOR_SURFACES)(
+    '$name has exactly one level-1 heading',
+    async ({ mount, settle }) => {
+      mount();
+      await settle();
+      expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    },
+  );
+
+  it.each(SECOND_FACTOR_SURFACES)('$name labels every input', async ({ mount, settle }) => {
+    const { container } = mount();
+    await settle();
+    for (const control of container.querySelectorAll<HTMLInputElement>('input, select, textarea')) {
+      expect(control.getAttribute('aria-label') ?? control.labels?.[0]?.textContent ?? '').not.toBe(
+        '',
+      );
+    }
+  });
 });

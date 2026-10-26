@@ -9,7 +9,7 @@ quietly stop being the rule.
 
 **This table ships empty.** No production path in Spec 003 writes to it (plan Gate I,
 T124). It exists now because FR-027 must already answer for hosts that are not stored
-targets, and because giving Spec 005 a compliant place to put them is cheaper than
+targets, and because giving Spec 006 a compliant place to put them is cheaper than
 reshaping the resolver once they arrive.
 
 Mirrors migration `0008_targets`; see `models/target.py` on what keeps this copy honest.
@@ -39,7 +39,7 @@ class DerivedTarget(Base):
         Uuid, ForeignKey("targets.id", ondelete="CASCADE"), nullable=False
     )
     normalized_value: Mapped[str] = mapped_column(Text, nullable=False)
-    #: The tool or source that found it. Spec 005 fills this.
+    #: The tool or source that found it. Spec 006 fills this.
     discovered_by: Mapped[str] = mapped_column(String(64), nullable=False)
     first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

@@ -205,3 +205,13 @@ SCAN_RETRIES = "scan_retries_total"
 SCANS_RUNNING = "scans_running"
 #: Counter: outbox instructions dead-lettered (FR-025), from `OutboxRepository.finish`.
 OUTBOX_DEAD = "outbox_dead_total"
+
+# ── Spec 005 (T031) ───────────────────────────────────────────────────────────
+# Throttle trips are not new series: they are `auth_throttle_trips_total` with the scopes
+# `second_factor_account` and `second_factor_source`.
+
+#: Counter: pending sign-ins created, one per correct password on an enrolled account.
+MFA_CHALLENGES = "mfa_challenges_total"
+#: Counter: second-factor checks by `method` (a closed set) and `outcome` (`success`,
+#: `failure`, `throttled`). Failures against challenges show guessing as it happens.
+MFA_OUTCOMES = "mfa_challenge_outcomes_total"

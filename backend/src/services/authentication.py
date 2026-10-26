@@ -100,13 +100,26 @@ class AuthenticationService:
             return AuthResult(user=None, failure=AuthFailure.EMAIL_NOT_CONFIRMED)
 
         await self._throttle.clear_account(normalized)
-        user.last_login_at = utcnow()
         await self._db.flush()
         return AuthResult(user=user)
 
     async def record_success(
-        self, user: User, *, ip_address: str | None, user_agent: str | None
+        self,
+        user: User,
+        *,
+        ip_address: str | None,
+        user_agent: str | None,
+        auth_factors: list[str] | None = None,
     ) -> None:
+        """A sign-in that issued a session: after the password alone for an account without
+        a second factor, after the second step for one with (Spec 005).
+
+        `last_login_at` is set here, not when the password is accepted, because it is shown
+        as "last signed in": a password followed by an abandoned second step is not one.
+        """
+        factors = auth_factors if auth_factors is not None else ["password"]
+        user.last_login_at = utcnow()
+        await self._db.flush()
         await self._audit.record(
             action=AuditAction.AUTH_LOGIN_SUCCEEDED,
             organization_id=user.organization_id,
@@ -115,7 +128,7 @@ class AuthenticationService:
             resource_id=user.id,
             ip_address=ip_address,
             user_agent=user_agent,
-            metadata={"auth_factors": ["password"]},
+            metadata={"auth_factors": factors},
         )
 
     async def _record_failure(

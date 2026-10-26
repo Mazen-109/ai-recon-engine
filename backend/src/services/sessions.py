@@ -8,6 +8,10 @@ family is revoked and the event is audited (CR-Audit item 11).
 Expiry is two independent limits and whichever bites first wins: a 30-minute idle
 window measured from ``last_active_at``, and a 30-day absolute cap measured from
 ``issued_at`` that rotation does not extend.
+
+Refresh also refuses a session minted before the user's last password change. Password
+changes and resets revoke the other sessions explicitly; this comparison catches one that
+revocation missed, such as a session created concurrently with the change.
 """
 
 from __future__ import annotations
@@ -24,9 +28,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.db import durable_tenant_transaction
 from src.core.ids import new_id
-from src.core.security import generate_token, hash_token, utcnow
-from src.core.session_policy import absolute_expiry, idle_expiry, is_session_live
+from src.core.security import (
+    build_tenant_token,
+    hash_token,
+    organization_from_tenant_token,
+    utcnow,
+)
+from src.core.session_policy import (
+    absolute_expiry,
+    idle_expiry,
+    is_session_live,
+    predates_password_change,
+)
 from src.models.session import RevokedReason, Session
+from src.models.user import User
 
 log = structlog.get_logger(__name__)
 
@@ -41,29 +56,19 @@ class IssuedSession:
 def build_refresh_token(organization_id: UUID) -> str:
     """A refresh token that carries the organization it belongs to.
 
-    Shaped ``<organization_id>.<secret>``. The reason is an ordering constraint, not
-    convenience: refresh must work when the access token has already expired, and
-    ``sessions`` is deliberately unreadable by the pre-authentication role (research.md
-    R2), so there is nothing else to resolve a tenant context from before the row can be
-    read. Without the prefix, RLS correctly returns zero rows and every refresh fails.
-
-    The prefix is not a secret — the same identifier already travels in the ``org`` claim
-    of every access token — and it is not the credential: the secret half is 256 bits of
-    randomness, and the stored digest covers the whole string, so editing the prefix
-    invalidates the token rather than redirecting it at another tenant.
+    The reason is an ordering constraint, not convenience: refresh must work when the
+    access token has already expired, and ``sessions`` is deliberately unreadable by the
+    pre-authentication role (research.md R2), so there is nothing else to resolve a tenant
+    context from before the row can be read. Without the prefix, RLS correctly returns
+    zero rows and every refresh fails. The shape, and why the prefix is safe, are
+    `core.security.build_tenant_token`'s, which Spec 005 shares with two more tokens.
     """
-    return f"{organization_id}.{generate_token()}"
+    return build_tenant_token(organization_id)
 
 
 def organization_from_refresh_token(token: str) -> UUID | None:
     """Read the tenant hint back out. ``None`` for anything malformed."""
-    prefix, separator, _ = token.partition(".")
-    if not separator:
-        return None
-    try:
-        return UUID(prefix)
-    except ValueError:
-        return None
+    return organization_from_tenant_token(token)
 
 
 class ReuseDetectedError(Exception):
@@ -118,12 +123,16 @@ class SessionService:
         return IssuedSession(session=row, refresh_token=token)
 
     async def find_live(self, refresh_token: str) -> Session | None:
-        """Resolve a presented token to a session that is unrevoked and unexpired."""
+        """Resolve a presented token to a session that is unrevoked, unexpired, and not
+        older than the user's last password change."""
         row = await self._by_hash(refresh_token)
         if row is None or row.is_revoked:
             return None
         if not is_session_live(last_active_at=row.last_active_at, issued_at=row.issued_at):
             await self.revoke(row, RevokedReason.EXPIRED)
+            return None
+        if await self._predates_password_change(row):
+            await self.revoke(row, RevokedReason.PASSWORD_CHANGE)
             return None
         return row
 
@@ -160,8 +169,12 @@ class SessionService:
             await self.revoke(row, RevokedReason.EXPIRED)
             raise LookupError("session expired")
 
+        if await self._predates_password_change(row):
+            await self.revoke(row, RevokedReason.PASSWORD_CHANGE)
+            raise LookupError("session predates the password change")
+
         await self.revoke(row, RevokedReason.ROTATED)
-        return await self.issue(
+        successor = await self.issue(
             user_id=row.user_id,
             organization_id=row.organization_id,
             user_agent=user_agent or row.user_agent,
@@ -171,10 +184,29 @@ class SessionService:
             previous_session_id=row.id,
             issued_at_override=row.issued_at,
         )
+        # Spec 005 research R9: rotation continues one session, so the five-minute
+        # confirmation window continues with it rather than closing on every refresh.
+        successor.session.reauthenticated_at = row.reauthenticated_at
+        await self._db.flush()
+        return successor
 
     async def revoke(self, row: Session, reason: RevokedReason) -> None:
         row.revoked_at = utcnow()
         row.revoked_reason = reason
+        await self._db.flush()
+
+    async def restamp(self, session_id: UUID, at: datetime) -> None:
+        """Move one session's activity stamp, and its idle deadline with it, to ``at``.
+
+        For the password change only: the caller's session survives the change (FR-026),
+        and stamping it with the same instant as ``password_changed_at`` is what keeps
+        ``predates_password_change`` from refusing it at the next refresh.
+        """
+        await self._db.execute(
+            update(Session)
+            .where(Session.id == session_id)
+            .values(last_active_at=at, expires_at=idle_expiry(at))
+        )
         await self._db.flush()
 
     async def list_active_for_user(self, user_id: UUID) -> list[Session]:
@@ -211,7 +243,7 @@ class SessionService:
         lookup, so there is no window in which the row is loaded and acted on before
         ownership is established. RLS confines this to the caller's organization; it does
         **not** confine it to the caller, because a tenant may hold many users — so this
-        predicate is the only thing standing between two colleagues once Spec 010 lands.
+        predicate is the only thing standing between two colleagues once Spec 011 lands.
 
         The boolean is what lets the router answer 404 for "not yours" and "not there"
         identically (FR-012). Loading the row first and branching would make the two
@@ -275,6 +307,14 @@ class SessionService:
         )
         await self._db.flush()
         return int(result.rowcount or 0)
+
+    async def _predates_password_change(self, row: Session) -> bool:
+        changed_at = (
+            await self._db.execute(select(User.password_changed_at).where(User.id == row.user_id))
+        ).scalar_one()
+        return predates_password_change(
+            last_active_at=row.last_active_at, password_changed_at=changed_at
+        )
 
     async def _by_hash(self, refresh_token: str) -> Session | None:
         stmt = select(Session).where(Session.refresh_token_hash == hash_token(refresh_token))

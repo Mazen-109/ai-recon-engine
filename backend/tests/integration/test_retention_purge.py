@@ -25,6 +25,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from src.services.maintenance import (
     MaintenanceNotConfiguredError,
+    purge_expired_enrollments,
+    purge_expired_pending_sign_ins,
     purge_expired_sessions,
     purge_spent_tokens,
     run_purge,
@@ -361,3 +363,109 @@ class TestRunPurge:
         # exactly the silent no-op this test's docstring argues against.
         with pytest.raises(MaintenanceNotConfiguredError):
             await run_purge()
+
+
+# ── Spec 005 T058 — pending sign-ins and unproved enrollments ─────────────────────
+
+
+async def _insert_pending_sign_in(owner_session, org_id, user_id, *, expires_at) -> UUID:
+    row_id = uuid4()
+    await owner_session.execute(
+        text(
+            "INSERT INTO pending_sign_ins (id, organization_id, user_id, token_hash, expires_at)"
+            " VALUES (:id, :o, :u, :h, :e)"
+        ),
+        {"id": row_id, "o": org_id, "u": user_id, "h": row_id.bytes * 2, "e": expires_at},
+    )
+    await owner_session.commit()
+    return row_id
+
+
+async def _insert_factor(owner_session, org_id, user_id, *, status, expires_at) -> UUID:
+    row_id = uuid4()
+    await owner_session.execute(
+        text(
+            "INSERT INTO second_factors (id, organization_id, user_id, kind, status,"
+            " sealed_secret, expires_at, proved_at)"
+            " VALUES (:id, :o, :u, 'totp', :s, :secret, :e, :p)"
+        ),
+        {
+            "id": row_id,
+            "o": org_id,
+            "u": user_id,
+            "s": status,
+            "secret": b"sealed",
+            "e": expires_at,
+            "p": NOW if status == "active" else None,
+        },
+    )
+    await owner_session.commit()
+    return row_id
+
+
+class TestSecondFactorRetention:
+    """Data model: pending sign-ins are purged a day after they expire, and an unproved
+    enrollment once it has expired (FR-002). An active factor is never the purge's to touch,
+    which the `recon_maint` policy enforces in the database as well (migration 0016)."""
+
+    async def test_pending_sign_ins_go_a_day_after_they_expire(
+        self, owner_session, maint_session
+    ) -> None:
+        # Read now, not the module's `NOW`: that is set at import, which in a full run is
+        # twenty minutes before this test, and these offsets are minutes, not days.
+        now = datetime.now(UTC)
+        org_id, user_id = await _make_org_and_user(owner_session)
+        old = await _insert_pending_sign_in(
+            owner_session, org_id, user_id, expires_at=now - timedelta(days=2)
+        )
+        recent = await _insert_pending_sign_in(
+            owner_session, org_id, user_id, expires_at=now - timedelta(hours=2)
+        )
+        live = await _insert_pending_sign_in(
+            owner_session, org_id, user_id, expires_at=now + timedelta(minutes=4)
+        )
+
+        async with maint_session.begin():
+            deleted = await purge_expired_pending_sign_ins(maint_session, retention_days=1)
+
+        assert deleted >= 1
+        assert not await _exists(owner_session, "pending_sign_ins", old)
+        assert await _exists(owner_session, "pending_sign_ins", recent)
+        assert await _exists(owner_session, "pending_sign_ins", live)
+
+    async def test_expired_enrollments_go_and_active_factors_stay(
+        self, owner_session, maint_session
+    ) -> None:
+        # Read now, not the module's `NOW`: that is set at import, which in a full run is
+        # twenty minutes before this test, and these offsets are minutes, not days.
+        now = datetime.now(UTC)
+        org_id, user_id = await _make_org_and_user(owner_session)
+        expired = await _insert_factor(
+            owner_session, org_id, user_id, status="pending", expires_at=now - timedelta(hours=1)
+        )
+        other_org, other_user = await _make_org_and_user(owner_session)
+        waiting = await _insert_factor(
+            owner_session,
+            other_org,
+            other_user,
+            status="pending",
+            expires_at=now + timedelta(minutes=10),
+        )
+        third_org, third_user = await _make_org_and_user(owner_session)
+        # An active factor with a past `expires_at` cannot occur, but if one ever did, the
+        # purge must still not take it: the predicate says `pending`, and so does the policy.
+        active = await _insert_factor(
+            owner_session,
+            third_org,
+            third_user,
+            status="active",
+            expires_at=now - timedelta(days=1),
+        )
+
+        async with maint_session.begin():
+            deleted = await purge_expired_enrollments(maint_session)
+
+        assert deleted >= 1
+        assert not await _exists(owner_session, "second_factors", expired)
+        assert await _exists(owner_session, "second_factors", waiting)
+        assert await _exists(owner_session, "second_factors", active)

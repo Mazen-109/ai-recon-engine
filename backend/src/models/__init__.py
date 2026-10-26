@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from src.models.audit_entry import (
     ACTION_GROUPS,
+    FACTOR_ACTIONS,
     GRANT_ACTIONS,
     IDENTITY_ACTIONS,
     PROJECT_ACTIONS,
@@ -35,9 +36,12 @@ from src.models.authorization_grant import (
 from src.models.derived_target import DerivedTarget
 from src.models.one_time_token import OneTimeToken, TokenPurpose
 from src.models.organization import Organization
-from src.models.outbound_message import MessageKind, MessageState, OutboundMessage
+from src.models.outbound_message import Channel, MessageKind, MessageState, OutboundMessage
 from src.models.outbox import InstructionKind, InstructionStatus, OutboxInstruction
+from src.models.pending_sign_in import PendingSignIn, SentCodeKind
 from src.models.project import Project, ProjectStatus
+from src.models.recovery_code import RecoveryCode
+from src.models.recovery_request import CancelledBy, RecoveryRequest
 from src.models.scan import (
     AttemptOutcome,
     Scan,
@@ -47,6 +51,7 @@ from src.models.scan import (
     ScanState,
     ScanTransition,
 )
+from src.models.second_factor import FactorKind, FactorStatus, SecondFactor
 from src.models.session import Session
 from src.models.target import Target, TargetAttestation, TargetKind, TargetStatus
 from src.models.target_exclusion import TargetExclusion
@@ -60,6 +65,7 @@ from src.models.user import User
 
 __all__ = [
     "ACTION_GROUPS",
+    "FACTOR_ACTIONS",
     "GRANT_ACTIONS",
     "IDENTITY_ACTIONS",
     "PROJECT_ACTIONS",
@@ -70,8 +76,12 @@ __all__ = [
     "AuditEntry",
     "AuditOutcome",
     "AuthorizationGrant",
+    "CancelledBy",
+    "Channel",
     "DerivedTarget",
     "EvidenceKind",
+    "FactorKind",
+    "FactorStatus",
     "GrantKind",
     "GrantScopeEntry",
     "InstructionKind",
@@ -82,14 +92,19 @@ __all__ = [
     "Organization",
     "OutboundMessage",
     "OutboxInstruction",
+    "PendingSignIn",
     "Project",
     "ProjectStatus",
+    "RecoveryCode",
+    "RecoveryRequest",
     "Scan",
     "ScanAttempt",
     "ScanBasis",
     "ScanReason",
     "ScanState",
     "ScanTransition",
+    "SecondFactor",
+    "SentCodeKind",
     "Session",
     "Target",
     "TargetAttestation",

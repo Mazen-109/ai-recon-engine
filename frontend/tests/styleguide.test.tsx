@@ -36,6 +36,9 @@ describe('the styleguide', () => {
   it('mounts and renders every section the Phase C review walks through', () => {
     render(<Styleguide />);
 
+    // D5, ruled 2026-10-22: the page is named for what it is, not for the reversed direction.
+    expect(screen.getByRole('heading', { level: 1, name: 'Styleguide' })).toBeInTheDocument();
+
     for (const heading of [
       'Accent candidates — the R11 decision, reopened',
       'The token layer',

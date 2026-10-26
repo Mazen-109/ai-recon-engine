@@ -1,7 +1,7 @@
 """T124 — `derived_targets` ships empty: nothing in production writes to it (plan Gate I).
 
-The table exists so that Spec 005's discovery has a resolver that already answers for hosts
-nobody entered (`repositories/target.py`, FR-011). Its producer is Spec 005. A write path
+The table exists so that Spec 006's discovery has a resolver that already answers for hosts
+nobody entered (`repositories/target.py`, FR-011). Its producer is Spec 006. A write path
 arriving earlier would mean a host becomes scan-eligible by inheritance through a mechanism
 this spec never specified, reviewed or audited — which is a Principle II question, not a
 tidiness one.
@@ -85,7 +85,7 @@ def test_the_scan_reaches_the_model_and_its_reader() -> None:
 def test_no_production_code_writes_to_derived_targets() -> None:
     sites = [site for path in _production_files() for site in _write_sites(path)]
     assert not sites, (
-        "derived_targets must ship empty in Spec 003 — its producer is Spec 005 discovery. "
+        "derived_targets must ship empty in Spec 003 — its producer is Spec 006 discovery. "
         f"Found write paths: {sites}"
     )
 

@@ -50,6 +50,11 @@ dependencies = [
     # declared because src imports it, and an outbox row holding a single-use link in
     # plaintext would undo the reason one_time_tokens stores only hashes.
     "cryptography>=44",
+    # ── Spec 005 (T001) — multi-factor authentication ─────────────────────────
+    # The enrollment QR code, rendered to SVG on the server (research R4). Pure
+    # Python with no dependencies of its own; the alternative was a QR library in the
+    # production frontend bundle.
+    "segno>=1.6",
 ]
 
 [dependency-groups]

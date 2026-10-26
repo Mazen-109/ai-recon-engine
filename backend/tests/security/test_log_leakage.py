@@ -289,3 +289,91 @@ class TestForbiddenKeys:
         assert not re.search(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.", out), (
             "something that looks like a JWT reached the logs"
         )
+
+
+# ── Spec 005 T060 — every second-factor flow, against the values it handled ───────
+
+
+class TestSecondFactorFlows:
+    """FR-005 and quickstart Scenario 8: drive enrollment (authenticator, SMS, email), the
+    second step by every method, sending, re-confirmation, a new set of recovery codes and a
+    delayed recovery cancelled by its link, collecting every secret value on the way. None
+    may appear in the rendered log output, however it was named."""
+
+    async def test_no_secret_value_reaches_the_logs(
+        self,
+        api_client,
+        enrolled_user,
+        outbox,
+        texts,
+        sms_enabled,
+        capsys,
+    ) -> None:
+        from tests.conftest import (
+            REAUTHENTICATE,
+            REAUTHENTICATE_SEND,
+            RECOVERY,
+            RECOVERY_CANCEL,
+            RECOVERY_CODES,
+            SEND,
+            TEST_PHONE,
+            VERIFY,
+            bearer,
+            enroll_email_code,
+            enroll_sms_code,
+            latest_cancel_token,
+            latest_emailed_code,
+            latest_texted_code,
+            sign_in_password,
+            totp_now,
+        )
+
+        email, headers = enrolled_user["email"], bearer(enrolled_user["access_token"])
+        secrets: dict[str, str] = {
+            "authenticator secret": enrolled_user["secret"],
+            "phone number": TEST_PHONE,
+            "phone number without its plus": TEST_PHONE.lstrip("+"),
+        }
+        for n, code in enumerate(enrolled_user["recovery_codes"]):
+            secrets[f"recovery code {n}"] = code
+        capsys.readouterr()
+
+        await enroll_sms_code(api_client, enrolled_user["access_token"], TEST_PHONE, texts)
+        await enroll_email_code(api_client, enrolled_user["access_token"], email, outbox)
+
+        confirm_code = totp_now(enrolled_user["secret"])
+        secrets["re-confirmation authenticator code"] = confirm_code
+        await api_client.post(
+            REAUTHENTICATE,
+            headers=headers,
+            json={"password": VALID_PASSWORD, "method": "totp", "code": confirm_code},
+        )
+        await api_client.post(REAUTHENTICATE_SEND, headers=headers, json={"method": "sms_code"})
+        secrets["re-confirmation texted code"] = await latest_texted_code(texts, TEST_PHONE)
+
+        fresh = (await api_client.post(RECOVERY_CODES, headers=headers)).json()["codes"]
+        for n, code in enumerate(fresh):
+            secrets[f"new recovery code {n}"] = code
+
+        challenged = await sign_in_password(api_client, email)
+        pending = challenged.cookies.get("pending_sign_in")
+        assert pending, "the pending sign-in cookie was not set"
+        secrets["pending sign-in"] = pending
+        await api_client.post(SEND, json={"method": "email_code"})
+        emailed = await latest_emailed_code(outbox, email)
+        secrets["emailed sign-in code"] = emailed
+        await api_client.post(VERIFY, json={"method": "email_code", "code": emailed})
+
+        await sign_in_password(api_client, email)
+        await api_client.post(VERIFY, json={"method": "recovery_code", "code": fresh[0]})
+
+        await sign_in_password(api_client, email)
+        await api_client.post(RECOVERY)
+        cancel = await latest_cancel_token(outbox, email)
+        secrets["recovery cancel token"] = cancel
+        await api_client.post(RECOVERY_CANCEL, json={"token": cancel})
+
+        out = _capture(capsys)
+        assert "mfa." in out, "the capture saw none of the flow, so proves nothing"
+        for what, value in secrets.items():
+            _assert_absent(out, value, what)

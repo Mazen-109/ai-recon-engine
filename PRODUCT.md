@@ -66,9 +66,9 @@ dashboard, projects, settings, active sessions, security activity. Organizations
 boundary. Nine screens total.
 
 **Does not exist yet, and must never be implied to exist:** targets (Spec 003), scan engine
-(004), recon pipeline (005), results engine (006), AI analysis (007), reporting (008), continuous
-monitoring (009), team collaboration (010), integrations (011), enterprise features (012), plugin
-marketplace (013).
+(004), multi-factor authentication (005), recon pipeline (006), results engine (007), AI analysis
+(008), reporting (009), continuous monitoring (010), team collaboration (011), integrations (012),
+enterprise features (013), plugin marketplace (014).
 
 **Technical constraints:**
 

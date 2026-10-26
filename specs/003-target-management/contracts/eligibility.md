@@ -1,6 +1,6 @@
 # Contract: The Eligibility Answer
 
-**FR-027 to FR-029.** This is the contract Spec 004's dispatcher and Spec 005's discovery consume.
+**FR-027 to FR-029.** This is the contract Spec 004's dispatcher and Spec 006's discovery consume.
 It is written before either caller exists, deliberately — the last primitive this project built
 ahead of its caller (`ValueCard`) shipped with an invalid ARIA attribute that no gate could see,
 because nothing exercised it. A contract written now is what the Phase D truth table tests against.

@@ -22,6 +22,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const SRC = resolve(HERE, '../src');
 const ROUTES = join(SRC, 'routes.tsx');
 const EMAIL_TEMPLATES = resolve(HERE, '../../backend/src/services/email/templates.py');
+const SMS_TEMPLATES = resolve(HERE, '../../backend/src/services/sms/templates.py');
 
 /**
  * Declared paths no in-app link reaches, each for a stated reason. Adding one here is a
@@ -29,6 +30,8 @@ const EMAIL_TEMPLATES = resolve(HERE, '../../backend/src/services/email/template
  */
 const REACHED_OTHERWISE: Record<string, string> = {
   '/confirm-email': 'reached from the confirmation email; asserted against the template below',
+  '/recovery/cancel':
+    'reached from a recovery announcement, by email or text; asserted against the templates below',
   '/_styleguide': 'a development review surface, mounted only under import.meta.env.DEV',
 };
 
@@ -87,6 +90,12 @@ describe('route reachability', () => {
   it('every exemption is still a declared route', () => {
     // A stale exemption would silently cover a future route that reuses the name.
     for (const path of Object.keys(REACHED_OTHERWISE)) expect(declared).toContain(path);
+  });
+
+  it('the recovery announcements link to /recovery/cancel', () => {
+    // Spec 005 T050. The exemption above is only true while the announcements say so.
+    expect(readFileSync(EMAIL_TEMPLATES, 'utf8')).toContain("_link('/recovery/cancel'");
+    expect(readFileSync(SMS_TEMPLATES, 'utf8')).toContain('/recovery/cancel?token=');
   });
 
   it('the confirmation email links to /confirm-email', () => {

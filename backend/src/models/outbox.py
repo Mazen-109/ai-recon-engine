@@ -33,6 +33,11 @@ class InstructionKind(enum.StrEnum):
     SCAN_LEASE_CHECK = "scan.lease_check"
     SCAN_DEADLINE = "scan.deadline"
     MESSAGE_DELIVER = "message.deliver"
+    # Spec 005: delayed recovery's two steps (research R6), and the erase of a
+    # code-bearing message at its expiry (research R7, FR-005).
+    RECOVERY_REMIND = "recovery.remind"
+    RECOVERY_COMPLETE = "recovery.complete"
+    MESSAGE_SCRUB = "message.scrub"
 
 
 class InstructionStatus(enum.StrEnum):

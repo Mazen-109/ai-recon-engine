@@ -1,0 +1,547 @@
+openapi: 3.1.0
+
+info:
+  title: AI Recon Engine API — Multi-Factor Authentication
+  version: 1.0.0-spec005
+  description: |
+    Contract for Spec 005, multi-factor authentication. It is additive to `1.0.0-spec004`.
+
+    ## The one change to an existing operation
+
+    `POST /auth/login` (Spec 001's contract) gains a second `200` body, `SecondFactorChallenge`,
+    returned **only** for an account with an active second factor. Its `200` schema becomes
+    `oneOf: [TokenResponse, SecondFactorChallenge]`, distinguished by the required
+    `second_factor_required: true`. An account without a second factor receives exactly today's
+    `TokenResponse`; an account with one could not exist before this version, so no client can
+    have depended on the old answer for it. The amendment is made **in Spec 001's contract file**,
+    where the operation is defined, so the contract-coverage test sees one definition of the path.
+    With the challenge, the response sets `pending_sign_in` instead of `refresh_token`.
+
+    ## Conventions inherited and binding here
+
+    - **Cross-tenant access returns `404`, never `403`.** The id-addressed routes below join the
+      cross-tenant matrix by discovery.
+    - Errors are RFC 9457 `application/problem+json` with a machine-readable `error_code`.
+    - Every response carries `X-Request-ID`.
+
+    ## Conventions new at this version
+
+    - **Pre-session credentials are cookies, never bodies.** `pending_sign_in` (5 minutes) is set
+      by the password step and read only by the `/auth/second-factor/*` and `/auth/recovery`
+      routes, all under `Path=/api/v1/auth`. It is shaped `<organization_id>.<secret>`, like
+      `refresh_token` (research R2).
+    - **A wrong, expired, or replayed code is one answer**: `401` with
+      `error_code: second_factor_invalid` (FR-014).
+    - **Security changes need recent confirmation.** Without a confirmation in the last 5 minutes
+      on this session, they answer `403` with `error_code: reauthentication_required`; the client
+      calls `POST /me/reauthenticate` and retries (research R9).
+    - **Throttles answer `429` with `Retry-After`**, checked before the code is compared (FR-012).
+
+servers:
+  - url: https://api.example.com/api/v1
+    description: Versioned application API
+
+tags:
+  - name: second-factor-sign-in
+    description: The second step of sign-in, and starting or cancelling a delayed recovery
+  - name: second-factors
+    description: Managing the signed-in user's own second factors (authenticated)
+
+security:
+  - bearerAuth: []
+
+paths:
+
+  /auth/second-factor/send:
+    post:
+      tags: [second-factor-sign-in]
+      summary: Send a sign-in code by email or SMS
+      description: |
+        Sends a code to the enrolled address or phone for this pending sign-in, replacing any
+        earlier one (FR-029). Capped per pending sign-in, per account and per source (FR-030).
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/PendingSignInCookie'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SendCodeRequest' }
+      responses:
+        '202':
+          description: The code is committed for delivery. Nothing is said about delivery itself.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CodeSent' }
+        '401': { $ref: '#/components/responses/PendingSignInInvalid' }
+        '409':
+          description: 'That method is not enrolled on this account (`error_code: method_not_enrolled`).'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /auth/second-factor/verify:
+    post:
+      tags: [second-factor-sign-in]
+      summary: Complete sign-in with a second factor or a recovery code
+      description: |
+        Completes the pending sign-in at most once (FR-008) and issues a session recording both
+        factors (FR-007). A recovery code is spent by use (FR-015). Signing in with a second factor
+        cancels any pending delayed recovery (FR-036).
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/PendingSignInCookie'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/VerifyRequest' }
+      responses:
+        '200':
+          description: Signed in. Clears `pending_sign_in` and sets `refresh_token`.
+          headers:
+            Set-Cookie:
+              description: '`refresh_token=…; HttpOnly; Secure; SameSite=Strict; Path=/api/v1/auth`'
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SignedIn' }
+        '401':
+          description: |
+            `second_factor_invalid` for a wrong, expired or replayed code (FR-014), or
+            `pending_sign_in_invalid` when the pending sign-in is missing, expired, used or voided.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /auth/recovery:
+    post:
+      tags: [second-factor-sign-in]
+      summary: Start a delayed recovery
+      description: |
+        For someone who has lost every factor and every recovery code. Requires the password,
+        proved by the pending sign-in. Issues no session and changes no factor; announces the
+        recovery, which takes effect in 7 days unless cancelled (FR-033 to FR-035). A second start
+        while one is pending returns the existing one unchanged (FR-034).
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/PendingSignInCookie'
+      responses:
+        '202':
+          description: Recovery pending.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RecoveryStatus' }
+        '401': { $ref: '#/components/responses/PendingSignInInvalid' }
+
+  /auth/recovery/cancel:
+    post:
+      tags: [second-factor-sign-in]
+      summary: Cancel a delayed recovery from the announcement link
+      description: |
+        Needs no password and no session (FR-036): it can only keep the factors, never remove
+        them. The token is the link's, shaped `<organization_id>.<secret>`. An unknown, used,
+        cancelled or completed token gets the same answer as a valid one, so the route reveals
+        nothing about recoveries.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CancelRecoveryRequest' }
+      responses:
+        '200':
+          description: If a recovery was pending for that link, it is cancelled.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SimpleMessage' }
+
+  /me/reauthenticate:
+    post:
+      tags: [second-factors]
+      summary: Confirm the password and a second factor for this session
+      description: |
+        Opens a 5-minute window in which this session may change its factors (FR-003, D7). The
+        second factor is required when one is active. For email or SMS, send a code first with
+        `POST /me/reauthenticate/send`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReauthenticateRequest' }
+      responses:
+        '204': { description: Confirmed until `now + 5 minutes`. }
+        '401':
+          description: Wrong password, or `second_factor_invalid`.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /me/reauthenticate/send:
+    post:
+      tags: [second-factors]
+      summary: Send a confirmation code by email or SMS
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SendCodeRequest' }
+      responses:
+        '202':
+          description: Committed for delivery.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CodeSent' }
+        '409':
+          description: That method is not enrolled (`method_not_enrolled`).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /me/second-factors:
+    get:
+      tags: [second-factors]
+      summary: The signed-in user's factors, recovery codes and any pending recovery
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SecondFactorOverview' }
+    post:
+      tags: [second-factors]
+      summary: Start enrolling a factor, or a replacement for an active one
+      description: |
+        Creates a pending enrollment that protects nothing until proved (FR-002). For `totp` the
+        response carries the secret and a QR code, once. For `email_code` and `sms_code` a code is
+        sent. `email_code` needs an active `totp` or `sms_code` factor (FR-032). Starting the same
+        kind again replaces the pending enrollment. Requires recent confirmation.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EnrollmentRequest' }
+      responses:
+        '201':
+          description: Pending enrollment.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PendingEnrollment' }
+        '403': { $ref: '#/components/responses/ReauthenticationRequired' }
+        '409':
+          description: '`email_needs_another_factor` (FR-032).'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '422':
+          description: |
+            `invalid_phone_number`: `sms_code` without a phone number, or with one that is not
+            E.164 (FR-031). `kind_not_enabled`: a kind this deployment does not offer.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /me/second-factors/{kind}/proof:
+    parameters:
+      - $ref: '#/components/parameters/FactorKind'
+    post:
+      tags: [second-factors]
+      summary: Prove a pending enrollment and activate it
+      description: |
+        Activates the pending factor, replacing an active one of the same kind at the same moment
+        (US3). Ends every other session (FR-020, D5). If this is the account's first active factor,
+        the response carries ten recovery codes, the only time they are ever returned (FR-004).
+        Requires recent confirmation and the acknowledgement that recovery without codes takes 7
+        days (FR-028).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProofRequest' }
+      responses:
+        '200':
+          description: Active.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FactorActivated' }
+        '401':
+          description: '`second_factor_invalid`.'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '403': { $ref: '#/components/responses/ReauthenticationRequired' }
+        '404': { description: No pending enrollment of that kind. }
+
+  /me/second-factors/{kind}:
+    parameters:
+      - $ref: '#/components/parameters/FactorKind'
+    delete:
+      tags: [second-factors]
+      summary: Remove an active factor
+      description: |
+        Ends every other session (FR-021). Removing the last `totp` or `sms_code` factor while
+        `email_code` is active removes `email_code` too (FR-038, D13), and only with
+        `confirm_email_removal=true`; otherwise `409 email_would_be_alone`. Requires recent
+        confirmation.
+      parameters:
+        - name: confirm_email_removal
+          in: query
+          required: false
+          schema: { type: boolean, default: false }
+      responses:
+        '200':
+          description: Removed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SecondFactorOverview' }
+        '403': { $ref: '#/components/responses/ReauthenticationRequired' }
+        '404': { description: No active factor of that kind. }
+        '409':
+          description: '`email_would_be_alone`: repeat with `confirm_email_removal=true`.'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /me/recovery-codes:
+    post:
+      tags: [second-factors]
+      summary: Replace every recovery code with a new set
+      description: |
+        Voids the previous set at the moment the new one is issued (FR-017). The new codes are
+        returned once. Requires an active factor and recent confirmation.
+      responses:
+        '201':
+          description: New set.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RecoveryCodes' }
+        '403': { $ref: '#/components/responses/ReauthenticationRequired' }
+        '409': { description: '`no_active_factor`.' }
+
+  /me/recovery:
+    delete:
+      tags: [second-factors]
+      summary: Cancel a pending delayed recovery from a signed-in session
+      description: Needs no recent confirmation (FR-036). Idempotent.
+      responses:
+        '204': { description: No recovery is pending. }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    PendingSignInCookie:
+      name: pending_sign_in
+      in: cookie
+      required: true
+      schema: { type: string }
+      description: '`<organization_id>.<secret>`, set by `POST /auth/login`. Never logged.'
+    FactorKind:
+      name: kind
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/FactorKind' }
+
+  schemas:
+    FactorKind:
+      type: string
+      enum: [totp, email_code, sms_code]
+    Method:
+      type: string
+      enum: [totp, email_code, sms_code, recovery_code]
+      description: How the second step is answered. `recovery_code` stands in for any factor.
+
+    SecondFactorChallenge:
+      description: The second `200` body of `POST /auth/login`, for an enrolled account.
+      type: object
+      required: [second_factor_required, methods, expires_in]
+      properties:
+        second_factor_required: { const: true }
+        methods:
+          type: array
+          items: { $ref: '#/components/schemas/Method' }
+          description: The enrolled kinds, plus `recovery_code` when unused codes remain.
+        phone_last_digits: { type: [string, 'null'], pattern: '^[0-9]{2}$' }
+        expires_in: { type: integer, description: Seconds until the pending sign-in expires (300). }
+        recovery_pending:
+          type: boolean
+          description: A delayed recovery is pending; signing in with a factor cancels it.
+
+    SendCodeRequest:
+      type: object
+      required: [method]
+      properties:
+        method: { type: string, enum: [email_code, sms_code] }
+    CodeSent:
+      type: object
+      required: [expires_in, sends_remaining]
+      properties:
+        expires_in: { type: integer }
+        sends_remaining: { type: integer, minimum: 0 }
+
+    VerifyRequest:
+      type: object
+      required: [method, code]
+      properties:
+        method: { $ref: '#/components/schemas/Method' }
+        code: { type: string, minLength: 6, maxLength: 16, writeOnly: true }
+    SignedIn:
+      description: Spec 001's `TokenResponse`, plus what the second step learned.
+      type: object
+      required: [access_token, token_type, expires_in]
+      properties:
+        access_token: { type: string }
+        token_type: { const: Bearer }
+        expires_in: { type: integer }
+        recovery_codes_remaining:
+          type: [integer, 'null']
+          description: Set when a recovery code was used, or when 3 or fewer remain (D10).
+        recovery_cancelled:
+          type: boolean
+          description: A pending delayed recovery was cancelled by this sign-in.
+
+    CancelRecoveryRequest:
+      type: object
+      required: [token]
+      properties:
+        token: { type: string, writeOnly: true }
+
+    ReauthenticateRequest:
+      type: object
+      required: [password]
+      properties:
+        password: { type: string, writeOnly: true }
+        method: { $ref: '#/components/schemas/Method' }
+        code: { type: string, writeOnly: true }
+
+    EnrollmentRequest:
+      type: object
+      required: [kind]
+      properties:
+        kind: { $ref: '#/components/schemas/FactorKind' }
+        phone:
+          type: string
+          writeOnly: true
+          description: |
+            E.164 (`^\+[1-9][0-9]{6,14}$`). Required for `sms_code` only. Checked by the
+            service, not the schema, so a malformed number is `422 invalid_phone_number`,
+            not `400` (owner's ruling, 2026-10-25).
+    PendingEnrollment:
+      type: object
+      required: [kind, expires_in]
+      properties:
+        kind: { $ref: '#/components/schemas/FactorKind' }
+        expires_in: { type: integer }
+        totp_secret:
+          type: [string, 'null']
+          description: Base32, for manual entry. `totp` only, returned once.
+        totp_qr_svg:
+          type: [string, 'null']
+          description: The `otpauth://` URI as an SVG QR code. `totp` only, returned once.
+        code_sent: { type: boolean }
+
+    ProofRequest:
+      type: object
+      required: [code, acknowledged_recovery_terms]
+      properties:
+        code: { type: string, writeOnly: true }
+        acknowledged_recovery_terms:
+          const: true
+          description: The user has read that recovery without codes takes 7 days (FR-028).
+    FactorActivated:
+      type: object
+      required: [overview, sessions_ended]
+      properties:
+        overview: { $ref: '#/components/schemas/SecondFactorOverview' }
+        sessions_ended: { type: integer }
+        recovery_codes:
+          type: [array, 'null']
+          items: { type: string }
+          description: Ten codes, only when this is the first active factor.
+
+    RecoveryCodes:
+      type: object
+      required: [codes]
+      properties:
+        codes:
+          type: array
+          minItems: 10
+          maxItems: 10
+          items: { type: string }
+
+    SecondFactorOverview:
+      type: object
+      required: [factors, recovery_codes_remaining, recovery]
+      properties:
+        factors:
+          type: array
+          items:
+            type: object
+            required: [kind, proved_at]
+            properties:
+              kind: { $ref: '#/components/schemas/FactorKind' }
+              proved_at: { type: string, format: date-time }
+              last_used_at: { type: [string, 'null'], format: date-time }
+              phone_last_digits: { type: [string, 'null'] }
+        recovery_codes_remaining: { type: integer, minimum: 0, maximum: 10 }
+        recovery:
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/RecoveryStatus'
+        enrollable:
+          type: array
+          items: { $ref: '#/components/schemas/FactorKind' }
+          description: Kinds this deployment offers and this account may add now.
+
+    RecoveryStatus:
+      type: object
+      required: [started_at, effective_at]
+      properties:
+        started_at: { type: string, format: date-time }
+        effective_at: { type: string, format: date-time }
+
+    SimpleMessage:
+      type: object
+      required: [message]
+      properties:
+        message: { type: string }
+
+    Problem:
+      type: object
+      description: RFC 9457, as in every earlier contract.
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        error_code: { type: string }
+        instance: { type: string }
+        request_id: { type: string }
+
+  responses:
+    RateLimited:
+      description: Throttled. Retry after the stated interval.
+      headers:
+        Retry-After: { schema: { type: integer } }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    PendingSignInInvalid:
+      description: '`pending_sign_in_invalid`: missing, expired, completed, or voided. Start again with the password.'
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    ReauthenticationRequired:
+      description: '`reauthentication_required`: confirm with `POST /me/reauthenticate`, then retry.'
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }

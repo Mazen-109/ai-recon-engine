@@ -7,7 +7,7 @@ every label these enums hold.
 
 **Text and a CHECK, not a PostgreSQL enum.** Spec 003 used enum types and paid for it in
 `0010`: `ALTER TYPE … ADD VALUE` is one-way, so every label added later is a migration
-that cannot be cleanly reversed. Spec 005 is certain to add scan reasons (a tool that
+that cannot be cleanly reversed. Spec 006 is certain to add scan reasons (a tool that
 crashed is neither `unresolvable` nor `internal_error`), and a `CHECK` is replaced in one
 statement in either direction.
 

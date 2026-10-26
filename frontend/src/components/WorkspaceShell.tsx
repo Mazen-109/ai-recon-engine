@@ -56,6 +56,7 @@ import { Link, NavLink } from 'react-router-dom';
 
 import { AccountMenu } from './AccountMenu';
 import { Readout } from './Readout';
+import { RecoveryNotices } from './RecoveryNotices';
 import type { ReadoutItem } from './Readout';
 import { Wordmark } from './Wordmark';
 import { fetchCurrentUser } from '../services/account';
@@ -87,7 +88,7 @@ const NAV: NavItem[] = [
   // Beside Projects rather than inside one: a grant is organization-scoped, and one
   // program's scope routinely covers targets in several projects (Spec 003 US4).
   { to: '/grants', label: 'Authorizations' },
-  { to: '/settings', label: 'Account' },
+  { to: '/settings', label: 'Settings' },
 ];
 
 export function WorkspaceShell({ children }: { children: ReactNode }): JSX.Element {
@@ -146,7 +147,9 @@ export function WorkspaceShell({ children }: { children: ReactNode }): JSX.Eleme
               end={item.end ?? false}
               // NavLink sets `aria-current="page"` on the active link itself; the stylesheet
               // marks it with the accent rule *and* weight, never colour alone.
-              className={({ isActive }) => cx(styles.navLink, isActive ? styles.navLinkActive : undefined)}
+              className={({ isActive }) =>
+                cx(styles.navLink, isActive ? styles.navLinkActive : undefined)
+              }
             >
               {item.label}
             </NavLink>
@@ -163,6 +166,9 @@ export function WorkspaceShell({ children }: { children: ReactNode }): JSX.Eleme
       </header>
 
       <Readout label="Current context" items={items} loading={loadingUser} />
+
+      {/* Spec 005 T051: a pending recovery is announced on every signed-in screen. */}
+      <RecoveryNotices />
 
       <div className={styles.content}>{children}</div>
     </div>

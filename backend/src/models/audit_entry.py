@@ -90,6 +90,23 @@ class AuditAction(enum.StrEnum):
     SCAN_FAILED = "scan.failed"
     SCAN_BLOCKED = "scan.blocked"
 
+    # Second factors — Spec 005, data-model.md §Audit actions
+    MFA_ENROLLMENT_STARTED = "mfa.enrollment_started"
+    MFA_FACTOR_ACTIVATED = "mfa.factor_activated"
+    MFA_FACTOR_REPLACED = "mfa.factor_replaced"
+    MFA_FACTOR_REMOVED = "mfa.factor_removed"
+    MFA_CHALLENGE_SUCCEEDED = "mfa.challenge_succeeded"
+    MFA_CHALLENGE_FAILED = "mfa.challenge_failed"
+    MFA_THROTTLED = "mfa.throttled"
+    MFA_CODE_SEND_LIMITED = "mfa.code_send_limited"
+    MFA_RECOVERY_CODE_USED = "mfa.recovery_code_used"
+    MFA_RECOVERY_CODES_REGENERATED = "mfa.recovery_codes_regenerated"
+    MFA_REAUTHENTICATED = "mfa.reauthenticated"
+    RECOVERY_STARTED = "recovery.started"
+    RECOVERY_REMINDED = "recovery.reminded"
+    RECOVERY_CANCELLED = "recovery.cancelled"
+    RECOVERY_COMPLETED = "recovery.completed"
+
 
 #: The subset surfaced by `GET /me/security-activity` and asserted by T066.
 IDENTITY_ACTIONS: frozenset[AuditAction] = frozenset(
@@ -158,10 +175,40 @@ SCAN_ACTIONS: frozenset[AuditAction] = frozenset(
     }
 )
 
-#: The groups, for the partition assertion. Named here so a fifth group added later
-#: has one place to register rather than three tests to remember.
+#: Spec 005. A group of its own rather than part of `IDENTITY_ACTIONS`, which
+#: `test_audit_auth.py` requires Spec 001's flows to produce in full; these come from
+#: flows Spec 005 builds story by story.
+FACTOR_ACTIONS: frozenset[AuditAction] = frozenset(
+    {
+        AuditAction.MFA_ENROLLMENT_STARTED,
+        AuditAction.MFA_FACTOR_ACTIVATED,
+        AuditAction.MFA_FACTOR_REPLACED,
+        AuditAction.MFA_FACTOR_REMOVED,
+        AuditAction.MFA_CHALLENGE_SUCCEEDED,
+        AuditAction.MFA_CHALLENGE_FAILED,
+        AuditAction.MFA_THROTTLED,
+        AuditAction.MFA_CODE_SEND_LIMITED,
+        AuditAction.MFA_RECOVERY_CODE_USED,
+        AuditAction.MFA_RECOVERY_CODES_REGENERATED,
+        AuditAction.MFA_REAUTHENTICATED,
+        AuditAction.RECOVERY_STARTED,
+        AuditAction.RECOVERY_REMINDED,
+        AuditAction.RECOVERY_CANCELLED,
+        AuditAction.RECOVERY_COMPLETED,
+    }
+)
+
+#: The groups, for the partition assertion. Named here so a group added later has one
+#: place to register rather than three tests to remember.
 ACTION_GROUPS: frozenset[frozenset[AuditAction]] = frozenset(
-    {IDENTITY_ACTIONS, PROJECT_ACTIONS, TARGET_ACTIONS, GRANT_ACTIONS, SCAN_ACTIONS}
+    {
+        IDENTITY_ACTIONS,
+        PROJECT_ACTIONS,
+        TARGET_ACTIONS,
+        GRANT_ACTIONS,
+        SCAN_ACTIONS,
+        FACTOR_ACTIONS,
+    }
 )
 
 

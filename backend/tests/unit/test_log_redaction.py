@@ -60,6 +60,42 @@ class TestSensitiveKeys:
         assert out["count"] == 3
 
 
+class TestSecondFactorKeys:
+    """Spec 005 T009 — the keys multi-factor sign-in adds (FR-005, Spec 001 FR-032).
+
+    `secret`, `otp` and `token` were already fragments, so `otpauth_uri`, `totp_secret`
+    and `cancel_token` were covered before this spec. `code` could not simply join them:
+    as a substring it would also drop `error_code` and `status_code`, which every problem
+    response and request log carries. A bare `code` key is therefore matched exactly.
+    """
+
+    @pytest.mark.parametrize(
+        "key",
+        [
+            "code",
+            "Code",
+            "recovery_code",
+            "recovery_codes",
+            "sent_code",
+            "otpauth_uri",
+            "totp_secret",
+            "phone",
+            "sealed_phone",
+            "pending_sign_in",
+            "cancel_token",
+        ],
+    )
+    def test_second_factor_key_is_dropped(self, key: str) -> None:
+        out = _apply({"event": "second_factor", key: "482193"})
+        assert out[key] == REDACTED
+        assert "482193" not in json.dumps(out)
+
+    @pytest.mark.parametrize("key", ["error_code", "status_code", "rule"])
+    def test_diagnostic_keys_that_contain_code_survive(self, key: str) -> None:
+        out = _apply({"event": "request_completed", key: "invalid_token"})
+        assert out[key] == "invalid_token"
+
+
 class TestSensitiveValues:
     """Credential-shaped values are caught even under an innocuous key name."""
 

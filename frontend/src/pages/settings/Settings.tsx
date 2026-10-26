@@ -358,6 +358,24 @@ export function SettingsPage(): JSX.Element {
         </form>
       </section>
 
+      {/* Spec 005. A section with a link rather than the controls themselves: adding or
+          replacing a factor is a few steps with a secret and recovery codes on screen, and
+          that belongs on a page of its own (`/settings/security`). */}
+      <section aria-labelledby="second-factor-heading" className={styles.panel}>
+        <div className={styles.panelHead}>
+          <h2 id="second-factor-heading" className={styles.panelTitle}>
+            Second factor
+          </h2>
+          <Link to="/settings/security" className={styles.panelLink}>
+            Security settings
+          </Link>
+        </div>
+        <p className={styles.prose}>
+          Ask for a code from your phone after your password, so a stolen password alone
+          cannot sign in.
+        </p>
+      </section>
+
       <section aria-labelledby="activity-panel-heading" className={styles.panel}>
         <div className={styles.panelHead}>
           <h2 id="activity-panel-heading" className={styles.panelTitle}>

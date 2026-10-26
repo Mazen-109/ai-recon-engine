@@ -227,7 +227,7 @@ export function DashboardPage(): JSX.Element {
 
       <ScansSummary scans={summary.scans} />
 
-      {/* Reserved for Spec 006. No zeros — see components/EmptyState.tsx. */}
+      {/* Reserved for Spec 007. No zeros — see components/EmptyState.tsx. */}
       <UnavailableCapability label="Findings" />
     </main>
   );

@@ -65,6 +65,29 @@ export function nounFor(count: number, noun: Noun): string {
 }
 
 /**
+ * Spec 005's actions, named outright. Dropping the prefix would turn all four `recovery.*`
+ * entries into a bare verb ("Started", "Cancelled") and `mfa.factor_activated` into jargon,
+ * on the very screen an owner reads to learn whether someone else touched their account.
+ */
+const SECOND_FACTOR_ACTIONS: Readonly<Record<string, string>> = {
+  'mfa.enrollment_started': 'Second factor setup started',
+  'mfa.factor_activated': 'Second factor added',
+  'mfa.factor_replaced': 'Second factor replaced',
+  'mfa.factor_removed': 'Second factor removed',
+  'mfa.challenge_succeeded': 'Second-factor code accepted',
+  'mfa.challenge_failed': 'Second-factor code refused',
+  'mfa.throttled': 'Too many wrong codes',
+  'mfa.code_send_limited': 'Code sending limited',
+  'mfa.recovery_code_used': 'Recovery code used',
+  'mfa.recovery_codes_regenerated': 'New recovery codes generated',
+  'mfa.reauthenticated': 'Identity confirmed',
+  'recovery.started': 'Delayed recovery started',
+  'recovery.reminded': 'Delayed recovery reminder sent',
+  'recovery.cancelled': 'Delayed recovery cancelled',
+  'recovery.completed': 'Delayed recovery completed',
+};
+
+/**
  * `auth.login_succeeded` → `Login succeeded`.
  *
  * The audit action names are machine identifiers; showing them raw makes a security log
@@ -72,6 +95,8 @@ export function nounFor(count: number, noun: Noun): string {
  * should not have to parse.
  */
 export function describeAuditAction(action: string): string {
+  const named = SECOND_FACTOR_ACTIONS[action];
+  if (named !== undefined) return named;
   const withoutPrefix = action.includes('.') ? action.slice(action.indexOf('.') + 1) : action;
   const spaced = withoutPrefix.replace(/_/g, ' ');
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);

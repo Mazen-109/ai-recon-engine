@@ -19,7 +19,7 @@ complexity, so the reasoning is here rather than implied.
 | `target_exclusions` | Queried by **containment** (`>>=`) and by domain ancestry. A JSON column cannot be indexed for either, and the resolver calls this path once per candidate host (R5). |
 | `verification_challenges` | One live challenge per target, with a secret and an expiry. Different lifetime from the target. |
 | `verification_attempts` | **History.** A target that verified once and now fails is a different situation from one that never verified, and only a table can say which. |
-| `derived_targets` | Defined here, populated by Spec 005. Inherits authorization; holds none of its own, and **ships empty**. |
+| `derived_targets` | Defined here, populated by Spec 006. Inherits authorization; holds none of its own, and **ships empty**. |
 
 Three of the eight — `targets`, `grant_scope_entries`, `target_exclusions` — share one column shape
 and one set of operators on purpose. The resolver's containment and ancestry logic is written once
@@ -454,7 +454,7 @@ trace makes a rate limit unauditable.
 
 ---
 
-## `derived_targets` — defined here, populated by Spec 005
+## `derived_targets` — defined here, populated by Spec 006
 
 | Column | Type | Notes |
 |---|---|---|
@@ -462,7 +462,7 @@ trace makes a rate limit unauditable.
 | `organization_id` | `uuid` NOT NULL | RLS column |
 | `parent_target_id` | `uuid` NOT NULL → `targets.id` `ON DELETE CASCADE` | FR-011 — inherited authorization cannot outlive its parent |
 | `normalized_value` | `text` NOT NULL | The discovered host, A-label |
-| `discovered_by` | `varchar(64)` NOT NULL | Tool/source. Spec 005 fills this |
+| `discovered_by` | `varchar(64)` NOT NULL | Tool/source. Spec 006 fills this |
 | `first_seen_at` / `last_seen_at` | `timestamptz` NOT NULL | |
 
 ```text
@@ -475,7 +475,7 @@ authorization (FR-010) and holds none of its own; a nullable attestation here wo
 filled in by something and the inheritance would quietly stop being the rule.
 
 **This table ships empty.** Nothing in Spec 003 inserts into it. It exists now because FR-027 must
-already answer for hosts that are not stored targets, and because giving Spec 005 a compliant place
+already answer for hosts that are not stored targets, and because giving Spec 006 a compliant place
 to put them is cheaper than reshaping the resolver later. The plan's Gate I note says so explicitly.
 
 ---

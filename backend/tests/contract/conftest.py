@@ -32,6 +32,8 @@ CONTRACT_PATHS: tuple[Path, ...] = (
     # Spec 004, added with its first two operations (T039) rather than at T090: the
     # alternative was serving two routes this test would report as undocumented.
     _SPECS / "004-scan-engine" / "contracts" / "openapi.yaml",
+    # Spec 005 (T030), added with its first five operations for the same reason.
+    _SPECS / "005-mfa" / "contracts" / "openapi.yaml",
 )
 
 HTTP_METHODS = frozenset({"get", "post", "put", "patch", "delete"})
@@ -50,6 +52,12 @@ HTTP_METHODS = frozenset({"get", "post", "put", "patch", "delete"})
 #:
 #: **Refilled by Spec 004**, whose MVP shipped two of its six operations, and **empty
 #: again at T076**, when US5's two history lists — the last two — landed.
+#:
+#: **Refilled by Spec 005**, whose MVP (Phases 1-3) ships five of its twelve operations:
+#: the authenticator's. The seven below are email and SMS codes (Phase 4), recovery
+#: (Phase 5) and removal (Phase 6), and the list must be empty again before Spec 005 is
+#: complete (T063).
+#: Empty since Spec 005 Phase 6 served the last of its operations (T063).
 NOT_YET_IMPLEMENTED: frozenset[str] = frozenset()
 
 

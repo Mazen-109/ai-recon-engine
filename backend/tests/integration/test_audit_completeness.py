@@ -21,6 +21,7 @@ has no entry here, and the test fails naming the row.
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -44,6 +45,7 @@ DATA_MODEL_MD = SPEC_DIR / "data-model.md"
 #: is an action nobody agreed to. The fix is a second authority, not a looser assertion.
 SPEC_003_DATA_MODEL_MD = BACKEND_ROOT.parent / "specs" / "003-target-management" / "data-model.md"
 SPEC_004_DATA_MODEL_MD = BACKEND_ROOT.parent / "specs" / "004-scan-engine" / "data-model.md"
+SPEC_005_DATA_MODEL_MD = BACKEND_ROOT.parent / "specs" / "005-mfa" / "data-model.md"
 
 #: The CR-Audit table in `spec.md` names actions in prose; the enum names them as
 #: machine values. Neither is derivable from the other, so the correspondence is
@@ -123,7 +125,17 @@ def parse_spec_004_actions() -> set[str]:
     the first column only, because the table's other columns name actions too (`scan.retried`
     "names both scans"), and a looser match would count a mention as a definition.
     """
-    text_content = SPEC_004_DATA_MODEL_MD.read_text(encoding="utf-8")
+    return _first_column_actions(SPEC_004_DATA_MODEL_MD)
+
+
+def parse_spec_005_actions() -> set[str]:
+    """The fifteen second-factor actions from Spec 005's `## Audit actions` table, which
+    has Spec 004's shape."""
+    return _first_column_actions(SPEC_005_DATA_MODEL_MD)
+
+
+def _first_column_actions(path: Path) -> set[str]:
+    text_content = path.read_text(encoding="utf-8")
     start = text_content.index("## Audit actions")
     following = text_content.find("\n## ", start + 1)
     section = text_content[start : following if following != -1 else None]
@@ -167,6 +179,7 @@ class TestTheEnumMatchesTheSpecification:
             {a.value for a in SPEC_LABEL_TO_ACTION.values()}
             | parse_spec_003_actions()
             | parse_spec_004_actions()
+            | parse_spec_005_actions()
         )
         orphaned = {a.value for a in AuditAction} - authorised
 
@@ -177,7 +190,10 @@ class TestTheEnumMatchesTheSpecification:
 
     def test_data_model_lists_the_same_actions_as_the_enum(self) -> None:
         documented = (
-            parse_data_model_actions() | parse_spec_003_actions() | parse_spec_004_actions()
+            parse_data_model_actions()
+            | parse_spec_003_actions()
+            | parse_spec_004_actions()
+            | parse_spec_005_actions()
         )
         implemented = {a.value for a in AuditAction}
 
@@ -206,6 +222,14 @@ class TestTheEnumMatchesTheSpecification:
         actions = parse_spec_004_actions()
         assert len(actions) == 7, (
             f"parsed {len(actions)} actions out of {SPEC_004_DATA_MODEL_MD}, expected 7: "
+            f"{sorted(actions)}"
+        )
+
+    def test_spec_005_still_enumerates_its_fifteen(self) -> None:
+        """Same guard again, for the fourth authority (Spec 005's data model)."""
+        actions = parse_spec_005_actions()
+        assert len(actions) == 15, (
+            f"parsed {len(actions)} actions out of {SPEC_005_DATA_MODEL_MD}, expected 15: "
             f"{sorted(actions)}"
         )
 
@@ -286,3 +310,115 @@ class TestEveryActionIsActuallyEmitted:
             )
         ).scalar_one()
         assert int(uncorrelated) == 0
+
+
+# ── Spec 005 T054 — every factor action is produced by some flow ──────────────────
+
+
+class TestEveryFactorActionIsEmitted:
+    """Spec 005's fifteen actions (`FACTOR_ACTIONS`), each driven through the API the way a
+    user or the worker would cause it, then read back from the trail. The enum test above
+    proves the names agree with the data model; this proves each one is actually written."""
+
+    @pytest.mark.asyncio
+    async def test_all_fifteen_reach_the_audit_trail(
+        self, api_client, owner_session, email_enrolled_user, outbox
+    ) -> None:
+        from src.models.audit_entry import FACTOR_ACTIONS
+        from tests.conftest import (
+            FACTORS,
+            MY_RECOVERY,
+            REAUTHENTICATE,
+            RECOVERY_CODES,
+            SEND,
+            VERIFY,
+            bearer,
+            run_recovery_instruction,
+            sign_in_password,
+            totp_now,
+        )
+
+        user = email_enrolled_user
+        email, headers = user["email"], bearer(user["access_token"])
+
+        # mfa.enrollment_started and mfa.factor_activated: the fixture enrolled two factors.
+        confirmed = await api_client.post(
+            REAUTHENTICATE,
+            headers=headers,
+            json={"password": VALID_PASSWORD, "method": "totp", "code": totp_now(user["secret"])},
+        )
+        assert confirmed.status_code == 204, confirmed.text  # mfa.reauthenticated
+        codes = (await api_client.post(RECOVERY_CODES, headers=headers)).json()["codes"]
+
+        started = await api_client.post(FACTORS, headers=headers, json={"kind": "totp"})
+        replaced = await api_client.post(
+            f"{FACTORS}/totp/proof",
+            headers=headers,
+            json={
+                "code": totp_now(started.json()["totp_secret"]),
+                "acknowledged_recovery_terms": True,
+            },
+        )
+        assert replaced.status_code == 200, replaced.text  # mfa.factor_replaced
+
+        await sign_in_password(api_client, email)
+        used = await api_client.post(VERIFY, json={"method": "recovery_code", "code": codes[0]})
+        assert used.status_code == 200, used.text  # recovery_code_used, challenge_succeeded
+
+        await sign_in_password(api_client, email)
+        sends = [
+            (await api_client.post(SEND, json={"method": "email_code"})).status_code
+            for _ in range(4)
+        ]
+        assert sends[-1] == 429  # mfa.code_send_limited
+
+        await sign_in_password(api_client, email)
+        for _ in range(5):  # mfa.challenge_failed, then mfa.throttled
+            await api_client.post(VERIFY, json={"method": "recovery_code", "code": "AAAAA-AAAAA"})
+
+        organization_id, recovery_id = await _start_recovery(api_client, owner_session, email)
+        await run_recovery_instruction(
+            owner_session, "recovery.remind", recovery_id, organization_id
+        )
+        assert (await api_client.delete(MY_RECOVERY, headers=headers)).status_code == 204
+
+        removed = await api_client.delete(f"{FACTORS}/email_code", headers=headers)
+        assert removed.status_code == 200, removed.text  # mfa.factor_removed
+
+        organization_id, recovery_id = await _start_recovery(api_client, owner_session, email)
+        await run_recovery_instruction(
+            owner_session, "recovery.complete", recovery_id, organization_id
+        )
+
+        written = {
+            str(action)
+            for action in (
+                await owner_session.execute(
+                    text(
+                        "SELECT DISTINCT a.action FROM audit_entries a JOIN users u"
+                        " ON u.id = a.actor_user_id WHERE u.email_normalized = :e"
+                    ),
+                    {"e": email.lower()},
+                )
+            ).scalars()
+        }
+        missing = sorted(a.value for a in FACTOR_ACTIONS if a.value not in written)
+        assert not missing, f"never written: {missing}"
+
+
+async def _start_recovery(api_client, owner_session, email: str) -> tuple:
+    from tests.conftest import RECOVERY, sign_in_password
+
+    await sign_in_password(api_client, email)
+    assert (await api_client.post(RECOVERY)).status_code == 202
+    row = (
+        await owner_session.execute(
+            text(
+                "SELECT r.organization_id, r.id FROM recovery_requests r JOIN users u"
+                " ON u.id = r.user_id WHERE u.email_normalized = :e"
+                " AND r.cancelled_at IS NULL AND r.completed_at IS NULL"
+            ),
+            {"e": email.lower()},
+        )
+    ).one()
+    return row[0], row[1]

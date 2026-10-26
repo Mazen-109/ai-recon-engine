@@ -19,17 +19,21 @@ Cross-cutting rules applied throughout:
 
 from __future__ import annotations
 
+from uuid import UUID
+
 import structlog
 from fastapi import APIRouter, Request, Response, status
 
 from src.api.dependencies import ClientIP, CurrentPrincipal, UnscopedSession, UserAgent
 from src.api.errors import RateLimitedError, UnauthenticatedError, ValidationFailedError
+from src.api.factor_errors import PENDING_SIGN_IN_INVALID, factor_errors
 from src.core import metrics
 from src.core.config import get_settings
 from src.core.db import durable_tenant_transaction, set_org_context
 from src.core.ids import new_id
 from src.core.rate_limit import get_throttle
 from src.core.revocation import get_revocation_cache
+from src.core.security import organization_from_tenant_token
 from src.models.audit_entry import AuditAction
 from src.models.one_time_token import TokenPurpose
 from src.models.outbound_message import MessageKind
@@ -45,6 +49,15 @@ from src.schemas.auth import (
     SimpleMessage,
     TokenResponse,
 )
+from src.schemas.factors import (
+    CancelRecoveryRequest,
+    CodeSent,
+    RecoveryStatusResponse,
+    SecondFactorChallenge,
+    SendCodeRequest,
+    SignedIn,
+    VerifyRequest,
+)
 from src.services.audit import AuditService
 from src.services.authentication import AuthenticationService, AuthFailure, AuthResult
 from src.services.email.outbox import enqueue_email
@@ -54,6 +67,10 @@ from src.services.email.templates import (
     password_changed_email,
     password_reset_email,
 )
+from src.services.factors import delayed_recovery
+from src.services.factors.challenge import COOKIE as PENDING_COOKIE
+from src.services.factors.challenge import PENDING_LIFETIME, ChallengeService
+from src.services.factors.reauthentication import stamp
 from src.services.password_policy import assert_password_acceptable
 from src.services.password_reset import PasswordResetService
 from src.services.preauth import (
@@ -88,6 +105,20 @@ def _set_refresh_cookie(response: Response, token: str) -> None:
         secure=not s.public_app_url.startswith("http://localhost"),
         samesite="strict",
         max_age=s.refresh_token_absolute_ttl_seconds,
+        path="/api/v1/auth",
+    )
+
+
+def _set_pending_cookie(response: Response, token: str) -> None:
+    """Spec 005 research R2: the pending sign-in, as the refresh token is set, for five
+    minutes, on the same path, so it reaches the second step and nothing else."""
+    response.set_cookie(
+        PENDING_COOKIE,
+        token,
+        httponly=True,
+        secure=not get_settings().public_app_url.startswith("http://localhost"),
+        samesite="strict",
+        max_age=int(PENDING_LIFETIME.total_seconds()),
         path="/api/v1/auth",
     )
 
@@ -254,14 +285,14 @@ async def resend_confirmation(
     return AcceptedResponse(message=_ACCEPTED)
 
 
-@router.post("/login", response_model=TokenResponse, summary="Sign in")
+@router.post("/login", response_model=TokenResponse | SecondFactorChallenge, summary="Sign in")
 async def login(
     payload: LoginRequest,
     response: Response,
     session: UnscopedSession,
     ip: ClientIP,
     ua: UserAgent,
-) -> TokenResponse:
+) -> TokenResponse | SecondFactorChallenge:
     # An unknown address yields no context; `authenticate` then finds no user, burns an
     # equivalent Argon2 verification, and returns the same generic failure (R4).
     organization_id = await find_organization_for_email(payload.email)
@@ -292,9 +323,24 @@ async def login(
         raise UnauthenticatedError("That email address or password is incorrect.")
 
     user = result.user
+    # Spec 005 FR-006: with an active factor, the password yields a pending sign-in and
+    # no session. Not gated on MFA_ENROLLMENT_ENABLED: switching enrollment off must never
+    # switch anyone's protection off.
+    challenge = await ChallengeService(session).begin(user, ip_address=ip, user_agent=ua)
+    if challenge is not None:
+        _set_pending_cookie(response, challenge.token)
+        return SecondFactorChallenge(
+            methods=challenge.methods,
+            phone_last_digits=challenge.phone_last_digits,
+            expires_in=challenge.expires_in,
+            recovery_pending=challenge.recovery_pending,
+        )
+
     issued = await SessionService(session).issue(
         user_id=user.id, organization_id=user.organization_id, user_agent=ua, ip_address=ip
     )
+    # Signing in is a recent confirmation of the password (Spec 005 research R9).
+    await stamp(session, issued.session.id)
     await auth.record_success(user, ip_address=ip, user_agent=ua)
 
     from src.core.security import issue_access_token
@@ -307,6 +353,130 @@ async def login(
     )
     _set_refresh_cookie(response, issued.refresh_token)
     return TokenResponse(access_token=access_token, expires_in=expires_in)
+
+
+def _pending_organization(request: Request) -> tuple[str, UUID]:
+    """The pending sign-in cookie, and the tenant its prefix names; `401` without one."""
+    presented = request.cookies.get(PENDING_COOKIE)
+    organization_id = organization_from_tenant_token(presented) if presented else None
+    if presented is None or organization_id is None:
+        raise UnauthenticatedError(PENDING_SIGN_IN_INVALID, error_code="pending_sign_in_invalid")
+    return presented, organization_id
+
+
+@router.post(
+    "/second-factor/send",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=CodeSent,
+    summary="Send a sign-in code by email or SMS",
+)
+async def send_second_factor_code(
+    payload: SendCodeRequest,
+    request: Request,
+    session: UnscopedSession,
+    ip: ClientIP,
+    ua: UserAgent,
+) -> CodeSent:
+    """Spec 005 FR-029, FR-030. Only for a live pending sign-in, so nothing is sent before
+    the password is accepted; the tenant is bound from the cookie's prefix, as for verify."""
+    presented, organization_id = _pending_organization(request)
+    await set_org_context(session, organization_id)
+    with factor_errors():
+        sent = await ChallengeService(session).send(
+            presented, method=payload.method, ip_address=ip, user_agent=ua
+        )
+    return CodeSent(expires_in=sent.expires_in, sends_remaining=sent.sends_remaining)
+
+
+@router.post(
+    "/second-factor/verify",
+    response_model=SignedIn,
+    summary="Complete sign-in with a second factor or a recovery code",
+)
+async def verify_second_factor(
+    payload: VerifyRequest,
+    request: Request,
+    response: Response,
+    session: UnscopedSession,
+    ip: ClientIP,
+    ua: UserAgent,
+) -> SignedIn:
+    """Spec 005 FR-007, FR-008. The pending sign-in names its tenant in its prefix, which
+    is bound before the row is read, exactly as refresh does (research R2)."""
+    presented, organization_id = _pending_organization(request)
+    await set_org_context(session, organization_id)
+
+    with factor_errors():
+        completed = await ChallengeService(session).complete(
+            presented,
+            method=payload.method,
+            code=payload.code,
+            ip_address=ip,
+            user_agent=ua,
+        )
+
+    from src.core.security import issue_access_token
+
+    issued = completed.issued
+    access_token, expires_in = issue_access_token(
+        user_id=str(issued.session.user_id),
+        organization_id=str(issued.session.organization_id),
+        session_id=str(issued.session.id),
+        auth_factors=list(issued.session.auth_factors),
+    )
+    _set_refresh_cookie(response, issued.refresh_token)
+    response.delete_cookie(PENDING_COOKIE, path="/api/v1/auth")
+    return SignedIn(
+        access_token=access_token,
+        expires_in=expires_in,
+        recovery_codes_remaining=completed.recovery_codes_remaining,
+        recovery_cancelled=completed.recovery_cancelled,
+    )
+
+
+@router.post(
+    "/recovery",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=RecoveryStatusResponse,
+    summary="Start a delayed recovery",
+)
+async def start_recovery(
+    request: Request,
+    session: UnscopedSession,
+    ip: ClientIP,
+    ua: UserAgent,
+) -> RecoveryStatusResponse:
+    """Spec 005 FR-033, FR-034. The password is proved by the live pending sign-in; nothing
+    is issued and no factor changes. A second start returns the first, unchanged."""
+    presented, organization_id = _pending_organization(request)
+    await set_org_context(session, organization_id)
+    with factor_errors():
+        user = await ChallengeService(session).user_of(presented)
+        started = await delayed_recovery.start(session, user=user, ip_address=ip, user_agent=ua)
+    return RecoveryStatusResponse(started_at=started.started_at, effective_at=started.effective_at)
+
+
+@router.post(
+    "/recovery/cancel",
+    response_model=SimpleMessage,
+    summary="Cancel a delayed recovery from the announcement link",
+)
+async def cancel_recovery_by_link(
+    payload: CancelRecoveryRequest, session: UnscopedSession
+) -> SimpleMessage:
+    """Spec 005 FR-036. No password and no session: it can only keep factors. Every token,
+    valid or not, gets this one answer, so the route says nothing about recoveries; the
+    tenant is bound from the token's prefix before anything is read (research R2)."""
+    organization_id = organization_from_tenant_token(payload.token)
+    if organization_id is not None:
+        await set_org_context(session, organization_id)
+        await delayed_recovery.cancel_by_link(session, payload.token)
+    return SimpleMessage(
+        message=(
+            "If a recovery was pending for this link, it is cancelled. "
+            "Your second factor is unchanged."
+        )
+    )
 
 
 @router.post("/refresh", response_model=TokenResponse, summary="Rotate the session")

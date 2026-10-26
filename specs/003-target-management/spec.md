@@ -52,7 +52,7 @@ Three of the four rulings below (D1, D3, D4) change what "is this in scope?" mea
 authorization from, may be covered by a **grant's declared scope**, and may be **excluded** by a
 rule the user wrote. The single eligibility answer in FR-027 therefore resolves an arbitrary
 candidate host against the tenant's stored scope: inclusions, inheritance, grants, and exclusions
-together. That shape is what Spec 004 and Spec 005 consume.
+together. That shape is what Spec 004 and Spec 006 consume.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -221,7 +221,7 @@ inclusion, inheritance rule, or future discovery says about it.
 
 **Why this priority**: D1 makes a verified apex authorize every subdomain beneath it, including
 hosts nobody has seen yet. Without exclusions that authorization cannot be narrowed at all, and the
-first host Spec 005 discovers under a partially-authorized domain would be scannable with no way to
+first host Spec 006 discovers under a partially-authorized domain would be scannable with no way to
 say no. Exclusions are the counterweight that ruling requires, so they ship in the same
 specification rather than after it.
 
@@ -558,7 +558,7 @@ specific reason.
   ID. Target creation is named in the constitution's own list of security-relevant events.
 
 - **CR-AI**: N/A — this specification uses no model inference. Targets are validated by
-  deterministic rules. AI-assisted analysis begins at Spec 006 (results and findings).
+  deterministic rules. AI-assisted analysis begins at Spec 007 (results and findings).
 
 ### Key Entities
 
@@ -573,7 +573,7 @@ specific reason.
   the many targets a single program's published scope names.
 - **Derived Target**: A host attributable to a parent target rather than claimed directly. Carries
   its own identity, discovery source, and audit trail, but no attestation of its own — it inherits
-  the parent's, and loses eligibility whenever the parent does. Created by Spec 005's discovery;
+  the parent's, and loses eligibility whenever the parent does. Created by Spec 006's discovery;
   this specification defines the concept, the inheritance rule, and the storage for it, so that the
   discovery which produces them has somewhere compliant to put them.
 - **Exclusion**: A hostname, address, or subnet that must never be scanned, attached to a target.
@@ -625,7 +625,7 @@ specific reason.
   eligible by inheritance from a verified parent, and the answer names the exclusion as the reason.
 - **SC-008**: The eligibility answer resolves a candidate host that is not itself a stored target —
   correctly returning eligible when it sits under a verified parent and ineligible when it is
-  excluded — so that Spec 005's discovery output can be evaluated without creating rows first.
+  excluded — so that Spec 006's discovery output can be evaluated without creating rows first.
 - **SC-009**: Every target creation, edit, retirement, deletion, exclusion change, and verification
   attempt appears in the audit log attributed to an actor and an organization.
 - **SC-010**: Zero cross-tenant reads or writes are possible against any target, challenge,
@@ -647,7 +647,7 @@ specific reason.
   targets have no proof at all — see D2.
 - **Derived targets are defined here, produced later**: FR-010 and FR-011 ship the concept, the
   inheritance rule, and the storage; nothing in this specification creates a derived target, because
-  the discovery that produces them is Spec 005. This is the narrowest reading of D1 that still obeys
+  the discovery that produces them is Spec 006. This is the narrowest reading of D1 that still obeys
   Principle I's "work that only makes sense once a future specification lands does not belong in the
   current one" — the *rule* is needed now because FR-027 must answer for hosts that are not stored
   targets; the *rows* are not.
@@ -699,7 +699,7 @@ so "what was scanned and under whose authorization" is answerable per host rathe
 
 The cost is a derived-target concept in the data model before the discovery that produces one
 exists. That cost is bounded deliberately: this specification defines the rule and the storage and
-creates no derived targets. The rule cannot wait for Spec 005, because FR-027 must already answer
+creates no derived targets. The rule cannot wait for Spec 006, because FR-027 must already answer
 for hosts that are not stored targets.
 
 ### ~~D2 — IP and range targets are scannable on attestation alone~~ — SUPERSEDED by D4
@@ -732,7 +732,7 @@ waved through, and the product assumption underneath it would still be there.
 
 This is D1's counterweight, and the two were ruled together for that reason. D1 makes a verified
 apex authorize every host beneath it including ones nobody has seen; without exclusions that
-authorization could not be narrowed at all, and the first host Spec 005 discovered under a
+authorization could not be narrowed at all, and the first host Spec 006 discovered under a
 partially-authorized domain would be scannable with no way to say no. Real authorizations are
 written as inclusions *and* exclusions, and the eligibility answer now expresses both.
 

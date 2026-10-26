@@ -16,9 +16,9 @@ the moment it is asked for to a terminal outcome. This specification builds ever
 while it runs, how it moves between states, how it is stopped, retried, and remembered, and how
 every step of it stays attributable to the person and organization that caused it.
 
-The reconnaissance tools arrive in Spec 005. Until then a scan performs one deliberately small
+The reconnaissance tools arrive in Spec 006. Until then a scan performs one deliberately small
 **preflight step** (FR-020) — re-checking eligibility and the denylist against what the target
-resolves to *now* — which is real work, sends no traffic to the target, and is the step Spec 005's
+resolves to *now* — which is real work, sends no traffic to the target, and is the step Spec 006's
 tools will run after. That keeps Principle I honest: what ships here is exercisable end to end, and
 nothing in it exists only for a future specification's sake.
 
@@ -129,7 +129,7 @@ cancelled immediately. A running scan is asked to stop, shows **Cancelling** whi
 
 **Why this priority**: Principle V requires every scan to be cancellable, and a user who can launch
 traffic must be able to stop it. P2 rather than P1 only because the P1 stories are demonstrable
-without it; it ships before anything in Spec 005 can generate traffic.
+without it; it ships before anything in Spec 006 can generate traffic.
 
 **Independent Test**: Cancel a queued scan and confirm it never runs. Start a scan whose preflight
 step is held open by a test control, cancel it, and confirm it passes through Cancelling to
@@ -289,7 +289,7 @@ time rise; start a worker and confirm they fall; stop the queue and confirm read
   without automatic retry, because a name with no records will not gain them between attempts. A
   resolver timeout is different: it is transient and is retried. Neither is a denylist outcome.
 - **A domain resolves to several addresses, one on the denylist**: the scan is Blocked — one reserved
-  address is enough, because Spec 005's tools cannot be trusted to avoid it.
+  address is enough, because Spec 006's tools cannot be trusted to avoid it.
 - **Cancellation arrives as the scan succeeds**: whichever transition is recorded first wins; the
   other request is answered with the scan's actual terminal state, never by changing it.
 - **A worker delivers a result for a scan already cancelled or timed out**: the result is discarded
@@ -485,7 +485,7 @@ time rise; start a worker and confirm they fall; stop the queue and confirm read
     dispatch*.
   - **Rate limits**: enforced by the worker as concurrency limits — one active scan per target and
     a per-organization ceiling on running scans (FR-008, FR-019). Per-target request-rate limits on
-    tool traffic belong to Spec 005, which introduces the traffic they would limit.
+    tool traffic belong to Spec 006, which introduces the traffic they would limit.
 
 - **CR-Audit**: Scan creation, scan refusal (with the eligibility reason), cancellation, user retry,
   and every terminal outcome — including every Blocked outcome and time-out failures — each with
@@ -493,7 +493,7 @@ time rise; start a worker and confirm they fall; stop the queue and confirm read
   is named in the constitution's own list of security-relevant events.
 
 - **CR-AI**: N/A — this specification uses no model inference. Scan state is decided by
-  deterministic rules. AI-assisted analysis begins at Spec 007.
+  deterministic rules. AI-assisted analysis begins at Spec 008.
 
 ### Key Entities
 
@@ -552,24 +552,24 @@ time rise; start a worker and confirm they fall; stop the queue and confirm read
 - **Roles**: Spec 001 ships a single user per organization with no membership or role model, so
   every capability here is granted to the organization's authenticated user, as in Spec 003.
 - **One target per scan**: A scan addresses exactly one stored target. Scanning a whole project, or
-  hosts discovered under a target, is Spec 005's concern — it introduces the discovery that makes
+  hosts discovered under a target, is Spec 006's concern — it introduces the discovery that makes
   multi-host scans meaningful, and asks the eligibility answer per host when it does.
 - **One kind of scan**: There are no scan profiles, intensities, or options in this specification;
   every scan runs the preflight step. Profiles arrive with the tools that would differ between them.
-- **Preflight is the step Spec 005 builds on**: resolving the target and re-applying the denylist is
+- **Preflight is the step Spec 006 builds on**: resolving the target and re-applying the denylist is
   kept as the first step of every scan once tools exist, so it is not throwaway work.
 - **Defaults set by operator configuration, not tenant preference**: at most **3** automatic retries,
   with waits starting at a few seconds and capped at a few minutes; a maximum scan duration of
   **15 minutes** for the preflight step; a per-organization limit of **5** concurrently Running
-  scans; a hold lapse of under a minute. Spec 005 is expected to raise the duration when tools run.
+  scans; a hold lapse of under a minute. Spec 006 is expected to raise the duration when tools run.
 - **Live status**: Status may be delivered by the page polling at a short interval; a push channel is
   not required to meet SC-003.
 - **Retention**: Scan records are kept for the life of their target. Automatic expiry of old scan
   history is out of scope.
-- **Scheduling**: Scans start when a user asks. Scheduled and recurring scans are Spec 009's
+- **Scheduling**: Scans start when a user asks. Scheduled and recurring scans are Spec 010's
   (roadmap Phase 11).
 - **Results**: A scan in this specification produces a state and a history, not findings or assets.
-  Storing tool output is Spec 005 and presenting it is Spec 006.
+  Storing tool output is Spec 006 and presenting it is Spec 007.
 - **Design**: Scan screens follow Spec 002's design system. Spec 002's handoff has no pattern for a
   live status or a transition timeline; both must be added to the design artifacts before they are
   built, as Spec 003 did for sorting and pagination.
@@ -584,9 +584,9 @@ time rise; start a worker and confirm they fall; stop the queue and confirm read
 
 ## Out of Scope
 
-- Running any reconnaissance tool (Spec 005).
-- Storing or presenting scan results, assets, or findings (Specs 005 and 006).
+- Running any reconnaissance tool (Spec 006).
+- Storing or presenting scan results, assets, or findings (Specs 006 and 007).
 - Scan profiles, intensity, or user-adjustable rate limits.
-- Scheduled, recurring, or continuous scans (Spec 009).
+- Scheduled, recurring, or continuous scans (Spec 010).
 - Multi-target or project-wide scans.
 - Roles and per-role permissions for scanning.

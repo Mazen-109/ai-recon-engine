@@ -11,7 +11,7 @@ reason `test_audit_projects.py` gives: a count passes when one action is dropped
 another duplicated.
 
 **The derived rows here are inserted by the fixture, and that is deliberate rather than a
-shortcut.** Spec 003 has no producer for `derived_targets` — Spec 005 does — and T124
+shortcut.** Spec 003 has no producer for `derived_targets` — Spec 006 does — and T124
 asserts that no production path writes one. The assertion T124 makes is about `src/`; a
 rule whose producer ships two specs later can only be tested by arranging the row it acts
 on, and the alternative is to ship the inheritance rule with nothing exercising it until

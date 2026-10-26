@@ -20,13 +20,14 @@ from __future__ import annotations
 import pytest
 from sqlalchemy import text
 
-from tests.conftest import OTHER_VALID_PASSWORD, VALID_PASSWORD
+from tests.conftest import OTHER_VALID_PASSWORD, VALID_PASSWORD, refresh_cookie
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 
 ME = "/api/v1/me"
 PASSWORD = "/api/v1/me/password"
 LOGIN = "/api/v1/auth/login"
+REFRESH = "/api/v1/auth/refresh"
 
 
 def _bearer(token: str) -> dict[str, str]:
@@ -118,6 +119,72 @@ class TestOtherSessionsEnd:
         )
 
         assert "password_change" in set(reasons), f"revoked with {set(reasons)}"
+
+
+async def _sign_in_for_refresh(api_client, email: str) -> tuple[str, str]:
+    """The access token and the refresh token one sign-in issued."""
+    response = await api_client.post(LOGIN, json={"email": email, "password": VALID_PASSWORD})
+    assert response.status_code == 200, response.text
+    return str(response.json()["access_token"]), response.cookies["refresh_token"]
+
+
+class TestPasswordChangedAtIsCompared:
+    """`password_changed_at` as the second line behind explicit revocation.
+
+    Explicit revocation is what normally ends the other sessions, so to test the second
+    line the first has to be taken away: the other session's revocation is undone by hand,
+    which stands in for a session the bulk update never saw (one created concurrently with
+    the change). Paired with the caller's own refresh, because a comparison that ignored
+    FR-026's exemption would pass the first assertion by signing everyone out.
+    """
+
+    async def test_a_session_that_escaped_revocation_cannot_refresh(
+        self, api_client, confirmed_user, clean_redis, owner_session
+    ) -> None:
+        caller, _ = await _sign_in_for_refresh(api_client, confirmed_user)
+        _, other_refresh = await _sign_in_for_refresh(api_client, confirmed_user)
+
+        changed = await api_client.post(
+            PASSWORD,
+            headers=_bearer(caller),
+            json={"current_password": VALID_PASSWORD, "new_password": OTHER_VALID_PASSWORD},
+        )
+        assert changed.status_code == 200, changed.text
+
+        await owner_session.execute(
+            text(
+                """
+                UPDATE sessions s SET revoked_at = NULL, revoked_reason = NULL
+                  FROM users u
+                 WHERE u.id = s.user_id AND u.email_normalized = :email
+                   AND s.revoked_reason = 'password_change'
+                """
+            ),
+            {"email": confirmed_user.lower()},
+        )
+        await owner_session.commit()
+
+        response = await api_client.post(REFRESH, headers=refresh_cookie(other_refresh))
+        assert response.status_code == 401, (
+            "a session issued before the password change refreshed once its explicit "
+            "revocation was missing; password_changed_at is not being compared"
+        )
+
+    async def test_the_calling_session_still_refreshes_after_the_change(
+        self, api_client, confirmed_user, clean_redis
+    ) -> None:
+        caller, caller_refresh = await _sign_in_for_refresh(api_client, confirmed_user)
+
+        await api_client.post(
+            PASSWORD,
+            headers=_bearer(caller),
+            json={"current_password": VALID_PASSWORD, "new_password": OTHER_VALID_PASSWORD},
+        )
+
+        response = await api_client.post(REFRESH, headers=refresh_cookie(caller_refresh))
+        assert response.status_code == 200, (
+            "the session that performed the change could not refresh — FR-026 keeps it alive"
+        )
 
 
 class TestWrongCurrentPassword:

@@ -9,7 +9,7 @@ records *what happened and what we learned* — especially decisions that were r
 assumptions that turned out wrong, and bugs that only surfaced under real infrastructure.
 Those are the things a task list cannot carry and the next person most needs.
 
-**Last updated**: 2026-09-29 · **Spec**: 003 Target Management — **complete at 142 of 142 tasks, CI green on a clean Linux checkout — Phases 1 through 10 complete, all seven user stories delivered, both authorization bases work, scope can be narrowed as precisely as it can be granted, and a netblock is one target whose addresses actually resolve**, on branch `003-target-management`. It carries Principle II and separates the authorization *attestation* (a claim, gates creation) from ownership *verification* (a proof, gates traffic). The plan gate failed Gate II on ruling D2 and Complexity Tracking was deliberately left **empty** rather than laundering a non-negotiable violation into a justification — and the failure then turned out to indict **Principle II itself**, which required *ownership* where `PRODUCT.md` had always said *authorized to test*. **Principle II is now v1.1.0**, distinguishing ownership verification from a scoped, evidenced, expiring authorization grant; the amendment is stricter than what it replaced. Research also measured four things that contradict the obvious implementation — `is_private` misses CGNAT, `is_global` accepts multicast, network flags miss partial reserved overlap, and the IPv6 cap excluded every real netblock. `/speckit-tasks` then produced **139 task lines** (T001–T132 plus seven lettered inserts) and `/speckit-analyze` cleared them — zero critical, zero constitution violations, eighteen findings all reconciled. **Phase 1 landed 2026-08-09**: the three new dependencies, the pinned Public Suffix List, the target policy settings, the routable-by-default test factories, and the pre-change baseline — **backend 603 tests / 94.39%, frontend 565 tests / 95.79%**, both local. It also found that the IDN example used in four artifacts, `münchen.example`, is a name FR-003 requires refusing — **ruled the same day as D6**: the example moved to `münchen-fixture.com`, the reserved-use rule stands, and the old value is now a refusal fixture. **D5** fixed the attestation wording verbatim in the spec, pinned by a deliberately brittle test. **Phase 2's validation core then landed (T006–T013)** — `denylist.py` and `validation.py`, 100% covered, tests first, and the tests caught two real defects before either module shipped. **Phase 2's schema then landed across T014–T019 and T027** — migration `0008`'s six enums, eight tables, containment indexes and forced RLS, plus `0009`'s resolver boundary. Four of those tasks found something the schema could not have told anyone by being read: a state machine and a lifecycle constraint that contradicted each other (`retired_from_status` was ruled in), an evidence check that trimmed less than it read as, a start-up RLS assertion that **failed open** because it only checked the tables it was told about, and containment indexes the owner could use and the application role could not — which became **D7**. **T019** then found that the rollback had been passing without asking anything: its fixture seeded four of fourteen tables, and no assertion covered the cluster-wide role D7 introduced. **T020–T024** mapped the eight tables and found a third instance of the same shape — the model registry `migrations/env.py` depends on had imported one model module since Spec 001, so `Base.metadata` described one table in six; it is now complete and gated by a parity test rather than by a comment. The task count moved from 139 to 140: **T024a** records that repair. **T025** then found the same shape twice more — `audit_action` is a PostgreSQL enum, so fourteen new members is a schema change no unit test could catch (migration `0010`, and a new enum-label gate), and `PROJECT_ACTIONS` was a subtraction that would have silently adopted all fourteen. **T025a** records the migration; the count is now 141. **T026** then landed the org-scoped repository, whose one hard question — does `find_duplicate` see what the partial unique index sees — is answered by comparing against the database's verdict rather than a second Python opinion. **T028–T030 then closed Phase 2** with the fail-closed resolver skeleton, and implementing the contract's own "any error resolves ineligible" guarantee found that the contract had no vocabulary for it: thirteen reasons, every one a claim about the tenant's data, and none for *the resolver could not complete*. `contracts/eligibility.md` gained `resolution_failed`, and the resolver's refusal constructor gained no parameter for a basis, which makes FR-046's failure mode unreachable rather than merely untested. **Phase 3 (US1) then landed the MVP**: a target cannot be created without an affirmed authorization statement, every refusal names its own category, and a created target is *matched and refused* by the resolver rather than merely unknown — which is what made US1 touch `eligibility.py` at all. Building the form found a second contract gap (`GET /attestation-statement`), and registering the first Spec 003 route found three test harnesses that had quietly become single-contract. **Phase 4 (US2) then made the inventory a screen** — filtered, sorted, paged and openable — and decided this product's first breakpoint in JavaScript rather than in a media query, because two element trees cannot be one DOM. **Phase 5 (US3) landed the first `eligible: true` the product can produce**: a published DNS or HTTP challenge is checked, and a verified domain becomes scan-eligible with `basis: "ownership"`, inherited by every host beneath it (ruling D1). Building it found that the eligibility contract names one fact twice, that deciding on the *nearest* match would have made entering a host reduce what you can scan, and that `ck_targets_verified_at_consistent` — not a design meeting — decides both how verification expires and that an ownership proof supersedes a grant. The HTTP file method is an SSRF sink by construction and each of research R6's five mitigations has its own assertion, with the test seam at the transport rather than at the client so no hardening flag can be faked along with the socket. **Phase 6 (US4) then landed the second basis, which is the one constitution v1.1.0 was amended for**: a bug bounty hunter records a program with a scope, an artifact and an expiry, attaches the targets it covers, and reaches full eligibility **without controlling DNS for any of it**. Building it found that scope containment has to be re-asked at resolve time rather than read off `authorization_grant_id` — narrowing a scope changes no target row, so a resolver reading the column would keep authorizing every host the old scope used to cover — and that `ck_targets_verified_at_consistent` decides the precedence between the two bases for the third time in this spec. Revocation is an event that can be acted on and expiry is time passing that cannot, which is why one of them writes the status column back and the other is a documented, asserted lag. **Phase 7 (US5) then landed the first rule that can overrule a yes**: an exclusion, at the target and at the grant, absolute and evaluated organization-wide (FR-013, FR-043). Writing its docstring found that migration `0009` had given all four resolver functions the same containment operator — right for the three that authorize, and wrong for the one that denies, because a range candidate merely *overlapping* a carve-out matched nothing and resolved eligible. **Migration `0011`** changes that one function to `&&`; the answer is identical for every address candidate, which is why no existing test moved. **T101a** records it, and the count is now 142. The phase also fixed the direction a narrowing must never move on its own: a retired target's or a revoked grant's exclusion still denies, because an exclusion that lapsed with its owner would widen scope by the passage of time with no act to audit. Two of the suite's own guards failed on cue — the stale-exemption list and the function-body probe — which is what they are for. **Phase 8 (US6) then landed the maintenance surface** — edit, retire, restore, delete, each conditional on the version the client read (FR-034) — and found that the resolver had been **authorizing retired targets since Phase 5**: `contracts/eligibility.md`'s step 5 was scheduled for this phase, `find_by_value` returns retired rows deliberately so they can answer `target_retired` rather than `no_matching_target`, and step 4 returned on the first basis it found before anything looked at the status. Every surface a user can see was correct — the row said `retired`, the list hid it, `scan_eligible` said false — and only the resolver, the one Spec 004 will consult, disagreed. Implementing it also showed the contract's numbered order is about **precedence, not sequence**: written literally the rule never fires, so suspended rows leave the match set before the basis is asked. The phase also found **T111's premise backwards** — `ON DELETE RESTRICT` protects the grant from the target, not the reverse, as `repositories/target.py` recorded at T026 — and honoured the deferral T087 wrote down, so all six documented target mutations enforce `If-Match` rather than four. `NOT_YET_IMPLEMENTED` is now an **empty** frozenset: every operation the contract documents is served. **Phase 9 (US7) then completed all seven user stories** — a netblock is one target, and the addresses inside it now resolve. Most of the phase was already built at T012; what had never shipped was containment, so a stored `1.1.1.0/24` left `1.1.1.1` answering `no_matching_target` while every visible surface said otherwise — **the second time this spec found a rule whose only reader was the resolver**, after Phase 8's retired targets. Containment *replaced* the exact-match lookup rather than joining it (`>>=` is equality for a host address), so `find_by_value` is deleted rather than left as a second way to decide what a match is; the match set is ordered by prefix length in Python because "nearest" is otherwise whichever row the planner returned. T119's "storing the address count" is not stored — it is a total function of the CIDR — and is **null for IPv6**, because R8's cap is by prefix for the same reason a `/48` has no count worth printing. The phase also found that **the add-target form suggested three values the validator refuses** — TEST-NET-2, the RFC 2544 benchmarking block, and both `range_malformed` messages recommending the latter by name — which is research R9's predicted trap, acted on for fixtures two phases ago and left sitting in the shipped UI. There is no literal that fixes it, so the placeholders now describe a shape. **Phase 10 then closed the spec** (T123–T132): the release gates ran in a Linux container that reproduces CI to the hundredth, which found that the nine-point coverage gap carried since July was coverage.py losing lines to SQLAlchemy's greenlets — CI under-measured, the local number was right — and that T125's own audit log line had turned CI red through a security test that checked values where it meant keys. The live-DOM sweep found one control under the 24px floor across 96 checks, and running the quickstart's SQL rather than reading it found three commands that could not work. **PR #1 then ran the workflow under `pull_request` for the first time**, which found the scan job lacking a permission no push had needed and, behind it, a pyjwt CVE published after the last green run — upgraded, not allowlisted. See the last eighteen timeline entries. · **Spec 002** UI Design Foundation — **closed at 52 / 52**, all five open design decisions ruled and SC-001 carried out by the product owner. Post-close work since: the masthead's settings moved behind an `AccountMenu` disclosure, and **all three items gated on Spec 003 are done** — the checkbox/radio primitive (retiring three hand-rolled copies), the value card's standalone half, and the StrictMode double-fire extracted to `useOncePerKey`. The first two were the defects Spec 002 identified in its own delivery. A review of that work then found two defects in it and one hole in the gates; all three are closed, and the review's own severity call was wrong in a way worth reading. See the last five timeline entries.
+**Last updated**: 2026-10-26 · **Specs 001–004 are complete and merged to `master`** (178/178, 52/52, 142/142 and 97/97 tasks; Spec 004 through PR #5). `master` is at `1c68734`, green on every CI job (push run `39730229734`, and the scheduled full-history secret scan `39774652321`). **Spec 005, multi-factor authentication, is implemented on branch `005-mfa`**: T001-T063 and T066 (the security review) done, every phase committed separately, **not pushed**. Open: T064 (the quickstart as one run on an empty database) and T065 (success-criteria timings); the Phase 7 entry says why. **PR #11 is open and green on every CI job.** The recon pipeline is Spec 006 and has not started.
 
 ---
 
@@ -46,29 +46,41 @@ Spec 001 is complete pending a CI run on a clean Linux checkout.
 > after it shifted by one: targets moved from 002 to **003**, the scan engine from 003 to
 > **004**, results from 005 to **006**. References written before that insertion name the
 > old numbers and are wrong.
+>
+> **Renumbered again on 2026-10-22**, the same way: MFA was inserted as **Spec 005**, so every
+> spec after Spec 004 moved up by one. The recon pipeline went from 005 to **006**, results from
+> 006 to **007**, AI analysis to 008, reporting to 009, continuous monitoring to 010, team
+> collaboration to 011, integrations to 012, enterprise features to 013, and the plugin
+> marketplace to 014. `plan.md`, `PRODUCT.md`, `specs/` and code comments use the new numbers.
+> Dated entries in this log keep the numbers they were written with, so "Spec 005's discovery"
+> in an entry before 2026-10-22 means the recon pipeline, which is now Spec 006.
 
 ### Verification state
 
 Everything below is now measured **by CI on a clean Linux checkout**, not only on a
-developer machine. The distinction was not available before 2026-07-31; see
+developer machine.
+Since 2026-10-26 the CI rows are from **PR #11** (branch `005-mfa`, Spec 005, at `888a940`):
+`master` itself is unchanged at `1c68734`, and its own figures are kept in each row for
+comparison. The distinction was not available before 2026-07-31; see
 [First CI run](#2026-07-31--first-ci-run).
 
 | Check | Result | Verified by |
 |---|---|---|
-| Backend tests | **1584 passed, 0 failed, 0 skipped** — 1582 before the commit-ordering test's two, 1497 before D7's two rules became tests (80 static placement checks, one per module, and five boundary tests), 1496 before the 2026-09-29 open-items pass (one plan test rewritten, one added), 1475 before Phase 10's twenty-one (the Phase 9 figure), 1461 before T116–T120's fourteen, 1390 before T105–T115's seventy-one, 1335 before T095–T104's fifty-five, 1269 before T077–T094's sixty-six, 1216 before T062–T076's fifty-three, 1180 before T051–T056's thirty-six, 1115 before Phase 3's sixty-five, 1059 before T028–T030's fifty-six, 1045 before T026's fourteen, 1038 before T025's seven, 1032 before T020's six (603 before Spec 003) | CI ✅ |
-| Frontend tests | **831 passed** in 33 files — 819 before the route-reachability test's twelve, 803 before Phase 10's sixteen (four new a11y surfaces among them), 794 before T121–T122's nine, 777 before T115's seventeen, 755 before T103–T104's twenty-two, 689 before T091–T093's sixty-six, 667 before T062–T076's twenty-two, 629 before T057–T061's thirty-eight, 597 before T046–T050's thirty-two, 565 before Spec 003 | CI ✅ |
-| Frontend coverage on `src/` | **93.29%** lines, 90.96% statements, 88.63% functions, 87.89% branches (each floor 80%) — **measured by vitest 5's v8 reporter, which counts executable lines only**. Under vitest 2 the same tree read 94.85%: that reporter counted every physical line, 5,579 of them against 1,446 executable, and comments and type-only lines always read as covered. The drop is the measurement becoming accurate, not tests lost; see the 2026-09-29 vitest entry. Measured from an **unpiped** `npm run test:coverage` | CI ✅ |
-| `ruff check` / `ruff format --check` | clean — 184 files | CI ✅ |
-| `mypy --strict` | clean (80 source files) | CI ✅ |
-| `eslint` / `tsc` | clean (0 errors, 8 pre-existing warnings) | CI ✅ |
-| Coverage gates | backend **96.06%** · frontend **93.29%** lines (vitest 5; 94.85% under vitest 2's physical-line count) (floor 80%, both exit 0), as measured by run `36342557413`. **Local and CI now agree**: the nine-point gap was coverage.py's tracer losing lines run after an `await` through SQLAlchemy's greenlets, closed by `concurrency = ["greenlet", "thread"]` — see the Phase 10 entry. Before it, CI read 86.85% for `ed585aa`, which a Linux container reproduced to the hundredth | CI ✅ |
-| Migrations | `0001` → `0012`, applied from empty **and** round-tripped through `downgrade base` with data present, with all **fourteen** tenant tables coming back RLS-forced and `0009`'s resolver role, policies, grants and functions all removed. `0011` replaces one of those four functions in place — dropped and recreated through `0009`'s own create-then-hand-over sequence, so the ownership, the `REVOKE … FROM PUBLIC` and the single `GRANT EXECUTE` cannot drift | CI ✅ |
-| Cross-tenant / security suite | zero failures; matrix covers **26 of 26** id-addressed tenant routes — it discovers them from the OpenAPI schema, so T054, T056, the two verification routes, the five grant routes the six exclusion routes and now US6's four entered it without a test edit — the four needed one change, and it was to the *request* rather than to the assertion: a missing `If-Match` is judged before any tenant table is read, so every one of them answered `428` and the matrix stopped reaching the scoping it exists to measure. It now sends a plausible version, which drives them through to the 404. Widening the accepted status set would have fixed the test by deleting its subject. T063/T080/T105 add the cases the generator cannot produce (identifiers that are real and belong to somebody else — including a foreign *grant* named on a request whose project and target are the caller's own, which is the only shape that tests the grant lookup's scoping rather than the project's), and RLS is **enabled and forced on all 14 tenant tables** — verified by removing `FORCE` from each in turn and watching the startup assertion refuse | CI ✅ |
-| `npm audit` (production deps) | **no blocking advisories** — gate green, one dated exception | CI ✅ |
-| Quickstart scenarios 1–9 | **all pass** against a database created empty by `docker compose down -v` (Spec 001). Spec 003: Scenarios 1–4 and 6–9 **59 / 59** scripted against an empty database, Scenario 10 driven in a browser; Scenario 5's live DNS publish **not run** — no controlled zone | local |
-| Definition of Done | **9 of 9** checked by execution | local |
-| Production image | builds, runs as uid 10001 under `--read-only`, serves 24/24 operations | local |
-| API operations | Spec 001: **24 of 24**. Spec 003: **23 of 23** — the attestation statement, the four target routes, the two verification routes, the five grant routes, the two attach/detach routes, the six exclusion routes and US6's four. US7 added no operation: a range was always creatable through `POST /targets`, and what Phase 9 changed was the resolver and one derived response field (`address_count`), which is now in the contract rather than waiting for T127. `NOT_YET_IMPLEMENTED` is an **empty** frozenset, kept rather than deleted because the reconciliation test reads it and an empty one is the strongest form of that assertion. (T127's task text says 22 operations; the contract holds 23. The list is right and the sentence is off by one — reconciling it is T127's job and it is noted here so the discrepancy is not discovered as a surprise.) | local ⚠️ |
+| Backend tests | **2294 passed, 0 failed, 0 skipped** on branch `005-mfa` at `888a940` (PR #11). `master` (`1c68734`, run `39730229734`) had 1942; the difference is Spec 005 | CI ✅ run `40269928039` |
+| Backend coverage | **96.34%** (floor 80%) | CI ✅ run `40269928039` |
+| Security suite (`tests/security`) | **300 passed**, 0 failed, run as its own step (275 on `master`). The cross-tenant matrix discovers id-addressed routes from the OpenAPI schema; Spec 005 adds none, since its routes address factors by kind | CI ✅ run `40269928039` |
+| Frontend tests | **1047 passed** in 46 files (943 in 41 on `master`) | CI ✅ run `40269928039` |
+| Frontend coverage on `src/` | **92.67%** lines, 90.48% statements, 87.98% functions, 86.90% branches (each floor 80%), vitest's v8 reporter, which counts executable lines only | CI ✅ run `40269928039` |
+| `ruff check` / `ruff format --check` | clean, 272 files | CI ✅ run `40269928039` |
+| `mypy --strict` | clean, 121 source files | CI ✅ run `40269928039` |
+| `eslint` / `tsc` / direction check | 0 errors, 8 warnings (the same eight fast-refresh warnings); `tsc` clean; 26 stylesheets clean against 7 rules | CI ✅ run `40269928039` |
+| Live-DOM sweep | **216 checks, 0 findings** against the real stack, now including the Spec 005 screens walked as a seeded account with an authenticator; 20 notes where axe could not decide a node (styleguide and delete dialog). The run before it (`40266785061`) found 40 undersized footer links on the new screens, fixed in `54c96e9` | CI ✅ run `40269928039` |
+| Secret scan | gitleaks 8.24.3: no leaks on the push and pull-request runs. The scheduled full-history scan was last confirmed on `master` (`39774652321`) | CI ✅ run `40269928039` |
+| `npm audit` (production deps) | **no blocking advisories**, after upgrading zod to 4.6.7 for GHSA-mrhx-c7xc-m3w5 (`888a940`), which had failed run `40266785061` and would fail `master` | CI ✅ run `40269928039` |
+| Migrations | `0001` → `0016` applied to an empty database by CI, and `test_migration_downgrade.py`'s round trip through `downgrade base` passes in the same run | CI ✅ run `40269928039` |
+| API operations | The contract tests pass with `NOT_YET_IMPLEMENTED` empty, so every operation in the four API contracts (Specs 001, 003, 004, 005) is served | CI ✅ run `40269928039` |
+| Quickstart scenarios | Spec 005: **not run as one sequence on an empty database** (T064); its scenarios' properties are integration tests on a fresh database each run, and most were walked in a browser on 2026-10-25 and 2026-10-26, recorded in the Phase 3-6 entries. Spec 004: all nine, by hand, with its Definition of Done, on **2026-10-19** (two deviations recorded in that entry). Spec 003: 59 / 59 scripted plus Scenario 10 in a browser, **2026-10-17**; Scenario 5's live DNS publish **not run**, no controlled zone. Spec 001: all nine pass and its Definition of Done is 9 of 9; Scenarios 3 and 4 were last run on **2026-09-29**. None re-run since | local, dated |
+| Production image | builds, runs as uid 10001 under `--read-only`, serves 24/24 operations. **Recorded during Spec 001 and not rebuilt since**: Specs 003 and 004 added operations and migrations the image has not been checked against | local, stale |
 
 **The coverage row above corrects two earlier ones.** This table once said 94.27% when CI
 measured 87.10%, and later 95.78% against 86.87%; both times the local figure was recorded as the
@@ -7694,6 +7706,1050 @@ CI's first run failed `ruff format --check` on the new test, which passed locall
 local check was piped through `tail -1`, so the pipeline returned `tail`'s exit code and the chain
 never stopped. The same slip as 2026-10-19's. Gates are now judged by their own exit code.
 
+## 2026-10-22 — Six open items decided by the product owner, and the history scan confirmed by CI
+
+The owner ruled on six open items in one pass. Two needed code, two needed only a word each, and
+two needed nothing built: one was already done, and one was a decision not to build something.
+
+### `password_changed_at` is compared, and the session that changed it is spared
+
+It had been written on every password change and reset and read nowhere, while the reset module's
+docstring said it "invalidates refresh tokens by comparison". The decision was to keep it as a
+second line behind explicit revocation, not to delete it. Refresh (`SessionService.rotate`, and
+`find_live` for sign-out) now refuses a session minted before the user's last password change,
+and revokes it as `password_change`.
+
+**What it is compared against.** Not the session's `issued_at`. That is the family's start and
+survives rotation, so a session refreshed a minute after a change would still look older than the
+change. `last_active_at` is written when each row is minted, so it is the right stamp. The pure
+comparison is `session_policy.predates_password_change`, next to the idle and absolute limits.
+
+**The caller's session.** FR-026 keeps the session that made a password change. Its row predates
+the change, so a plain comparison would have signed the user out at their next refresh, about
+fifteen minutes after a deliberate security action. `change_password` therefore re-stamps that
+one row (`SessionService.restamp`) with the same instant it writes to `password_changed_at`, and
+the comparison is strict: equal means "the session that made the change". A reset re-stamps
+nothing, because it spares nobody.
+
+**One clock.** `password_changed_at` defaulted to the database's `now()` at registration, while
+session stamps come from the application's `utcnow()`. A database clock running slightly ahead,
+which is normal for a Docker VM on Windows, would have refused a user's first refresh after
+signing up. The column now defaults on the application clock (`default=utcnow`), keeping the
+server default for rows written outside the ORM.
+
+**Test-first.** Two new integration tests, one on the change path and one on the reset path,
+undo the explicit revocation by hand to stand in for a session the bulk update never saw. Both
+failed first with a 200 refresh. A third proves the caller's own refresh survives a change, so
+the comparison cannot pass by signing everyone out. Four unit tests pin the boundary. The new
+check also caught `test_session_idle_expiry.py`'s helper, which pushed sessions back in time
+past their own account's password; it now ages `password_changed_at` with them.
+
+Scope: refresh only. Access tokens are not checked against the column. They live fifteen
+minutes, the revocation cache already ends them by session id, and the check would cost a
+database read on every request.
+
+### A reopened confirmation link says it has been used
+
+Decided: **no single-use token goes into browser storage**, and tokens stay single-use. A
+spent token kept in web storage is still a credential where any script on the origin can read
+it, and keeping one would only tell the page something the server already knows.
+
+The server deliberately answers spent, expired and unknown tokens with one `invalid_token`
+refusal, so the page cannot tell them apart. It now leads with the case users actually hit, a
+link reopened from the inbox: the heading is *"This link has already been used"*, a polite
+`status` notice says the account is active if they confirmed with it, and the footer offers
+**Sign in**. The resend form stays below for the expired case. Any other failure (no response,
+a 429) keeps *"That link did not work"*, because the page knows nothing about the link then.
+Two tests: the refusal shows the new heading, sign-in and resend; a transport failure does not
+claim the link was used. **Checked in a browser** against the dev stack: one `POST
+/confirm-email`, a 400 `invalid_token`, and the new screen.
+
+### Two labels, ruled (D5)
+
+The styleguide's `<h1>` is now "Styleguide", and the nav item that opens `/settings` is
+"Settings", matching that page's title. `styleguide.test.tsx` asserts the heading;
+`frames.test.tsx` asserts the nav label, and now also checks the Authorizations link it had left
+out. `DESIGN-REVIEW.md` records the ruling.
+
+### `Dialog` was already extracted, and the open item had not caught up
+
+The item asked for the modal half of `ConfirmDelete` to be extracted when a second dialog
+arrived. Spec 004 T064 did exactly that on 2026-10-18 (see *"Spec 004 US3"*):
+`components/Dialog.tsx` holds the scrim, focus trap, focus restore, Escape and scroll lock, and
+`ConfirmDelete` and `CancelScan` both render through it. Nothing was duplicated or changed. The
+row is closed, and so is the matching recommendation in `DESIGN-REVIEW.md`.
+
+### No lint rule for `useOncePerKey`
+
+Decided: no rule. Recognising "this effect performs a single-use mutation" depends on what a
+request does on the server, which nothing in the effect's syntax shows. A rule would either
+miss real cases or flag every effect that calls the API, and neither can be trusted. Pointing
+new single-use or rotating-token effects at the hook is a **code-review responsibility**.
+
+### MFA is Spec 005, and the roadmap shifts by one
+
+MFA gets its own specification, scheduled before the recon pipeline, which is what will bring
+in real customer data. It takes **Spec 005**, and every later spec moves up by one, the same
+way the roadmap shifted when Spec 002 was inserted: recon pipeline 006, results 007, AI analysis
+008, reporting 009, continuous monitoring 010, team collaboration 011, integrations 012,
+enterprise 013, plugin marketplace 014.
+
+`plan.md` has a Phase 5 / Spec 005 section for MFA, with later phase headings and the
+development-flow list shifted to match. `PRODUCT.md`, the four existing specs, and the code
+comments that name a future spec were updated: 94 references in 37 files, by one scripted pass
+so that nothing was bumped twice. Spec 001's assumption and its out-of-scope list now name
+Spec 005 as MFA's owner. Dated entries in this log keep the numbers they were written with; the
+note under *Current status* gives the mapping. No `specs/005-*` directory exists yet: writing
+the specification is the next step, not part of this one.
+
+Two phase references in Spec 001 were already wrong before today and were not touched: "Phase
+9 (Spec 011)" for teams and "Phase 11 (Spec 013)" for SSO. `plan.md` has no phase for either.
+
+### The history scan is confirmed by CI
+
+The 2026-10-21 fix (`.gitleaksignore`) had been proven only locally. It was kept as
+unconfirmed until a scheduled run, rather than counting earlier runs, because every scheduled
+run before it had failed and none carried the ignore file. Today's scheduled run
+**`39774652321`** (11:58 UTC, on `1c68734`) is green. Its *Secret scan* step ran gitleaks 8.24.3
+on a full clone (`fetch-depth: 0`), loaded `.gitleaksignore`, scanned 158 commits and reported
+*"no leaks found"*. 158 is not the local count of commits reachable from `1c68734` (160): CI's
+clone fetches every remote branch, and gitleaks counts commits with a diff. Commit `89ae3d1`,
+the source of the 22 findings, is an ancestor of the scanned head.
+
+### Numbers
+
+Backend: **1949 passed, 0 failed, 0 skipped** (pytest exit 0, counted from a JUnit report), ruff,
+format and mypy clean. Frontend: **944 passed** in 41 files, `tsc` clean, ESLint and the direction check clean. Not pushed; CI has not seen this.
+
+## 2026-10-23 — The dashboard refreshed from CI, two phase numbers traced, and Spec 005 drafted
+
+### The header and verification table, from CI records
+
+The header still described 2026-09-29, mid-Spec 003, and the verification table read 1584 backend
+tests against a suite that is now 1942. Both now come from records, not memory. Every CI row cites
+the push run on `master` `1c68734` (`39730229734`, all four jobs green) or the scheduled scan
+(`39774652321`), and each figure was read from that run's log: 1942 backend tests and 95.92%
+coverage, 275 in the separate security step, 943 frontend tests and 93.35% lines, 230 files
+through ruff, 100 through mypy, the sweep's 168 checks with no findings.
+
+Rows that CI does not measure say when they were last measured. The quickstarts were last run on
+2026-10-19 (Spec 004) and 2026-10-17 (Spec 003). The production image row is marked **stale**: it
+was recorded during Spec 001 and has not been rebuilt since Specs 003 and 004 added operations and
+migrations. Two figures were not restated because nothing current supports them: the cross-tenant
+matrix's route count (last given as 26, before Spec 004's routes) and the image's operation count.
+The branch's own local figures (1949 and 944) are shown beside CI's and labelled as not yet seen
+by CI.
+
+### Spec 001's two phase references
+
+Spec 001 said team management was "Phase 9" and SSO "Phase 11". Both were right when written: in
+the first `plan.md` (`89ae3d1`), Team Collaboration was Phase 9 and Enterprise Features Phase 11.
+Inserting Spec 002 shifted the spec numbers in that sentence but not the phase numbers, and
+`c37d1ac` then rewrote `plan.md` and dropped the team, integrations, enterprise and plugin phases
+entirely. They survive only in `PRODUCT.md`'s list. So there was no correct phase number to put
+back. The assumptions now name Spec 011 (team collaboration) and Spec 013 (enterprise features) and
+say that `plan.md` does not yet give either a phase. Spec 001's `tasks.md` carried neither
+reference. `research.md` has a third reference of the same kind ("HA is Spec 013 per `plan.md`",
+which `plan.md` no longer says) and was left for the owner, since it was not one of the two.
+
+### A quotation the renumbering should not have touched
+
+The 2026-10-22 renumbering also changed Spec 004's **Input** line, which quotes the description as
+it was typed, from "Spec 005" to "Spec 006". A quotation records what was said, so the original
+wording is restored; the rest of Spec 004 keeps the new numbers.
+
+### Spec 005 drafted: `specs/005-mfa/spec.md`
+
+Written with `/speckit-specify` against `.specify/templates/spec-template.md`, after reading the
+constitution, `PRODUCT.md`, Spec 001's authentication requirements and research, and the session,
+throttle, audit and email code. `.specify/feature.json` now points at it. No branch was created and
+nothing was implemented.
+
+Three stories: enroll a second factor and be asked for it at every sign-in (P1); recover with
+single-use recovery codes (P2); replace or remove the factor and see it on sessions and in security
+activity (P3). The requirements reuse what Spec 001 built for this purpose instead of adding
+parallel mechanisms: FR-035's multi-step sign-in and per-session `auth_factors`, FR-010's
+throttle terms, the session handling of a password change, and Spec 004's outbox for the security
+emails. Three requirements carry the security model:
+
+- **No session on the password alone for an enrolled account, on any path** (FR-009). Sign-in and
+  refresh exist today; any later path inherits the rule.
+- **A password reset does not remove the second factor** (FR-016). Otherwise anyone who controls
+  the mailbox could remove it, which is the attack MFA exists to stop.
+- **An accepted code is never accepted again** (FR-010), so an observed code cannot be replayed.
+
+**Ten decisions were recorded rather than made** in the first draft. D1–D3 block planning and carry the spec's three
+`[NEEDS CLARIFICATION]` markers: which factor kinds ship; whether MFA is optional or required; and
+what happens to someone who has lost both the authenticator and every recovery code. D4–D10 are
+proposed defaults the requirements are written against, each with its alternative: the email is
+never a factor; other sessions end when factors change; no action beyond account security requires
+a two-factor session yet; a recent re-confirmation before security changes; one authenticator per
+account; a five-minute pending sign-in; ten recovery codes, with a warning at three. The quality
+checklist passes except for the three markers, which are intended.
+
+### The owner's rulings on D1–D3, the same day
+
+- **D1: authenticator app, email codes, and SMS codes.** Security keys and passkeys are out. Two
+  consequences went into the spec as requirements: sending codes is limited (FR-030), because a
+  sent code costs money and can flood someone; and an enrolled phone number is personal data, shown
+  only in part and never logged (FR-031). SMS adds a paid delivery provider as a new dependency.
+- **D2: optional per user.** An account without a second factor signs in with the password alone,
+  and no enrollment prompt may block sign-in (FR-026).
+- **D3: recoverable, by delayed self-service.** The first answer was "unrecoverable"; the owner
+  changed it the same day, and chose delayed self-service over a support process. Recovery starts
+  from sign-in with the password, is announced at once and again before it takes effect, and takes
+  effect only after a waiting period that nothing shortens (FR-033 to FR-037). Any sign-in with a
+  second factor, or a cancel from a session or an announcement, stops it, and cancelling needs no
+  password, so the owner can stop a recovery started by someone who has it. There is no operator
+  path.
+
+**What the rulings opened.** D1's email codes withdrew D4, the default that the email address is
+never a factor, and raise **D11, now the one blocking decision**: the mailbox that receives the
+email code can also reset the password, so for an account whose only second factor is email, the
+two factors collapse into one. D3's recovery leans on the same mailbox: someone who controls it
+can reset the password, start recovery, and delete the announcement, and only enrolled phones,
+active sessions and the length of the wait still reach the owner. The spec records both
+exposures and suggests deciding them together. **D12** is a new default: a 7-day wait, a second
+announcement 24 hours before it ends, and a password change during the wait does not cancel it.
+D8 was revised to one active factor *of each kind*.
+
+**D11, ruled the same day: an email code is never the only second factor.** It may be enrolled only
+alongside an authenticator or SMS (FR-032). That settles D11's exposure, and narrows D3's: every
+enrolled account now has an authenticator or a phone, though an authenticator receives no
+announcement, so an owner protected by one alone still hears of a recovery only by email and on
+their sessions. It needed one more rule, FR-038: removing the last authenticator or SMS factor
+removes the email factor with it, after a confirmation, so the account is never left on email
+alone. How that removal behaves is a new default, **D13**.
+
+No `[NEEDS CLARIFICATION]` marker remains and the checklist passes.
+
+**`/speckit-clarify` confirmed the eight defaults unchanged**, in five questions (the skill's
+limit), asked in order of impact: the 7-day recovery wait (D12), ending other sessions when factors
+change (D5), no action outside account security requiring a two-factor session (D6), password plus
+a current factor within 5 minutes before security changes (D7), and then D8, D9, D10 and D13
+together. The answers are in the spec's *Clarifications* section, and every requirement that had
+said "as D*n* decides" now states the value. The spec is ready for `/speckit-plan`.
+
+### Numbers
+
+Documentation only: no code changed, and no test was run for this entry. The figures above are
+CI's, for `1c68734`.
+
+## 2026-10-23 — Spec 005 planned: almost nothing in MFA is a new mechanism
+
+`/speckit-plan` produced `plan.md`, `research.md` (R1–R10), `data-model.md`,
+`contracts/openapi.yaml` (11 paths, 12 operations), `contracts/component-states.md` and
+`quickstart.md`. Nothing was implemented, and no branch was created.
+
+### What the design reuses, and why that was checked rather than assumed
+
+Each piece was read in the code before it was relied on:
+
+- **The pending sign-in** (the state between password and second factor) is a row reached through
+  an `HttpOnly` cookie shaped `<organization_id>.<secret>`, the refresh token's shape. Spec 001
+  needed that prefix because nothing tenant-scoped can be read before a session exists; a pending
+  sign-in has the same problem, and so does the recovery-cancel link (R2).
+- **The seven-day recovery** rides the outbox's `available_at`. The project has no scheduler
+  process, and a seven-day Celery ETA on the Redis transport would be redelivered after
+  `visibility_timeout`. Spec 004 built the outbox's timing column for exactly this (R6).
+- **Secrets are sealed** with the AES-GCM already used for outbound messages, under a separate
+  `FACTOR_SEALING_KEY`, because messages live a day and factors live for years (R3).
+- **Codes and notices leave through the outbox**, which gains a `channel` column for SMS, so every
+  property Spec 004 US6 proved for emails holds for texts (R7).
+- **Session handling on factor changes** calls the password change's revoke-by-id path, keeping
+  Spec 001's finding that a cutoff would also kill the caller's own token (R10).
+- **The authenticator algorithm** is RFC 6238 on the standard library, pinned by the RFC's own
+  test vectors before it is written, instead of a dependency on the authentication path (R1).
+
+The only change to an existing operation is additive: `POST /auth/login` gains a second `200`
+body for enrolled accounts, which cannot exist before this ships. Constitution Check: I, III, IV,
+V and VI pass; II and VII are N/A; Complexity Tracking is empty.
+
+### Two things that need the owner
+
+- **SMS needs a provider account** (R8): Twilio's REST API is recommended, through a port, so any
+  HTTPS provider fits. Until an account, a sender and a spending limit exist, SMS enrollment stays
+  off in production; the rest of the feature does not depend on it.
+- **A wording tension with FR-005** (R7): the spec says sent codes are stored only in an
+  unrecoverable form. Their own record is an HMAC, but the outgoing message must contain the code,
+  so the outbox holds it sealed for up to five minutes before delivery, as it already holds reset
+  links. The plan reads FR-005 as covering the code's record. **Ruled the same day: accepted.**
+  FR-005 now states the exception: a sent code may sit encrypted in its outgoing message for at
+  most five minutes, and is erased then whether or not it was delivered. The ruling is in the
+  spec's *Clarifications*. Checking how that bound is met found a dependency: the outbox erases an
+  expired body only when a worker next runs, so during a worker outage the sealed body outlives
+  five minutes, though the code in it is already useless because its own record has expired. The
+  plan adds a `message.scrub` instruction at each code's expiry, which narrows the gap once
+  workers are back but cannot close it while nothing runs. Raised with the owner, who qualified
+  FR-005 to match: the code stops working after five minutes in all cases, and its encrypted
+  message is erased at expiry while workers run, or at the first worker pass after an outage.
+
+### Tasks generated
+
+`/speckit-tasks` wrote `tasks.md`: **67 tasks** in seven phases. 4 setup, 14 foundational, 23 for
+US1 (split into the authenticator MVP and then email and SMS), 10 for US2, 6 for US3, and 10 for
+polish. **22 are test-first (⚠️)**, because the whole feature is authentication, which the
+constitution makes test-first; 33 can run in parallel. Every requirement from FR-001 to FR-038 is
+named by at least one task, checked by script after a first pass found four that were not.
+
+Two ordering choices worth stating. The MVP stops after the authenticator (Phase 3), because that
+alone is the protection the spec exists for. And recovery (Phase 5) comes after email and SMS
+(Phase 4) rather than in parallel with them, because its test asserts the SMS announcement; the
+alternative was a test that skips that half when SMS is missing, and a skip reads as a pass.
+
+### Numbers
+
+Documentation only. The contract was parsed with PyYAML (all `$ref`s resolve); no test was run.
+
+## 2026-10-23 — Spec 005 implementation, MVP (Phases 1–3): authenticator sign-in
+
+Branch `005-mfa`, cut from `9d74ba7` so it carries the day's spec work. Scope as agreed:
+`tasks.md` T001–T034, the authenticator path end to end. Phases 4–7, T066's security
+review, pushing and merging are out of scope. Each phase is committed separately. This
+entry is updated as each phase lands, and ends with the exact stopping point.
+
+### Baseline (T004)
+
+Measured earlier today and unchanged in code since: **1949** backend and **944** frontend
+tests locally. CI on `master` `1c68734` (run `39730229734`): 1942 backend, 943 frontend,
+coverage 95.92% backend and 93.35% frontend lines.
+
+### Phase 1: setup (T001–T004)
+
+- **T001.** `segno` 1.6.6 added, with no transitive dependency. `pip-audit --strict` over
+  the exported lockfile, as CI runs it: no known vulnerabilities.
+- **T002, test-first.** `tests/unit/test_mfa_settings.py` was written first and failed on
+  the missing settings; it passes with them (14 tests). The factor sealing key follows the message key's rules
+  and adds one: it is refused when equal to the message key, compared as bytes, so `AB…`
+  and `ab…` count as the same key. The console and filesystem SMS adapters are refused in
+  production while SMS is on, for the reason email's are.
+- **A default the tasks did not state.** `MFA_SMS_ENABLED` defaults to **off**. With it on,
+  production would refuse to start until an SMS provider account existed, which
+  contradicts the plan's "SMS stays off in production until the account exists".
+  `.env.example` turns it on for development, with the filesystem adapter.
+- **Two existing tests changed, for a stated reason.** `test_scan_settings.py` built a
+  production configuration without `FACTOR_SEALING_KEY`, which production now requires.
+  Both cases gained the key; nothing they assert changed.
+- **T003.** `.env.example` documents the new variables; `.gitignore` ignores
+  `backend/.sms/`, where the development SMS adapter writes texts that carry sign-in codes.
+
+**Checkpoint, measured:** backend **1963 passed, 0 failed, 0 skipped**, coverage **95.91%**,
+ruff, format and mypy clean. Frontend unchanged by this phase: **944 passed**, 93.36% lines,
+ESLint 0 errors (the same 8 warnings), `tsc` clean. The backend run took about 30 minutes
+with coverage on this machine, roughly twice the uncovered run, so later checkpoints run in
+the background while the next phase is drafted, and nothing under `src/` is edited while
+one runs (coverage reads source files from disk when it reports).
+
+### Phase 2: foundation (T005–T018)
+
+Each test below was written first and seen failing for the intended reason before its code
+existed: a missing module, a missing setting, a missing table.
+
+- **T005–T006, the authenticator algorithm.** `core/otp.py`, RFC 6238 on the standard
+  library, pinned by the RFC's Appendix B vectors at both eight and six digits, plus drift
+  (one step accepted, two refused) and the replay rule (any step at or below the last one
+  accepted is refused). 32 tests; failed on the missing module, then passed.
+- **T007–T008, sealing.** AES-GCM moved from the outbox to `core/sealing.py`. **A deviation
+  from research R3's wording, on purpose:** the message format is unchanged (`nonce ||
+  ciphertext`, the message id as associated data, no version byte). A message still queued
+  at deploy time was sealed that way, and a new format would have stranded it as
+  undeliverable. The version byte belongs to the new factor format only, whose associated
+  data binds a value to its row id **and** field name. A test opens a body built by hand in
+  the old format. 17 tests, and every existing outbox test passes unchanged.
+- **T009, redaction.** Eight new key cases failed first: `code`, `recovery_code(s)`,
+  `sent_code`, `phone`, `sealed_phone`, `pending_sign_in`. The rest (`otpauth_uri`,
+  `totp_secret`, `cancel_token`) were already caught by the `otp`, `secret` and `token`
+  fragments. `code` is matched **exactly**, not as a fragment, because as a fragment it
+  would also drop `error_code` and `status_code`; a test pins that both survive.
+- **T010, the throttle.** Separate counters for the second factor, keyed by user id, on
+  the password's terms, so guessing codes cannot spend the owner's password budget. Send
+  caps (3 per challenge, 10 per account per hour, 30 per source per hour) are settings.
+  9 tests failed first; all pass, as do the 14 existing throttle tests.
+- **T011.** `build_tenant_token` / `organization_from_tenant_token` in `core/security.py`;
+  the refresh token now uses them. Existing refresh and rotation tests pass unchanged.
+- **T012–T016, schema.** 31 schema tests failed first, then passed against migration
+  `0016`. Two choices the data model did not spell out:
+  - **Kinds and states are CHECK-constrained text, not PostgreSQL enums**, following
+    Spec 004's tables: a CHECK can be narrowed again on downgrade and an enum label
+    cannot. The two existing enums extended here (`audit_action`, `session_revoked_reason`)
+    stay enums, and their downgrade keeps `0010`'s gate: it refuses once a row uses a new
+    label.
+  - **The retention role can delete pending enrollments and never an active factor.** Its
+    policy on `second_factors` matches `status = 'pending'` only, so the limit is the
+    database's, not the purge's. A test deletes both kinds as `recon_maint` and finds only
+    the pending one gone.
+  The fifteen audit actions are a group of their own (`FACTOR_ACTIONS`), not part of
+  `IDENTITY_ACTIONS`, which `test_audit_auth.py` requires Spec 001's flows to produce in
+  full. Three enumerating tests were extended to the new sets (model metadata, action
+  groups, revoked reasons across `0003` and `0016`).
+- **T017.** The SMS port with console, filesystem and Twilio adapters; Twilio is tested
+  only through `httpx.MockTransport` and never surfaces provider text. 12 tests failed on
+  the missing module, then passed.
+- **T018.** The outbox gains a channel, and a `message.scrub` instruction is written beside
+  every code-bearing message, due at its expiry, which erases the sealed body if it is
+  still pending (FR-005 as qualified). The expiry and the scrub's due time come from **one
+  read of the database clock**, so the scrub can never be due before the expiry. 5 of 6
+  tests failed first; the sixth asserts a notice gets no scrub, which held trivially
+  before.
+
+**Checkpoint, measured.** Full backend run with coverage: **2108 passed, 2 failed, 1
+skipped**, coverage **96.04%**; mypy, ruff and format clean. Neither the failures nor the
+skip is hidden by the green re-run below; both are recorded:
+
+- **The 2 failures** were `test_audit_completeness.py`, which checks the audit enum against
+  each specification's data model and did not yet read Spec 005's. The run had started
+  before that was fixed. The fix adds Spec 005's data model as a fourth authority, with
+  its own guard that it parses fifteen actions (an empty parse would quietly weaken both
+  assertions). The file re-run alone: 11 passed.
+- **The skip** was the `0010` rollback test, which starts its own container and skips when
+  `docker info` does not answer within 20 seconds. It did not, because I was running the
+  Phase 3 red tests alongside, which start containers too. Re-run alone, it passed.
+
+Frontend: no change in this phase; the Phase 1 figures stand (944 passed).
+
+### Phase 3: User Story 1 with an authenticator (T019–T034)
+
+**Red first, as a block.** T019–T025 were written before any route existed, against helpers
+added to `tests/conftest.py` (`sign_in_password`, `enroll_totp`, `totp_now`, the
+`enrolled_user` fixture). The first run collected 62: **22 failed and 34 errored, every one
+on `404 Not Found`**, and 6 passed. The 6 assert behaviour that already held: an account
+without a factor gets Spec 001's answer, an unknown body is a validation error, and the
+like. Nothing failed for a reason other than the missing routes. On the frontend,
+`second-factor.test.tsx` (7 tests) and `security-settings.test.tsx` (9) were written
+first and failed to resolve the page modules they import.
+
+**Green.** With T026–T031 in place: the 44 integration and security tests and the 38
+contract tests pass (the contract run includes the existing suites' checks that every
+operation in every contract is served, or listed in `NOT_YET_IMPLEMENTED`). Two tests
+needed changing after they first went green or red, and both changes are recorded:
+
+- **The throttle email test counted the wrong email.** `test_second_factor_throttle.py`
+  asserted exactly one `second_factor_throttled` message per window, and found two
+  messages. The second was the `factor_added` notice from enrolling the fixture's
+  authenticator, still undelivered when the test cleared the captured mail. The fix
+  delivers what is queued before clearing (`await outbox.delivered()`), so the count
+  starts from zero; the assertion is unchanged and passes. The code was right; the test's
+  setup was not.
+- **The QR code did not render, found in the browser.** The contract test asserted only
+  that `totp_qr_svg` starts with `<svg`. In the browser check the enrollment screen
+  showed the alt text where the code should be: the page shows the SVG as an `<img>` from
+  a `data:` URI, an image is parsed as its own document, and `segno`'s `svg_inline()`
+  leaves out the SVG namespace, without which it does not render there. The assertion was
+  **strengthened first** to require `xmlns="http://www.w3.org/2000/svg"`, seen failing on
+  the inline output, then `_qr_svg` switched to `save(kind="svg", svgns=True,
+  xmldecl=False)`, and it passes. Showing it as an image rather than injecting the markup
+  keeps anything in it from running on the page.
+
+`tests/factors-service.test.ts` (T032) was written **after** `services/factors.ts` and the
+schemas, not before. It is not marked ⚠️ in `tasks.md`, but the order is recorded so the
+log does not overstate the TDD.
+
+**Decisions taken here, none of them reversing a ruling:**
+
+- **Phase 3 offers the authenticator only.** `enrollable` lists `totp`; email and SMS are
+  refused as `kind_not_enabled` until Phase 4 builds them. The challenge's `methods`
+  likewise lists only the factors the account holds, which in Phase 3 is `totp`.
+- **Recovery codes are issued but cannot yet sign anyone in.** Using one is Phase 5
+  (T046). So the wrong-code sentence says "That code didn't work. Check the code and try
+  again." and does **not** mention recovery codes: it must not offer what the screen does
+  not. A comment at the sentence says it gains the mention with T046.
+- **The login's contract tests live with the new contract tests.** T019 asked for the
+  amended login to be asserted in `test_auth_session.py`; it is asserted in
+  `test_second_factors_api.py` (`TestTheAmendedLogin`), beside the challenge it returns.
+  `test_auth_session.py` is unchanged and still passes, which is the evidence that an
+  account without a factor gets exactly the old answer.
+- **T025's route discovery has nothing new to find.** Phase 3's routes address a factor
+  by kind (`/me/second-factors/{kind}`), not by id, so `test_cross_tenant.py` correctly
+  discovers no new route; it passes unedited. Isolation of the new routes is asserted in
+  `test_pending_sign_in_isolation.py` directly.
+- **Re-confirmation survives refresh.** `SessionService.rotate` copies
+  `reauthenticated_at` to the new session row, so a refresh inside the five minutes does
+  not make the user confirm again; it never extends the window.
+
+**`last_login_at` records a completed sign-in: an owner's ruling, 2026-10-25.** It was set
+when the password was accepted (`AuthenticationService.authenticate`), which for an
+enrolled account is *before* the second step, so a password followed by an abandoned code
+showed as "last signed in". Raised as an open question at the Phase 3 stopping point; the
+owner ruled that it is set when the second step completes. Test-first:
+`TestTheLastSignInTime` in `test_second_factor_sign_in.py` failed on the password-only
+case (the time moved from 21:57:14.216 to 21:57:14.548 with no session issued), then
+passed. Its two other cases, completing the second step sets it and an account without a
+factor still gets it at the password, passed before and after, and pin what the change
+must keep.
+
+The stamp moved into `record_success`, which already ran exactly when a session was issued
+on the password alone. `ChallengeService.complete` now calls it, with both factors, instead
+of writing its own copy of the `auth.login_succeeded` entry, so one method records a
+completed sign-in whichever path issued it. Verified with ruff, format and mypy, and the
+540 tests whose names touch sign-in, sessions, factors, accounts, throttles or the audit
+(contract, security, unit and integration): all passed. Not a phase checkpoint, so the full
+suite was not re-run for this change.
+
+**Checked in the browser against the dev stack** (API, worker, Postgres, Redis and Mailpit
+in containers; Vite on 5173). Port 8000 was held by an unrelated container
+(`alhuda-app`), so the API ran on 8010 through a temporary `launch.json` entry, since
+restored. Registered and confirmed an account through Mailpit, then: Settings → Security
+→ set up an authenticator → **Begin setup** showed the QR code and the secret (after the
+fix above); a code computed with the project's own `core/otp.py` and the recovery
+acknowledgement turned it on. The recovery-codes dialog could not be dismissed with Escape
+and its **Done** stayed disabled until "I've saved these codes somewhere safe" was
+ticked. Security then listed the authenticator with 10 of 10 codes. Signed out and in:
+the password led to the second step, a wrong code got the sentence above, the right code
+signed in and returned to `/settings/security`. `document.cookie` did not show
+`pending_sign_in` (it is `HttpOnly`). The console showed only the 500s from restarting the
+API and the expected 401s. The containers and preview servers were stopped afterwards.
+
+**A gap the checkpoint found, closed before committing.** The frontend coverage report
+showed `services/factors.ts` at **0%**, although `factors-service.test.ts` said in its
+header that it exercised the module. It did not: it tests `login` and
+`verifySecondFactor` under a mocked `fetch`, and every page test mocks `factors.ts`
+whole, which is the hole `account-service.test.ts` describes from Spec 001. The new
+`tests/factors-api.test.ts` (8 tests) runs it against a mocked `api` object, in its own
+file because a module mock is hoisted over the whole file and would break the `fetch`
+tests. To show the refusal tests can fail, parsing was removed from `getOverview` for one
+run: the unknown-kind test failed, and the module was restored. The header of
+`factors-service.test.ts` now says what it actually covers.
+
+**Checkpoint, measured** (run on an idle machine; nothing under `src/` edited while the
+backend ran):
+
+| Gate | Result |
+|---|---|
+| Backend, full run with coverage | **2186 passed, 0 failed, 0 skipped**, 1 warning (existing: a sync test in `test_log_leakage.py` marked `asyncio`); **96.19%** |
+| ruff check, ruff format, mypy (118 files) | clean |
+| Frontend, full run with coverage | **977 passed** in 45 files; **92.96%** lines (93.36% before Phase 3, after the new pages; floor 80%) |
+| ESLint | 0 errors, the same 8 warnings as the baseline |
+| `tsc --noEmit`, direction check | clean |
+
+One run is recorded rather than hidden: a frontend run made **while the backend suite was
+running** failed 4 of `a11y.test.tsx`'s tests on timeouts (20 s and 60 s) under the load.
+Run alone it passed 133 of 133, and the idle full run above passed everything. The
+`useAuth must be used inside an AuthProvider` trace in that output comes from
+`auth-service.test.tsx`, an existing test that checks exactly that error.
+
+### Phase 4, T035: the sent codes' contract tests, red (owner's go-ahead, 2026-10-25)
+
+The owner asked for T035 alone after Phase 3. T035 only writes tests; the code they test
+is T038 (enrollment) and T039 (sending), so it is finished when the tests exist and fail
+for the reason they should. Added to `tests/contract/test_second_factors_api.py`:
+
+- `POST /auth/second-factor/send`: no pending sign-in is `401 pending_sign_in_invalid`;
+  `totp` is not a method that sends (`400`); a method the account does not hold is
+  `409 method_not_enrolled`; an enrolled one answers `202` with exactly `expires_in`
+  (300) and `sends_remaining` (2 of 3), the code is not in the body, and the emailed code
+  completes the sign-in.
+- `POST /me/reauthenticate/send`: needs a session; a malformed method is `400`; a method
+  not held is `409`; an enrolled one answers `202` and its code confirms the session.
+- `POST /me/second-factors` with `email_code` and `sms_code`: email is offered only
+  beside another factor and otherwise refused `409 email_needs_another_factor` (FR-032);
+  beside an authenticator it answers `201` with `code_sent` and no secret or QR; SMS
+  sends a code and never echoes the number; five numbers that are not E.164 are `422`;
+  SMS is neither offered nor accepted (`422 kind_not_enabled`) while switched off.
+
+Shared helpers in `tests/conftest.py`: `latest_emailed_code`, `latest_texted_code`, the
+`sms_enabled` and `email_enrolled_user` fixtures, `enroll_email_code`, and `TEST_PHONE`,
+a number from Ofcom's range reserved for drama, so no test can text a real phone. The
+recording SMS sender moved there from `test_outbox_channels.py`, which now imports it;
+its tests pass unchanged.
+
+**Red, measured.** The contract suite: **367 passed, 16 failed, 3 errored**. Every
+failure is the missing behaviour: the two send routes answer `404`; Phase 3 offers only
+the authenticator, so `enrollable` lacks `email_code` and `sms_code` and starting either
+is `422 kind_not_enabled`; and the 3 errors are `email_enrolled_user` failing to enroll
+an emailed code for the same reason. Two new tests pass already and must keep passing:
+email is not offered to an account without a factor, and SMS is not offered while off.
+
+**A test tightened before it could pass wrongly.** With SMS enabled, the "missing number"
+case first *passed*: it got `422`, but the `422` was `kind_not_enabled`. It now also
+asserts that the error is not `kind_not_enabled`, and fails.
+
+**Two questions found while writing them:**
+
+1. **A malformed phone number is `422 invalid_phone_number`: the owner's ruling,
+   2026-10-25.** The contract listed `422` for "Invalid phone number", but its
+   `EnrollmentRequest` schema also carried the E.164 `pattern`, and everywhere in this API
+   a body that breaks its schema is `400 validation_error`. My Phase 3 Pydantic schema
+   carried the pattern too, so a malformed number was `400`. Ruled `422`, with the check
+   in the service. Done now: the contract drops the `pattern` from the schema, keeps it in
+   the description, and names `invalid_phone_number` beside `kind_not_enabled` (the name
+   follows `invalid_credentials` and `invalid_token`); the T035 test asserts that code
+   rather than only excluding `kind_not_enabled`; and T038 in `tasks.md` now says to move
+   the check and remove the Pydantic `pattern`. Left for T038, because it is code: the
+   change to `backend/src/schemas/factors.py` and the service check.
+2. **What `sends_remaining` counts during re-confirmation (T039's to settle).** At sign-in
+   it is clearly what is left of the 3 per pending sign-in. `POST /me/reauthenticate/send`
+   has no pending sign-in, and T010's caps are per pending sign-in or enrollment, per
+   account and per source. The test asserts only that it is a non-negative integer. The
+   reading I would take in T039, unless the owner says otherwise: the account's hourly
+   allowance that remains (10 per hour).
+
+Ruff and format clean. **Not committed**: the branch would stop being green at its head
+until T038 and T039 land, so whether to commit red tests on their own is the owner's
+call.
+
+### Phase 4, T036–T037: the sent codes' integration tests, red (2026-10-25)
+
+Written before the behaviour, at the owner's request, and left uncommitted with T035
+until T038–T039 make them pass.
+
+**T036, `tests/integration/test_sent_codes.py` (10 tests).** Nothing is queued by a wrong
+password, or by the right one until a send is asked for (FR-029); a second send voids the
+first code; the caps answer `429` and write `mfa.code_send_limited` with
+`{"channel": "email"}`: the 4th send for one pending sign-in; the 11th per account per
+hour (four sign-ins from four sources, so neither other cap can be what trips); and the
+31st per source per hour. A sent code's expiry is 5 minutes from sending by the database
+clock, and with it moved into the past the code is refused while the pending sign-in is
+still live, so the refusal is the code's. What is kept: the record is
+`sealing.sent_code_digest(code)` and not a bare SHA-256; the message is sealed, its
+`expires_at` **equals** the code's, and a `message.scrub` instruction is due at that same
+moment; an undelivered message is erased by the scrub and never delivered afterwards.
+
+**T037, `tests/integration/test_email_and_sms_factors.py` (12 tests).** Email without an
+authenticator or SMS factor is `409 email_needs_another_factor` and leaves no row and no
+message; email beside an SMS factor is allowed (D11 names both; the contract test covers
+the authenticator). Five numbers outside E.164 are `422 invalid_phone_number`, by the
+owner's ruling, with nothing stored and nothing texted. A valid number is sealed (no form
+of it in the sealed bytes, and it opens under its row id and field `phone`), and only the
+last two digits appear in the enrollment, proof, overview and challenge responses. No
+form of it appears in captured log output or in any audit metadata; both checks first
+assert they saw something, so an empty capture cannot pass them. SMS is neither offered
+nor accepted while switched off, and nothing is texted. An enrolled SMS factor signs in
+end to end, and its code is not also emailed.
+
+**Choices these tests fix for T038–T039, stated so they are not mistaken for the spec's:**
+the phone is sealed under the field name `phone`, as the secret is under `secret`; a code
+message's `expires_at` is the same value as the pending sign-in's
+`sent_code_expires_at`, from one read of the clock, as Phase 2 did for the scrub; and the
+per-source test lifts the per-account cap to 1000 for itself only, so one account can
+reach the source's real default of 30.
+
+**Red, measured.** T036: **10 errors**, every one in setup, where `email_enrolled_user`
+cannot enroll an emailed code (`422 kind_not_enabled`). Their own assertions therefore
+have not run yet; they will once T038 lands, and should then fail on the missing send
+route until T039. T037: **11 failed, 1 passed.** Five on `400` from the Pydantic pattern
+that T038 removes; one on `422 kind_not_enabled` where `409` is due; the rest stop where
+SMS cannot be enrolled. The one that passes is SMS-while-off, which must keep passing.
+One test first failed obscurely ("no code was texted") because it did not check that
+starting the enrollment succeeded; it now asserts `201` first, so it fails on the cause.
+
+**A gap in Phase 3, found while writing these, and closed.** T023, ticked, asked that "the
+source limit applies across accounts"; `test_second_factor_throttle.py` never asserted
+it through the API (only `test_mfa_throttle.py` did, against the throttle directly). Now
+`TestTheSourceLimit`: three wrong codes for one account and two for another, from one
+source, then the second account's correct code from that source is `429`, and from
+another source it signs in. It passes against the Phase 3 code. To show it can fail, it
+was run once with `LOGIN_MAX_FAILURES_PER_SOURCE=100`: `200 == 429`, as it should. On
+its first run it also showed a throttled attempt voids the pending sign-in (research R5),
+so the test signs in again before trying the other source.
+
+### Phase 4, T038 (and T040): email and SMS enrollment, green (2026-10-25)
+
+At the owner's request, uncommitted with T035–T037.
+
+**What changed.**
+- `services/factors/sent_codes.py` (new): one place that makes a six-digit code
+  (`secrets.randbelow`), keeps it as `sealing.sent_code_digest`, compares it in constant
+  time, checks E.164 (`\+[1-9][0-9]{6,14}`, full match), applies FR-030's per-account and
+  per-source caps with a durable `mfa.code_send_limited` audit, and sends it. T039 uses it
+  for sign-in and re-confirmation.
+- `services/email/outbox.py`: `enqueue_sent_code` sends a `second_factor_code` message by
+  either channel and **returns its expiry**, so the code's record carries the same
+  instant as the message and its scrub (`_enqueue` now returns the id and the expiry).
+- `services/factors/enrollment.py`: SMS is offered while `mfa_sms_enabled` is on; email is
+  in `enrollable` only beside an active authenticator or SMS factor. Starting checks, in
+  this order: the kind is offered, the session re-confirmed in the last 5 minutes, the
+  phone is E.164, email has a companion (FR-032, under `SELECT … FOR UPDATE`), the send
+  caps; only then is a row written. The phone is sealed under its row id and the field
+  `phone` and kept with its last two digits. Proving a sent code checks its expiry by the
+  database clock and its digest, re-checks FR-032 for email under the same lock, and
+  clears the code's record on activation.
+- **The owner's 422 ruling, applied.** `EnrollmentRequest.phone` lost its Pydantic
+  `pattern`, and has no length bound either: a bound would make a very long number a
+  schema `400` again. A malformed number is `422 invalid_phone_number`; email without a
+  companion is `409 email_needs_another_factor`; a reached send cap is `429`.
+- **T040 was pulled forward, and is ticked.** Enrollment cannot send without the message
+  bodies, so `second_factor_code_email` and `services/sms/templates.py` were written here:
+  one line, the code and its 5-minute lifetime, no link, as T040 says.
+
+**Green, measured.** T037: **11 of 12 pass**; T035's enrollment class: **all 12 pass**.
+The one T037 test still failing is the SMS sign-in end to end, on `404` from
+`POST /auth/second-factor/send`, which is T039's. Full backend suite: **2215 passed, 20
+failed**, and the 20 are exactly T039's: 9 contract tests of the two send routes, that
+SMS sign-in, and the 10 of T036. Ruff, format and mypy clean.
+
+**A test that passed for the wrong reason, caught here.** With enrollment working, T036's
+"an undelivered code is scrubbed at its expiry" *passed*, while sending still answered
+`404`: the latest code message it found was the one that enrolled the fixture's email
+factor, already delivered, so its body was already gone. Every T036 test that inspects a
+sent code now first asserts the send answered `202`, and the scrub test asserts the body
+is still there before the scrub runs. All 10 now fail on the missing route, as they should.
+
+**Two notes on sending during enrollment.** The per-enrollment cap (3) is never reached:
+there is no route to resend an enrollment code, and starting again replaces the pending
+row, so each enrollment sends once; restarts are bounded by the per-account and per-source
+caps, which do apply. And **proving an enrollment has no failure limit**: within a sent
+code's 5 minutes, or the authenticator's 15-minute enrollment, wrong proofs can be retried
+freely. Guessing needs the victim's own session with a confirmation in the last 5
+minutes, and wins only the ability to add a factor of the attacker's to that account, so
+the risk is low but real. It is not in T038's scope and is recorded for **T066's security
+review** (Open items), not decided here.
+
+### Phase 4, T039: sending and verifying email and SMS codes, green (2026-10-25)
+
+At the owner's request, uncommitted with T035–T038 and T040. The owner was away for this
+part; every decision below is recorded so it can be reviewed and overturned.
+
+**What changed.**
+- `POST /auth/second-factor/send` (`ChallengeService.send`): only for a live pending
+  sign-in, so nothing is sent before the password (FR-029); `409 method_not_enrolled` for
+  a method the account does not hold. The per-pending-sign-in cap is the row's
+  `codes_sent`, claimed by `UPDATE … WHERE codes_sent < 3 RETURNING`, so concurrent sends
+  cannot overshoot it; then the per-account and per-source caps; each cap reached is a
+  `429` with a durable `mfa.code_send_limited`. Each send replaces the row's code, so
+  only the newest works, and the row's `sent_code_expires_at` is the message's own expiry.
+- **Verifying a sent code.** `verify_code` takes a `sent` check from its caller, because a
+  sign-in code lives on the pending sign-in and a re-confirmation code does not. At sign-in
+  it is one `UPDATE … WHERE kind, digest and expiry match RETURNING`, which spends the code
+  and **takes no lock when it does not match**. A lock would have deadlocked: a wrong
+  code's failure count is written to the same row from a separate, durable transaction.
+  The throttle, the single-use rule and the one refusal for every failure (FR-012, FR-010,
+  FR-014) apply unchanged, and the factor must still be active.
+- `POST /me/reauthenticate/send` (`ReauthenticationService.send`), and `confirm` accepting
+  an emailed or texted code. `sends_remaining` there is what is left of the account's
+  hourly allowance, the reading proposed at T035 and not objected to.
+- The two operations left `NOT_YET_IMPLEMENTED` in `tests/contract/conftest.py`, so the
+  contract-coverage test now requires them served.
+
+**A decision the design left open: where a re-confirmation code is kept.** The data model
+keeps a sign-in code on its pending sign-in and an enrollment code on its factor row, and
+research R9 covers only the timestamp. It is kept in **Redis**, keyed by the session, for
+the code's 5 minutes, as `kind:digest` (a keyed digest only, FR-005), one per session (a
+newer send replaces it), and spent once by a compare-and-delete script, so a wrong guess
+spends nothing. No migration; losing Redis loses only an unexpired code, and the user asks
+for another. The alternative was three columns on `sessions` in a new migration.
+**Ruled by the owner, 2026-10-25: keep it in Redis, as implemented.**
+
+**Green, measured.** T035 (the whole contract file), T036 and T037: **61 of 61 pass.** Full
+backend suite with coverage: **2235 passed, 0 failed, 0 skipped**, coverage **96.28%** (96.19% at the Phase 3 checkpoint). Ruff, format and mypy clean.
+
+**Two tests were wrong, and were corrected, not loosened:**
+- *The eleventh send per account* came at the tenth. The fixture's enrollment had already
+  sent one code, and research R5's 10 per account per hour counts enrollment sends too. The
+  test now says so and expects nine sign-in sends before the cap, which also pins that an
+  enrollment's code counts.
+- *A code lives five minutes* measured 300.09 seconds. The test read the database clock
+  with `now()`, which is the start of its own transaction, begun before the send; it now
+  reads `clock_timestamp()`. The bound, 290 to 300 seconds, is unchanged.
+
+### Phase 4, T041: the screens for email and SMS codes; Phase 4 complete (2026-10-25)
+
+**Test-first.** `second-factor.test.tsx` gained 6 tests and `security-settings.test.tsx` 6;
+11 failed first, each on a control the screens did not yet have. The twelfth, "no choice
+when there is only one way", held already. `factors-api.test.ts` and
+`factors-service.test.ts` gained tests for the three new service functions, so the
+service layer is not left untested the way Phase 3's checkpoint found `factors.ts`.
+
+**What changed.**
+- **Second step** (`SecondFactor.tsx`): with more than one factor, a `ChoiceGroup` ("How
+  do you want to get your code?"), the phone shown as `•• 23`. An emailed or texted code
+  is sent only on "Send a code to …"; then the code field with its 5-minute lifetime, and
+  "Send another (N left)", disabled at none with "No more codes can be sent for this
+  sign-in. Use the last one, or sign in again to get more." A refused send disables
+  sending only, since a code already sent may still work.
+- **Security** (`Security.tsx`): an add link for each kind offered and not held; email
+  shown disabled, "Email codes can't be your only second factor. Add an authenticator app
+  or text message codes first.", until one of those is active (FR-032); an SMS factor's
+  row shows `•• 23` only.
+- **Enrollment** (`EnrollFactor.tsx`): SMS asks for the number in international form and
+  stays on it when the server answers `422 invalid_phone_number`; email and SMS send on
+  "Send code", then take the code, with "Send another", the acknowledgement and "Turn on".
+- **The confirmation dialog** (`Reauthenticate.tsx`), **a change T041 did not name**: it
+  asked only for an authenticator's code, so an account whose only factor sends codes
+  could not have confirmed any security change. It now takes the account's factors,
+  offers a choice when there are several, and sends a code on request.
+- **A copy bug found in the browser, fixed test-first.** The recovery-codes dialog said
+  "If you lose your authenticator", shown after an SMS enrollment. An assertion for "If you
+  lose your second factor" failed, then passed with the wording changed.
+
+**Not done, and recorded:** component-states.md wants the throttle notice to carry the
+wait from `Retry-After`. The API client does not expose that header and Phase 3 did not
+use it either; the notices show the server's sentence. Recovery codes as a sign-in method
+are Phase 5.
+
+**Checked in the browser against the dev stack** (Postgres, Redis and Mailpit in
+containers; the API on 8010 with `MFA_SMS_ENABLED=true` and the filesystem SMS adapter set
+in the launch command only, because `alhuda-app` still holds 8000; messages delivered with
+the worker's own entry point). With a new account: Security offered the authenticator and
+SMS, and showed email disabled with its reason. SMS setup refused `07700900123` with the
+international-form sentence and stayed on the number; `+447700900123` got a one-line text
+("Your AI Recon Engine code is …. It expires in 5 minutes."), which turned it on and showed
+the recovery codes. Security then showed `•• 23` and offered email; an emailed code turned
+that on, with no recovery codes the second time. Signing out and in: the choice of SMS or
+email, nothing sent until asked, "Send another" counting 2 then 1 then 0 and disabled with
+its reason; a fourth send made from the page itself was refused `429` with
+`Retry-After: 300`; the oldest of the three texted codes was refused with the usual
+sentence and the newest signed in, back to Security with "last used" set. With the
+session's confirmation set ten minutes back in the database, starting a setup opened the
+dialog offering both factors; confirming with an emailed code went ahead with the setup
+once. The console showed only the 401, 403, 422 and 429 answers caused on purpose. The
+temporary launch entries were removed and the containers stopped afterwards.
+
+**Phase 4 checkpoint, measured.**
+
+| Gate | Result |
+|---|---|
+| Backend, full run with coverage (after T039; no backend change since) | **2235 passed, 0 failed, 0 skipped**; **96.28%** |
+| ruff check, ruff format, mypy (120 files) | clean |
+| Frontend, full run with coverage | **993 passed** in 45 files; **93.03%** lines |
+| ESLint, direction check | 0 errors, the same 8 warnings; 26 stylesheets clean |
+| `tsc --noEmit` | clean |
+
+### Phase 5 (T042-T051): in progress, uncommitted (2026-10-25, stopped at a usage limit)
+
+**Done, test-first.** T042-T045's tests were written first and failed (35, each on a missing
+route or behaviour). T046-T049 are built: recovery codes redeem once and notify; a new set
+needs re-confirmation; delayed recovery starts from a pending sign-in, waits 7 days, is
+announced by email and SMS, cancels by link, session or factor sign-in, and the
+`recovery.remind` / `recovery.complete` workers act by compare-and-set. Those 74 backend
+tests pass. Two tests were corrected, not loosened: Phase 3's `methods == ["totp"]` became
+the contract's `["totp", "recovery_code"]`, and a redelivery test now delivers before
+clearing the mail recorder. T050-T051's screens are built, with their tests red first:
+recovery-code entry, the pending-recovery warning and "lost everything" link on the second
+step, `/sign-in/recover`, `/recovery/cancel` (with its route-reachability exemption), and the
+shell's recovery notices. ESLint 0 errors, `tsc` clean.
+
+**Decisions to review.** The cancel token is derived (HMAC of the recovery id under a key
+from the factor sealing key), so the 24-hour reminder can carry the same link with nothing
+new stored. SMS announcements carry the cancel link (it can only keep factors). Any
+successful second step, a recovery code included, cancels a pending recovery. The
+Security page's "Generate new codes" button had no task; it was added, test-first.
+Security does not repeat the shell's recovery notice.
+
+**Pre-commit check, measured 2026-10-25.**
+
+| Gate | Result |
+|---|---|
+| Backend, full run with coverage | **2271 passed, 0 failed, 0 skipped**; **96.28%** |
+| ruff check, ruff format, mypy (121 files) | clean |
+| ESLint, direction check, `tsc --noEmit` | 0 errors (the same 8 warnings); 26 stylesheets clean; clean |
+| Frontend, full run | **1014 of 1014 passed** on an idle machine (2026-10-26); **92.8%** lines |
+
+**The 3 frontend failures are timeouts, not assertions, and are left failing rather than
+loosened.** Four full runs each failed a different 3-7 tests, nearly all in the heavy
+accessibility sweeps and the styleguide (60 s and 20 s limits), once even two plain sort
+tests at their 5 s limit. Every failing file passes on its own: `a11y.test.tsx` 133 of 133,
+its four sweeps in 49 s; `styleguide.test.tsx` 6 of 6. Fewer workers made the run slower
+(465 s against 266 s), which points at the machine being slow at the time, not at
+contention or at Phase 5's code. Phase 4's checkpoint ran the same sweeps clean. **Redone on
+2026-10-26 with the machine idle: 1014 of 1014 passed**, which settles it.
+
+**Checked in the browser** (dev stack as before; the pane was hidden while the owner was
+away, so the tab was given its own 1024x768 viewport and checked through its text, not
+screenshots). A new account with an authenticator: the second step offered "Use a recovery
+code" and the "lost everything" link; a code typed in lower case with a space for the dash
+signed in, and the dashboard's shell said "9 recovery codes remain" with Generate new codes
+and Dismiss. A recovery then started from a separate pending sign-in (as an attacker with
+the password would) appeared on the signed-in screen with its date and "Cancel the
+recovery"; cancelling replaced it with "The recovery was cancelled". Signed out and in
+again, "I've lost my factor and my recovery codes" led to the explanation and "Start
+recovery", which showed the date seven days out. The emailed cancel link opened
+`/recovery/cancel`, made exactly one request, and showed the one sentence. The database
+recorded the two recoveries as cancelled by `session` and by `link`. **One copy fix from
+it:** the started page said "you cannot sign in" and "by text" unconditionally; it now says
+what was announced where, and that signing in with a factor or a recovery code cancels it.
+
+### Phase 6 (T052-T057): replacing and removing factors, and seeing them (2026-10-26)
+
+The owner asked for the remaining work while away for four hours; this phase and the next
+were done in that window, each committed separately, nothing pushed.
+
+**Test-first.** T052 (4 contract tests) and T053 (`test_factor_management.py`, 9 tests)
+failed on the missing `DELETE /me/second-factors/{kind}` route; the two replacement tests
+passed already, since replacing is Phase 3's activation over an active factor. T054's
+`TestEveryFactorActionIsEmitted` drives all fifteen Spec 005 actions through the API and the
+worker and reads them back; it failed on the missing removal. T054's activity-scoping test
+**passed at once**: Spec 001's scoping by `actor_user_id` already holds for the new entries,
+so it pins that rather than proving a change. A first draft of it was wrong (its set
+arithmetic also caught `user.registered` and the like, which every account has) and was
+corrected to what it means: a second user sees none of the first user's `mfa.*` entries.
+On the frontend, 11 of 12 new tests failed first; `mfa.recovery_code_used` already read
+"Recovery code used" through the generic label.
+
+**What changed.**
+- `EnrollmentService.remove`, behind the five-minute confirmation and under `SELECT … FOR
+  UPDATE` of the active factors: removing the last authenticator or SMS factor while email
+  codes are on answers `409 email_would_be_alone` until repeated with
+  `confirm_email_removal=true`, which removes both (FR-038, D13); removing email itself never
+  asks. Every other session ends and waiting pending sign-ins are voided (FR-021); the audit
+  entry carries `kind`, `sessions_revoked` and `cascaded`; a `factor_removed` email names
+  what went.
+- **A decision the tasks did not state:** when the last factor goes, the recovery codes go
+  with it. They stood in for a factor that no longer exists, and `POST /me/recovery-codes`
+  already refuses an account without one.
+- `NOT_YET_IMPLEMENTED` in the contract tests is now **empty**: every operation in Spec 005's
+  contract is served, which is T063's condition.
+- Screens: Remove on each factor in Security, with a confirmation and then the
+  email-would-be-alone dialog ("Remove email codes too?", Keep both / Remove both); the
+  sessions table gains "Signed in with" ("Password + authenticator app", and a warning pill
+  "Password only" on an account that has a factor, FR-022); the fifteen actions read plainly
+  in the activity list (`recovery.started` had read only "Started").
+
+**Checked in the browser** (dev stack, hidden pane, read through page text). An account with
+an authenticator and email codes: the sessions table showed this session as "Password +
+authenticator app" and the setup script's earlier password-only session as "Password only";
+the activity rows read "Second-factor code accepted", "Second factor added" and so on.
+Remove on the authenticator asked first, the server's `409` brought up "Remove email codes
+too?", and Remove both left Security in its no-factor state with "Authenticator app and email
+codes removed. Other devices were signed out."
+
+**Checkpoint, measured.**
+
+| Gate | Result |
+|---|---|
+| Backend, full run with coverage | **2287 passed, 0 failed, 0 skipped**; **96.30%** |
+| ruff, ruff format, mypy | clean |
+| Frontend, full run with coverage | **1047 passed** in 46 files (the count includes Phase 7's new accessibility surfaces, already written and passing); **92.67%** lines |
+| ESLint, direction check, `tsc` | 0 errors (the same 8 warnings); clean; clean |
+
+### Phase 7 (T058-T067): polish and the security review (2026-10-26)
+
+**Done: T058-T063 and T066. Not done, and why: T064, T065, T067.**
+
+- **T058, retention.** `purge_expired_pending_sign_ins` (a day past expiry, the data model's
+  grace) and `purge_expired_enrollments` (unproved enrollments past their 15 minutes), both
+  in `run_purge`, as `recon_maint`. Red first (the functions did not exist), then 14 of 14 in
+  `test_retention_purge.py`. One test inserts an *active* factor with a past `expires_at`,
+  which cannot occur, and the purge leaves it: the predicate says `pending`, and so does
+  the role's policy in migration 0016. **The first full run failed one of these tests, and
+  the test was at fault:** it placed an unexpired enrollment at the module's `NOW + 10
+  minutes`, and `NOW` is set at import, twenty minutes before the test runs in a full
+  suite, so the row had really expired and was rightly purged. The file's older tests use
+  offsets of days, where that cannot bite; the two new ones now read the clock when they
+  run. The checkpoint below is the run after that fix.
+- **T059, accessibility.** Five Spec 005 surfaces (the second step with a choice and a
+  pending recovery, start recovery, the cancel link, Security with two factors, SMS setup)
+  are swept by axe in all four presentations, for one `h1` and for labelled inputs. **Their
+  own list, not appended to `SURFACES`:** the four sweeps over `SURFACES` already run near
+  their 60 s limit on a loaded machine (Phase 5's checkpoint saw them time out), and five
+  more surfaces would make that routine. The live-DOM sweep gains a second-factor walk as a
+  second seeded account with an authenticator (the first must keep signing in with its
+  password alone); `scripts/sweep-totp.mjs` computes the codes, and was checked to give the
+  same code as `core/otp.py` for the same secret and moment. CI masks the printed secret as
+  it already masked the password. **The live-DOM sweep itself was not run here:** it needs
+  Playwright's Chrome against the full stack, which CI provides.
+- **T060, log leakage.** `TestSecondFactorFlows` drives enrollment of all three kinds,
+  re-confirmation by authenticator and by text, a new set of recovery codes, sign-in by
+  emailed code and by recovery code, and a delayed recovery cancelled by its link, collecting
+  every secret value it handles (the authenticator secret and codes, the phone, sent codes,
+  every recovery code, the pending sign-in cookie, the cancel token), and finds none in the
+  rendered logs. It first asserts the capture saw the flow, so an empty capture cannot pass.
+  It passed at once: it pins what Phases 2-6 built.
+- **T061.** `docs/operations.md` section 8: the sealing key (required, distinct, and **not to
+  be rotated without a re-sealing migration**, since every enrolled authenticator and phone
+  depends on it), the two flags, Twilio setup with a provider spending limit as the backstop
+  to the application's caps, and that delayed recovery's reminder and completion run late,
+  not never, if the worker is down. It also says outright that no operator can remove a
+  factor (FR-018).
+- **T062.** With `MFA_ENROLLMENT_ENABLED=false` an enrolled account is still challenged and
+  enrolling is refused `422 kind_not_enabled`. Passed at once, as Phase 3 built it.
+- **T063.** `NOT_YET_IMPLEMENTED` became empty in Phase 6 and `test_contract_coverage.py`
+  passes with it so: every operation in the contract is served.
+
+**T066, the constitution's security review of the authentication changes.** Every ⚠️
+task's property was re-read against the code as it now stands and its tests re-run (all
+green in the checkpoint below). Checked in particular: the pending sign-in is single-use and
+tenant-bound by its prefix; the throttle runs before every comparison, for TOTP, sent codes
+and recovery codes; a sent or recovery code is spent by one conditional `UPDATE`, and a
+re-confirmation code by compare-and-delete; the sealed secret and phone open only under
+their row and field; no route issues a session on the password alone for an enrolled
+account; delayed recovery cannot be shortened, is announced, and is cancellable without a
+password; the cancel link answers every token alike and is bound to its tenant. **Two
+findings, both fixed test-first:**
+
+1. **A texted code could be logged in production.** Settings refuse the console and
+   filesystem SMS adapters in production only while `MFA_SMS_ENABLED` is on. Turned off
+   later, with users still holding SMS factors, a sign-in code would have gone to the console
+   adapter, which logs the whole text under `body`, a key redaction does not catch. Now, in
+   production, any provider but Twilio builds `UnconfiguredSmsSender`, which refuses to
+   deliver and logs nothing of the message; the user signs in with another factor or a
+   recovery code. Red first (the console adapter delivered, printing the code), then green.
+2. **Proving an enrollment had no limit on wrong codes** (the Open item from T038). Ruled
+   here as the reviewer: a proof now goes through the second step's throttle, checked before
+   the comparison, five wrong per account in fifteen minutes, after which a correct proof is
+   refused too. Red first (the fifth wrong proof was still answered `401`), then green. The
+   Open item is closed.
+
+**Not done:**
+- **T064, the eight quickstart scenarios on a database created empty.** Not run as a
+  sequence: doing it would mean dropping the dev database volume (not done; it is the
+  owner's) or standing up a second database with its roles. What exists instead: every
+  scenario's properties are integration tests, which run on a database created empty by the
+  test containers each run, and the browser checks recorded under Phases 3-6 walked
+  Scenarios 1, 2, 4, 5, 6 (start, both cancels) and 7 (the confirmation dialog) on the dev
+  stack. Scenario 6's seven-day completion and Scenario 8's log search are covered by
+  `test_delayed_recovery.py` and T060, not by a live run.
+- **T065, measuring SC-001, SC-002, SC-006 and SC-009.** The first three time a person doing
+  a task and need one. SC-009, delivery latency, needs the relay and worker running the new
+  code; the containers' images predate Spec 005 and were not rebuilt.
+- **T067, CI green and the verification table.** Needs a push, and nothing has been pushed.
+
+**Checkpoint, measured.**
+
+| Gate | Result |
+|---|---|
+| Backend, full run with coverage | **2294 passed, 0 failed, 0 skipped**; **96.34%** |
+| ruff, ruff format, mypy | clean |
+| Frontend, full run with coverage | **1047 passed** in 46 files; **92.67%** lines |
+| ESLint, direction check, `tsc` | 0 errors (the same 8 warnings); clean; clean |
+
+### PR #11's first CI run: two failing jobs, fixed (2026-10-26)
+
+PR #11 (`005-mfa` into `master`) ran CI for the first time: backend and frontend green, two
+jobs red. The owner chose both fixes below.
+
+- **Live-DOM sweep, 40 findings, all mine.** Every one a footer link on the three new
+  sign-in screens (the second step's "I've lost my factor and my recovery codes" and "Use a
+  different account", `/sign-in/recover`'s "Back to sign in", `/recovery/cancel`'s "Sign
+  in"), 15 px tall against the 24 px target-size floor. The existing auth screens put each
+  footer link in a `<p>`, which the sweep treats as a link in text (WCAG 2.5.8's inline
+  exception); mine left them bare. They now follow the convention. The jsdom suites cannot
+  measure a target's size, which is why only the live sweep found it; CI's next run is the
+  check.
+- **Dependency scan: a new advisory, not from this branch.** GHSA-mrhx-c7xc-m3w5, high: Zod
+  can exhaust memory validating oversized constrained collections, every version before
+  4.6.6. `master` fails the same gate today. Upgraded to **zod 4.6.7**, a major version, with
+  the full frontend suite as the check. The first run failed 56 tests in 9 files and ESLint
+  28 errors, two causes: zod 4's `uuid()` is RFC-strict (version and variant digits), which
+  the fixtures' `11111111-…` ids are not, and `z.string().uuid()` / `.email()` are deprecated.
+  **`z.guid()` keeps zod 3's check exactly** (any 8-4-4-4-12 hex), which is right here: the
+  server is the authority on ids and issues UUIDv7, and the client only checks shape.
+  `.email()` became `z.email()`. Then: **1047 of 1047**, 92.67% lines, ESLint 0 errors,
+  `tsc` and the build clean, and `npm run audit:ci` reports no blocking advisory.
+  `projects.ts` is stored with CRLF line endings (git treats it as binary because its
+  line-break check holds literal control characters); the first edit rewrote it with LF, so
+  it was restored and edited byte for byte, and its diff is the one line.
+
+### T067: CI green on PR #11 (2026-10-26)
+
+After the two fixes above, every job passed on both the push and the pull-request run
+(`40269925385`, `40269928039`, at `888a940`): backend 2294 passed at 96.34%, the security
+suite 300, frontend 1047 at 92.67%, the dependency and secret scans clean, and the live-DOM
+sweep 216 checks with 0 findings, the Spec 005 screens included. The verification table at
+the top now reads from that run. T067 is ticked. Still open: T064 and T065, as the Phase 7
+entry explains; merging is the owner's call.
+
+### Stopping point
+
+**Spec 005 is implemented: 65 of its 67 tasks are done and ticked in `tasks.md`.** On
+`005-mfa`: Phases 1-3 `b26e79c`, `2982252`, `6587615`; the `last_login_at` ruling `caf221b`;
+Phase 4 `9b4f856`; Phase 5 `b61be8a`; Phase 6 `c04c9f0`; Phase 7 `fc06eab`; the CI fixes
+`54c96e9` (footer links) and `888a940` (zod 4.6.7). **Pushed as PR #11 against `master`,
+green on every CI job (T067); not merged.** Open: T064 (the quickstart as one run on an
+empty database) and T065 (the success-criteria timings), explained in the Phase 7 entry.
+The owner's next decisions: reviewing and merging PR #11, and whether to rebuild the relay
+and worker images so SC-009 can be measured.
+
+
 ## Open items
 
 Carried deliberately. **The npm advisories no longer hold CI red** — the scan job is green
@@ -7704,10 +8760,11 @@ release gate, which had been true of a run that never executed.
 
 | Item | Note |
 |---|---|
+| ~~**Proving an enrollment has no failure limit**~~ — **closed 2026-10-26** by T066 | A proof now goes through the second step's throttle: five wrong per account in fifteen minutes, checked before the comparison. See the Phase 7 entry. |
 | ~~**A revoked or expired grant is invisible on the target it authorized**~~ — **closed 2026-10-17** | Found at T129; closed by a separate `lapsed_grant` field on `Target` rather than a `state` on the basis. See the entry *"A lapsed grant is named on the target it authorized"* for why. |
 | ~~**Spec 001's contract bodies have drifted from the code**~~ — **closed 2026-10-20**; see the entry of that date |
 | ~~**A refused grant scope does not say which line**~~ — **closed 2026-10-21**; see the entry of that date |
-| ~~**The daily history scan is red on 22 false positives**~~ — **closed 2026-10-21** by `.gitleaksignore`, at the owner's direction; see the entry of that date |
+| ~~**The daily history scan is red on 22 false positives**~~ — **closed 2026-10-21** by `.gitleaksignore`, at the owner's direction; see the entry of that date. **Confirmed by CI 2026-10-22**: scheduled run `39774652321` on `1c68734`, the first scheduled scan to carry the ignore file, scanned the full history (`fetch-depth: 0`), loaded `.gitleaksignore`, and found no leaks. Until that run, the fix had been proven only locally. |
 | ~~**Full-tree `npm audit`: `source-map-js` 1.2.1, high, dev-only**~~ — **closed 2026-10-21**: `source-map-js` 1.2.2 and `vite` 6.4.5; see the entry of that date |
 | ~~**Local backend coverage overstates CI's by ~9 points, and nobody knows why**~~ — **closed 2026-09-27** | It was the reverse: CI **under**-measured. coverage.py's 3.12 tracer loses every line run after an `await` through SQLAlchemy's greenlet bridge; the Windows venv is 3.14, where `sys.monitoring` sees them. `concurrency = ["greenlet", "thread"]` in `pyproject.toml` makes both runs measure the same set — 86.85% → 96.06% on one Linux checkout with nothing else changed. See the Phase 10 entry. |
 | ~~**The target list index cannot order the target list**~~ — **closed 2026-09-29** | Migration `0012` adds `ix_targets_project_listing` on `(project_id, created_at DESC, id DESC)` partial on `status <> 'retired'`. At 10,000 rows on analyzed statistics, with sequential scans *allowed*, the first page, a cursor page and `order=asc` are all index reads with no Sort node. The pinned test failed on cue and was rewritten to assert the new plan. |
@@ -7718,18 +8775,18 @@ release gate, which had been true of a run that never executed.
 | ~~**Spec 004 US6 needs the constitution's security review before merge**~~ — **done 2026-10-19**, two findings fixed; see the entry of that date |
 | ~~**Spec 004's scan-dispatch path needs the constitution's security review before merge (T093a)**~~ — **done 2026-10-19**, no findings; see the entry of that date |
 | ~~**The dashboard's scan reads are not indexed by tenant**~~ — **closed 2026-10-21** by migration 0015; see the entry of that date |
-| **`password_changed_at` is written but never read** | `password_reset.py` opens by claiming it "invalidates refresh tokens by comparison". Nothing compares it — revocation is explicit, so nothing is broken. Either wire it as the belt-and-braces check the docstring describes, or delete the column and the claim. Belongs with US5's session work; **decide, don't leave a third state.** |
-| **Two stale labels** | The styleguide's `<h1>` reads "Specimen", naming the direction reversed on 2026-08-04; the Account nav lands on a page titled "Settings". Both are one-word changes and both were outside the 2026-08-06 ruling, which answered the other four decisions. **D5 in `DESIGN-REVIEW.md`** — the wording is the product owner's. |
-| **`ConfirmDelete` is a dialog primitive under another name** | The 2026-08-06 modal work put a correct focus trap, focus restore, scroll lock and Escape handler inside one component. Extract it when the second dialog arrives — **from the working one**, not by writing a second copy of the trap. |
-| **No lint rule points new effects at `useOncePerKey`** | The hook exists and `ConfirmEmail` uses it, so the shape is no longer unowned — but nothing *stops* the next single-use mutation being written as a raw effect. A rule would have to recognise "this effect performs a single-use mutation", which is not statically decidable; the realistic substitute is review. Downgraded from the ⚠️ it carried, not closed. |
+| ~~**`password_changed_at` is written but never read**~~ — **closed 2026-10-22**: wired into refresh as the check behind explicit revocation; see the entry of that date |
+| ~~**Two stale labels**~~ — **closed 2026-10-22** by the product owner's ruling on D5: "Styleguide" and "Settings" |
+| ~~**`ConfirmDelete` is a dialog primitive under another name**~~ — **closed 2026-10-22, stale since 2026-10-18** | Done by Spec 004 T064, as the item asked: when `CancelScan` became the second dialog, the scrim, focus trap, focus restore, Escape and scroll lock moved out of `ConfirmDelete` into `components/Dialog.tsx`, and both render through it (see *"Spec 004 US3"*). Nothing was left to extract; the row had simply not been closed. |
+| ~~**No lint rule points new effects at `useOncePerKey`**~~ — **closed 2026-10-22 by decision: no rule** | A rule would have to recognise "this effect performs a single-use or rotating-token mutation". That is a property of what the request does on the server, not of anything in the effect's syntax, so a rule would either miss real cases or flag every effect that calls the API. Neither can be trusted, so none is added. **This is code review's job**: a reviewer who sees a single-use token or a rotating credential redeemed inside an effect asks for `useOncePerKey`. The hook's header records the bug it exists for. |
 | ~~**Gates cover screens, and this spec ships primitives before screens**~~ — **closed 2026-09-30** | Closed for axe on 2026-08-07 (`/_styleguide` as a surface); for the live-DOM checks on 2026-09-29 (`npm run sweep`); and now **run by CI** as its own job on every push and pull request. The job starts the real stack — Postgres and Redis services, the API on the `filesystem` mail adapter, vite — seeds an account through the real confirmation link (`scripts/sweep-seed.mjs`), and sweeps the styleguide, the public screens and the Spec 003 screens in the runner's Chrome. `contrast.test.ts` still computes from tokens, which is the right tool for what it checks. |
 | ~~**No test asks whether a route is reachable**~~ — **closed 2026-09-29** | `tests/route-reachability.test.ts`: every path `routes.tsx` declares must be the target of a link somewhere else in `src/`, and every link must land on a declared path. Two exemptions carry stated reasons — `/confirm-email` (reached from the email, and the test asserts the backend template still links there) and `/_styleguide` (dev-only). Proven against the original bug: removing `Settings.tsx`'s one link to `/settings/sessions` fails it by name. |
 | ~~**`auth.py` module docstring still carries the disproved pre-auth claim**~~ — **closed 2026-09-29** | Rewritten against the code: all five unscoped paths bind the tenant context themselves before touching a row, and the docstring now says why that binding is load-bearing (bug #1). |
 | ~~**`Retry-After ≈ 900` in T064/T143 task text**~~ — **closed 2026-09-29** | Both now state the asserted bounds. |
 | ~~**T016 describes grants that migration 0001 cannot make**~~ — **closed 2026-09-29** | The task text now says where each grant is actually made — `0001`, `0003_identity`, `0004_preauth_policies` — checked against the migrations rather than the old wording. |
 | ~~**CI has not run green since 2026-08-04**~~ — **closed 2026-08-16** | Run `31952374710` is green on **all three jobs**, on a clean Linux checkout: *Backend* (1390 tests, lint, types, coverage), *Frontend* (777 tests, lint, types, coverage), *Dependency and secret scanning* (gitleaks, `pip-audit`, `npm audit`). The first fully green run since 2026-08-04, and the first ever to witness Spec 003's Phases 5–7. The preceding run `31951464397` failed the scan job on a Phase 5 test fixture — see the Phase 7 entry — which is what four days without CI costs and is the cheap version of it. Two cache-service warnings on the backend job (`Failed to save` / `Failed to restore: 400`) are GitHub-side and did not affect the result. |
-| **Revisiting a spent confirmation link still says "That link did not work"** | Not the original race — that one lied while confirming, and is fixed and browser-verified. This one is accurate and unhelpful: the token *is* spent, and the account behind it is already active. `useOncePerKey`'s map cannot reach it, because clicking an email link is a full document load and the map starts empty on every mount; the header says so in place. Closing it means either recognising an already-confirmed account on the failure path or persisting redemption outside React — and **persisting single-use tokens in web storage is a security decision, not a refactor.** Decide before Spec 003 adds a second token-redeeming screen. |
-| **MFA has no owning specification** | FR-035 keeps the door open and `auth_factors` ships, but the work is unscheduled across all twelve phases. Schedule before real customer data. |
+| ~~**Revisiting a spent confirmation link still says "That link did not work"**~~ — **closed 2026-10-22** | Decided: **no single-use token goes into browser storage**, and the token stays single-use. The refused link now says *"This link has already been used"* and offers sign-in, keeping the resend for the expired case. See the entry of that date. |
+| ~~**MFA has no owning specification**~~ — **closed 2026-10-22**: MFA is **Spec 005**, ahead of the recon pipeline (now Spec 006) and so before real customer data; see the entry of that date |
 | ~~**CI pins no Python version, and the local venv is 3.14.2**~~ — **closed 2026-09-29** | `backend/.python-version` says `3.12`, which `uv` and `setup-uv` both read. The Dockerfile, ruff, mypy and the constitution already said 3.12; the interpreter was the one thing that did not. **The Windows venv moves from 3.14 to 3.12 on the next `uv sync`** — expected, and the point. |
 | ~~**Quickstart Scenarios 3 and 4 not yet run by hand**~~ — *Spec 001's*, **closed 2026-09-29** | Driven request by request against a database created empty (`DROP DATABASE` then `alembic upgrade head` to `0012`), with both accounts confirmed through **Mailpit** rather than a database write: **18 / 18**. That is every expectation the two scenarios state, plus one they do not — that Mallory's security activity is *non-empty*, since an empty list would pass the isolation check vacuously. T138 was already checked as covering every scenario, so this item and that checkbox disagreed. Which one was wrong is not recoverable from the record; both are now true. |
 

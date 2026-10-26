@@ -28,6 +28,8 @@ import { createRequire } from 'node:module';
 
 import { chromium } from 'playwright-core';
 
+import { totp } from './sweep-totp.mjs';
+
 const BASE = process.env.RECON_SWEEP_URL ?? 'http://localhost:5173';
 const EMAIL = process.env.RECON_SWEEP_EMAIL;
 const PASSWORD = process.env.RECON_SWEEP_PASSWORD;
@@ -35,6 +37,8 @@ const SCANS = (process.env.RECON_SWEEP_SCANS ?? '')
   .split(',')
   .filter(Boolean)
   .map((entry) => entry.split(':'));
+const MFA_EMAIL = process.env.RECON_SWEEP_MFA_EMAIL;
+const MFA_SECRET = process.env.RECON_SWEEP_MFA_SECRET;
 const WIDTHS = [1280, 390, 375];
 const APPEARANCES = ['light', 'dark'];
 const DENSITIES = ['comfortable', 'compact'];
@@ -169,6 +173,43 @@ const signedInStates = {
   ),
 };
 
+/**
+ * Spec 005 T059 — what an enrolled user sees: the second step (reached by the password), the
+ * recovery explanation, the cancel link's answer, and Security with its factor. Reached as
+ * the seed's second account, whose authenticator secret the seed printed.
+ */
+const secondFactorStates = {
+  'second-step': async (page) => {
+    await page.goto(`${BASE}/sign-in`);
+    await page.getByLabel(/email/i).fill(MFA_EMAIL);
+    await page.getByLabel(/password/i).fill(PASSWORD);
+    await page.getByRole('button', { name: /sign in/i }).click();
+    await page.waitForURL((url) => url.pathname === '/sign-in/second-factor');
+    await settle(page);
+  },
+  'start-recovery': async (page) => {
+    await page.getByRole('link', { name: "I've lost my factor and my recovery codes" }).click();
+    await page.waitForURL((url) => url.pathname === '/sign-in/recover');
+    await settle(page);
+  },
+  'cancel-recovery': async (page) => {
+    await page.goto(`${BASE}/recovery/cancel`);
+    await settle(page);
+  },
+  security: async (page) => {
+    await page.goto(`${BASE}/sign-in`);
+    await page.getByLabel(/email/i).fill(MFA_EMAIL);
+    await page.getByLabel(/password/i).fill(PASSWORD);
+    await page.getByRole('button', { name: /sign in/i }).click();
+    await page.waitForURL((url) => url.pathname === '/sign-in/second-factor');
+    await page.getByLabel('Authentication code').fill(totp(MFA_SECRET, 1));
+    await page.getByRole('button', { name: 'Verify' }).click();
+    await page.waitForURL((url) => !url.pathname.startsWith('/sign-in'));
+    await page.goto(`${BASE}/settings/security`);
+    await settle(page);
+  },
+};
+
 async function signIn(page) {
   await page.goto(`${BASE}/sign-in`);
   await page.getByLabel(/email/i).fill(EMAIL);
@@ -262,6 +303,12 @@ try {
     results.push(await sweep(page, signedInStates));
   } else {
     console.log('note      signed-in screens skipped: set RECON_SWEEP_EMAIL and RECON_SWEEP_PASSWORD');
+  }
+  if (MFA_EMAIL && MFA_SECRET && PASSWORD) {
+    await page.context().clearCookies();
+    results.push(await sweep(page, secondFactorStates));
+  } else {
+    console.log('note      second-factor screens skipped: set RECON_SWEEP_MFA_EMAIL and RECON_SWEEP_MFA_SECRET');
   }
   const findings = results.flatMap((r) => r.findings);
   const checks = results.reduce((sum, r) => sum + r.checks, 0);

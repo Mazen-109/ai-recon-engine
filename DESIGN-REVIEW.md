@@ -22,7 +22,7 @@ Three sweeps ran against the live DOM on every screen, in both appearances and b
 
 ## Summary
 
-**16 issues found. 12 fixed. 4 resolved by ruling. 1 still open.**
+**16 issues found. 12 fixed. 5 resolved by ruling. None still open.**
 
 > **Resolved 2026-08-06.** The five decisions below were put to the product owner and answered the
 > same day. **Blue is the final accent**; the Projects hierarchy and the mobile masthead stay as they
@@ -30,8 +30,8 @@ Three sweeps ran against the live DOM on every screen, in both appearances and b
 > list. **SC-001, the five-user review, was carried out by the product owner and is closed** — the
 > one criterion that could not be self-certified.
 >
-> **Still open: D5**, the two stale labels. It was not part of the ruling, and the wording is not
-> mine to choose.
+> **D5**, the two stale labels, was not part of that ruling. The product owner ruled it on
+> 2026-10-22: "Styleguide" and "Settings".
 
 Fixed issues carry the evidence that found them.
 
@@ -211,12 +211,12 @@ Fixed issues carry the evidence that found them.
 | # | Issue | Detail | Status |
 |---|---|---|---|
 | 9 | Two stale Vite servers from the 2026-08-05 session held :5173 and :5174 | Today's dev server was pushed to :5175, which the API's CORS allowlist does not include — the app would have failed every request for reasons unrelated to the code | **Fixed** (processes cleared; no code change) |
-| 10 | `/_styleguide` heading reads "Specimen" | The name of the direction reversed on 2026-08-04 | **Needs decision** — see D5 |
+| 10 | `/_styleguide` heading reads "Specimen" | The name of the direction reversed on 2026-08-04 | **Fixed 2026-10-22**, by ruling — now "Styleguide"; see D5 |
 | 11 | Repeated `/refresh` 401s in dev | 39 failures against 156 successes. Same StrictMode double-fire as #1, against rotated single-use refresh tokens: one call wins, the other presents an already-rotated token. Harmless today because a retry follows, and absent from production builds | **Pending** — documented, not fixed; see *Technical debt* |
 
 ---
 
-## Decisions — all ruled 2026-08-06 except D5
+## Decisions — ruled 2026-08-06, D5 on 2026-10-22
 
 Each was a design or product judgement, and three had already been recorded as such by the T049
 walkthrough. The rulings are recorded inline below, under the evidence that prompted them.
@@ -292,17 +292,15 @@ navigation. FR-007 wants both reachable from every signed-in screen, and the she
 every screen has; but a settings control ranking above the nav on a phone is a hierarchy question.
 Moving them to the Account page would satisfy "reachable" differently.
 
-### D5. Naming: two stale labels — **STILL OPEN**
+### D5. Naming: two stale labels — **RESOLVED 2026-10-22**
 
-- The styleguide's `<h1>` still reads **"Specimen"**, the name of the direction reversed on
+- The styleguide's `<h1>` read **"Specimen"**, the name of the direction reversed on
   2026-08-04.
-- The Account nav item lands on a page whose `<h1>` reads **"Settings"**.
+- The Account nav item landed on a page whose `<h1>` reads **"Settings"**.
 
-> **Not addressed in the 2026-08-06 ruling**, which answered the other four. Carried forward
-> unchanged rather than decided here — both are one-word changes, and which word wins is a naming
-> call, not a defect with a correct answer.
-
-Both are one-word changes. (Suggestions, not decisions: "Design system" and "Account".)
+> **Ruling (2026-10-22):** the styleguide heading is **"Styleguide"**, and the nav item is
+> **"Settings"**, matching the title of the page it opens. Both applied; `styleguide.test.tsx`
+> asserts the heading and `frames.test.tsx` the nav label.
 
 ### Also deliberately unchanged
 
@@ -368,8 +366,11 @@ Updated after the 2026-08-06 rulings. D1, D3 and SC-001 are closed and have left
 3. **Extract the modal.** `ConfirmDelete` now carries a correct focus trap, focus restore, scroll
    lock and Escape handling. That is a *dialog primitive* wearing one component's name, and Spec 003
    will want a second dialog. Extract it then, from the working one, rather than writing a second
-   copy of the trap.
+   copy of the trap. *Done by Spec 004 T064: `Dialog` is the primitive, and `ConfirmDelete` and
+   `CancelScan` both render through it.*
 4. **Take the StrictMode double-fire seriously as a class.** Two instances are already known. A
-   shared `useOnce` or a lint rule costs less than finding the third in a browser.
+   shared `useOnce` or a lint rule costs less than finding the third in a browser. *The shared hook
+   is `useOncePerKey`. The lint rule was declined on 2026-10-22: no rule can reliably tell a
+   single-use mutation from any other effect, so pointing new ones at the hook is a review job.*
 5. **Settle D5** whenever convenient. Two one-word changes, no urgency, but "Specimen" names a
-   direction that no longer exists.
+   direction that no longer exists. *Ruled and applied 2026-10-22.*

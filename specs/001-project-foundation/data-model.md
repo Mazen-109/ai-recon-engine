@@ -283,11 +283,11 @@ arbitrary request body — and a unit test asserts that no credential-shaped key
 ```text
 [registered] ──> pending_confirmation ──(valid token)──> active
                         │                                  │
-                        └──(token expired, resend)──┘      └──(admin action, Spec 012)──> suspended
+                        └──(token expired, resend)──┘      └──(admin action, Spec 013)──> suspended
 ```
 
 `pending_confirmation` cannot sign in (FR-004). `suspended` is defined here but has no
-transition into it in this specification — the enum value exists so Spec 012 does not migrate it.
+transition into it in this specification — the enum value exists so Spec 013 does not migrate it.
 
 **Project**
 

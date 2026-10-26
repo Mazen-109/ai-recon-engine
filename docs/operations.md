@@ -250,7 +250,66 @@ database until the table is months too large.
 
 ---
 
-## 8. Quick reference
+## 8. Multi-factor authentication (Spec 005)
+
+**Decision first: an operator cannot remove or bypass a user's second factor, by design
+(FR-018).** A user who has lost every factor and every recovery code starts a delayed
+recovery from the sign-in screen; it takes effect after 7 days unless cancelled. Point them
+there. There is no support override, and adding one would be the hole the feature exists to
+close.
+
+### `FACTOR_SEALING_KEY`
+
+- **Required in production; the API refuses to start without it.** 32 bytes as 64 hex
+  characters, for example `python -c "import secrets; print(secrets.token_hex(32))"`.
+- **Must differ from `MESSAGE_SEALING_KEY`**; the API refuses to start if they are equal
+  (compared as bytes, so a change of case does not make a different key).
+- It seals every authenticator secret and every SMS phone number, and keys the digest of
+  sent codes and the recovery cancel links. **Do not rotate it casually:** rotating it
+  without a re-sealing migration makes every enrolled authenticator and phone unreadable,
+  and every affected user would need delayed recovery to get back in. Treat it like a
+  database master key: back it up with the database, and plan any rotation as a migration.
+
+### The two flags
+
+| Variable | Default | What it gates |
+|---|---|---|
+| `MFA_ENROLLMENT_ENABLED` | `true` | **Enrolling only.** Turning it off stops new enrollments; an account that already has a factor is still challenged at every sign-in. It is never a way to switch protection off. |
+| `MFA_SMS_ENABLED` | `false` | Offering text-message codes. Off until an SMS provider account exists (below). Turning it off later stops new SMS enrollments; existing SMS factors keep working only while a provider is configured, so do not remove the provider while any user has one. |
+
+### SMS provider setup (Twilio)
+
+1. Create the provider account and buy a sender number able to reach your users' countries.
+2. **Set a spending limit in the provider's console before enabling SMS.** Sending is capped
+   in the application (3 codes per sign-in, 10 per account and 30 per source per hour), but
+   the provider's limit is the backstop against cost if those caps are ever misconfigured.
+3. Set `SMS_PROVIDER=twilio`, `SMS_ACCOUNT_SID`, `SMS_AUTH_TOKEN`, `SMS_FROM` (the sender, in
+   E.164 form), and optionally `SMS_TIMEOUT_SECONDS` (default 5). Production refuses the
+   `console` and `filesystem` adapters while SMS is on, and refuses Twilio without all three
+   credentials.
+4. Then set `MFA_SMS_ENABLED=true`.
+
+A failed send is retried by the outbox like an email, and a code's message is erased when
+the code expires (5 minutes), whether or not it was sent. The provider's error text is never
+shown to users or logged; look for `message_delivery_failed` with `kind=second_factor_code`.
+
+### Delayed recovery depends on the relay and the worker
+
+Starting a recovery writes two instructions, `recovery.remind` (24 hours before it takes
+effect) and `recovery.complete` (at 7 days). **If the relay or worker is down at those
+moments, the reminder and the completion are late, not lost**: they run at the first worker
+pass afterwards. A cancelled recovery's instructions still run and do nothing.
+
+### Throttles
+
+Wrong second-factor codes have their own throttle (5 per account and 5 per source in 15
+minutes), separate from the password's, so guessing codes cannot lock the owner out of the
+password step. The account owner is emailed once per trip. Section 5's guidance on telling
+an attack from a misconfigured proxy applies unchanged.
+
+---
+
+## 9. Quick reference
 
 ```bash
 docker compose up -d

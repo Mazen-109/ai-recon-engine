@@ -11,8 +11,23 @@
  * silently exchanges the cookie for a fresh one on startup.
  */
 
-import type { Problem, TokenResponse } from '@/lib/schemas';
-import { problemSchema, tokenResponseSchema } from '@/lib/schemas';
+import type {
+  CodeSent,
+  Problem,
+  RecoveryStatus,
+  SecondFactorChallenge,
+  SecondFactorMethod,
+  SignedIn,
+  TokenResponse,
+} from '@/lib/schemas';
+import {
+  codeSentSchema,
+  loginResponseSchema,
+  problemSchema,
+  recoveryStatusSchema,
+  signedInSchema,
+  tokenResponseSchema,
+} from '@/lib/schemas';
 
 const API_BASE = '/api/v1';
 
@@ -224,12 +239,39 @@ export const api = {
     request<T>(path, { method: 'DELETE', body, ifMatch }),
 };
 
-export async function login(email: string, password: string): Promise<TokenResponse> {
-  const result = await request<TokenResponse>('/auth/login', {
-    method: 'POST',
-    body: { email, password },
-    retryOnUnauthorized: false,
-  });
+/**
+ * The password step. An account with a second factor gets a challenge instead of a token
+ * (Spec 005 FR-006): no token is set, and the pending sign-in it started lives in an
+ * `HttpOnly` cookie this code never sees, which is the point (research R2).
+ */
+export async function login(
+  email: string,
+  password: string,
+): Promise<TokenResponse | SecondFactorChallenge> {
+  const result = loginResponseSchema.parse(
+    await request<unknown>('/auth/login', {
+      method: 'POST',
+      body: { email, password },
+      retryOnUnauthorized: false,
+    }),
+  );
+  if ('second_factor_required' in result) return result;
+  setAccessToken(result.access_token);
+  return result;
+}
+
+/** The second step. Completes the pending sign-in the cookie names, once. */
+export async function verifySecondFactor(
+  method: SecondFactorMethod,
+  code: string,
+): Promise<SignedIn> {
+  const result = signedInSchema.parse(
+    await request<unknown>('/auth/second-factor/verify', {
+      method: 'POST',
+      body: { method, code },
+      retryOnUnauthorized: false,
+    }),
+  );
   setAccessToken(result.access_token);
   return result;
 }
@@ -240,4 +282,32 @@ export async function logout(): Promise<void> {
   } finally {
     setAccessToken(null);
   }
+}
+
+/** Spec 005 FR-029: ask for an emailed or texted code for the pending sign-in. It goes with
+ * the `pending_sign_in` cookie, like `verifySecondFactor`, and sets no token. */
+export async function sendSecondFactorCode(method: 'email_code' | 'sms_code'): Promise<CodeSent> {
+  return codeSentSchema.parse(
+    await request<unknown>('/auth/second-factor/send', {
+      method: 'POST',
+      body: { method },
+      retryOnUnauthorized: false,
+    }),
+  );
+}
+
+/** Spec 005 FR-033: start a delayed recovery from the pending sign-in. Issues nothing. */
+export async function startRecovery(): Promise<RecoveryStatus> {
+  return recoveryStatusSchema.parse(
+    await request<unknown>('/auth/recovery', { method: 'POST', retryOnUnauthorized: false }),
+  );
+}
+
+/** Spec 005 FR-036: the announcement link. Every token gets the same answer. */
+export async function cancelRecoveryByLink(token: string): Promise<{ message: string }> {
+  return request<{ message: string }>('/auth/recovery/cancel', {
+    method: 'POST',
+    body: { token },
+    retryOnUnauthorized: false,
+  });
 }

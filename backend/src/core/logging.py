@@ -45,8 +45,19 @@ SENSITIVE_KEY_FRAGMENTS: Final[frozenset[str]] = frozenset(
         "otp",
         "reset_link",
         "confirmation_link",
+        # Spec 005 (FR-005). `secret`, `otp` and `token` above already cover an
+        # authenticator's secret, its `otpauth_uri`, and the recovery cancel token.
+        "recovery_code",
+        "sent_code",
+        "phone",
+        "pending_sign_in",
     }
 )
+
+#: Keys dropped only on an exact (case-insensitive) match. `code` cannot be a fragment:
+#: it would also drop `error_code` and `status_code`, which every problem response and
+#: request log carries, and a log that hides why a request failed is its own hazard.
+SENSITIVE_EXACT_KEYS: Final[frozenset[str]] = frozenset({"code"})
 
 #: Values that look like credentials even under an innocuous key name.
 SENSITIVE_VALUE_PATTERNS: Final[tuple[re.Pattern[str], ...]] = (
@@ -62,7 +73,9 @@ _MAX_DEPTH: Final = 6
 
 def _key_is_sensitive(key: str) -> bool:
     lowered = key.lower()
-    return any(fragment in lowered for fragment in SENSITIVE_KEY_FRAGMENTS)
+    return lowered in SENSITIVE_EXACT_KEYS or any(
+        fragment in lowered for fragment in SENSITIVE_KEY_FRAGMENTS
+    )
 
 
 def _scrub_value(value: str) -> str:

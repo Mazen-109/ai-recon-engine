@@ -332,7 +332,7 @@ of Principle II's dispatch obligation, met before any scan can be cancelled or r
 
 1. **Setup + Foundational**: lifecycle table, schema, roles, relay, worker
 2. **US1 + US2**: the MVP, together
-3. **US3**: cancellation, before anything in Spec 005 can generate traffic
+3. **US3**: cancellation, before anything in Spec 006 can generate traffic
 4. **US4**: retries, lease takeover, deadline, user retry
 5. **US5** and **US6** in either order. US6 closes a long-carried defect and can start earlier on a
    second track

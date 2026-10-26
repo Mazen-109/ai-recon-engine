@@ -121,9 +121,35 @@ state transitions.
 
 ---
 
-# Phase 5 — Scanner Execution & Recon Pipeline
+# Phase 5 — Multi-Factor Authentication
 
-## Spec 005 - Recon Pipeline
+## Spec 005 - Multi-Factor Authentication
+
+### Objective
+
+Give accounts a second factor before the platform holds real customer data. Spec 001 left the
+door open on purpose (FR-035, the `auth_factors` column on sessions); this specification owns
+walking through it. It is scheduled ahead of the recon pipeline because the pipeline is what
+starts producing customer data.
+
+### Features
+
+- Second-factor enrollment and removal
+- Second-factor challenge at sign-in
+- Recovery codes
+- Recording the factors used on each session (`auth_factors`)
+- Audit and security-notification coverage for factor changes
+
+### Deliverable
+
+Users can protect their account with a second factor, and every session records the factors
+it was established with.
+
+---
+
+# Phase 6 — Scanner Execution & Recon Pipeline
+
+## Spec 006 - Recon Pipeline
 
 ### Objective
 
@@ -159,9 +185,9 @@ An end-to-end, retryable reconnaissance pipeline with isolated external-tool exe
 
 ---
 
-# Phase 6 — Results & Findings
+# Phase 7 — Results & Findings
 
-## Spec 006 - Results Engine
+## Spec 007 - Results Engine
 
 ### Objective
 
@@ -186,9 +212,9 @@ traceable to the scan that produced it.
 
 ---
 
-# Phase 7 — AI Orchestrator
+# Phase 8 — AI Orchestrator
 
-## Spec 007 - AI Analysis
+## Spec 008 - AI Analysis
 
 ### Objective
 
@@ -214,7 +240,7 @@ platform to one model provider.
 
 ---
 
-# Phase 8 — Knowledge Graph
+# Phase 9 — Knowledge Graph
 
 ### Objective
 
@@ -228,7 +254,7 @@ understanding.
 
 ---
 
-# Phase 9 — Native Recon Engines
+# Phase 10 — Native Recon Engines
 
 ### Objective
 
@@ -242,9 +268,9 @@ as external scanners.
 
 ---
 
-# Phase 10 — Reporting
+# Phase 11 — Reporting
 
-## Spec 008 - Reporting
+## Spec 009 - Reporting
 
 ### Objective
 
@@ -265,9 +291,9 @@ Professional reports suitable for client engagements and internal security opera
 
 ---
 
-# Phase 11 — Continuous Monitoring & Automation
+# Phase 12 — Continuous Monitoring & Automation
 
-## Spec 009 - Continuous Monitoring
+## Spec 010 - Continuous Monitoring
 
 ### Objective
 
@@ -301,19 +327,21 @@ Continuous attack-surface monitoring with auditable, repeatable automation.
         ↓
 004 Recon Orchestration
         ↓
-005 Scanner Execution & Recon Pipeline
+005 Multi-Factor Authentication
         ↓
-006 Results & Findings
+006 Scanner Execution & Recon Pipeline
         ↓
-007 AI Orchestrator
+007 Results & Findings
         ↓
-008 Knowledge Graph
+008 AI Orchestrator
         ↓
-009 Native Recon Engines
+009 Knowledge Graph
         ↓
-010 Reporting
+010 Native Recon Engines
         ↓
-011 Continuous Monitoring & Automation
+011 Reporting
+        ↓
+012 Continuous Monitoring & Automation
 ```
 
 ---

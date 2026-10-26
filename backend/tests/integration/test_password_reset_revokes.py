@@ -1,8 +1,9 @@
 """T063 — a completed reset ends every existing session (FR-009).
 
-Enforced by comparing `sessions.issued_at` against `users.password_changed_at` rather
-than deleting rows. A bulk delete has a race: a session created concurrently with the
-password change would survive it. A cutoff comparison cannot miss one.
+Enforced twice. Every live session is revoked explicitly, and its access tokens are
+revoked in the cache. Behind that, refresh compares the session against
+`users.password_changed_at`, so a session the bulk revocation missed, such as one
+created concurrently with the reset, still cannot refresh.
 """
 
 from __future__ import annotations
@@ -46,6 +47,33 @@ class TestSessionRevocation:
                 REFRESH, headers=refresh_cookie(signed_in.cookies["refresh_token"])
             )
             assert response.status_code == 401
+
+    async def test_a_session_that_escaped_revocation_cannot_refresh(
+        self, api_client, confirmed_user, outbox, clean_redis, owner_session
+    ) -> None:
+        """The comparison, with the explicit revocation undone by hand to stand in for a
+        session the bulk update never saw."""
+        signed_in = await api_client.post(
+            LOGIN, json={"email": confirmed_user, "password": VALID_PASSWORD}
+        )
+
+        await _reset(api_client, outbox, confirmed_user)
+        await owner_session.execute(
+            text(
+                """
+                UPDATE sessions s SET revoked_at = NULL, revoked_reason = NULL
+                  FROM users u
+                 WHERE u.id = s.user_id AND u.email_normalized = :email
+                """
+            ),
+            {"email": confirmed_user.lower()},
+        )
+        await owner_session.commit()
+
+        response = await api_client.post(
+            REFRESH, headers=refresh_cookie(signed_in.cookies["refresh_token"])
+        )
+        assert response.status_code == 401
 
     async def test_access_tokens_die_immediately_not_in_fifteen_minutes(
         self, api_client, confirmed_user, outbox, clean_redis

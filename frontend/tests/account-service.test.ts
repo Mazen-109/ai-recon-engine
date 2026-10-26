@@ -81,7 +81,7 @@ describe('fetchCurrentUser', () => {
   });
 
   it('rejects a role the contract does not define', async () => {
-    // Spec 010 widens this enum. Until then a server sending `admin` is a contract
+    // Spec 011 widens this enum. Until then a server sending `admin` is a contract
     // mismatch, and failing loudly beats rendering a role the UI has no rules for.
     api.get.mockResolvedValue({ ...USER, organization: { ...USER.organization, role: 'admin' } });
     await expect(fetchCurrentUser()).rejects.toThrow();

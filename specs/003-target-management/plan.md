@@ -49,7 +49,7 @@ Test-first is mandatory here for attestation, tenant scoping, and authorization 
 
 **Performance Goals**: The eligibility resolver answers in a single round trip and is indexed for
 both containment (GiST over `cidr`) and domain-ancestor lookup (btree over the normalized name).
-It will be called once per candidate host by Spec 005's discovery output, so it is sized for
+It will be called once per candidate host by Spec 006's discovery output, so it is sized for
 per-host calls, not per-page.
 
 **Constraints**: Verification checks are rate-limited per target and per organization and perform no
@@ -58,7 +58,7 @@ user-supplied host — it is treated as an SSRF sink and hardened as one (resear
 
 **Scale/Scope**: Designed against a project holding 500 targets (SC-004) and an organization scope
 set in the low thousands. Bulk import is out of scope, so growth is human-paced in this spec;
-Spec 005's discovery is what will make derived targets numerous, which is why their storage is
+Spec 006's discovery is what will make derived targets numerous, which is why their storage is
 defined here and their rows are not.
 
 **Deviations from the mandated stack**: none. The three new libraries sit inside the mandated
@@ -127,7 +127,7 @@ control their reverse DNS. It is no longer the only route out.
 - **I — PASS.** Every story is exercisable on delivery: a user adds, sees, bounds, proves, and
   retires targets with no later spec present. The one concession to the future is deliberate and
   bounded — FR-010/FR-011 define derived-target storage and the inheritance rule while creating no
-  derived rows, because Spec 005 produces them. The *rule* cannot wait: FR-027 must already answer
+  derived rows, because Spec 006 produces them. The *rule* cannot wait: FR-027 must already answer
   for hosts that are not stored targets, so deferring it would mean shipping a resolver that gives
   the wrong answer. Defining a table that stays empty is the smaller compromise, and it is named as
   one.
@@ -192,7 +192,7 @@ backend/
 │   │   ├── authorization_grant.py   # NEW — Grant + GrantScopeEntry (D4)
 │   │   ├── target_exclusion.py      # NEW — target-owned and grant-owned
 │   │   ├── target_verification.py   # NEW — Challenge + Attempt
-│   │   ├── derived_target.py        # NEW — defined here, populated by Spec 005
+│   │   ├── derived_target.py        # NEW — defined here, populated by Spec 006
 │   │   └── audit_entry.py           #   + fourteen AuditAction members
 │   ├── repositories/
 │   │   └── target.py                # NEW — org-scoped, mirrors project.py
@@ -243,7 +243,7 @@ six separable concerns where projects had one. The split is not organizational t
   dispatch — the constitution's actual enforcement point — by importing the same module rather than
   calling the API. A denylist that lives behind an HTTP endpoint cannot be the non-overridable
   control.
-- `eligibility.py` is separate from `lifecycle.py` because Spec 004 and Spec 005 consume it and
+- `eligibility.py` is separate from `lifecycle.py` because Spec 004 and Spec 006 consume it and
   nothing else. Its contract is written down in `contracts/eligibility.md` before it has a caller,
   which is the mistake this project already made once — `ValueCard` shipped without a caller and
   carried an invalid ARIA attribute no gate could see, because nothing exercised it.

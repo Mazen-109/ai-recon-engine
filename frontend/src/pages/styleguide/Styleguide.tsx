@@ -827,7 +827,7 @@ export function Styleguide(): JSX.Element {
       <header className={styles.masthead}>
         <Wordmark size="lg" />
         <div>
-          <h1 className={styles.title}>Specimen</h1>
+          <h1 className={styles.title}>Styleguide</h1>
           <p className={styles.lede}>
             Spec 002 · every pattern, every state. Development only — this route does not exist in a
             production build.

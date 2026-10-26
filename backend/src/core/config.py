@@ -8,12 +8,13 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 EmailAdapter = Literal["smtp", "console", "filesystem"]
+SmsProvider = Literal["console", "filesystem", "twilio"]
 Environment = Literal["development", "test", "staging", "production"]
 
 _BACKEND_ROOT = Path(__file__).resolve().parents[2]
@@ -23,6 +24,14 @@ _REPO_ROOT = _BACKEND_ROOT.parent
 #: from `backend/` (and Alembic always is). Resolve both, absolutely, so the working
 #: directory stops mattering. Later entries win, so a backend-local file can override.
 _ENV_FILES = (_REPO_ROOT / ".env", _BACKEND_ROOT / ".env")
+
+
+def _key_bytes(value: SecretStr) -> bytes:
+    """A hex-encoded key as bytes, or empty when it is not hex."""
+    try:
+        return bytes.fromhex(value.get_secret_value())
+    except ValueError:
+        return b""
 
 
 class Settings(BaseSettings):
@@ -209,7 +218,7 @@ class Settings(BaseSettings):
     #: forbids a retry loop with no ceiling, and an uncapped exponent is one in time.
     scan_retry_base_seconds: float = Field(default=5.0, gt=0)
     scan_retry_cap_seconds: float = Field(default=300.0, gt=0)
-    #: FR-022 — the wall-clock ceiling on a Running scan. Spec 005 raises it with tools.
+    #: FR-022 — the wall-clock ceiling on a Running scan. Spec 006 raises it with tools.
     scan_max_duration_seconds: int = Field(default=900, ge=10)
     #: Research R3. The lease must lapse in under a minute (spec Assumptions), and
     #: renewal must happen well inside it, or a healthy step loses its own scan.
@@ -258,6 +267,31 @@ class Settings(BaseSettings):
     email_timeout_seconds: float = 5.0
     mail_output_dir: str = ".mail"
 
+    # ── Multi-factor authentication (Spec 005) ────────────────────────────────
+    #: Research R3 — AES-GCM key for authenticator secrets and phone numbers, 32 bytes as
+    #: hex. The message key's rules: required in production, derived from SECRET_KEY
+    #: elsewhere. Unlike it, refused when equal to MESSAGE_SEALING_KEY: messages are
+    #: scrubbed within a day and factors live for years.
+    factor_sealing_key: SecretStr | None = None
+    #: The deployment gate (plan, Design notes). It gates **enrollment** only: an account
+    #: that already has a factor is challenged whatever this says, so turning it off can
+    #: never silently remove someone's protection.
+    mfa_enrollment_enabled: bool = True
+    #: Off by default, because on in production needs a provider account (research R8).
+    mfa_sms_enabled: bool = False
+    sms_provider: SmsProvider = "console"
+    sms_account_sid: str = ""
+    sms_auth_token: SecretStr = SecretStr("")
+    sms_from: str = ""
+    sms_timeout_seconds: float = 5.0
+    sms_output_dir: str = ".sms"
+    #: FR-030 — caps on sending email and SMS codes (research R5). Separate from the
+    #: failure throttle: a sent code costs money and lands on someone's phone even when
+    #: nobody is guessing.
+    factor_code_sends_per_challenge: int = Field(default=3, ge=1)
+    factor_code_sends_per_account_per_hour: int = Field(default=10, ge=1)
+    factor_code_sends_per_source_per_hour: int = Field(default=30, ge=1)
+
     public_app_url: str = "http://localhost:5173"
     cors_allowed_origins: str = "http://localhost:5173"
 
@@ -291,17 +325,14 @@ class Settings(BaseSettings):
             raise ValueError(msg)
         return v
 
-    @field_validator("message_sealing_key")
+    @field_validator("message_sealing_key", "factor_sealing_key")
     @classmethod
-    def _require_a_256_bit_sealing_key(cls, v: SecretStr | None) -> SecretStr | None:
+    def _require_a_256_bit_sealing_key(cls, v: SecretStr | None, info: Any) -> SecretStr | None:
         if v is None:
             return v
-        try:
-            key = bytes.fromhex(v.get_secret_value())
-        except ValueError:
-            key = b""
-        if len(key) != 32:
-            msg = "MESSAGE_SEALING_KEY must be 32 bytes, hex-encoded (64 characters)"
+        if len(_key_bytes(v)) != 32:
+            name = str(info.field_name).upper()
+            msg = f"{name} must be 32 bytes, hex-encoded (64 characters)"
             raise ValueError(msg)
         return v
 
@@ -335,6 +366,30 @@ class Settings(BaseSettings):
                 # one would silently strand the other's ciphertext.
                 msg = "MESSAGE_SEALING_KEY is required in production"
                 raise ValueError(msg)
+            if self.factor_sealing_key is None:
+                msg = "FACTOR_SEALING_KEY is required in production"
+                raise ValueError(msg)
+            if self.mfa_sms_enabled and self.sms_provider != "twilio":
+                # The same reason as email: these adapters log or write each body, and a
+                # sign-in code is a credential until it expires.
+                msg = f"SMS_PROVIDER={self.sms_provider} is refused in production; use twilio"
+                raise ValueError(msg)
+        if (
+            self.message_sealing_key is not None
+            and self.factor_sealing_key is not None
+            and _key_bytes(self.message_sealing_key) == _key_bytes(self.factor_sealing_key)
+        ):
+            msg = "FACTOR_SEALING_KEY must differ from MESSAGE_SEALING_KEY"
+            raise ValueError(msg)
+        if (
+            self.mfa_sms_enabled
+            and self.sms_provider == "twilio"
+            and not (
+                self.sms_account_sid and self.sms_auth_token.get_secret_value() and self.sms_from
+            )
+        ):
+            msg = "SMS_PROVIDER=twilio requires SMS_ACCOUNT_SID, SMS_AUTH_TOKEN and SMS_FROM"
+            raise ValueError(msg)
         if self.message_retry_base_seconds <= self.email_timeout_seconds:
             # Otherwise a retry can start while the attempt it backs up is still waiting on
             # the provider, and both may deliver.
