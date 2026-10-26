@@ -25,6 +25,7 @@ import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 
 import { WorkspaceShell } from './components/WorkspaceShell';
 import { DashboardPage } from './pages/Dashboard';
+import { CancelRecoveryPage } from './pages/auth/CancelRecovery';
 import { ConfirmEmailPage } from './pages/auth/ConfirmEmail';
 import { GrantsPage } from './pages/grants/Grants';
 import { ProjectsPage } from './pages/projects/Projects';
@@ -32,6 +33,7 @@ import { RegisterPage } from './pages/auth/Register';
 import { ResetPasswordPage } from './pages/auth/ResetPassword';
 import { ScanDetailPage } from './pages/scans/ScanDetail';
 import { SecondFactorPage } from './pages/auth/SecondFactor';
+import { StartRecoveryPage } from './pages/auth/StartRecovery';
 import { SignInPage } from './pages/auth/SignIn';
 import { EnrollFactorPage } from './pages/settings/EnrollFactor';
 import { SecurityPage } from './pages/settings/Security';
@@ -96,6 +98,8 @@ export function AppRoutes({ authenticated }: { authenticated: boolean }): JSX.El
     <Routes>
       <Route path="/sign-in" element={<SignInPage />} />
       <Route path="/sign-in/second-factor" element={<SecondFactorPage />} />
+      <Route path="/sign-in/recover" element={<StartRecoveryPage />} />
+      <Route path="/recovery/cancel" element={<CancelRecoveryPage />} />
       <Route path="/register" element={<RegisterPage />} />
       <Route path="/confirm-email" element={<ConfirmEmailPage />} />
       <Route path="/reset-password" element={<ResetPasswordPage />} />

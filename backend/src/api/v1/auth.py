@@ -50,7 +50,9 @@ from src.schemas.auth import (
     TokenResponse,
 )
 from src.schemas.factors import (
+    CancelRecoveryRequest,
     CodeSent,
+    RecoveryStatusResponse,
     SecondFactorChallenge,
     SendCodeRequest,
     SignedIn,
@@ -65,6 +67,7 @@ from src.services.email.templates import (
     password_changed_email,
     password_reset_email,
 )
+from src.services.factors import delayed_recovery
 from src.services.factors.challenge import COOKIE as PENDING_COOKIE
 from src.services.factors.challenge import PENDING_LIFETIME, ChallengeService
 from src.services.factors.reauthentication import stamp
@@ -423,7 +426,57 @@ async def verify_second_factor(
     )
     _set_refresh_cookie(response, issued.refresh_token)
     response.delete_cookie(PENDING_COOKIE, path="/api/v1/auth")
-    return SignedIn(access_token=access_token, expires_in=expires_in)
+    return SignedIn(
+        access_token=access_token,
+        expires_in=expires_in,
+        recovery_codes_remaining=completed.recovery_codes_remaining,
+        recovery_cancelled=completed.recovery_cancelled,
+    )
+
+
+@router.post(
+    "/recovery",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=RecoveryStatusResponse,
+    summary="Start a delayed recovery",
+)
+async def start_recovery(
+    request: Request,
+    session: UnscopedSession,
+    ip: ClientIP,
+    ua: UserAgent,
+) -> RecoveryStatusResponse:
+    """Spec 005 FR-033, FR-034. The password is proved by the live pending sign-in; nothing
+    is issued and no factor changes. A second start returns the first, unchanged."""
+    presented, organization_id = _pending_organization(request)
+    await set_org_context(session, organization_id)
+    with factor_errors():
+        user = await ChallengeService(session).user_of(presented)
+        started = await delayed_recovery.start(session, user=user, ip_address=ip, user_agent=ua)
+    return RecoveryStatusResponse(started_at=started.started_at, effective_at=started.effective_at)
+
+
+@router.post(
+    "/recovery/cancel",
+    response_model=SimpleMessage,
+    summary="Cancel a delayed recovery from the announcement link",
+)
+async def cancel_recovery_by_link(
+    payload: CancelRecoveryRequest, session: UnscopedSession
+) -> SimpleMessage:
+    """Spec 005 FR-036. No password and no session: it can only keep factors. Every token,
+    valid or not, gets this one answer, so the route says nothing about recoveries; the
+    tenant is bound from the token's prefix before anything is read (research R2)."""
+    organization_id = organization_from_tenant_token(payload.token)
+    if organization_id is not None:
+        await set_org_context(session, organization_id)
+        await delayed_recovery.cancel_by_link(session, payload.token)
+    return SimpleMessage(
+        message=(
+            "If a recovery was pending for this link, it is cancelled. "
+            "Your second factor is unchanged."
+        )
+    )
 
 
 @router.post("/refresh", response_model=TokenResponse, summary="Rotate the session")

@@ -12,7 +12,7 @@ the properties a refactor would break silently are asserted directly:
   number is never echoed back (FR-005, FR-031).
 
 Written before any of these routes existed: the authenticator's for Phase 3 (T019),
-the sent codes' for Phase 4 (T035).
+the sent codes' for Phase 4 (T035), recovery's for Phase 5 (T042).
 """
 
 from __future__ import annotations
@@ -25,8 +25,12 @@ import pytest
 from tests.conftest import (
     FACTORS,
     LOGIN,
+    MY_RECOVERY,
     REAUTHENTICATE,
     REAUTHENTICATE_SEND,
+    RECOVERY,
+    RECOVERY_CANCEL,
+    RECOVERY_CODES,
     SEND,
     TEST_PHONE,
     VALID_PASSWORD,
@@ -84,7 +88,8 @@ class TestTheAmendedLogin:
         body = response.json()
         assert set(body) == CHALLENGE_KEYS
         assert body["second_factor_required"] is True
-        assert body["methods"] == ["totp"]
+        # The enrolled kinds, plus `recovery_code` while unused codes remain (contract).
+        assert body["methods"] == ["totp", "recovery_code"]
         assert body["expires_in"] == 300
         assert "access_token" not in response.text
         cookies = _set_cookies(response)
@@ -494,3 +499,94 @@ class TestStartEnrollingASentCode:
         token = (await sign_in_password(api_client, confirmed_user)).json()["access_token"]
         overview = (await api_client.get(FACTORS, headers=bearer(token))).json()
         assert "sms_code" in overview["enrollable"]
+
+
+# ── T042 — recovery ──────────────────────────────────────────────────────────────
+
+
+class TestSignInWithARecoveryCode:
+    async def test_a_recovery_code_signs_in_and_says_how_many_remain(
+        self, api_client: Any, enrolled_user: dict[str, Any]
+    ) -> None:
+        challenge = await sign_in_password(api_client, enrolled_user["email"])
+        assert "recovery_code" in challenge.json()["methods"]
+        response = await api_client.post(
+            VERIFY, json={"method": "recovery_code", "code": enrolled_user["recovery_codes"][0]}
+        )
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["token_type"] == "Bearer"
+        assert body["recovery_codes_remaining"] == 9
+        assert body["recovery_cancelled"] is False
+
+
+class TestStartRecovery:
+    async def test_without_a_pending_sign_in(self, api_client: Any, clean_redis: None) -> None:
+        response = await api_client.post(RECOVERY)
+        assert response.status_code == 401
+        assert response.json()["error_code"] == "pending_sign_in_invalid"
+
+    async def test_it_is_pending_and_issues_nothing(
+        self, api_client: Any, enrolled_user: dict[str, Any]
+    ) -> None:
+        await sign_in_password(api_client, enrolled_user["email"])
+        response = await api_client.post(RECOVERY)
+        assert response.status_code == 202, response.text
+        assert set(response.json()) == {"started_at", "effective_at"}
+        assert "access_token" not in response.text
+        assert "refresh_token" not in _set_cookies(response)
+
+
+class TestCancelRecoveryByLink:
+    async def test_an_unknown_token_gets_the_answer_a_valid_one_would(
+        self, api_client: Any, clean_redis: None
+    ) -> None:
+        response = await api_client.post(
+            RECOVERY_CANCEL, json={"token": "00000000-0000-0000-0000-000000000000.nothing"}
+        )
+        assert response.status_code == 200
+        assert set(response.json()) == {"message"}
+
+    async def test_a_malformed_body_is_a_validation_error(
+        self, api_client: Any, clean_redis: None
+    ) -> None:
+        response = await api_client.post(RECOVERY_CANCEL, json={})
+        assert response.status_code == 400
+
+
+class TestRegenerateRecoveryCodes:
+    async def test_needs_a_session(self, api_client: Any, clean_redis: None) -> None:
+        assert (await api_client.post(RECOVERY_CODES)).status_code == 401
+
+    async def test_needs_an_active_factor(
+        self, api_client: Any, confirmed_user: str, clean_redis: None
+    ) -> None:
+        token = (await sign_in_password(api_client, confirmed_user)).json()["access_token"]
+        response = await api_client.post(RECOVERY_CODES, headers=bearer(token))
+        assert response.status_code == 409
+        assert response.json()["error_code"] == "no_active_factor"
+
+    async def test_returns_ten_new_codes(
+        self, api_client: Any, enrolled_user: dict[str, Any]
+    ) -> None:
+        response = await api_client.post(
+            RECOVERY_CODES, headers=bearer(enrolled_user["access_token"])
+        )
+        assert response.status_code == 201, response.text
+        codes = response.json()["codes"]
+        assert set(response.json()) == {"codes"}
+        assert len(set(codes)) == 10
+        assert not set(codes) & set(enrolled_user["recovery_codes"])
+
+
+class TestCancelRecoveryFromASession:
+    async def test_needs_a_session(self, api_client: Any, clean_redis: None) -> None:
+        assert (await api_client.delete(MY_RECOVERY)).status_code == 401
+
+    async def test_it_answers_204_whether_or_not_one_is_pending(
+        self, api_client: Any, enrolled_user: dict[str, Any]
+    ) -> None:
+        response = await api_client.delete(
+            MY_RECOVERY, headers=bearer(enrolled_user["access_token"])
+        )
+        assert response.status_code == 204

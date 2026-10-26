@@ -10,6 +10,8 @@ not control the account triggered it, so it must not hand them anything actionab
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 from src.core.config import get_settings
 from src.services.email.base import EmailMessage
 
@@ -150,4 +152,98 @@ def second_factor_code_email(*, to: str, code: str) -> EmailMessage:
         to=to,
         subject="Your AI Recon Engine code",
         text_body=f"Your AI Recon Engine code is {code}. It expires in 5 minutes.\n",
+    )
+
+
+# ── Spec 005 Phase 5: recovery (T049) ──────────────────────────────────────────────
+
+
+def when(at: datetime) -> str:
+    """A recovery's moment, unambiguous to anyone reading it: UTC, spelled out."""
+    return at.astimezone(UTC).strftime("%d %B %Y at %H:%M UTC")
+
+
+def recovery_started_email(*, to: str, effective_at: datetime, cancel_token: str) -> EmailMessage:
+    return EmailMessage(
+        to=to,
+        subject="Someone started recovering your account",
+        text_body=(
+            "Someone signed in to your AI Recon Engine account with your password and asked "
+            "to remove its second factors, as if they had lost them.\n\n"
+            f"Unless it is cancelled, this happens on {when(effective_at)}: every second "
+            "factor and recovery code will be removed and every session ended.\n\n"
+            "If this was you, there is nothing to do; you will be told when it is done.\n\n"
+            "If it was not you, cancel it now, without your password:\n\n"
+            f"{_link('/recovery/cancel', cancel_token)}\n\n"
+            "Signing in with your second factor also cancels it. Then change your "
+            "password, because whoever started this has it."
+        ),
+    )
+
+
+def recovery_reminder_email(*, to: str, effective_at: datetime, cancel_token: str) -> EmailMessage:
+    return EmailMessage(
+        to=to,
+        subject="Your account's second factors will be removed tomorrow",
+        text_body=(
+            f"On {when(effective_at)}, the recovery started on your AI Recon Engine account "
+            "takes effect: every second factor and recovery code will be removed and every "
+            "session ended.\n\n"
+            "If you did not start it, cancel it now, without your password:\n\n"
+            f"{_link('/recovery/cancel', cancel_token)}\n\n"
+            "Signing in with your second factor also cancels it."
+        ),
+    )
+
+
+def recovery_cancelled_email(*, to: str) -> EmailMessage:
+    return EmailMessage(
+        to=to,
+        subject="The recovery of your account was cancelled",
+        text_body=(
+            "The recovery started on your AI Recon Engine account was cancelled. Your second "
+            "factors and recovery codes are unchanged.\n\n"
+            "If you did not start that recovery, change your password: whoever did has it."
+        ),
+    )
+
+
+def recovery_completed_email(*, to: str) -> EmailMessage:
+    return EmailMessage(
+        to=to,
+        subject="Your account's second factors were removed",
+        text_body=(
+            "The recovery of your AI Recon Engine account took effect. Every second factor "
+            "and recovery code was removed and every session ended. You can now sign in "
+            "with your password alone.\n\n"
+            "Add a second factor again from Settings, Security, as soon as you can.\n\n"
+            "If you did not start this recovery, change your password now and contact your "
+            "organization's owner."
+        ),
+    )
+
+
+def recovery_code_used_email(*, to: str, remaining: int) -> EmailMessage:
+    return EmailMessage(
+        to=to,
+        subject="A recovery code was used to sign in",
+        text_body=(
+            "Someone signed in to your AI Recon Engine account with your password and a "
+            f"recovery code. That code no longer works; {remaining} of 10 remain.\n\n"
+            "If this was you and you have lost your second factor, replace it from Settings, "
+            "Security, and generate new recovery codes there.\n\n"
+            "If it was not you, change your password and generate new recovery codes now."
+        ),
+    )
+
+
+def recovery_codes_regenerated_email(*, to: str) -> EmailMessage:
+    return EmailMessage(
+        to=to,
+        subject="New recovery codes were generated",
+        text_body=(
+            "A new set of recovery codes was generated for your AI Recon Engine account. "
+            "Every earlier code has stopped working.\n\n"
+            "If you did not do this, change your password and generate new codes now."
+        ),
     )

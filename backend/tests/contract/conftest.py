@@ -59,10 +59,6 @@ HTTP_METHODS = frozenset({"get", "post", "put", "patch", "delete"})
 #: complete (T063).
 NOT_YET_IMPLEMENTED: frozenset[str] = frozenset(
     {
-        "POST /auth/recovery",
-        "POST /auth/recovery/cancel",
-        "POST /me/recovery-codes",
-        "DELETE /me/recovery",
         "DELETE /me/second-factors/{kind}",
     }
 )

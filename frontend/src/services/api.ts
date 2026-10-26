@@ -14,6 +14,7 @@
 import type {
   CodeSent,
   Problem,
+  RecoveryStatus,
   SecondFactorChallenge,
   SecondFactorMethod,
   SignedIn,
@@ -23,6 +24,7 @@ import {
   codeSentSchema,
   loginResponseSchema,
   problemSchema,
+  recoveryStatusSchema,
   signedInSchema,
   tokenResponseSchema,
 } from '@/lib/schemas';
@@ -292,4 +294,20 @@ export async function sendSecondFactorCode(method: 'email_code' | 'sms_code'): P
       retryOnUnauthorized: false,
     }),
   );
+}
+
+/** Spec 005 FR-033: start a delayed recovery from the pending sign-in. Issues nothing. */
+export async function startRecovery(): Promise<RecoveryStatus> {
+  return recoveryStatusSchema.parse(
+    await request<unknown>('/auth/recovery', { method: 'POST', retryOnUnauthorized: false }),
+  );
+}
+
+/** Spec 005 FR-036: the announcement link. Every token gets the same answer. */
+export async function cancelRecoveryByLink(token: string): Promise<{ message: string }> {
+  return request<{ message: string }>('/auth/recovery/cancel', {
+    method: 'POST',
+    body: { token },
+    retryOnUnauthorized: false,
+  });
 }

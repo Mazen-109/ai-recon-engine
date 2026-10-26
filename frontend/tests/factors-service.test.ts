@@ -14,10 +14,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  cancelRecoveryByLink,
   getAccessToken,
   login,
   sendSecondFactorCode,
   setAccessToken,
+  startRecovery,
   verifySecondFactor,
 } from '../src/services/api';
 
@@ -114,5 +116,24 @@ describe('sendSecondFactorCode', () => {
     expect(path).toMatch(/\/auth\/second-factor\/send$/);
     expect(JSON.parse(init.body as string)).toEqual({ method: 'sms_code' });
     expect(getAccessToken()).toBeNull();
+  });
+});
+
+describe('delayed recovery, before any session', () => {
+  it('starts one from the pending sign-in and sets no token', async () => {
+    respond(202, { started_at: '2026-10-25T10:00:00Z', effective_at: '2026-11-01T10:00:00Z' });
+    const status = await startRecovery();
+    expect(status.effective_at).toBe('2026-11-01T10:00:00Z');
+    expect(getAccessToken()).toBeNull();
+  });
+
+  it('cancels by the link with the token, and nothing else', async () => {
+    respond(200, { message: 'If a recovery was pending for this link, it is cancelled.' });
+    await cancelRecoveryByLink('org.secret');
+    const [, init] = (fetch as unknown as ReturnType<typeof vi.fn>).mock.calls[0] as [
+      string,
+      RequestInit,
+    ];
+    expect(JSON.parse(init.body as string)).toEqual({ token: 'org.secret' });
   });
 });

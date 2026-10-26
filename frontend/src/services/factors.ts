@@ -10,6 +10,7 @@ import {
   codeSentSchema,
   factorActivatedSchema,
   pendingEnrollmentSchema,
+  recoveryCodesSchema,
   secondFactorOverviewSchema,
 } from '@/lib/schemas';
 import type {
@@ -56,4 +57,14 @@ export async function sendReauthenticationCode(
   method: 'email_code' | 'sms_code',
 ): Promise<CodeSent> {
   return codeSentSchema.parse(await api.post<unknown>('/me/reauthenticate/send', { method }));
+}
+
+/** Cancel a pending delayed recovery from this session (FR-036). Needs no confirmation. */
+export async function cancelMyRecovery(): Promise<void> {
+  await api.delete<undefined>('/me/recovery');
+}
+
+/** A new set of ten recovery codes, every earlier one void (FR-017). Shown once. */
+export async function regenerateRecoveryCodes(): Promise<{ codes: string[] }> {
+  return recoveryCodesSchema.parse(await api.post<unknown>('/me/recovery-codes'));
 }

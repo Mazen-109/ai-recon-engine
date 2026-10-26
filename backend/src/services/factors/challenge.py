@@ -25,7 +25,10 @@ concurrent sends cannot overshoot it; the per-account and per-source caps are
 It takes no lock when it does not match: a wrong code's durable failure bookkeeping
 updates the same row from another transaction, and a lock held here would deadlock it.
 
-Recovery codes (Phase 5) join the same `complete` path as a method.
+**A recovery code is a method like any factor** (FR-015): offered while unused codes
+remain, and spent by `verify_code`. **A completed second step cancels a pending delayed
+recovery** (FR-036), and the answer says so, and says how many recovery codes remain
+when one was used or 3 or fewer are left (D10).
 """
 
 from __future__ import annotations
@@ -42,11 +45,12 @@ from src.core.db import durable_tenant_transaction
 from src.core.security import build_tenant_token, hash_token, utcnow
 from src.models.audit_entry import AuditAction
 from src.models.pending_sign_in import PendingSignIn
+from src.models.recovery_request import CancelledBy
 from src.models.second_factor import FactorKind, FactorStatus, SecondFactor
 from src.models.user import User
 from src.services.audit import AuditService
 from src.services.authentication import AuthenticationService
-from src.services.factors import sent_codes
+from src.services.factors import delayed_recovery, recovery_codes, sent_codes
 from src.services.factors.enrollment import active_factors
 from src.services.factors.errors import (
     CodeSendLimitedError,
@@ -79,6 +83,13 @@ class Completed:
     issued: IssuedSession
     user: User
     method: str
+    #: Set when a recovery code was used, or when 3 or fewer remain (D10).
+    recovery_codes_remaining: int | None = None
+    recovery_cancelled: bool = False
+
+
+#: At or below this many unused codes, every sign-in says how many remain (D10).
+LOW_RECOVERY_CODES = 3
 
 
 class ChallengeService:
@@ -106,12 +117,21 @@ class ChallengeService:
         await self._db.flush()
         metrics.increment(metrics.MFA_CHALLENGES)
         phone = next((f.phone_last_digits for f in factors if f.phone_last_digits), None)
+        methods = [f.kind for f in factors]
+        if await recovery_codes.remaining(self._db, user.id) > 0:
+            methods.append("recovery_code")
         return Challenge(
             token=token,
-            methods=[f.kind for f in factors],
+            methods=methods,
             phone_last_digits=phone,
             expires_in=int(PENDING_LIFETIME.total_seconds()),
+            recovery_pending=await delayed_recovery.pending_for(self._db, user.id) is not None,
         )
+
+    async def user_of(self, token: str) -> User:
+        """Whose password the live pending sign-in proves; for starting a recovery."""
+        pending = await self._live(token)
+        return (await self._db.execute(select(User).where(User.id == pending.user_id))).scalar_one()
 
     async def send(
         self,
@@ -266,7 +286,19 @@ class ChallengeService:
         await AuthenticationService(self._db).record_success(
             user, ip_address=ip_address, user_agent=user_agent, auth_factors=factors
         )
-        return Completed(issued=issued, user=user, method=method)
+        cancelled = await delayed_recovery.cancel_for(
+            self._db, user.id, CancelledBy.SECOND_FACTOR_SIGN_IN
+        )
+        remaining = await recovery_codes.remaining(self._db, user.id)
+        return Completed(
+            issued=issued,
+            user=user,
+            method=method,
+            recovery_codes_remaining=(
+                remaining if method == "recovery_code" or remaining <= LOW_RECOVERY_CODES else None
+            ),
+            recovery_cancelled=cancelled,
+        )
 
     async def _live(self, token: str) -> PendingSignIn:
         """The pending sign-in `token` names, if it can still be completed.

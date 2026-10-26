@@ -10,7 +10,10 @@ rules hold for both or for neither:
    read the old step; the second waits for the first to commit, then sees it.
 3. **Every refusal looks the same** (FR-014): wrong, expired, replayed and missing all raise
    `SecondFactorInvalidError`, and the router has one sentence for it.
-4. **A sent code is checked where it is kept.** A sign-in's code is on its pending sign-in
+4. **A recovery code stands in for any factor** (FR-015). It is spent by redeeming it,
+   and using one tells the owner by email and is audited with the count that remains; the
+   session records `recovery_code`, never the factor it stood in for.
+5. **A sent code is checked where it is kept.** A sign-in's code is on its pending sign-in
    and a re-confirmation's is per session, so the caller passes the check (`sent`), which
    must spend the code only if it matches. The rules above apply to it unchanged.
 
@@ -39,7 +42,11 @@ from src.models.second_factor import FactorKind, FactorStatus, SecondFactor
 from src.models.user import User
 from src.services.audit import AuditService
 from src.services.email.outbox import enqueue_email
-from src.services.email.templates import second_factor_throttled_email
+from src.services.email.templates import (
+    recovery_code_used_email,
+    second_factor_throttled_email,
+)
+from src.services.factors import recovery_codes
 from src.services.factors.errors import FactorThrottledError, SecondFactorInvalidError
 from src.services.factors.sent_codes import SENT_KINDS
 
@@ -92,6 +99,31 @@ async def _check_sent(
     return True
 
 
+RECOVERY_CODE = "recovery_code"
+
+
+async def _recovery_code_used(
+    db: AsyncSession, user: User, ip_address: str | None, user_agent: str | None
+) -> None:
+    remaining = await recovery_codes.remaining(db, user.id)
+    await AuditService(db).record(
+        action=AuditAction.MFA_RECOVERY_CODE_USED,
+        organization_id=user.organization_id,
+        actor_user_id=user.id,
+        resource_type="user",
+        resource_id=user.id,
+        ip_address=ip_address,
+        user_agent=user_agent,
+        metadata={"remaining": remaining},
+    )
+    await enqueue_email(
+        db,
+        user.organization_id,
+        MessageKind.RECOVERY_CODE_USED,
+        recovery_code_used_email(to=user.email, remaining=remaining),
+    )
+
+
 async def verify_code(
     db: AsyncSession,
     *,
@@ -120,6 +152,10 @@ async def verify_code(
         ok = await _check_totp(db, user, code)
     elif method in SENT_KINDS and code is not None and sent is not None:
         ok = await _check_sent(db, user, method, code, sent)
+    elif method == RECOVERY_CODE and code is not None:
+        ok = await recovery_codes.redeem(db, user.id, code)
+        if ok:
+            await _recovery_code_used(db, user, ip_address, user_agent)
     if ok:
         await throttle.clear_factor(user_id=user.id)
         metrics.increment(metrics.MFA_OUTCOMES, labels={"method": label, "outcome": "success"})

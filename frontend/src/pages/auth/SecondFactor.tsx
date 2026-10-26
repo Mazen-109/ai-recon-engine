@@ -11,6 +11,13 @@
  * only when asked for (FR-029), and "Send another" says how many sends are left; at none it
  * is disabled with the reason (FR-030). Each send replaces the code before it.
  *
+ * **A recovery code** is one more way, offered while unused codes remain (FR-015). Its field
+ * takes the code as people copy it, spaces, dashes and lower case included, and signing in
+ * with one carries the count that remains to where the user lands (D10), as does any
+ * sign-in once three or fewer remain. **A pending delayed recovery** is announced here,
+ * because signing in with a factor is one of the ways to cancel it (FR-036); someone who
+ * has lost everything is offered the way to start one.
+ *
  * Three refusals, each with its own next step (Spec 001 FR-034):
  *
  * - **a wrong code** — one sentence for wrong, expired and replayed alike (FR-014); the
@@ -27,6 +34,7 @@ import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { AuthScreen } from './AuthScreen';
 import styles from './auth.module.css';
 import { Button } from '../../components/Button';
+import type { SignedInNotice } from '../../components/RecoveryNotices';
 import { ChoiceGroup } from '../../components/Choice';
 import type { ChoiceOption } from '../../components/Choice';
 import { Field } from '../../components/Field';
@@ -42,22 +50,24 @@ interface SecondFactorState {
 }
 
 type SentKind = 'email_code' | 'sms_code';
+type Method = FactorKind | 'recovery_code';
 
 const CODE_ID = 'second-factor-code';
-const KINDS: readonly FactorKind[] = ['totp', 'sms_code', 'email_code'];
+const METHODS: readonly Method[] = ['totp', 'sms_code', 'email_code', 'recovery_code'];
 
 /** `Field` does not forward a ref, and the input's id is already the label's anchor. */
 function focusCode(): void {
   document.getElementById(CODE_ID)?.focus();
 }
 
-function isSent(kind: FactorKind): kind is SentKind {
-  return kind !== 'totp';
+function isSent(kind: Method): kind is SentKind {
+  return kind === 'email_code' || kind === 'sms_code';
 }
 
-function label(kind: FactorKind, phone: string): string {
+function label(kind: Method, phone: string): string {
   if (kind === 'totp') return 'Authenticator app';
   if (kind === 'sms_code') return `Text message to ${phone}`;
+  if (kind === 'recovery_code') return 'Use a recovery code';
   return 'Email';
 }
 
@@ -69,10 +79,10 @@ export function SecondFactorPage(): JSX.Element {
   const navigate = useNavigate();
   const { completeSecondFactor } = useAuth();
   const state = (location.state as SecondFactorState | null) ?? {};
-  const held = KINDS.filter((k) => state.challenge?.methods.includes(k) ?? false);
+  const held = METHODS.filter((k) => state.challenge?.methods.includes(k) ?? false);
   const phone = maskedPhone(state.challenge?.phone_last_digits ?? null);
 
-  const [method, setMethod] = useState<FactorKind>(held[0] ?? 'totp');
+  const [method, setMethod] = useState<Method>(held[0] ?? 'totp');
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<Refusal | null>(null);
@@ -84,7 +94,7 @@ export function SecondFactorPage(): JSX.Element {
     return <Navigate to="/sign-in" replace />;
   }
 
-  function choose(next: FactorKind): void {
+  function choose(next: Method): void {
     setMethod(next);
     setCode('');
     setRefusal(null);
@@ -111,12 +121,16 @@ export function SecondFactorPage(): JSX.Element {
 
   async function onSubmit(event: FormEvent): Promise<void> {
     event.preventDefault();
-    const entered = code.replace(/\s+/g, '');
-    if (!/^\d{6}$/.test(entered)) {
+    const recovery = method === 'recovery_code';
+    // A recovery code goes as typed: the server normalizes it, so a copy with spaces,
+    // dashes or lower case still works. A six-digit code loses its spaces here.
+    const entered = recovery ? code.trim() : code.replace(/\s+/g, '');
+    if (recovery ? entered === '' : !/^\d{6}$/.test(entered)) {
       setRefusal({
         kind: 'invalid',
-        message:
-          method === 'totp'
+        message: recovery
+          ? 'Enter one of your recovery codes.'
+          : method === 'totp'
             ? 'Enter the 6-digit code from your authenticator app.'
             : 'Enter the 6-digit code we sent you.',
       });
@@ -126,8 +140,13 @@ export function SecondFactorPage(): JSX.Element {
     setBusy(true);
     setRefusal(null);
     try {
-      await completeSecondFactor(method, entered);
-      void navigate(state.from ?? '/', { replace: true });
+      const signedIn = await completeSecondFactor(method, entered);
+      const notice: SignedInNotice = {};
+      if (signedIn.recovery_codes_remaining != null) {
+        notice.recoveryCodesRemaining = signedIn.recovery_codes_remaining;
+      }
+      if (signedIn.recovery_cancelled) notice.recoveryCancelled = true;
+      void navigate(state.from ?? '/', { replace: true, state: notice });
     } catch (err) {
       const reason = problemCode(err);
       if (reason === 'pending_sign_in_invalid') {
@@ -161,10 +180,12 @@ export function SecondFactorPage(): JSX.Element {
   const intro =
     method === 'totp'
       ? 'Open your authenticator app and enter the 6-digit code it shows for AI Recon Engine.'
-      : awaitingSend
-        ? `We'll send a 6-digit code to ${destination}.`
-        : `Enter the 6-digit code we sent to ${destination}.`;
-  const options: ChoiceOption<FactorKind>[] = held.map((k) => ({
+      : method === 'recovery_code'
+        ? 'Enter one of the recovery codes you saved when you set up your second factor. Each works once.'
+        : awaitingSend
+          ? `We'll send a 6-digit code to ${destination}.`
+          : `Enter the 6-digit code we sent to ${destination}.`;
+  const options: ChoiceOption<Method>[] = held.map((k) => ({
     value: k,
     label: label(k, phone),
   }));
@@ -173,9 +194,21 @@ export function SecondFactorPage(): JSX.Element {
     <AuthScreen
       title="Enter your code"
       intro={intro}
-      footer={<Link to="/sign-in">Use a different account</Link>}
+      footer={
+        <>
+          <Link to="/sign-in/recover" state={{ challenge: state.challenge }}>
+            I've lost my factor and my recovery codes
+          </Link>{' '}
+          · <Link to="/sign-in">Use a different account</Link>
+        </>
+      }
     >
       <div className={styles.stack}>
+        {state.challenge.recovery_pending && (
+          <Notice tone="warning">
+            A recovery of this account is pending. Signing in with your factor cancels it.
+          </Notice>
+        )}
         {held.length > 1 && (
           <ChoiceGroup
             id="second-factor-method"
@@ -204,10 +237,10 @@ export function SecondFactorPage(): JSX.Element {
           <form onSubmit={(e) => void onSubmit(e)} noValidate className={styles.stack}>
             <Field
               id={CODE_ID}
-              label="Authentication code"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              maxLength={7}
+              label={method === 'recovery_code' ? 'Recovery code' : 'Authentication code'}
+              inputMode={method === 'recovery_code' ? 'text' : 'numeric'}
+              autoComplete={method === 'recovery_code' ? 'off' : 'one-time-code'}
+              maxLength={method === 'recovery_code' ? 16 : 7}
               value={code}
               onChange={(e) => {
                 setCode(e.target.value);

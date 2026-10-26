@@ -15,7 +15,8 @@ instruction's kind. Each task runs `execute()`, which:
    at-least-once, so a second delivery of finished work is normal, not an error;
 4. **hands off to the kind's handler.** Handlers are registered by the user stories that
    build them (`scan.run` in US1, `scan.lease_check` in US1, `scan.deadline` in US4,
-   `message.deliver` in US6). A kind with no handler yet is dead-lettered with a reason
+   `message.deliver` in US6, and Spec 005's `message.scrub`, `recovery.remind` and
+   `recovery.complete`). A kind with no handler yet is dead-lettered with a reason
    rather than dropped, so a deployment ahead of its code fails visibly.
 """
 
@@ -31,6 +32,7 @@ from src.models.outbox import InstructionKind, InstructionStatus, OutboxInstruct
 from src.repositories.base import OrganizationContext
 from src.repositories.outbox import OutboxRepository
 from src.services.email.outbox import handle_deliver, handle_scrub
+from src.services.factors.delayed_recovery import handle_complete, handle_remind
 from src.services.scans.execution import (
     handle_deadline,
     handle_lease_check,
@@ -50,6 +52,8 @@ HANDLERS: dict[InstructionKind, Handler] = {
     InstructionKind.SCAN_DEADLINE: handle_deadline,
     InstructionKind.MESSAGE_DELIVER: handle_deliver,
     InstructionKind.MESSAGE_SCRUB: handle_scrub,
+    InstructionKind.RECOVERY_REMIND: handle_remind,
+    InstructionKind.RECOVERY_COMPLETE: handle_complete,
 }
 
 __all__ = ["HANDLERS", "execute", "tenant_transaction"]

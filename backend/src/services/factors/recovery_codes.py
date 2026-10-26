@@ -11,6 +11,9 @@ code the way they wrote it down.
 
 Issuing replaces: every code the user held is deleted in the same transaction the new set
 is inserted, so no moment exists in which an old code and a new one both work (FR-017).
+
+Redeeming is one `UPDATE … WHERE used_at IS NULL RETURNING`, so a code is spent once even
+when two requests present it together: the second finds it used (FR-015).
 """
 
 from __future__ import annotations
@@ -18,7 +21,7 @@ from __future__ import annotations
 import secrets
 from uuid import UUID
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.ids import new_id
@@ -72,3 +75,18 @@ async def remaining(db: AsyncSession, user_id: UUID) -> int:
             )
         ).scalar_one()
     )
+
+
+async def redeem(db: AsyncSession, user_id: UUID, code: str) -> bool:
+    """Spend `code` if it is one of the user's unused codes."""
+    spent = await db.execute(
+        update(RecoveryCode)
+        .where(
+            RecoveryCode.user_id == user_id,
+            RecoveryCode.code_hash == digest(code),
+            RecoveryCode.used_at.is_(None),
+        )
+        .values(used_at=func.now())
+        .returning(RecoveryCode.id)
+    )
+    return spent.first() is not None

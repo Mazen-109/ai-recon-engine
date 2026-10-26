@@ -56,3 +56,7 @@ class CodeSendLimitedError(Exception):
 
 class MethodNotEnrolledError(Exception):
     """A code was asked for by a method this account does not hold."""
+
+
+class NoActiveFactorError(Exception):
+    """Recovery codes belong to an account with a second factor; this one has none."""

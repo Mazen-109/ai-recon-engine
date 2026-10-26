@@ -27,6 +27,7 @@ from src.services.factors.errors import (
     InvalidPhoneNumberError,
     KindNotEnabledError,
     MethodNotEnrolledError,
+    NoActiveFactorError,
     PasswordIncorrectError,
     PendingSignInInvalidError,
     ReauthenticationRequiredError,
@@ -42,9 +43,7 @@ def factor_errors() -> Iterator[None]:
         yield
     except SecondFactorInvalidError as exc:
         raise UnauthenticatedError(
-            # Recovery codes join this sentence when they can be used to sign in (Phase 5,
-            # T046); until then it must not offer what the screen does not.
-            "That code didn't work. Check the code and try again.",
+            "That code didn't work. Check the code and try again, or use a recovery code.",
             error_code="second_factor_invalid",
         ) from exc
     except PendingSignInInvalidError as exc:
@@ -90,4 +89,9 @@ def factor_errors() -> Iterator[None]:
         raise ConflictError(
             "That way of getting a code isn't set up on this account. Choose another.",
             error_code="method_not_enrolled",
+        ) from exc
+    except NoActiveFactorError as exc:
+        raise ConflictError(
+            "Add a second factor first. Recovery codes come with it.",
+            error_code="no_active_factor",
         ) from exc

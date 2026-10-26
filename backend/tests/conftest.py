@@ -1146,3 +1146,51 @@ async def enroll_sms_code(
     )
     assert proved.status_code == 200, proved.text
     return dict(proved.json())
+
+
+# ── Spec 005 Phase 5: recovery ────────────────────────────────────────────────────
+
+RECOVERY = "/api/v1/auth/recovery"
+RECOVERY_CANCEL = "/api/v1/auth/recovery/cancel"
+RECOVERY_CODES = "/api/v1/me/recovery-codes"
+MY_RECOVERY = "/api/v1/me/recovery"
+#: The cancel link in a recovery announcement; the token is `<organization_id>.<secret>`.
+CANCEL_LINK_PATTERN = re.compile(r"/recovery/cancel\?token=([A-Za-z0-9._-]+)")
+
+
+async def start_recovery(api_client: Any, email: str) -> Any:
+    """The password step, then a delayed recovery from its pending sign-in."""
+    await sign_in_password(api_client, email)
+    return await api_client.post(RECOVERY)
+
+
+async def latest_cancel_token(outbox: RecordingEmailSender, address: str) -> str:
+    tokens: list[str] = []
+    for message in await outbox.delivered():
+        if message.to.lower() == address.lower():
+            tokens.extend(CANCEL_LINK_PATTERN.findall(message.text_body))
+    if not tokens:
+        raise AssertionError(f"no cancel link was emailed to {address}")
+    return tokens[-1]
+
+
+async def run_recovery_instruction(
+    session: AsyncSession, kind: str, recovery_id: Any, organization_id: Any
+) -> None:
+    """Make a recovery's `kind` instruction due now, and run it through the worker's own
+    entry point, as the relay would once its `available_at` passed."""
+    from sqlalchemy import text
+
+    from src.workers import tasks
+
+    (instruction_id,) = (
+        await session.execute(
+            text(
+                "UPDATE outbox_instructions SET available_at = now() - interval '1 second'"
+                " WHERE subject_id = :r AND kind = :k RETURNING id"
+            ),
+            {"r": recovery_id, "k": kind},
+        )
+    ).one()
+    await session.commit()
+    await tasks.execute(instruction_id, organization_id)

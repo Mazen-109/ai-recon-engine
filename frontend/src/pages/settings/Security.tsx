@@ -12,6 +12,11 @@
  * enrollment as adding: starting a factor of a kind already held is how it is replaced
  * (US3), and the old one keeps working until the new one is proved.
  *
+ * **A new set of recovery codes** voids every current one (FR-017), so it is asked for once
+ * more in a dialog, behind the five-minute confirmation, and shown once like the first set.
+ * A pending delayed recovery is announced by the shell above this page, as on every
+ * signed-in screen, so it is not repeated here.
+ *
  * The enrollment links are literals, one per kind, because `route-reachability.test.ts`
  * finds a route's links by reading them.
  */
@@ -19,13 +24,17 @@ import { useEffect, useState } from 'react';
 import type { JSX } from 'react';
 import { Link } from 'react-router-dom';
 
+import { Button } from '../../components/Button';
+import { Dialog } from '../../components/Dialog';
 import { Notice } from '../../components/Notice';
 import { Skeleton } from '../../components/Skeleton';
+import { RecoveryCodes } from './RecoveryCodes';
 import { FACTOR_LABELS, maskedPhone } from './factorLabels';
+import { useReauthentication } from './useReauthentication';
 import { formatWhen } from '../../lib/format';
 import type { FactorKind, SecondFactorOverview } from '../../lib/schemas';
 import { describeProblem } from '../../services/auth';
-import { getOverview } from '../../services/factors';
+import { getOverview, regenerateRecoveryCodes } from '../../services/factors';
 import styles from '../workspace.module.css';
 
 function AddFactors({ overview }: { overview: SecondFactorOverview }): JSX.Element | null {
@@ -77,6 +86,25 @@ function AddFactors({ overview }: { overview: SecondFactorOverview }): JSX.Eleme
 export function SecurityPage(): JSX.Element {
   const [overview, setOverview] = useState<SecondFactorOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [generating, setGenerating] = useState(false);
+  const [codes, setCodes] = useState<string[] | null>(null);
+  const { run, dialog } = useReauthentication(overview?.factors ?? []);
+
+  async function generate(): Promise<void> {
+    setGenerating(true);
+    setError(null);
+    try {
+      const issued = await run(regenerateRecoveryCodes);
+      setConfirming(false);
+      if (issued !== undefined) setCodes(issued.codes);
+    } catch (err) {
+      setConfirming(false);
+      setError(describeProblem(err));
+    } finally {
+      setGenerating(false);
+    }
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -147,10 +175,68 @@ export function SecurityPage(): JSX.Element {
               {overview.recovery_codes_remaining} of 10 recovery codes unused. Each signs you in
               once if you lose your second factor.
             </p>
+            <div className={styles.actions}>
+              <Button
+                onClick={() => {
+                  setConfirming(true);
+                }}
+              >
+                Generate new codes
+              </Button>
+            </div>
             <AddFactors overview={overview} />
           </div>
         ) : null}
       </section>
+
+      {confirming && (
+        <Dialog
+          titleId="regenerate-title"
+          title="Generate new recovery codes?"
+          busy={generating}
+          onCancel={() => {
+            setConfirming(false);
+          }}
+        >
+          <div className={styles.stack}>
+            <p className={styles.prose}>
+              Every recovery code you have now will stop working at once, and ten new ones are shown
+              here, once.
+            </p>
+            <div className={styles.actions}>
+              <Button
+                onClick={() => {
+                  setConfirming(false);
+                }}
+                disabled={generating}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="primary"
+                loading={generating}
+                onClick={() => {
+                  void generate();
+                }}
+              >
+                Generate
+              </Button>
+            </div>
+          </div>
+        </Dialog>
+      )}
+      {dialog}
+      {codes !== null && (
+        <RecoveryCodes
+          codes={codes}
+          onDone={() => {
+            setCodes(null);
+            void getOverview()
+              .then(setOverview)
+              .catch(() => undefined);
+          }}
+        />
+      )}
     </main>
   );
 }

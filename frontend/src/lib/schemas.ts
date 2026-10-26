@@ -89,10 +89,17 @@ export const factorSummarySchema = z.object({
 });
 export type FactorSummary = z.infer<typeof factorSummarySchema>;
 
+/** A pending delayed recovery: when it started, and when it takes effect (FR-034). */
+export const recoveryStatusSchema = z.object({ started_at: z.string(), effective_at: z.string() });
+export type RecoveryStatus = z.infer<typeof recoveryStatusSchema>;
+
+/** A new set of recovery codes, returned once (`POST /me/recovery-codes`). */
+export const recoveryCodesSchema = z.object({ codes: z.array(z.string()).length(10) });
+
 export const secondFactorOverviewSchema = z.object({
   factors: z.array(factorSummarySchema),
   recovery_codes_remaining: z.number(),
-  recovery: z.object({ started_at: z.string(), effective_at: z.string() }).nullable(),
+  recovery: recoveryStatusSchema.nullable(),
   enrollable: z.array(factorKindSchema),
 });
 export type SecondFactorOverview = z.infer<typeof secondFactorOverviewSchema>;

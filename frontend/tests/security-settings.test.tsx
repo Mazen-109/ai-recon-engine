@@ -35,6 +35,7 @@ vi.mock('../src/services/factors', () => ({
   proveEnrollment: vi.fn(),
   reauthenticate: vi.fn(),
   sendReauthenticationCode: vi.fn(),
+  regenerateRecoveryCodes: vi.fn(),
 }));
 
 const mocked = factors as unknown as {
@@ -43,6 +44,7 @@ const mocked = factors as unknown as {
   proveEnrollment: ReturnType<typeof vi.fn>;
   reauthenticate: ReturnType<typeof vi.fn>;
   sendReauthenticationCode: ReturnType<typeof vi.fn>;
+  regenerateRecoveryCodes: ReturnType<typeof vi.fn>;
 };
 
 const EMPTY = {
@@ -354,5 +356,37 @@ describe('the confirmation with a sent code', () => {
       method: 'sms_code',
       code: '482193',
     });
+  });
+});
+
+describe('a new set of recovery codes', () => {
+  // Phase 5: the API is T046's; no task built the button, which the shell's codes-remaining
+  // notice and quickstart Scenario 5 both send the user to.
+  it('asks first, since every current code stops working', async () => {
+    mocked.getOverview.mockResolvedValue(ENROLLED);
+    renderAt('/settings/security');
+    await userEvent.click(await screen.findByRole('button', { name: 'Generate new codes' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Generate new recovery codes?' });
+    expect(dialog).toHaveTextContent(/stop working/);
+    expect(mocked.regenerateRecoveryCodes).not.toHaveBeenCalled();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(mocked.regenerateRecoveryCodes).not.toHaveBeenCalled();
+  });
+
+  it('shows the new set once, the way the first set was shown', async () => {
+    mocked.getOverview.mockResolvedValue(ENROLLED);
+    mocked.regenerateRecoveryCodes.mockResolvedValue({ codes: CODES });
+    renderAt('/settings/security');
+    await userEvent.click(await screen.findByRole('button', { name: 'Generate new codes' }));
+    const confirm = await screen.findByRole('dialog', { name: 'Generate new recovery codes?' });
+    await userEvent.click(within(confirm).getByRole('button', { name: 'Generate' }));
+    const shown = await screen.findByRole('dialog', { name: 'Save your recovery codes' });
+    for (const code of CODES) expect(shown).toHaveTextContent(code);
+  });
+
+  it('is not offered without a second factor', async () => {
+    renderAt('/settings/security');
+    await screen.findByRole('link', { name: 'Add an authenticator app' });
+    expect(screen.queryByRole('button', { name: 'Generate new codes' })).not.toBeInTheDocument();
   });
 });

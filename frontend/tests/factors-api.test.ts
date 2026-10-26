@@ -12,9 +12,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  cancelMyRecovery,
   getOverview,
   proveEnrollment,
   reauthenticate,
+  regenerateRecoveryCodes,
   sendReauthenticationCode,
   startEnrollment,
 } from '../src/services/factors';
@@ -25,7 +27,11 @@ vi.mock('../src/services/api', async () => {
   return { ...actual, api: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() } };
 });
 
-type MockedApi = { get: ReturnType<typeof vi.fn>; post: ReturnType<typeof vi.fn> };
+type MockedApi = {
+  get: ReturnType<typeof vi.fn>;
+  post: ReturnType<typeof vi.fn>;
+  delete: ReturnType<typeof vi.fn>;
+};
 const api = (apiModule as unknown as { api: MockedApi }).api;
 
 const OVERVIEW = {
@@ -134,5 +140,25 @@ describe('sendReauthenticationCode', () => {
   it('refuses a body without the count', async () => {
     api.post.mockResolvedValue({ expires_in: 300 });
     await expect(sendReauthenticationCode('sms_code')).rejects.toThrow();
+  });
+});
+
+describe('recovery', () => {
+  it('asks for a new set and parses the ten codes', async () => {
+    const codes = Array.from({ length: 10 }, (_, i) => `AAAAA-BBBB${String(i)}`);
+    api.post.mockResolvedValue({ codes });
+    expect(await regenerateRecoveryCodes()).toEqual({ codes });
+    expect(api.post).toHaveBeenCalledWith('/me/recovery-codes');
+  });
+
+  it('refuses a set that is not ten codes', async () => {
+    api.post.mockResolvedValue({ codes: ['AAAAA-BBBBB'] });
+    await expect(regenerateRecoveryCodes()).rejects.toThrow();
+  });
+
+  it('cancels a pending recovery from this session', async () => {
+    api.delete.mockResolvedValue(undefined);
+    await cancelMyRecovery();
+    expect(api.delete).toHaveBeenCalledWith('/me/recovery');
   });
 });

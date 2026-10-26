@@ -103,3 +103,13 @@ class FactorActivated(BaseModel):
     overview: SecondFactorOverview
     sessions_ended: int
     recovery_codes: list[str] | None
+
+
+class CancelRecoveryRequest(BaseModel):
+    #: The announcement link's token, `<organization_id>.<secret>`. Bounded so a stranger's
+    #: body stays small; its form is not checked, because every token gets one answer.
+    token: Annotated[str, Field(min_length=1, max_length=256)]
+
+
+class RecoveryCodesResponse(BaseModel):
+    codes: list[str]

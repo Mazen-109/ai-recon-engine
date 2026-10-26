@@ -28,6 +28,7 @@ from src.api.errors import NotFoundError, UnauthenticatedError
 from src.api.factor_errors import factor_errors
 from src.api.pagination import Cursor, normalize_limit
 from src.models.organization import Organization
+from src.models.recovery_request import CancelledBy
 from src.models.second_factor import FactorKind
 from src.models.session import Session
 from src.models.user import User
@@ -49,10 +50,12 @@ from src.schemas.factors import (
     PendingEnrollmentResponse,
     ProofRequest,
     ReauthenticateRequest,
+    RecoveryCodesResponse,
     SecondFactorOverview,
     SendCodeRequest,
 )
 from src.services.audit import AuditService
+from src.services.factors import delayed_recovery
 from src.services.factors.enrollment import EnrollmentService, Overview
 from src.services.factors.reauthentication import ReauthenticationService
 from src.services.profile import CurrentPasswordIncorrectError, ProfileService
@@ -308,6 +311,35 @@ async def send_reauthentication_code(
             user_agent=ua,
         ).send(payload.method)
     return CodeSent(expires_in=sent.expires_in, sends_remaining=sent.sends_remaining)
+
+
+@router.post(
+    "/me/recovery-codes",
+    status_code=status.HTTP_201_CREATED,
+    response_model=RecoveryCodesResponse,
+    summary="Replace every recovery code with a new set",
+)
+async def regenerate_recovery_codes(
+    session: TenantSession,
+    principal: CurrentPrincipal,
+    ip: ClientIP,
+    ua: UserAgent,
+) -> RecoveryCodesResponse:
+    with factor_errors():
+        codes = await _enrollment(session, principal, ip, ua).regenerate_recovery_codes()
+    return RecoveryCodesResponse(codes=codes)
+
+
+@router.delete(
+    "/me/recovery",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+    summary="Cancel a pending delayed recovery from a signed-in session",
+)
+async def cancel_my_recovery(session: TenantSession, principal: CurrentPrincipal) -> Response:
+    """Spec 005 FR-036: no recent confirmation needed, since it can only keep factors."""
+    await delayed_recovery.cancel_for(session, principal.user_id, CancelledBy.SESSION)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get(

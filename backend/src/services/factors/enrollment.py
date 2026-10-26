@@ -48,12 +48,17 @@ from src.models.session import RevokedReason
 from src.models.user import User
 from src.services.audit import AuditService
 from src.services.email.outbox import enqueue_email
-from src.services.email.templates import factor_added_email, factor_replaced_email
-from src.services.factors import recovery_codes, sent_codes
+from src.services.email.templates import (
+    factor_added_email,
+    factor_replaced_email,
+    recovery_codes_regenerated_email,
+)
+from src.services.factors import delayed_recovery, recovery_codes, sent_codes
 from src.services.factors.errors import (
     EmailNeedsAnotherFactorError,
     EnrollmentNotFoundError,
     KindNotEnabledError,
+    NoActiveFactorError,
     SecondFactorInvalidError,
 )
 from src.services.factors.reauthentication import require_recent
@@ -160,6 +165,7 @@ class EnrollmentService:
 
     async def overview(self) -> Overview:
         factors = await active_factors(self._db, self._user_id)
+        pending = await delayed_recovery.pending_for(self._db, self._user_id)
         return Overview(
             factors=[
                 FactorSummary(
@@ -171,6 +177,12 @@ class EnrollmentService:
                 for f in factors
             ],
             recovery_codes_remaining=await recovery_codes.remaining(self._db, self._user_id),
+            # FR-035: a pending recovery is announced on every signed-in screen too.
+            recovery=(
+                None
+                if pending is None
+                else {"started_at": pending.started_at, "effective_at": pending.effective_at}
+            ),
             # Offered kinds, less email until another factor is active (FR-032). Starting
             # one already held is how it is replaced (US3).
             enrollable=[
@@ -327,6 +339,32 @@ class EnrollmentService:
         return Activation(
             overview=await self.overview(), sessions_ended=ended, recovery_codes=codes
         )
+
+    async def regenerate_recovery_codes(self) -> list[str]:
+        """FR-017: a new set, voiding every earlier code in the same transaction."""
+        await require_recent(self._db, self._session_id)
+        if not await active_factors(self._db, self._user_id):
+            raise NoActiveFactorError
+        codes = await recovery_codes.issue_set(
+            self._db, user_id=self._user_id, organization_id=self._organization_id
+        )
+        user = (await self._db.execute(select(User).where(User.id == self._user_id))).scalar_one()
+        await self._audit.record(
+            action=AuditAction.MFA_RECOVERY_CODES_REGENERATED,
+            organization_id=self._organization_id,
+            actor_user_id=self._user_id,
+            resource_type="user",
+            resource_id=self._user_id,
+            ip_address=self._ip,
+            user_agent=self._ua,
+        )
+        await enqueue_email(
+            self._db,
+            self._organization_id,
+            MessageKind.RECOVERY_CODES_REGENERATED,
+            recovery_codes_regenerated_email(to=user.email),
+        )
+        return codes
 
     async def _check_proof(self, pending: SecondFactor, kind: FactorKind, code: str) -> int | None:
         """The authenticator's accepted step, or ``None`` for a sent code. A wrong or

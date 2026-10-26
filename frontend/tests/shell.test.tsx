@@ -11,9 +11,15 @@
  *
  * The guard is a usability control, not a security one — the server authorizes every
  * request regardless — so these assert redirect behaviour, not protection.
+ *
+ * Spec 005 T051, written before the shell carried it: while a delayed recovery is pending,
+ * every signed-in screen says when it takes effect and offers Cancel, which needs no
+ * password (FR-035, FR-036); and a sign-in with a recovery code lands on a screen that
+ * says how many codes remain, with the way to generate more (D10).
  */
 
 import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -23,6 +29,7 @@ import * as accountModule from '../src/services/account';
 import * as apiModule from '../src/services/api';
 import { AuthProvider } from '../src/services/auth';
 import * as dashboardModule from '../src/services/dashboard';
+import * as factorsModule from '../src/services/factors';
 
 vi.mock('../src/services/api', async () => {
   const actual = await vi.importActual<typeof apiModule>('../src/services/api');
@@ -47,6 +54,19 @@ vi.mock('../src/services/account', async () => {
   const actual = await vi.importActual<typeof accountModule>('../src/services/account');
   return { ...actual, fetchCurrentUser: vi.fn() };
 });
+
+// Spec 005 T051 — the shell reads the second-factor overview for a pending recovery.
+vi.mock('../src/services/factors', async () => {
+  const actual = await vi.importActual<typeof factorsModule>('../src/services/factors');
+  return { ...actual, getOverview: vi.fn(), cancelMyRecovery: vi.fn() };
+});
+
+const mockedFactors = factorsModule as unknown as {
+  getOverview: ReturnType<typeof vi.fn>;
+  cancelMyRecovery: ReturnType<typeof vi.fn>;
+};
+
+const NO_RECOVERY = { factors: [], recovery_codes_remaining: 0, recovery: null, enrollable: [] };
 
 const mockedDashboard = dashboardModule as unknown as {
   fetchDashboardSummary: ReturnType<typeof vi.fn>;
@@ -95,6 +115,7 @@ beforeEach(() => {
   mocked.onAuthChange.mockReturnValue(() => undefined);
   mockedDashboard.fetchDashboardSummary.mockResolvedValue(EMPTY_SUMMARY);
   mockedAccount.fetchCurrentUser.mockResolvedValue(ME);
+  mockedFactors.getOverview.mockResolvedValue(NO_RECOVERY);
 });
 
 afterEach(() => vi.restoreAllMocks());
@@ -102,12 +123,16 @@ afterEach(() => vi.restoreAllMocks());
 describe('App shell', () => {
   it('attempts to restore a session on mount', async () => {
     render(<App />);
-    await waitFor(() => { expect(mocked.bootstrap).toHaveBeenCalledTimes(1); });
+    await waitFor(() => {
+      expect(mocked.bootstrap).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('subscribes to auth changes so a revoked session updates the UI', async () => {
     render(<App />);
-    await waitFor(() => { expect(mocked.onAuthChange).toHaveBeenCalled(); });
+    await waitFor(() => {
+      expect(mocked.onAuthChange).toHaveBeenCalled();
+    });
   });
 
   it('renders something rather than a blank page while restoring', () => {
@@ -190,5 +215,50 @@ describe('route guard', () => {
     // asynchronously — awaiting it is what keeps the settle inside `act`.
     expect(await screen.findByRole('heading', { name: /^dashboard$/i })).toBeInTheDocument();
     expect(document.body.textContent.length).toBeGreaterThan(0);
+  });
+});
+
+describe('a pending recovery, on every signed-in screen', () => {
+  function renderSignedIn(entry: string | { pathname: string; state: unknown } = '/projects') {
+    return render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={[entry]}>
+          <AppRoutes authenticated />
+        </MemoryRouter>
+      </AuthProvider>,
+    );
+  }
+
+  it('says when it takes effect, and cancels without a password', async () => {
+    mockedFactors.getOverview.mockResolvedValue({
+      ...NO_RECOVERY,
+      recovery: { started_at: '2026-10-25T10:00:00Z', effective_at: '2026-11-01T10:00:00Z' },
+    });
+    mockedFactors.cancelMyRecovery.mockResolvedValue(undefined);
+    renderSignedIn();
+    expect(
+      await screen.findByText(/A recovery of your account takes effect on/),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel the recovery' }));
+    expect(mockedFactors.cancelMyRecovery).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText(/The recovery was cancelled/)).toBeInTheDocument();
+    expect(screen.queryByText(/takes effect on/)).not.toBeInTheDocument();
+  });
+
+  it('shows nothing when none is pending', async () => {
+    renderSignedIn();
+    await waitFor(() => {
+      expect(mockedFactors.getOverview).toHaveBeenCalled();
+    });
+    expect(screen.queryByText(/A recovery of your account/)).not.toBeInTheDocument();
+  });
+
+  it('says how many recovery codes remain after signing in with one', async () => {
+    renderSignedIn({ pathname: '/projects', state: { recoveryCodesRemaining: 3 } });
+    expect(await screen.findByText(/3 recovery codes remain/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Generate new codes' })).toHaveAttribute(
+      'href',
+      '/settings/security',
+    );
   });
 });
