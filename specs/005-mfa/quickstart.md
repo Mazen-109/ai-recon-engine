@@ -26,8 +26,9 @@ acts, never **whether** it checks the recovery row.
 
 ## Scenario 1: enroll an authenticator, and sign in with it (US1; SC-001, SC-003, SC-004)
 
-1. Settings → Security → Add an authenticator. Expect the confirmation dialog (password only, since
-   no factor is active yet) before the QR code appears.
+1. Settings → Security → Add an authenticator. If you signed in more than 5 minutes ago, expect the
+   confirmation dialog (password only, since no factor is active yet) before the QR code appears;
+   signing in is itself a recent confirmation (research R9), so within 5 minutes there is none.
 2. Scan, enter the current code, tick the acknowledgement, Activate. Time steps 1–2 against SC-001
    (under 3 minutes including saving the codes).
 3. Expect ten recovery codes, shown once; save them; acknowledge.

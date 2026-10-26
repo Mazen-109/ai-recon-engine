@@ -200,7 +200,7 @@ email and a security-activity row (spec, US3).
 - [X] T061 [P] Document `FACTOR_SEALING_KEY`, the two flags, and SMS provider setup (account, sender, spending limit) in `docs/operations.md`
 - [X] T062 Prove the enrollment flag gates enrollment only: with `mfa_enrollment_enabled` off, an enrolled account is still challenged, in `backend/tests/integration/test_second_factor_sign_in.py`
 - [X] T063 Reconcile `specs/005-mfa/contracts/openapi.yaml` against the served schema (`backend/tests/contract/test_contract_coverage.py` passes with `NOT_YET_IMPLEMENTED` empty)
-- [ ] T064 Run `specs/005-mfa/quickstart.md` Scenarios 1–8 on a database created empty, and record each result in `PROJECT-LOG.md`
+- [X] T064 Run `specs/005-mfa/quickstart.md` Scenarios 1–8 on a database created empty, and record each result in `PROJECT-LOG.md`
 - [ ] T065 Measure SC-001, SC-002 and SC-006 (times) and SC-009 (delivery latency on the development adapters) during T064, and record them in `PROJECT-LOG.md`
 - [X] T066 Constitution security review of the authentication changes (Development Workflow, gate 7): every ⚠️ task's property re-checked against the merged code, findings fixed test-first, recorded in `PROJECT-LOG.md`
 - [X] T067 CI green on all jobs with coverage ≥80%; update the verification table at the top of `PROJECT-LOG.md` from that run
