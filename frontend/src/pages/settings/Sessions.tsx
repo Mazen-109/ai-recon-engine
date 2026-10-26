@@ -42,13 +42,11 @@ import { Table } from '../../components/Table';
 import type { Column } from '../../components/Table';
 import styles from '../workspace.module.css';
 import { describeAuditAction, describeAuditOutcome, formatWhen } from '../../lib/format';
-import {
-  listSecurityActivity,
-  listSessions,
-  revokeSession,
-} from '../../services/account';
+import { listSecurityActivity, listSessions, revokeSession } from '../../services/account';
 import type { SecurityActivityEntry, SessionSummary } from '../../services/account';
 import { describeProblem } from '../../services/auth';
+import { getOverview } from '../../services/factors';
+import { describeAuthFactors } from './factorLabels';
 
 const ACTIVITY_COLUMNS: Column<SecurityActivityEntry>[] = [
   {
@@ -83,6 +81,21 @@ export function SessionsPage(): JSX.Element {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [revoking, setRevoking] = useState<string | null>(null);
+  // Spec 005 FR-022: whether a password-only session is worth pointing out depends on
+  // whether the account has a second factor. Unknown (a failed read) marks nothing.
+  const [enrolled, setEnrolled] = useState(false);
+
+  useEffect(() => {
+    let stale = false;
+    getOverview()
+      .then((overview) => {
+        if (!stale) setEnrolled(overview.factors.length > 0);
+      })
+      .catch(() => undefined);
+    return () => {
+      stale = true;
+    };
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -128,6 +141,20 @@ export function SessionsPage(): JSX.Element {
       key: 'location',
       header: 'Location',
       render: (session) => session.approximate_location ?? 'Unknown location',
+    },
+    {
+      key: 'factors',
+      header: 'Signed in with',
+      render: (session) => {
+        const factors = session.auth_factors ?? ['password'];
+        // A password-only session on an account with a second factor was issued before the
+        // factor existed, or by a path that should not exist (FR-009): either way, worth a look.
+        return enrolled && factors.every((f) => f === 'password') ? (
+          <StatusPill tone="warning" label="Password only" />
+        ) : (
+          describeAuthFactors(factors)
+        );
+      },
     },
     {
       key: 'last_active_at',

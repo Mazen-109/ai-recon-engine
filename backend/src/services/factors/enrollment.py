@@ -9,6 +9,11 @@ session ends and the one that made the change survives, in the database and in t
 access-token revocation cache, and by id, never by cutoff, since a cutoff would also end
 the caller's own token. Pending sign-ins waiting on the old state are voided with them.
 
+**Removing a factor ends other sessions as activating one does** (FR-021), and **never
+leaves email codes alone** (FR-038, D13): removing the last authenticator or SMS factor
+while email is active is refused until confirmed, then removes both in one step. An
+account left with no factor keeps no recovery codes, which stood in for one.
+
 **Replacing a factor is activation over an active one of the same kind** (US3). The old row
 is deleted in the same transaction the new one becomes active, so the old code stops
 working at the moment the new one starts.
@@ -50,13 +55,16 @@ from src.services.audit import AuditService
 from src.services.email.outbox import enqueue_email
 from src.services.email.templates import (
     factor_added_email,
+    factor_removed_email,
     factor_replaced_email,
     recovery_codes_regenerated_email,
 )
 from src.services.factors import delayed_recovery, recovery_codes, sent_codes
 from src.services.factors.errors import (
     EmailNeedsAnotherFactorError,
+    EmailWouldBeAloneError,
     EnrollmentNotFoundError,
+    FactorNotFoundError,
     KindNotEnabledError,
     NoActiveFactorError,
     SecondFactorInvalidError,
@@ -339,6 +347,67 @@ class EnrollmentService:
         return Activation(
             overview=await self.overview(), sessions_ended=ended, recovery_codes=codes
         )
+
+    async def remove(self, kind: FactorKind, *, confirm_email_removal: bool) -> Overview:
+        await require_recent(self._db, self._session_id)
+        held = (
+            (
+                await self._db.execute(
+                    select(SecondFactor)
+                    .where(
+                        SecondFactor.user_id == self._user_id,
+                        SecondFactor.status == FactorStatus.ACTIVE.value,
+                    )
+                    .with_for_update()
+                )
+            )
+            .scalars()
+            .all()
+        )
+        kinds = {f.kind for f in held}
+        if kind.value not in kinds:
+            raise FactorNotFoundError
+        removing = [kind.value]
+        companions_left = kinds & set(EMAIL_COMPANIONS) - {kind.value}
+        if kind.value in EMAIL_COMPANIONS and "email_code" in kinds and not companions_left:
+            if not confirm_email_removal:
+                raise EmailWouldBeAloneError
+            removing.append(FactorKind.EMAIL_CODE.value)
+
+        await self._db.execute(
+            delete(SecondFactor).where(
+                SecondFactor.user_id == self._user_id, SecondFactor.kind.in_(removing)
+            )
+        )
+        if kinds <= set(removing):
+            await self._db.execute(
+                delete(SecondFactor).where(SecondFactor.user_id == self._user_id)
+            )
+            await recovery_codes.discard(self._db, self._user_id)
+        ended = await self._end_other_sessions(utcnow())
+
+        user = (await self._db.execute(select(User).where(User.id == self._user_id))).scalar_one()
+        await self._audit.record(
+            action=AuditAction.MFA_FACTOR_REMOVED,
+            organization_id=self._organization_id,
+            actor_user_id=self._user_id,
+            resource_type="user",
+            resource_id=self._user_id,
+            ip_address=self._ip,
+            user_agent=self._ua,
+            metadata={
+                "kind": kind.value,
+                "sessions_revoked": ended,
+                "cascaded": len(removing) > 1,
+            },
+        )
+        await enqueue_email(
+            self._db,
+            self._organization_id,
+            MessageKind.FACTOR_REMOVED,
+            factor_removed_email(to=user.email, kinds=removing),
+        )
+        return await self.overview()
 
     async def regenerate_recovery_codes(self) -> list[str]:
         """FR-017: a new set, voiding every earlier code in the same transaction."""

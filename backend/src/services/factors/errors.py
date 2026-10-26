@@ -60,3 +60,12 @@ class MethodNotEnrolledError(Exception):
 
 class NoActiveFactorError(Exception):
     """Recovery codes belong to an account with a second factor; this one has none."""
+
+
+class FactorNotFoundError(Exception):
+    """No active factor of that kind to remove."""
+
+
+class EmailWouldBeAloneError(Exception):
+    """Removing this would leave email codes as the only factor (FR-038); confirm to
+    remove both."""

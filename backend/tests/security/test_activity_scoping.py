@@ -19,6 +19,7 @@ purpose: this is the assertion that has to exist before the feature that breaks 
 
 from __future__ import annotations
 
+from typing import Any
 from uuid import uuid4
 
 import pytest
@@ -161,3 +162,38 @@ class TestNoLeakageInEntries:
 
         for key in items[0]:
             assert key not in {"correlation_id", "ip_address", "audit_metadata", "organization_id"}
+
+
+# ── Spec 005 T054 — second-factor events are listed for their own user only ───────
+
+
+class TestSecondFactorEvents:
+    async def test_they_are_listed_for_the_user_who_caused_them_and_no_one_else(
+        self, api_client: Any, enrolled_user: dict[str, Any], outbox: Any
+    ) -> None:
+        """FR-024: the security-activity view lists the second-factor events too, and the
+        scoping by `actor_user_id` holds for them as for every other entry."""
+        from uuid import uuid4
+
+        from tests.conftest import VALID_PASSWORD, sign_in_password
+
+        own = await api_client.get(
+            "/api/v1/me/security-activity",
+            headers={"Authorization": f"Bearer {enrolled_user['access_token']}"},
+        )
+        actions = {item["action"] for item in own.json()["items"]}
+        assert {"mfa.enrollment_started", "mfa.factor_activated"} <= actions
+
+        stranger = f"user-{uuid4().hex[:12]}@example.com"
+        await api_client.post(
+            "/api/v1/auth/register", json={"email": stranger, "password": VALID_PASSWORD}
+        )
+        await api_client.post(
+            "/api/v1/auth/confirm-email", json={"token": await outbox.latest_token(stranger)}
+        )
+        token = (await sign_in_password(api_client, stranger)).json()["access_token"]
+        theirs = await api_client.get(
+            "/api/v1/me/security-activity", headers={"Authorization": f"Bearer {token}"}
+        )
+        # The stranger has no factor, so no second-factor event can be theirs.
+        assert not [i for i in theirs.json()["items"] if i["action"].startswith("mfa.")]

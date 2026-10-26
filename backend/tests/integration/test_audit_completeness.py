@@ -310,3 +310,115 @@ class TestEveryActionIsActuallyEmitted:
             )
         ).scalar_one()
         assert int(uncorrelated) == 0
+
+
+# ── Spec 005 T054 — every factor action is produced by some flow ──────────────────
+
+
+class TestEveryFactorActionIsEmitted:
+    """Spec 005's fifteen actions (`FACTOR_ACTIONS`), each driven through the API the way a
+    user or the worker would cause it, then read back from the trail. The enum test above
+    proves the names agree with the data model; this proves each one is actually written."""
+
+    @pytest.mark.asyncio
+    async def test_all_fifteen_reach_the_audit_trail(
+        self, api_client, owner_session, email_enrolled_user, outbox
+    ) -> None:
+        from src.models.audit_entry import FACTOR_ACTIONS
+        from tests.conftest import (
+            FACTORS,
+            MY_RECOVERY,
+            REAUTHENTICATE,
+            RECOVERY_CODES,
+            SEND,
+            VERIFY,
+            bearer,
+            run_recovery_instruction,
+            sign_in_password,
+            totp_now,
+        )
+
+        user = email_enrolled_user
+        email, headers = user["email"], bearer(user["access_token"])
+
+        # mfa.enrollment_started and mfa.factor_activated: the fixture enrolled two factors.
+        confirmed = await api_client.post(
+            REAUTHENTICATE,
+            headers=headers,
+            json={"password": VALID_PASSWORD, "method": "totp", "code": totp_now(user["secret"])},
+        )
+        assert confirmed.status_code == 204, confirmed.text  # mfa.reauthenticated
+        codes = (await api_client.post(RECOVERY_CODES, headers=headers)).json()["codes"]
+
+        started = await api_client.post(FACTORS, headers=headers, json={"kind": "totp"})
+        replaced = await api_client.post(
+            f"{FACTORS}/totp/proof",
+            headers=headers,
+            json={
+                "code": totp_now(started.json()["totp_secret"]),
+                "acknowledged_recovery_terms": True,
+            },
+        )
+        assert replaced.status_code == 200, replaced.text  # mfa.factor_replaced
+
+        await sign_in_password(api_client, email)
+        used = await api_client.post(VERIFY, json={"method": "recovery_code", "code": codes[0]})
+        assert used.status_code == 200, used.text  # recovery_code_used, challenge_succeeded
+
+        await sign_in_password(api_client, email)
+        sends = [
+            (await api_client.post(SEND, json={"method": "email_code"})).status_code
+            for _ in range(4)
+        ]
+        assert sends[-1] == 429  # mfa.code_send_limited
+
+        await sign_in_password(api_client, email)
+        for _ in range(5):  # mfa.challenge_failed, then mfa.throttled
+            await api_client.post(VERIFY, json={"method": "recovery_code", "code": "AAAAA-AAAAA"})
+
+        organization_id, recovery_id = await _start_recovery(api_client, owner_session, email)
+        await run_recovery_instruction(
+            owner_session, "recovery.remind", recovery_id, organization_id
+        )
+        assert (await api_client.delete(MY_RECOVERY, headers=headers)).status_code == 204
+
+        removed = await api_client.delete(f"{FACTORS}/email_code", headers=headers)
+        assert removed.status_code == 200, removed.text  # mfa.factor_removed
+
+        organization_id, recovery_id = await _start_recovery(api_client, owner_session, email)
+        await run_recovery_instruction(
+            owner_session, "recovery.complete", recovery_id, organization_id
+        )
+
+        written = {
+            str(action)
+            for action in (
+                await owner_session.execute(
+                    text(
+                        "SELECT DISTINCT a.action FROM audit_entries a JOIN users u"
+                        " ON u.id = a.actor_user_id WHERE u.email_normalized = :e"
+                    ),
+                    {"e": email.lower()},
+                )
+            ).scalars()
+        }
+        missing = sorted(a.value for a in FACTOR_ACTIONS if a.value not in written)
+        assert not missing, f"never written: {missing}"
+
+
+async def _start_recovery(api_client, owner_session, email: str) -> tuple:
+    from tests.conftest import RECOVERY, sign_in_password
+
+    await sign_in_password(api_client, email)
+    assert (await api_client.post(RECOVERY)).status_code == 202
+    row = (
+        await owner_session.execute(
+            text(
+                "SELECT r.organization_id, r.id FROM recovery_requests r JOIN users u"
+                " ON u.id = r.user_id WHERE u.email_normalized = :e"
+                " AND r.cancelled_at IS NULL AND r.completed_at IS NULL"
+            ),
+            {"e": email.lower()},
+        )
+    ).one()
+    return row[0], row[1]

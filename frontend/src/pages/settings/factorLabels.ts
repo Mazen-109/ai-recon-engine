@@ -18,3 +18,16 @@ export const FACTOR_LABELS: Record<FactorKind, string> = {
 export function maskedPhone(lastDigits: string | null): string {
   return `•• ${lastDigits ?? '??'}`;
 }
+
+/** How a session's factors read (FR-022): `password` alone, or plus what joined it. */
+const AUTH_FACTOR_NAMES: Readonly<Record<string, string>> = {
+  totp: 'authenticator app',
+  email_code: 'email code',
+  sms_code: 'text message code',
+  recovery_code: 'recovery code',
+};
+
+export function describeAuthFactors(factors: readonly string[]): string {
+  const extra = factors.filter((f) => f !== 'password').map((f) => AUTH_FACTOR_NAMES[f] ?? f);
+  return extra.length === 0 ? 'Password' : `Password + ${extra.join(' + ')}`;
+}

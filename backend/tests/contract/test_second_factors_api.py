@@ -590,3 +590,43 @@ class TestCancelRecoveryFromASession:
             MY_RECOVERY, headers=bearer(enrolled_user["access_token"])
         )
         assert response.status_code == 204
+
+
+# ── T052 — removing a factor ───────────────────────────────────────────────────────
+
+
+class TestRemoveAFactor:
+    async def test_needs_a_session(self, api_client: Any, clean_redis: None) -> None:
+        assert (await api_client.delete(f"{FACTORS}/totp")).status_code == 401
+
+    async def test_a_kind_not_held_is_not_found(
+        self, api_client: Any, enrolled_user: dict[str, Any]
+    ) -> None:
+        response = await api_client.delete(
+            f"{FACTORS}/sms_code", headers=bearer(enrolled_user["access_token"])
+        )
+        assert response.status_code == 404
+
+    async def test_it_answers_with_the_overview(
+        self, api_client: Any, enrolled_user: dict[str, Any]
+    ) -> None:
+        response = await api_client.delete(
+            f"{FACTORS}/totp", headers=bearer(enrolled_user["access_token"])
+        )
+        assert response.status_code == 200, response.text
+        assert set(response.json()) == {
+            "factors",
+            "recovery_codes_remaining",
+            "recovery",
+            "enrollable",
+        }
+        assert response.json()["factors"] == []
+
+    async def test_email_left_alone_needs_confirming(
+        self, api_client: Any, email_enrolled_user: dict[str, Any]
+    ) -> None:
+        response = await api_client.delete(
+            f"{FACTORS}/totp", headers=bearer(email_enrolled_user["access_token"])
+        )
+        assert response.status_code == 409
+        assert response.json()["error_code"] == "email_would_be_alone"

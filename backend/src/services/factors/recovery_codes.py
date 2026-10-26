@@ -90,3 +90,8 @@ async def redeem(db: AsyncSession, user_id: UUID, code: str) -> bool:
         .returning(RecoveryCode.id)
     )
     return spent.first() is not None
+
+
+async def discard(db: AsyncSession, user_id: UUID) -> None:
+    """Every code goes when the account's last factor does: they stood in for it."""
+    await db.execute(delete(RecoveryCode).where(RecoveryCode.user_id == user_id))

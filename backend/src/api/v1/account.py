@@ -313,6 +313,28 @@ async def send_reauthentication_code(
     return CodeSent(expires_in=sent.expires_in, sends_remaining=sent.sends_remaining)
 
 
+@router.delete(
+    "/me/second-factors/{kind}",
+    response_model=SecondFactorOverview,
+    summary="Remove an active factor",
+)
+async def remove_second_factor(
+    kind: FactorKind,
+    session: TenantSession,
+    principal: CurrentPrincipal,
+    ip: ClientIP,
+    ua: UserAgent,
+    confirm_email_removal: Annotated[bool, Query()] = False,
+) -> SecondFactorOverview:
+    """Spec 005 FR-021, FR-038. Removing the last authenticator or SMS factor while email
+    codes are on answers `409 email_would_be_alone` until repeated with the confirmation."""
+    with factor_errors():
+        overview = await _enrollment(session, principal, ip, ua).remove(
+            kind, confirm_email_removal=confirm_email_removal
+        )
+    return _render_overview(overview)
+
+
 @router.post(
     "/me/recovery-codes",
     status_code=status.HTTP_201_CREATED,

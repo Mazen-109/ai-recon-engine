@@ -8555,9 +8555,62 @@ recorded the two recoveries as cancelled by `session` and by `link`. **One copy 
 it:** the started page said "you cannot sign in" and "by text" unconditionally; it now says
 what was announced where, and that signing in with a factor or a recovery code cancels it.
 
+### Phase 6 (T052-T057): replacing and removing factors, and seeing them (2026-10-26)
+
+The owner asked for the remaining work while away for four hours; this phase and the next
+were done in that window, each committed separately, nothing pushed.
+
+**Test-first.** T052 (4 contract tests) and T053 (`test_factor_management.py`, 9 tests)
+failed on the missing `DELETE /me/second-factors/{kind}` route; the two replacement tests
+passed already, since replacing is Phase 3's activation over an active factor. T054's
+`TestEveryFactorActionIsEmitted` drives all fifteen Spec 005 actions through the API and the
+worker and reads them back; it failed on the missing removal. T054's activity-scoping test
+**passed at once**: Spec 001's scoping by `actor_user_id` already holds for the new entries,
+so it pins that rather than proving a change. A first draft of it was wrong (its set
+arithmetic also caught `user.registered` and the like, which every account has) and was
+corrected to what it means: a second user sees none of the first user's `mfa.*` entries.
+On the frontend, 11 of 12 new tests failed first; `mfa.recovery_code_used` already read
+"Recovery code used" through the generic label.
+
+**What changed.**
+- `EnrollmentService.remove`, behind the five-minute confirmation and under `SELECT … FOR
+  UPDATE` of the active factors: removing the last authenticator or SMS factor while email
+  codes are on answers `409 email_would_be_alone` until repeated with
+  `confirm_email_removal=true`, which removes both (FR-038, D13); removing email itself never
+  asks. Every other session ends and waiting pending sign-ins are voided (FR-021); the audit
+  entry carries `kind`, `sessions_revoked` and `cascaded`; a `factor_removed` email names
+  what went.
+- **A decision the tasks did not state:** when the last factor goes, the recovery codes go
+  with it. They stood in for a factor that no longer exists, and `POST /me/recovery-codes`
+  already refuses an account without one.
+- `NOT_YET_IMPLEMENTED` in the contract tests is now **empty**: every operation in Spec 005's
+  contract is served, which is T063's condition.
+- Screens: Remove on each factor in Security, with a confirmation and then the
+  email-would-be-alone dialog ("Remove email codes too?", Keep both / Remove both); the
+  sessions table gains "Signed in with" ("Password + authenticator app", and a warning pill
+  "Password only" on an account that has a factor, FR-022); the fifteen actions read plainly
+  in the activity list (`recovery.started` had read only "Started").
+
+**Checked in the browser** (dev stack, hidden pane, read through page text). An account with
+an authenticator and email codes: the sessions table showed this session as "Password +
+authenticator app" and the setup script's earlier password-only session as "Password only";
+the activity rows read "Second-factor code accepted", "Second factor added" and so on.
+Remove on the authenticator asked first, the server's `409` brought up "Remove email codes
+too?", and Remove both left Security in its no-factor state with "Authenticator app and email
+codes removed. Other devices were signed out."
+
+**Checkpoint, measured.**
+
+| Gate | Result |
+|---|---|
+| Backend, full run with coverage | **2287 passed, 0 failed, 0 skipped**; **96.30%** |
+| ruff, ruff format, mypy | clean |
+| Frontend, full run with coverage | **1047 passed** in 46 files (the count includes Phase 7's new accessibility surfaces, already written and passing); **92.67%** lines |
+| ESLint, direction check, `tsc` | 0 errors (the same 8 warnings); clean; clean |
+
 ### Stopping point
 
-**Phases 1–5 are done: T001–T051, ticked in `tasks.md`; Phase 5 is committed with its
+**Phases 1–6 are done: T001–T057, ticked in `tasks.md`, each phase committed with its
 checkpoint complete.** Phases 1–3 are committed on
 `005-mfa` as `b26e79c`, `2982252` and `6587615`, and the `last_login_at` ruling as
 `caf221b`. **Phase 4 (T035–T041), with the T023 test added beside it, is green at its

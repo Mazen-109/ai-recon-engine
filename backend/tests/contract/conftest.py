@@ -57,11 +57,8 @@ HTTP_METHODS = frozenset({"get", "post", "put", "patch", "delete"})
 #: the authenticator's. The seven below are email and SMS codes (Phase 4), recovery
 #: (Phase 5) and removal (Phase 6), and the list must be empty again before Spec 005 is
 #: complete (T063).
-NOT_YET_IMPLEMENTED: frozenset[str] = frozenset(
-    {
-        "DELETE /me/second-factors/{kind}",
-    }
-)
+#: Empty since Spec 005 Phase 6 served the last of its operations (T063).
+NOT_YET_IMPLEMENTED: frozenset[str] = frozenset()
 
 
 @pytest.fixture(scope="session")

@@ -36,6 +36,7 @@ vi.mock('../src/services/factors', () => ({
   reauthenticate: vi.fn(),
   sendReauthenticationCode: vi.fn(),
   regenerateRecoveryCodes: vi.fn(),
+  removeFactor: vi.fn(),
 }));
 
 const mocked = factors as unknown as {
@@ -45,6 +46,7 @@ const mocked = factors as unknown as {
   reauthenticate: ReturnType<typeof vi.fn>;
   sendReauthenticationCode: ReturnType<typeof vi.fn>;
   regenerateRecoveryCodes: ReturnType<typeof vi.fn>;
+  removeFactor: ReturnType<typeof vi.fn>;
 };
 
 const EMPTY = {
@@ -388,5 +390,54 @@ describe('a new set of recovery codes', () => {
     renderAt('/settings/security');
     await screen.findByRole('link', { name: 'Add an authenticator app' });
     expect(screen.queryByRole('button', { name: 'Generate new codes' })).not.toBeInTheDocument();
+  });
+});
+
+describe('removing a factor (Spec 005 T057; FR-021, FR-038, D13)', () => {
+  const EMAIL_FACTOR = {
+    kind: 'email_code',
+    proved_at: '2026-10-23T10:00:00Z',
+    last_used_at: null,
+    phone_last_digits: null,
+  };
+
+  it('asks first, then removes it and says other devices were signed out', async () => {
+    mocked.getOverview.mockResolvedValue(ENROLLED);
+    mocked.removeFactor.mockResolvedValue({ ...EMPTY, sessions_ended: 2 });
+    renderAt('/settings/security');
+    await userEvent.click(await screen.findByRole('button', { name: 'Remove authenticator app' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Remove your authenticator app?' });
+    expect(mocked.removeFactor).not.toHaveBeenCalled();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Remove' }));
+    expect(mocked.removeFactor).toHaveBeenCalledWith('totp', false);
+    expect(await screen.findByText(/Other devices were signed out/)).toBeInTheDocument();
+  });
+
+  it('says email would go too, and removes both only once that is confirmed', async () => {
+    mocked.getOverview.mockResolvedValue({
+      ...ENROLLED,
+      factors: [ENROLLED.factors[0], EMAIL_FACTOR],
+    });
+    mocked.removeFactor
+      .mockRejectedValueOnce(
+        new ApiError(409, {
+          type: 'about:blank',
+          title: 'Conflict',
+          status: 409,
+          detail:
+            "Removing this also removes email codes, because email can't be your only second factor.",
+          error_code: 'email_would_be_alone',
+        }),
+      )
+      .mockResolvedValueOnce(EMPTY);
+    renderAt('/settings/security');
+    await userEvent.click(await screen.findByRole('button', { name: 'Remove authenticator app' }));
+    const first = await screen.findByRole('dialog', { name: 'Remove your authenticator app?' });
+    await userEvent.click(within(first).getByRole('button', { name: 'Remove' }));
+
+    const cascade = await screen.findByRole('dialog', { name: 'Remove email codes too?' });
+    expect(cascade).toHaveTextContent(/email can't be your only second factor/);
+    await userEvent.click(within(cascade).getByRole('button', { name: 'Remove both' }));
+    expect(mocked.removeFactor).toHaveBeenLastCalledWith('totp', true);
   });
 });

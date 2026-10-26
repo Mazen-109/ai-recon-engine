@@ -22,7 +22,9 @@ from src.api.errors import (
 from src.services.factors.errors import (
     CodeSendLimitedError,
     EmailNeedsAnotherFactorError,
+    EmailWouldBeAloneError,
     EnrollmentNotFoundError,
+    FactorNotFoundError,
     FactorThrottledError,
     InvalidPhoneNumberError,
     KindNotEnabledError,
@@ -94,4 +96,12 @@ def factor_errors() -> Iterator[None]:
         raise ConflictError(
             "Add a second factor first. Recovery codes come with it.",
             error_code="no_active_factor",
+        ) from exc
+    except FactorNotFoundError as exc:
+        raise NotFoundError("That second factor isn't set up on this account.") from exc
+    except EmailWouldBeAloneError as exc:
+        raise ConflictError(
+            "Removing this also removes email codes, because email can't be your only second "
+            "factor. Confirm to remove both.",
+            error_code="email_would_be_alone",
         ) from exc

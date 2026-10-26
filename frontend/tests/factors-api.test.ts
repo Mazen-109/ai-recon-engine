@@ -17,6 +17,7 @@ import {
   proveEnrollment,
   reauthenticate,
   regenerateRecoveryCodes,
+  removeFactor,
   sendReauthenticationCode,
   startEnrollment,
 } from '../src/services/factors';
@@ -160,5 +161,19 @@ describe('recovery', () => {
     api.delete.mockResolvedValue(undefined);
     await cancelMyRecovery();
     expect(api.delete).toHaveBeenCalledWith('/me/recovery');
+  });
+});
+
+describe('removeFactor', () => {
+  it('asks once without the email confirmation, and parses the overview', async () => {
+    api.delete.mockResolvedValue(OVERVIEW);
+    await removeFactor('totp', false);
+    expect(api.delete).toHaveBeenCalledWith('/me/second-factors/totp');
+  });
+
+  it('carries the email confirmation when given', async () => {
+    api.delete.mockResolvedValue(OVERVIEW);
+    await removeFactor('totp', true);
+    expect(api.delete).toHaveBeenCalledWith('/me/second-factors/totp?confirm_email_removal=true');
   });
 });

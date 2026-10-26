@@ -68,3 +68,15 @@ export async function cancelMyRecovery(): Promise<void> {
 export async function regenerateRecoveryCodes(): Promise<{ codes: string[] }> {
   return recoveryCodesSchema.parse(await api.post<unknown>('/me/recovery-codes'));
 }
+
+/** Remove an active factor (FR-021). Removing the last authenticator or SMS factor while
+ * email codes are on needs `confirmEmailRemoval`, which removes both (FR-038, D13). */
+export async function removeFactor(
+  kind: FactorKind,
+  confirmEmailRemoval: boolean,
+): Promise<SecondFactorOverview> {
+  const query = confirmEmailRemoval ? '?confirm_email_removal=true' : '';
+  return secondFactorOverviewSchema.parse(
+    await api.delete<unknown>(`/me/second-factors/${kind}${query}`),
+  );
+}

@@ -178,15 +178,15 @@ email and a security-activity row (spec, US3).
 
 ### Tests ⚠️
 
-- [ ] T052 [P] [US3] ⚠️ Contract test for `DELETE /me/second-factors/{kind}` in `backend/tests/contract/test_second_factors_api.py`
-- [ ] T053 [P] [US3] ⚠️ `backend/tests/integration/test_factor_management.py`: a replacement's old code stops working at the moment the new one is proved; removal needs recent confirmation; replacing or removing ends every other session and voids pending sign-ins (FR-021); removing the last authenticator or SMS factor while email is active answers `409 email_would_be_alone`, and with `confirm_email_removal=true` removes both (FR-038, D13); replacing the last one does not touch email; `factor_replaced` and `factor_removed` emails are committed
-- [ ] T054 [P] [US3] ⚠️ Extend `backend/tests/integration/test_audit_completeness.py` so every one of the fifteen actions is produced by some flow, and `backend/tests/security/test_activity_scoping.py` so the security-activity view lists them for their own user only (FR-024)
+- [X] T052 [P] [US3] ⚠️ Contract test for `DELETE /me/second-factors/{kind}` in `backend/tests/contract/test_second_factors_api.py`
+- [X] T053 [P] [US3] ⚠️ `backend/tests/integration/test_factor_management.py`: a replacement's old code stops working at the moment the new one is proved; removal needs recent confirmation; replacing or removing ends every other session and voids pending sign-ins (FR-021); removing the last authenticator or SMS factor while email is active answers `409 email_would_be_alone`, and with `confirm_email_removal=true` removes both (FR-038, D13); replacing the last one does not touch email; `factor_replaced` and `factor_removed` emails are committed
+- [X] T054 [P] [US3] ⚠️ Extend `backend/tests/integration/test_audit_completeness.py` so every one of the fifteen actions is produced by some flow, and `backend/tests/security/test_activity_scoping.py` so the security-activity view lists them for their own user only (FR-024)
 
 ### Implementation
 
-- [ ] T055 [US3] Add replace and remove, with the FR-038 cascade, to `backend/src/services/factors/enrollment.py`, and expose `DELETE /me/second-factors/{kind}`. T052 and T053 pass
-- [ ] T056 [US3] Map the new actions into the security-activity view in `backend/src/services/audit.py`, and add the `factor_replaced` and `factor_removed` email bodies
-- [ ] T057 [US3] Add replace and remove, with the email-would-be-alone dialog, to `frontend/src/pages/settings/Security.tsx`; label each session's factors in `frontend/src/pages/settings/Sessions.tsx` (FR-022); label the new security-activity rows; test in `frontend/tests/security-settings.test.tsx` and `frontend/tests/settings.test.tsx`
+- [X] T055 [US3] Add replace and remove, with the FR-038 cascade, to `backend/src/services/factors/enrollment.py`, and expose `DELETE /me/second-factors/{kind}`. T052 and T053 pass
+- [X] T056 [US3] Map the new actions into the security-activity view in `backend/src/services/audit.py`, and add the `factor_replaced` and `factor_removed` email bodies
+- [X] T057 [US3] Add replace and remove, with the email-would-be-alone dialog, to `frontend/src/pages/settings/Security.tsx`; label each session's factors in `frontend/src/pages/settings/Sessions.tsx` (FR-022); label the new security-activity rows; test in `frontend/tests/security-settings.test.tsx` and `frontend/tests/settings.test.tsx`
 
 **Checkpoint**: every user story works on its own and together.
 

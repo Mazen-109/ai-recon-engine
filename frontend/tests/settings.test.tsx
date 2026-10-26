@@ -22,6 +22,8 @@ import { SessionsPage } from '../src/pages/settings/Sessions';
 import { SettingsPage } from '../src/pages/settings/Settings';
 import * as accountApi from '../src/services/account';
 import * as apiModule from '../src/services/api';
+import * as factorsApi from '../src/services/factors';
+import { describeAuditAction } from '../src/lib/format';
 
 vi.mock('../src/services/account', async () => {
   const actual = await vi.importActual<typeof accountApi>('../src/services/account');
@@ -56,6 +58,29 @@ const sessionEndedListeners = new Set<() => void>();
 function endSession(): void {
   for (const listener of sessionEndedListeners) listener();
 }
+
+// Spec 005 T057 — Sessions reads the overview, to mark a password-only session on an
+// account that has a second factor (FR-022).
+vi.mock('../src/services/factors', async () => {
+  const actual = await vi.importActual<typeof factorsApi>('../src/services/factors');
+  return { ...actual, getOverview: vi.fn() };
+});
+
+const mockedFactors = factorsApi as unknown as { getOverview: ReturnType<typeof vi.fn> };
+
+const NO_FACTOR = { factors: [], recovery_codes_remaining: 0, recovery: null, enrollable: [] };
+const WITH_AUTHENTICATOR = {
+  ...NO_FACTOR,
+  factors: [
+    {
+      kind: 'totp',
+      proved_at: '2026-10-23T10:00:00Z',
+      last_used_at: null,
+      phone_last_digits: null,
+    },
+  ],
+  recovery_codes_remaining: 10,
+};
 
 const mocked = accountApi as unknown as {
   fetchCurrentUser: ReturnType<typeof vi.fn>;
@@ -98,6 +123,7 @@ function session(overrides: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockedFactors.getOverview.mockResolvedValue(NO_FACTOR);
   window.sessionStorage.clear();
   sessionEndedListeners.clear();
   mocked.fetchCurrentUser.mockResolvedValue(USER);
@@ -481,5 +507,49 @@ describe('security activity (FR-028)', () => {
     const row = entry.closest('tr');
     expect(row).not.toBeNull();
     expect(within(row as HTMLElement).getByText(/failed/i)).toBeInTheDocument();
+  });
+});
+
+describe('how each session was signed in (Spec 005 FR-022)', () => {
+  it('names the factors that established it', async () => {
+    mocked.listSessions.mockResolvedValue([
+      session({ auth_factors: ['password', 'totp'] }),
+      session({
+        id: '66666666-6666-6666-6666-666666666666',
+        device_description: 'Chrome on Windows',
+        auth_factors: ['password', 'recovery_code'],
+      }),
+    ]);
+    renderSessions();
+    expect(await screen.findByText('Password + authenticator app')).toBeInTheDocument();
+    expect(screen.getByText('Password + recovery code')).toBeInTheDocument();
+  });
+
+  it('marks a password-only session on an account with a second factor', async () => {
+    mockedFactors.getOverview.mockResolvedValue(WITH_AUTHENTICATOR);
+    mocked.listSessions.mockResolvedValue([session({ auth_factors: ['password'] })]);
+    renderSessions();
+    expect(await screen.findByText('Password only')).toBeInTheDocument();
+  });
+
+  it('says plainly "Password" where no second factor exists to miss', async () => {
+    mocked.listSessions.mockResolvedValue([session({ auth_factors: ['password'] })]);
+    renderSessions();
+    expect(await screen.findByText('Password')).toBeInTheDocument();
+    expect(screen.queryByText('Password only')).not.toBeInTheDocument();
+  });
+});
+
+describe('the second-factor and recovery rows in security activity (Spec 005 T057)', () => {
+  it.each([
+    ['mfa.factor_activated', 'Second factor added'],
+    ['mfa.factor_removed', 'Second factor removed'],
+    ['mfa.challenge_failed', 'Second-factor code refused'],
+    ['mfa.recovery_code_used', 'Recovery code used'],
+    ['recovery.started', 'Delayed recovery started'],
+    ['recovery.cancelled', 'Delayed recovery cancelled'],
+    ['recovery.completed', 'Delayed recovery completed'],
+  ])('%s reads as "%s"', (action, label) => {
+    expect(describeAuditAction(action)).toBe(label);
   });
 });

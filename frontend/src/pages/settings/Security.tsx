@@ -12,6 +12,11 @@
  * enrollment as adding: starting a factor of a kind already held is how it is replaced
  * (US3), and the old one keeps working until the new one is proved.
  *
+ * **Removing a factor** is asked for once in a dialog, behind the five-minute confirmation,
+ * and ends every other session (FR-021). Removing the last authenticator or text message
+ * codes while email codes are on is refused by the server as `email_would_be_alone`; a
+ * second dialog says email goes too, and only its confirmation removes both (FR-038, D13).
+ *
  * **A new set of recovery codes** voids every current one (FR-017), so it is asked for once
  * more in a dialog, behind the five-minute confirmation, and shown once like the first set.
  * A pending delayed recovery is announced by the shell above this page, as on every
@@ -33,8 +38,8 @@ import { FACTOR_LABELS, maskedPhone } from './factorLabels';
 import { useReauthentication } from './useReauthentication';
 import { formatWhen } from '../../lib/format';
 import type { FactorKind, SecondFactorOverview } from '../../lib/schemas';
-import { describeProblem } from '../../services/auth';
-import { getOverview, regenerateRecoveryCodes } from '../../services/factors';
+import { describeProblem, problemCode } from '../../services/auth';
+import { getOverview, regenerateRecoveryCodes, removeFactor } from '../../services/factors';
 import styles from '../workspace.module.css';
 
 function AddFactors({ overview }: { overview: SecondFactorOverview }): JSX.Element | null {
@@ -89,6 +94,10 @@ export function SecurityPage(): JSX.Element {
   const [confirming, setConfirming] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [codes, setCodes] = useState<string[] | null>(null);
+  const [removing, setRemoving] = useState<FactorKind | null>(null);
+  const [cascade, setCascade] = useState<FactorKind | null>(null);
+  const [removeBusy, setRemoveBusy] = useState(false);
+  const [removed, setRemoved] = useState<string | null>(null);
   const { run, dialog } = useReauthentication(overview?.factors ?? []);
 
   async function generate(): Promise<void> {
@@ -103,6 +112,29 @@ export function SecurityPage(): JSX.Element {
       setError(describeProblem(err));
     } finally {
       setGenerating(false);
+    }
+  }
+
+  async function remove(kind: FactorKind, confirmEmailRemoval: boolean): Promise<void> {
+    setRemoveBusy(true);
+    setError(null);
+    try {
+      const after = await run(() => removeFactor(kind, confirmEmailRemoval));
+      setRemoving(null);
+      setCascade(null);
+      if (after !== undefined) {
+        setOverview(after);
+        setRemoved(
+          `${FACTOR_LABELS[kind]}${confirmEmailRemoval ? ' and email codes' : ''} removed. ` +
+            'Other devices were signed out.',
+        );
+      }
+    } catch (err) {
+      setRemoving(null);
+      if (problemCode(err) === 'email_would_be_alone') setCascade(kind);
+      else setError(describeProblem(err));
+    } finally {
+      setRemoveBusy(false);
     }
   }
 
@@ -131,6 +163,7 @@ export function SecurityPage(): JSX.Element {
           {error}
         </Notice>
       )}
+      {removed !== null && <Notice tone="success">{removed}</Notice>}
 
       <section aria-labelledby="factors-heading" className={styles.panel}>
         <div className={styles.panelHead}>
@@ -166,7 +199,17 @@ export function SecurityPage(): JSX.Element {
                       className={styles.panelLink}
                     >
                       Replace
-                    </Link>
+                    </Link>{' '}
+                    <Button
+                      variant="destructive"
+                      aria-label={`Remove ${FACTOR_LABELS[factor.kind].toLowerCase()}`}
+                      onClick={() => {
+                        setRemoved(null);
+                        setRemoving(factor.kind);
+                      }}
+                    >
+                      Remove
+                    </Button>
                   </dd>
                 </div>
               ))}
@@ -220,6 +263,79 @@ export function SecurityPage(): JSX.Element {
                 }}
               >
                 Generate
+              </Button>
+            </div>
+          </div>
+        </Dialog>
+      )}
+      {removing !== null && (
+        <Dialog
+          titleId="remove-title"
+          title={`Remove your ${FACTOR_LABELS[removing].toLowerCase()}?`}
+          busy={removeBusy}
+          onCancel={() => {
+            setRemoving(null);
+          }}
+        >
+          <div className={styles.stack}>
+            <p className={styles.prose}>
+              It stops working at once, and every other device signed in to your account is signed
+              out.
+            </p>
+            <div className={styles.actions}>
+              <Button
+                onClick={() => {
+                  setRemoving(null);
+                }}
+                disabled={removeBusy}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="destructive"
+                loading={removeBusy}
+                onClick={() => {
+                  void remove(removing, false);
+                }}
+              >
+                Remove
+              </Button>
+            </div>
+          </div>
+        </Dialog>
+      )}
+      {cascade !== null && (
+        <Dialog
+          titleId="cascade-title"
+          title="Remove email codes too?"
+          busy={removeBusy}
+          onCancel={() => {
+            setCascade(null);
+          }}
+        >
+          <div className={styles.stack}>
+            <p className={styles.prose}>
+              Removing your {FACTOR_LABELS[cascade].toLowerCase()} also removes email codes, because
+              email can't be your only second factor. Your account will then ask for your password
+              alone.
+            </p>
+            <div className={styles.actions}>
+              <Button
+                onClick={() => {
+                  setCascade(null);
+                }}
+                disabled={removeBusy}
+              >
+                Keep both
+              </Button>
+              <Button
+                variant="destructive"
+                loading={removeBusy}
+                onClick={() => {
+                  void remove(cascade, true);
+                }}
+              >
+                Remove both
               </Button>
             </div>
           </div>

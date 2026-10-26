@@ -10,6 +10,7 @@ not control the account triggered it, so it must not hand them anything actionab
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import UTC, datetime
 
 from src.core.config import get_settings
@@ -128,6 +129,20 @@ def factor_replaced_email(*, to: str, kind: str) -> EmailMessage:
             "old one stopped working, and every other signed-in session was ended.\n\n"
             "If this was not you, reset your password now, then sign in and review your "
             "security settings."
+        ),
+    )
+
+
+def factor_removed_email(*, to: str, kinds: Sequence[str]) -> EmailMessage:
+    names = " and ".join(FACTOR_NAMES[k] for k in kinds)
+    return EmailMessage(
+        to=to,
+        subject="A second factor was removed from your account",
+        text_body=(
+            f"{names[0].upper()}{names[1:]} no longer protect your AI Recon Engine account, "
+            "and every other signed-in session was ended.\n\n"
+            "If this was not you, reset your password now, then sign in and add a second "
+            "factor again from Settings, Security."
         ),
     )
 
