@@ -40,7 +40,14 @@ export function CancelRecoveryPage(): JSX.Element {
   }
 
   return (
-    <AuthScreen title="Recovery" footer={<Link to="/sign-in">Sign in</Link>}>
+    <AuthScreen
+      title="Recovery"
+      footer={
+        <p>
+          <Link to="/sign-in">Sign in</Link>
+        </p>
+      }
+    >
       {cancellation.status === 'failed' ? (
         <Notice tone="error" alert>
           We couldn't reach the server, so nothing was cancelled. Open the link again, or sign in

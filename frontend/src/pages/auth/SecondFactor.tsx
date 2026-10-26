@@ -165,7 +165,14 @@ export function SecondFactorPage(): JSX.Element {
 
   if (refusal?.kind === 'ended') {
     return (
-      <AuthScreen title="Sign in again" footer={<Link to="/sign-in">Back to sign in</Link>}>
+      <AuthScreen
+        title="Sign in again"
+        footer={
+          <p>
+            <Link to="/sign-in">Back to sign in</Link>
+          </p>
+        }
+      >
         <Notice tone="warning" alert>
           Your sign-in timed out. Enter your password again to continue.
         </Notice>
@@ -196,10 +203,14 @@ export function SecondFactorPage(): JSX.Element {
       intro={intro}
       footer={
         <>
-          <Link to="/sign-in/recover" state={{ challenge: state.challenge }}>
-            I've lost my factor and my recovery codes
-          </Link>{' '}
-          · <Link to="/sign-in">Use a different account</Link>
+          <p>
+            <Link to="/sign-in/recover" state={{ challenge: state.challenge }}>
+              I've lost my factor and my recovery codes
+            </Link>
+          </p>
+          <p>
+            <Link to="/sign-in">Use a different account</Link>
+          </p>
         </>
       }
     >

@@ -54,7 +54,14 @@ export function StartRecoveryPage(): JSX.Element {
 
   if (ended) {
     return (
-      <AuthScreen title="Sign in again" footer={<Link to="/sign-in">Back to sign in</Link>}>
+      <AuthScreen
+        title="Sign in again"
+        footer={
+          <p>
+            <Link to="/sign-in">Back to sign in</Link>
+          </p>
+        }
+      >
         <Notice tone="warning" alert>
           Your sign-in timed out. Enter your password again to continue.
         </Notice>
@@ -64,7 +71,14 @@ export function StartRecoveryPage(): JSX.Element {
 
   if (started !== null) {
     return (
-      <AuthScreen title="Recovery started" footer={<Link to="/sign-in">Back to sign in</Link>}>
+      <AuthScreen
+        title="Recovery started"
+        footer={
+          <p>
+            <Link to="/sign-in">Back to sign in</Link>
+          </p>
+        }
+      >
         <div className={styles.stack}>
           <Notice tone="success">
             Recovery takes effect on {formatWhen(started.effective_at)}.
@@ -85,7 +99,11 @@ export function StartRecoveryPage(): JSX.Element {
     <AuthScreen
       title="Recover your account"
       intro="For when you have lost your second factor and every recovery code."
-      footer={<Link to="/sign-in">Back to sign in</Link>}
+      footer={
+        <p>
+          <Link to="/sign-in">Back to sign in</Link>
+        </p>
+      }
     >
       <div className={styles.stack}>
         <p className={styles.prose}>
