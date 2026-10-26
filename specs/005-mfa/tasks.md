@@ -194,15 +194,15 @@ email and a security-activity row (spec, US3).
 
 ## Phase 7: Polish & Cross-Cutting Concerns
 
-- [ ] T058 Purge expired pending sign-ins and expired pending enrollments in `backend/src/services/maintenance.py`, with the `recon_maint` grants from T013, tested in `backend/tests/integration/test_retention_purge.py`
-- [ ] T059 [P] Add the new screens' states as surfaces in `frontend/tests/a11y.test.tsx` and in `frontend/scripts/sweep-live-dom.mjs`, seeding an enrolled account in `frontend/scripts/sweep-seed.mjs`
-- [ ] T060 [P] Extend `backend/tests/security/test_log_leakage.py` to drive every MFA flow and assert no code, secret, phone number, `pending_sign_in` or cancel-token value appears in any log record (FR-005, quickstart Scenario 8)
-- [ ] T061 [P] Document `FACTOR_SEALING_KEY`, the two flags, and SMS provider setup (account, sender, spending limit) in `docs/operations.md`
-- [ ] T062 Prove the enrollment flag gates enrollment only: with `mfa_enrollment_enabled` off, an enrolled account is still challenged, in `backend/tests/integration/test_second_factor_sign_in.py`
-- [ ] T063 Reconcile `specs/005-mfa/contracts/openapi.yaml` against the served schema (`backend/tests/contract/test_contract_coverage.py` passes with `NOT_YET_IMPLEMENTED` empty)
+- [X] T058 Purge expired pending sign-ins and expired pending enrollments in `backend/src/services/maintenance.py`, with the `recon_maint` grants from T013, tested in `backend/tests/integration/test_retention_purge.py`
+- [X] T059 [P] Add the new screens' states as surfaces in `frontend/tests/a11y.test.tsx` and in `frontend/scripts/sweep-live-dom.mjs`, seeding an enrolled account in `frontend/scripts/sweep-seed.mjs`
+- [X] T060 [P] Extend `backend/tests/security/test_log_leakage.py` to drive every MFA flow and assert no code, secret, phone number, `pending_sign_in` or cancel-token value appears in any log record (FR-005, quickstart Scenario 8)
+- [X] T061 [P] Document `FACTOR_SEALING_KEY`, the two flags, and SMS provider setup (account, sender, spending limit) in `docs/operations.md`
+- [X] T062 Prove the enrollment flag gates enrollment only: with `mfa_enrollment_enabled` off, an enrolled account is still challenged, in `backend/tests/integration/test_second_factor_sign_in.py`
+- [X] T063 Reconcile `specs/005-mfa/contracts/openapi.yaml` against the served schema (`backend/tests/contract/test_contract_coverage.py` passes with `NOT_YET_IMPLEMENTED` empty)
 - [ ] T064 Run `specs/005-mfa/quickstart.md` Scenarios 1–8 on a database created empty, and record each result in `PROJECT-LOG.md`
 - [ ] T065 Measure SC-001, SC-002 and SC-006 (times) and SC-009 (delivery latency on the development adapters) during T064, and record them in `PROJECT-LOG.md`
-- [ ] T066 Constitution security review of the authentication changes (Development Workflow, gate 7): every ⚠️ task's property re-checked against the merged code, findings fixed test-first, recorded in `PROJECT-LOG.md`
+- [X] T066 Constitution security review of the authentication changes (Development Workflow, gate 7): every ⚠️ task's property re-checked against the merged code, findings fixed test-first, recorded in `PROJECT-LOG.md`
 - [ ] T067 CI green on all jobs with coverage ≥80%; update the verification table at the top of `PROJECT-LOG.md` from that run
 
 ---

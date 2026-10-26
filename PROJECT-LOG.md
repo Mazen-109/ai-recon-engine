@@ -9,7 +9,7 @@ records *what happened and what we learned* — especially decisions that were r
 assumptions that turned out wrong, and bugs that only surfaced under real infrastructure.
 Those are the things a task list cannot carry and the next person most needs.
 
-**Last updated**: 2026-10-25 · **Specs 001–004 are complete and merged to `master`** (178/178, 52/52, 142/142 and 97/97 tasks; Spec 004 through PR #5). `master` is at `1c68734`, green on every CI job (push run `39730229734`, and the scheduled full-history secret scan `39774652321`). **Spec 005, multi-factor authentication, is being implemented on branch `005-mfa`**: its MVP, Phases 1–3 (T001–T034 of 67, the authenticator end to end), is committed, phase by phase, and **not pushed**; Phases 4–7 have not started. The spec, plan and tasks were committed in `9d74ba7` on top of the owner's 2026-10-22 decisions (`bea236b`). The recon pipeline is Spec 006 and has not started.
+**Last updated**: 2026-10-26 · **Specs 001–004 are complete and merged to `master`** (178/178, 52/52, 142/142 and 97/97 tasks; Spec 004 through PR #5). `master` is at `1c68734`, green on every CI job (push run `39730229734`, and the scheduled full-history secret scan `39774652321`). **Spec 005, multi-factor authentication, is implemented on branch `005-mfa`**: T001-T063 and T066 (the security review) done, every phase committed separately, **not pushed**. Open: T064 (the quickstart as one run on an empty database), T065 (success-criteria timings) and T067 (CI, after a push); the Phase 7 entry says why. The recon pipeline is Spec 006 and has not started.
 
 ---
 
@@ -8608,17 +8608,107 @@ codes removed. Other devices were signed out."
 | Frontend, full run with coverage | **1047 passed** in 46 files (the count includes Phase 7's new accessibility surfaces, already written and passing); **92.67%** lines |
 | ESLint, direction check, `tsc` | 0 errors (the same 8 warnings); clean; clean |
 
+### Phase 7 (T058-T067): polish and the security review (2026-10-26)
+
+**Done: T058-T063 and T066. Not done, and why: T064, T065, T067.**
+
+- **T058, retention.** `purge_expired_pending_sign_ins` (a day past expiry, the data model's
+  grace) and `purge_expired_enrollments` (unproved enrollments past their 15 minutes), both
+  in `run_purge`, as `recon_maint`. Red first (the functions did not exist), then 14 of 14 in
+  `test_retention_purge.py`. One test inserts an *active* factor with a past `expires_at`,
+  which cannot occur, and the purge leaves it: the predicate says `pending`, and so does
+  the role's policy in migration 0016. **The first full run failed one of these tests, and
+  the test was at fault:** it placed an unexpired enrollment at the module's `NOW + 10
+  minutes`, and `NOW` is set at import, twenty minutes before the test runs in a full
+  suite, so the row had really expired and was rightly purged. The file's older tests use
+  offsets of days, where that cannot bite; the two new ones now read the clock when they
+  run. The checkpoint below is the run after that fix.
+- **T059, accessibility.** Five Spec 005 surfaces (the second step with a choice and a
+  pending recovery, start recovery, the cancel link, Security with two factors, SMS setup)
+  are swept by axe in all four presentations, for one `h1` and for labelled inputs. **Their
+  own list, not appended to `SURFACES`:** the four sweeps over `SURFACES` already run near
+  their 60 s limit on a loaded machine (Phase 5's checkpoint saw them time out), and five
+  more surfaces would make that routine. The live-DOM sweep gains a second-factor walk as a
+  second seeded account with an authenticator (the first must keep signing in with its
+  password alone); `scripts/sweep-totp.mjs` computes the codes, and was checked to give the
+  same code as `core/otp.py` for the same secret and moment. CI masks the printed secret as
+  it already masked the password. **The live-DOM sweep itself was not run here:** it needs
+  Playwright's Chrome against the full stack, which CI provides.
+- **T060, log leakage.** `TestSecondFactorFlows` drives enrollment of all three kinds,
+  re-confirmation by authenticator and by text, a new set of recovery codes, sign-in by
+  emailed code and by recovery code, and a delayed recovery cancelled by its link, collecting
+  every secret value it handles (the authenticator secret and codes, the phone, sent codes,
+  every recovery code, the pending sign-in cookie, the cancel token), and finds none in the
+  rendered logs. It first asserts the capture saw the flow, so an empty capture cannot pass.
+  It passed at once: it pins what Phases 2-6 built.
+- **T061.** `docs/operations.md` section 8: the sealing key (required, distinct, and **not to
+  be rotated without a re-sealing migration**, since every enrolled authenticator and phone
+  depends on it), the two flags, Twilio setup with a provider spending limit as the backstop
+  to the application's caps, and that delayed recovery's reminder and completion run late,
+  not never, if the worker is down. It also says outright that no operator can remove a
+  factor (FR-018).
+- **T062.** With `MFA_ENROLLMENT_ENABLED=false` an enrolled account is still challenged and
+  enrolling is refused `422 kind_not_enabled`. Passed at once, as Phase 3 built it.
+- **T063.** `NOT_YET_IMPLEMENTED` became empty in Phase 6 and `test_contract_coverage.py`
+  passes with it so: every operation in the contract is served.
+
+**T066, the constitution's security review of the authentication changes.** Every ⚠️
+task's property was re-read against the code as it now stands and its tests re-run (all
+green in the checkpoint below). Checked in particular: the pending sign-in is single-use and
+tenant-bound by its prefix; the throttle runs before every comparison, for TOTP, sent codes
+and recovery codes; a sent or recovery code is spent by one conditional `UPDATE`, and a
+re-confirmation code by compare-and-delete; the sealed secret and phone open only under
+their row and field; no route issues a session on the password alone for an enrolled
+account; delayed recovery cannot be shortened, is announced, and is cancellable without a
+password; the cancel link answers every token alike and is bound to its tenant. **Two
+findings, both fixed test-first:**
+
+1. **A texted code could be logged in production.** Settings refuse the console and
+   filesystem SMS adapters in production only while `MFA_SMS_ENABLED` is on. Turned off
+   later, with users still holding SMS factors, a sign-in code would have gone to the console
+   adapter, which logs the whole text under `body`, a key redaction does not catch. Now, in
+   production, any provider but Twilio builds `UnconfiguredSmsSender`, which refuses to
+   deliver and logs nothing of the message; the user signs in with another factor or a
+   recovery code. Red first (the console adapter delivered, printing the code), then green.
+2. **Proving an enrollment had no limit on wrong codes** (the Open item from T038). Ruled
+   here as the reviewer: a proof now goes through the second step's throttle, checked before
+   the comparison, five wrong per account in fifteen minutes, after which a correct proof is
+   refused too. Red first (the fifth wrong proof was still answered `401`), then green. The
+   Open item is closed.
+
+**Not done:**
+- **T064, the eight quickstart scenarios on a database created empty.** Not run as a
+  sequence: doing it would mean dropping the dev database volume (not done; it is the
+  owner's) or standing up a second database with its roles. What exists instead: every
+  scenario's properties are integration tests, which run on a database created empty by the
+  test containers each run, and the browser checks recorded under Phases 3-6 walked
+  Scenarios 1, 2, 4, 5, 6 (start, both cancels) and 7 (the confirmation dialog) on the dev
+  stack. Scenario 6's seven-day completion and Scenario 8's log search are covered by
+  `test_delayed_recovery.py` and T060, not by a live run.
+- **T065, measuring SC-001, SC-002, SC-006 and SC-009.** The first three time a person doing
+  a task and need one. SC-009, delivery latency, needs the relay and worker running the new
+  code; the containers' images predate Spec 005 and were not rebuilt.
+- **T067, CI green and the verification table.** Needs a push, and nothing has been pushed.
+
+**Checkpoint, measured.**
+
+| Gate | Result |
+|---|---|
+| Backend, full run with coverage | **2294 passed, 0 failed, 0 skipped**; **96.34%** |
+| ruff, ruff format, mypy | clean |
+| Frontend, full run with coverage | **1047 passed** in 46 files; **92.67%** lines |
+| ESLint, direction check, `tsc` | 0 errors (the same 8 warnings); clean; clean |
+
 ### Stopping point
 
-**Phases 1–6 are done: T001–T057, ticked in `tasks.md`, each phase committed with its
-checkpoint complete.** Phases 1–3 are committed on
-`005-mfa` as `b26e79c`, `2982252` and `6587615`, and the `last_login_at` ruling as
-`caf221b`. **Phase 4 (T035–T041), with the T023 test added beside it, is green at its
-checkpoint and committed as one commit**, "Spec 005 Phase 4: email and SMS codes as
-second factors". Not pushed, not merged. Not started: Phase 5 (T042 onward: recovery codes at sign-in, delayed
-recovery) and T066's security review, which should take up the enrollment-proof limit in
-Open items. Before Phase 5's T046, the wrong-code sentence must gain the recovery-code
-mention.
+**Spec 005 is implemented: T001-T063 and T066 are done, ticked in `tasks.md`, and committed
+phase by phase on `005-mfa`: Phases 1-3 as `b26e79c`, `2982252`, `6587615`; the
+`last_login_at` ruling as `caf221b`; Phase 4 `9b4f856`; Phase 5 `b61be8a`; Phase 6 `c04c9f0`;
+Phase 7 the commit after it. Nothing is pushed or merged.** Open: T064 (the quickstart as one
+run on an empty database), T065 (the success-criteria timings) and T067 (CI and the
+verification table, after a push), each explained in the Phase 7 entry. The owner's next
+decisions: whether to push `005-mfa` and open a pull request, which runs CI (T067); and
+whether to rebuild the relay and worker images so SC-009 can be measured.
 
 
 ## Open items
@@ -8631,7 +8721,7 @@ release gate, which had been true of a run that never executed.
 
 | Item | Note |
 |---|---|
-| **Proving an enrollment has no failure limit** — *found 2026-10-25, Spec 005 T038* | Wrong proof codes can be retried freely within the enrollment's window (a sent code's 5 minutes, the authenticator's 15). Guessing needs the victim's own session, re-confirmed in the last 5 minutes. For T066's security review to rule on. |
+| ~~**Proving an enrollment has no failure limit**~~ — **closed 2026-10-26** by T066 | A proof now goes through the second step's throttle: five wrong per account in fifteen minutes, checked before the comparison. See the Phase 7 entry. |
 | ~~**A revoked or expired grant is invisible on the target it authorized**~~ — **closed 2026-10-17** | Found at T129; closed by a separate `lapsed_grant` field on `Target` rather than a `state` on the basis. See the entry *"A lapsed grant is named on the target it authorized"* for why. |
 | ~~**Spec 001's contract bodies have drifted from the code**~~ — **closed 2026-10-20**; see the entry of that date |
 | ~~**A refused grant scope does not say which line**~~ — **closed 2026-10-21**; see the entry of that date |

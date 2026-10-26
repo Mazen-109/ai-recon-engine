@@ -104,3 +104,35 @@ class TestSelection:
     ) -> None:
         monkeypatch.setattr(get_settings(), "sms_provider", provider)
         assert type(build_sms_sender()).__name__ == expected
+
+
+class TestProductionNeverPrintsATextOut:
+    """Spec 005 T066 finding: production refuses the console and filesystem adapters only
+    while `MFA_SMS_ENABLED` is on. Turned off later, with users still holding SMS factors,
+    a sign-in code would have gone to the console adapter, which logs the whole text, code
+    included, under a key redaction does not know. In production, any provider but Twilio
+    now builds a sender that refuses to deliver and logs nothing of the message."""
+
+    @pytest.mark.parametrize("provider", ["console", "filesystem"])
+    @pytest.mark.asyncio
+    async def test_a_dev_adapter_in_production_delivers_nothing_and_logs_no_code(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        provider: str,
+    ) -> None:
+        from types import SimpleNamespace
+
+        from src.services.sms import adapters
+
+        monkeypatch.setattr(
+            adapters,
+            "get_settings",
+            lambda: SimpleNamespace(sms_provider=provider, is_production=True),
+        )
+        sender = adapters.build_sms_sender()
+        with pytest.raises(SmsRejectedError):
+            await sender.send(SmsMessage(to="+447700900123", body="Your code is 482193."))
+        out = capsys.readouterr().out
+        assert "482193" not in out
+        assert "447700900123" not in out

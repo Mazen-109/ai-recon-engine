@@ -208,3 +208,35 @@ class TestClockDrift:
         await sign_in_password(api_client, enrolled_user["email"])
         response = await _verify(api_client, totp_now(enrolled_user["secret"], offset))
         assert response.status_code == 401
+
+
+class TestTheEnrollmentFlagGatesEnrollmentOnly:
+    """Spec 005 T062: `MFA_ENROLLMENT_ENABLED=false` stops new enrollments and nothing else.
+    Switching it off must never switch anyone's protection off."""
+
+    async def test_an_enrolled_account_is_still_challenged(
+        self,
+        api_client: Any,
+        enrolled_user: dict[str, Any],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        from src.core.config import get_settings
+        from tests.conftest import FACTORS, LOGIN, VALID_PASSWORD, bearer
+
+        monkeypatch.setenv("MFA_ENROLLMENT_ENABLED", "false")
+        get_settings.cache_clear()
+        try:
+            challenged = await api_client.post(
+                LOGIN, json={"email": enrolled_user["email"], "password": VALID_PASSWORD}
+            )
+            assert challenged.json().get("second_factor_required") is True
+            assert "access_token" not in challenged.json()
+
+            refused = await api_client.post(
+                FACTORS, headers=bearer(enrolled_user["access_token"]), json={"kind": "totp"}
+            )
+            assert refused.status_code == 422
+            assert refused.json()["error_code"] == "kind_not_enabled"
+        finally:
+            monkeypatch.undo()
+            get_settings.cache_clear()

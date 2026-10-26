@@ -82,10 +82,26 @@ class TwilioSmsSender(SmsSender):
         raise SmsRejectedError(f"sms_provider_status_{response.status_code}")
 
 
+class UnconfiguredSmsSender(SmsSender):
+    """Production without a real provider: refuses every text, and logs nothing of it.
+
+    Settings refuse the development adapters in production only while SMS is switched on.
+    Switched off later, with users still holding SMS factors, their sign-in codes would
+    otherwise reach the console adapter, which logs the whole text. Refusing marks the
+    message undelivered, so the user signs in with another factor or a recovery code.
+    """
+
+    async def send(self, message: SmsMessage) -> None:
+        raise SmsRejectedError("sms_not_configured")
+
+
 def build_sms_sender() -> SmsSender:
-    provider = get_settings().sms_provider
+    settings = get_settings()
+    provider = settings.sms_provider
     if provider == "twilio":
         return TwilioSmsSender()
+    if settings.is_production:
+        return UnconfiguredSmsSender()
     if provider == "filesystem":
         return FilesystemSmsSender()
     return ConsoleSmsSender()

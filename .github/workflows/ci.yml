@@ -188,12 +188,13 @@ jobs:
           for _ in $(seq 1 60); do curl -sf -o /dev/null http://localhost:5173/ && exit 0; sleep 1; done
           cat "$RUNNER_TEMP/ui.log"; exit 1
         working-directory: frontend
-      - name: Seed an account with every Spec 003 and 004 surface
+      - name: Seed accounts with every Spec 003, 004 and 005 surface
         # The password is a throwaway on a database that dies with the job, masked anyway
         # before it reaches $GITHUB_ENV, because a step's env is otherwise printable.
         run: |
           node scripts/sweep-seed.mjs > "$RUNNER_TEMP/sweep.env"
           echo "::add-mask::$(sed -n 's/^RECON_SWEEP_PASSWORD=//p' "$RUNNER_TEMP/sweep.env")"
+          echo "::add-mask::$(sed -n 's/^RECON_SWEEP_MFA_SECRET=//p' "$RUNNER_TEMP/sweep.env")"
           cat "$RUNNER_TEMP/sweep.env" >> "$GITHUB_ENV"
         working-directory: frontend
         env:

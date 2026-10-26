@@ -1,4 +1,5 @@
-"""T134 — retention purge for expired sessions and spent one-time tokens.
+"""T134 — retention purge for expired sessions and spent one-time tokens; and, since
+Spec 005 (T058), expired pending sign-ins and unproved second-factor enrollments.
 
 Spec Assumptions, "Standard retention": *expired sessions and consumed one-time links
 are purged on a routine schedule.* This is that job.
@@ -59,14 +60,26 @@ class MaintenanceNotConfiguredError(RuntimeError):
     """
 
 
+#: Spec 005 data model: a pending sign-in is kept a day past its expiry, long enough to
+#: read in an incident, then purged. It never becomes anything after it expires.
+PENDING_SIGN_IN_RETENTION_DAYS = 1
+
+
 @dataclass(frozen=True, slots=True)
 class PurgeResult:
     sessions_deleted: int
     tokens_deleted: int
+    pending_sign_ins_deleted: int = 0
+    enrollments_deleted: int = 0
 
     @property
     def total(self) -> int:
-        return self.sessions_deleted + self.tokens_deleted
+        return (
+            self.sessions_deleted
+            + self.tokens_deleted
+            + self.pending_sign_ins_deleted
+            + self.enrollments_deleted
+        )
 
 
 def maintenance_engine() -> AsyncEngine:
@@ -173,6 +186,36 @@ async def purge_spent_tokens(session: AsyncSession, *, retention_days: int) -> i
     return int(result.rowcount or 0)
 
 
+async def purge_expired_pending_sign_ins(session: AsyncSession, *, retention_days: int) -> int:
+    """Spec 005 T058: pending sign-ins past their expiry by the grace period. Completed,
+    voided and abandoned alike: none of them can be completed after it expires."""
+    result = cast(
+        "CursorResult[Any]",
+        await session.execute(
+            text(
+                "DELETE FROM pending_sign_ins"
+                " WHERE expires_at < now() - make_interval(days => :days)"
+            ),
+            {"days": retention_days},
+        ),
+    )
+    return int(result.rowcount or 0)
+
+
+async def purge_expired_enrollments(session: AsyncSession) -> int:
+    """Spec 005 T058: unproved enrollments past their expiry (FR-002). They protect nothing
+    and their sealed secret has no use. `status = 'pending'` is in the predicate **and** in
+    `recon_maint`'s policy on the table (migration 0016), so an active factor is out of
+    this role's reach even if this line were wrong."""
+    result = cast(
+        "CursorResult[Any]",
+        await session.execute(
+            text("DELETE FROM second_factors WHERE status = 'pending' AND expires_at < now()")
+        ),
+    )
+    return int(result.rowcount or 0)
+
+
 async def run_purge() -> PurgeResult:
     """Run one full retention pass as `recon_maint`."""
     settings = get_settings()
@@ -187,14 +230,25 @@ async def run_purge() -> PurgeResult:
             tokens_deleted = await purge_spent_tokens(
                 session, retention_days=settings.one_time_token_retention_days
             )
+            pending_deleted = await purge_expired_pending_sign_ins(
+                session, retention_days=PENDING_SIGN_IN_RETENTION_DAYS
+            )
+            enrollments_deleted = await purge_expired_enrollments(session)
     finally:
         await engine.dispose()
 
-    result = PurgeResult(sessions_deleted=sessions_deleted, tokens_deleted=tokens_deleted)
+    result = PurgeResult(
+        sessions_deleted=sessions_deleted,
+        tokens_deleted=tokens_deleted,
+        pending_sign_ins_deleted=pending_deleted,
+        enrollments_deleted=enrollments_deleted,
+    )
     log.info(
         "retention_purge_completed",
         sessions_deleted=result.sessions_deleted,
         tokens_deleted=result.tokens_deleted,
+        pending_sign_ins_deleted=result.pending_sign_ins_deleted,
+        enrollments_deleted=result.enrollments_deleted,
         session_retention_days=settings.session_retention_days,
         token_retention_days=settings.one_time_token_retention_days,
     )

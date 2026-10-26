@@ -215,3 +215,39 @@ class TestTheNotice:
         assert secret not in body
         for code in codes:
             assert code not in body
+
+
+class TestGuessingAProofIsThrottled:
+    """Spec 005 T066 finding: proving an enrollment had no limit on wrong codes. Guessing
+    needs the victim's own session, confirmed in the last five minutes, but a sent code is
+    six digits and an enrollment lasts fifteen minutes. A proof now goes through the same
+    throttle as the second step: checked before the code is compared, five wrong per
+    account in fifteen minutes, after which a correct code is refused too (FR-012)."""
+
+    async def test_the_fifth_wrong_proof_trips_it_and_a_right_one_is_then_refused(
+        self, api_client: Any, confirmed_user: str, clean_redis: None
+    ) -> None:
+        from tests.conftest import FACTORS, bearer, sign_in_password, totp_now
+
+        token = (await sign_in_password(api_client, confirmed_user)).json()["access_token"]
+        headers = bearer(token)
+        secret = (await api_client.post(FACTORS, headers=headers, json={"kind": "totp"})).json()[
+            "totp_secret"
+        ]
+        valid = {totp_now(secret, offset) for offset in (-1, 0, 1)}
+        wrong = next(f"{n:06d}" for n in range(10**6) if f"{n:06d}" not in valid)
+        body = {"acknowledged_recovery_terms": True}
+
+        statuses = [
+            (
+                await api_client.post(
+                    f"{FACTORS}/totp/proof", headers=headers, json={**body, "code": wrong}
+                )
+            ).status_code
+            for _ in range(5)
+        ]
+        assert statuses == [401, 401, 401, 401, 429]
+        right = await api_client.post(
+            f"{FACTORS}/totp/proof", headers=headers, json={**body, "code": totp_now(secret)}
+        )
+        assert right.status_code == 429, "a correct proof got through a tripped throttle"

@@ -43,6 +43,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core import otp, sealing
 from src.core.config import get_settings
 from src.core.ids import new_id
+from src.core.rate_limit import get_throttle
 from src.core.revocation import get_revocation_cache
 from src.core.security import utcnow
 from src.models.audit_entry import AuditAction
@@ -65,6 +66,7 @@ from src.services.factors.errors import (
     EmailWouldBeAloneError,
     EnrollmentNotFoundError,
     FactorNotFoundError,
+    FactorThrottledError,
     KindNotEnabledError,
     NoActiveFactorError,
     SecondFactorInvalidError,
@@ -289,7 +291,20 @@ class EnrollmentService:
         ).scalar_one_or_none()
         if pending is None:
             raise EnrollmentNotFoundError
-        step = await self._check_proof(pending, kind, code)
+        # T066: a proof is a code like any other, so it goes through the second step's
+        # throttle, checked before the comparison (FR-012).
+        throttle = get_throttle()
+        state = await throttle.check_factor(user_id=self._user_id, ip=self._ip)
+        if not state.allowed:
+            raise FactorThrottledError(state.retry_after_seconds)
+        try:
+            step = await self._check_proof(pending, kind, code)
+        except SecondFactorInvalidError:
+            failures = await throttle.record_factor_failure(user_id=self._user_id, ip=self._ip)
+            if failures >= get_settings().login_max_failures_per_account:
+                raise FactorThrottledError(get_settings().login_throttle_duration_seconds) from None
+            raise
+        await throttle.clear_factor(user_id=self._user_id)
         if kind is FactorKind.EMAIL_CODE:
             await self._require_email_companion()
 
