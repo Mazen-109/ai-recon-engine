@@ -9,7 +9,7 @@ records *what happened and what we learned* — especially decisions that were r
 assumptions that turned out wrong, and bugs that only surfaced under real infrastructure.
 Those are the things a task list cannot carry and the next person most needs.
 
-**Last updated**: 2026-10-26 · **Specs 001–004 are complete and merged to `master`** (178/178, 52/52, 142/142 and 97/97 tasks; Spec 004 through PR #5). `master` is at `1c68734`, green on every CI job (push run `39730229734`, and the scheduled full-history secret scan `39774652321`). **Spec 005, multi-factor authentication, is implemented on branch `005-mfa`**: T001-T063 and T066 (the security review) done, every phase committed separately, **not pushed**. Open: T064 (the quickstart as one run on an empty database), T065 (success-criteria timings) and T067 (CI, after a push); the Phase 7 entry says why. The recon pipeline is Spec 006 and has not started.
+**Last updated**: 2026-10-26 · **Specs 001–004 are complete and merged to `master`** (178/178, 52/52, 142/142 and 97/97 tasks; Spec 004 through PR #5). `master` is at `1c68734`, green on every CI job (push run `39730229734`, and the scheduled full-history secret scan `39774652321`). **Spec 005, multi-factor authentication, is implemented on branch `005-mfa`**: T001-T063 and T066 (the security review) done, every phase committed separately, **not pushed**. Open: T064 (the quickstart as one run on an empty database) and T065 (success-criteria timings); the Phase 7 entry says why. **PR #11 is open and green on every CI job.** The recon pipeline is Spec 006 and has not started.
 
 ---
 
@@ -58,25 +58,28 @@ Spec 001 is complete pending a CI run on a clean Linux checkout.
 ### Verification state
 
 Everything below is now measured **by CI on a clean Linux checkout**, not only on a
-developer machine. The distinction was not available before 2026-07-31; see
+developer machine.
+Since 2026-10-26 the CI rows are from **PR #11** (branch `005-mfa`, Spec 005, at `888a940`):
+`master` itself is unchanged at `1c68734`, and its own figures are kept in each row for
+comparison. The distinction was not available before 2026-07-31; see
 [First CI run](#2026-07-31--first-ci-run).
 
 | Check | Result | Verified by |
 |---|---|---|
-| Backend tests | **1942 passed, 0 failed, 0 skipped** on `master` `1c68734`. The branch above measures **1949** locally (seven tests added for `password_changed_at`), not yet seen by CI. Per-phase counts are in the dated entries; this row read 1584 at the 2026-09-29 refresh | CI ✅ run `39730229734` |
-| Backend coverage | **95.92%** (floor 80%) | CI ✅ run `39730229734` |
-| Security suite (`tests/security`) | **275 passed**, 0 failed, run as its own step. The cross-tenant matrix discovers id-addressed routes from the OpenAPI schema, so routes Spec 004 added are in it without a test edit; the route count was last stated as 26 (Spec 003) and has not been recounted since | CI ✅ run `39730229734` |
-| Frontend tests | **943 passed** in 41 files on `master`. The branch measures **944** locally | CI ✅ run `39730229734` |
-| Frontend coverage on `src/` | **93.35%** lines, 90.83% statements, 88.69% functions, 87.13% branches (each floor 80%), vitest 5's v8 reporter, which counts executable lines only | CI ✅ run `39730229734` |
-| `ruff check` / `ruff format --check` | clean, 230 files | CI ✅ run `39730229734` |
-| `mypy --strict` | clean, 100 source files | CI ✅ run `39730229734` |
-| `eslint` / `tsc` / direction check | 0 errors, 8 warnings (the same eight fast-refresh warnings as before); `tsc` clean; 26 stylesheets clean against 7 rules | CI ✅ run `39730229734` |
-| Live-DOM sweep | **168 checks, 0 findings** against the real stack, with 20 notes where axe could not decide a node (styleguide and delete dialog) | CI ✅ run `39730229734` |
-| Secret scan | gitleaks 8.24.3: no leaks on the push run; the scheduled **full-history** scan is green for the first time since 2026-10-03, with `.gitleaksignore` loaded | CI ✅ `39730229734`, `39774652321` |
-| `npm audit` (production deps) | **no blocking advisories**; the feed returned no entries, so the one dated exception (`GHSA-qwww-vcr4-c8h2`, reviewed 2026-08-01) currently matches nothing | CI ✅ run `39730229734` |
-| Migrations | `0001` → `0015` applied to an empty database by CI. `tests/integration/test_migration_downgrade.py`, the round trip through `downgrade base`, passes in the same run | CI ✅ run `39730229734` |
-| API operations | The contract tests pass with `NOT_YET_IMPLEMENTED` empty, so every operation in the three API contracts (Specs 001, 003, 004) is served. Spec 001's contract was corrected to the code on 2026-10-20 | CI ✅ `39730229734` |
-| Quickstart scenarios | Spec 004: all nine, by hand, with its Definition of Done, on **2026-10-19** (two deviations recorded in that entry). Spec 003: 59 / 59 scripted plus Scenario 10 in a browser, **2026-10-17**; Scenario 5's live DNS publish **not run**, no controlled zone. Spec 001: all nine pass and its Definition of Done is 9 of 9; Scenarios 3 and 4 were last run on **2026-09-29**. None re-run since | local, dated |
+| Backend tests | **2294 passed, 0 failed, 0 skipped** on branch `005-mfa` at `888a940` (PR #11). `master` (`1c68734`, run `39730229734`) had 1942; the difference is Spec 005 | CI ✅ run `40269928039` |
+| Backend coverage | **96.34%** (floor 80%) | CI ✅ run `40269928039` |
+| Security suite (`tests/security`) | **300 passed**, 0 failed, run as its own step (275 on `master`). The cross-tenant matrix discovers id-addressed routes from the OpenAPI schema; Spec 005 adds none, since its routes address factors by kind | CI ✅ run `40269928039` |
+| Frontend tests | **1047 passed** in 46 files (943 in 41 on `master`) | CI ✅ run `40269928039` |
+| Frontend coverage on `src/` | **92.67%** lines, 90.48% statements, 87.98% functions, 86.90% branches (each floor 80%), vitest's v8 reporter, which counts executable lines only | CI ✅ run `40269928039` |
+| `ruff check` / `ruff format --check` | clean, 272 files | CI ✅ run `40269928039` |
+| `mypy --strict` | clean, 121 source files | CI ✅ run `40269928039` |
+| `eslint` / `tsc` / direction check | 0 errors, 8 warnings (the same eight fast-refresh warnings); `tsc` clean; 26 stylesheets clean against 7 rules | CI ✅ run `40269928039` |
+| Live-DOM sweep | **216 checks, 0 findings** against the real stack, now including the Spec 005 screens walked as a seeded account with an authenticator; 20 notes where axe could not decide a node (styleguide and delete dialog). The run before it (`40266785061`) found 40 undersized footer links on the new screens, fixed in `54c96e9` | CI ✅ run `40269928039` |
+| Secret scan | gitleaks 8.24.3: no leaks on the push and pull-request runs. The scheduled full-history scan was last confirmed on `master` (`39774652321`) | CI ✅ run `40269928039` |
+| `npm audit` (production deps) | **no blocking advisories**, after upgrading zod to 4.6.7 for GHSA-mrhx-c7xc-m3w5 (`888a940`), which had failed run `40266785061` and would fail `master` | CI ✅ run `40269928039` |
+| Migrations | `0001` → `0016` applied to an empty database by CI, and `test_migration_downgrade.py`'s round trip through `downgrade base` passes in the same run | CI ✅ run `40269928039` |
+| API operations | The contract tests pass with `NOT_YET_IMPLEMENTED` empty, so every operation in the four API contracts (Specs 001, 003, 004, 005) is served | CI ✅ run `40269928039` |
+| Quickstart scenarios | Spec 005: **not run as one sequence on an empty database** (T064); its scenarios' properties are integration tests on a fresh database each run, and most were walked in a browser on 2026-10-25 and 2026-10-26, recorded in the Phase 3-6 entries. Spec 004: all nine, by hand, with its Definition of Done, on **2026-10-19** (two deviations recorded in that entry). Spec 003: 59 / 59 scripted plus Scenario 10 in a browser, **2026-10-17**; Scenario 5's live DNS publish **not run**, no controlled zone. Spec 001: all nine pass and its Definition of Done is 9 of 9; Scenarios 3 and 4 were last run on **2026-09-29**. None re-run since | local, dated |
 | Production image | builds, runs as uid 10001 under `--read-only`, serves 24/24 operations. **Recorded during Spec 001 and not rebuilt since**: Specs 003 and 004 added operations and migrations the image has not been checked against | local, stale |
 
 **The coverage row above corrects two earlier ones.** This table once said 94.27% when CI
@@ -8726,16 +8729,25 @@ jobs red. The owner chose both fixes below.
   line-break check holds literal control characters); the first edit rewrote it with LF, so
   it was restored and edited byte for byte, and its diff is the one line.
 
+### T067: CI green on PR #11 (2026-10-26)
+
+After the two fixes above, every job passed on both the push and the pull-request run
+(`40269925385`, `40269928039`, at `888a940`): backend 2294 passed at 96.34%, the security
+suite 300, frontend 1047 at 92.67%, the dependency and secret scans clean, and the live-DOM
+sweep 216 checks with 0 findings, the Spec 005 screens included. The verification table at
+the top now reads from that run. T067 is ticked. Still open: T064 and T065, as the Phase 7
+entry explains; merging is the owner's call.
+
 ### Stopping point
 
-**Spec 005 is implemented: T001-T063 and T066 are done, ticked in `tasks.md`, and committed
-phase by phase on `005-mfa`: Phases 1-3 as `b26e79c`, `2982252`, `6587615`; the
-`last_login_at` ruling as `caf221b`; Phase 4 `9b4f856`; Phase 5 `b61be8a`; Phase 6 `c04c9f0`;
-Phase 7 the commit after it. Nothing is pushed or merged.** Open: T064 (the quickstart as one
-run on an empty database), T065 (the success-criteria timings) and T067 (CI and the
-verification table, after a push), each explained in the Phase 7 entry. The owner's next
-decisions: whether to push `005-mfa` and open a pull request, which runs CI (T067); and
-whether to rebuild the relay and worker images so SC-009 can be measured.
+**Spec 005 is implemented: 65 of its 67 tasks are done and ticked in `tasks.md`.** On
+`005-mfa`: Phases 1-3 `b26e79c`, `2982252`, `6587615`; the `last_login_at` ruling `caf221b`;
+Phase 4 `9b4f856`; Phase 5 `b61be8a`; Phase 6 `c04c9f0`; Phase 7 `fc06eab`; the CI fixes
+`54c96e9` (footer links) and `888a940` (zod 4.6.7). **Pushed as PR #11 against `master`,
+green on every CI job (T067); not merged.** Open: T064 (the quickstart as one run on an
+empty database) and T065 (the success-criteria timings), explained in the Phase 7 entry.
+The owner's next decisions: reviewing and merging PR #11, and whether to rebuild the relay
+and worker images so SC-009 can be measured.
 
 
 ## Open items

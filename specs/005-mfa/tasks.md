@@ -203,7 +203,7 @@ email and a security-activity row (spec, US3).
 - [ ] T064 Run `specs/005-mfa/quickstart.md` Scenarios 1–8 on a database created empty, and record each result in `PROJECT-LOG.md`
 - [ ] T065 Measure SC-001, SC-002 and SC-006 (times) and SC-009 (delivery latency on the development adapters) during T064, and record them in `PROJECT-LOG.md`
 - [X] T066 Constitution security review of the authentication changes (Development Workflow, gate 7): every ⚠️ task's property re-checked against the merged code, findings fixed test-first, recorded in `PROJECT-LOG.md`
-- [ ] T067 CI green on all jobs with coverage ≥80%; update the verification table at the top of `PROJECT-LOG.md` from that run
+- [X] T067 CI green on all jobs with coverage ≥80%; update the verification table at the top of `PROJECT-LOG.md` from that run
 
 ---
 
