@@ -163,6 +163,9 @@ class Scan(Base):
     #: The target's value at creation. FR-018 compares it before every step.
     target_value: Mapped[str] = mapped_column(Text, nullable=False)
     target_kind: Mapped[TargetKind] = mapped_column(TARGET_KIND, nullable=False)
+    #: Spec 006 — which HexStrike profile (recon/web/exploit) this scan runs. Nullable so
+    #: scans created before the backend existed, and the preflight-only path, need no value.
+    profile: Mapped[str | None] = mapped_column(Text, nullable=True)
     state: Mapped[str] = mapped_column(Text, nullable=False, server_default=ScanState.QUEUED.value)
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     #: Spec 003's `Reason`, verbatim, when this scan was blocked for eligibility.
