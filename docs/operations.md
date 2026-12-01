@@ -309,7 +309,59 @@ an attack from a misconfigured proxy applies unchanged.
 
 ---
 
-## 9. Quick reference
+## 9. The CI runner
+
+CI runs on one persistent self-hosted runner on the project's VPS, not on GitHub's
+machines: GitHub-hosted jobs stopped starting on 2026-10-28 when the account's Actions
+billing was blocked. Every job in `.github/workflows/ci.yml` targets
+`[self-hosted, linux, ci-private]`.
+
+**Installing it** with `scripts/setup-ci-runner.sh`, as a sudo-capable admin, one phase
+at a time. Each phase that changes something says what it will change and asks first.
+
+| Phase | Does |
+|---|---|
+| `inspect` | Read-only: OS, arch, disk, memory, Docker, SSH, an earlier runner, the ports CI binds |
+| `docker` | Docker Engine + Compose plugin from Docker's apt repo if absent; enabled on boot; `json-file` rotation (10 MB x 3) merged into `/etc/docker/daemon.json`, keeping every existing key and a timestamped backup |
+| `user` | System account `actions`: home `/opt/actions-runner` (750), `nologin`, locked password, no sudo, in the `docker` group |
+| `chrome` | Optional: Google Chrome, which only the live-DOM sweep job needs |
+| `runner` | Official runner (SHA-256 checked) into `/opt/actions-runner`; asks for the URL, a fresh registration token (not echoed, never in argv or a file) and a name; label `ci-private`; systemd service as `actions` |
+| `verify` | Read-only: the checks above, plus one runner only and Listening for Jobs |
+
+The registration token: repository Settings -> Actions -> Runners -> New self-hosted
+runner, the value after `--token`. Single use, valid for one hour.
+
+**Watching it:**
+
+```bash
+systemctl status 'actions.runner.*'
+journalctl -u 'actions.runner.*' -f
+docker system df
+df -h / /opt
+```
+
+**What to know:**
+
+- **Trusted private repositories only.** `actions` is in the `docker` group, and the Docker
+  socket is root-equivalent on the host. Restrict the runner (or its runner group) to this
+  repository; never use it for a public repository, a fork's pull request, or a job that
+  holds production secrets.
+- The VPS also hosts another repository's runner in `/opt/actions-runner`. This
+  repository's runner lives beside it in `/opt/actions-runner-recon`, under the same
+  `actions` account, installed with
+  `RUNNER_DIR=/opt/actions-runner-recon ./scripts/setup-ci-runner.sh runner`.
+  Each runner runs one job at a time, so a push's four jobs queue on this one; but a job
+  from each repository can run at once and they share 2 vCPU / 8 GB and the host's ports.
+- Pushes run CI only on `master`; a feature branch runs through its pull request, so one
+  push starts one run of four jobs. A branch with no PR can be run from the Actions tab
+  (Run workflow).
+- The jobs publish postgres on 5432 and redis on 6379 and start servers on 8000 and 5173.
+  Nothing else on the host may hold those ports.
+- If the VPS is down, jobs wait in the queue rather than fail. To run on GitHub's machines
+  instead without a commit, set the repository variable `CI_RUNS_ON` to `"ubuntu-latest"`
+  (Settings -> Secrets and variables -> Actions -> Variables).
+
+## 10. Quick reference
 
 ```bash
 docker compose up -d
