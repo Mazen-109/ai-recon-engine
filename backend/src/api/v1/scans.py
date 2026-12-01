@@ -22,7 +22,7 @@ from uuid import UUID
 from fastapi import APIRouter, Header, Query, Response, status
 
 from src.api.dependencies import CurrentPrincipal, TenantSession
-from src.api.errors import NotFoundError
+from src.api.errors import NotFoundError, UnprocessableError
 from src.api.pagination import Cursor, Page, normalize_limit
 from src.models.audit_entry import AuditAction
 from src.models.bridge_config import BridgeConfig, BridgeScope
@@ -32,7 +32,11 @@ from src.repositories.artifact import BridgeConfigRepository
 from src.repositories.base import OrganizationContext
 from src.repositories.observation import ObservationRepository
 from src.repositories.scan import ScanRepository
-from src.schemas.bridge import BridgeConfigRequest, BridgeConfigResponse
+from src.schemas.bridge import (
+    BridgeConfigRequest,
+    BridgeConfigResponse,
+    normalized_proxy_endpoint,
+)
 from src.schemas.observation import ObservationResponse
 from src.schemas.scan import (
     ScanAttemptResponse,
@@ -169,6 +173,22 @@ async def list_scan_observations(
     return [_render_observation(row) for row in rows]
 
 
+def _valid_endpoint(raw: str) -> str:
+    """The normalized proxy endpoint, or a `422` domain refusal naming the rule.
+
+    The malformed-endpoint case the contract documents as `422` — not the request-shape
+    `400` a Pydantic validator would raise (see `normalized_proxy_endpoint`).
+    """
+    endpoint = normalized_proxy_endpoint(raw)
+    if endpoint is None:
+        raise UnprocessableError(
+            "upstream_endpoint must be an http(s) proxy URL with a host.",
+            error_code="bridge_endpoint_invalid",
+            rule="bridge_endpoint_invalid",
+        )
+    return endpoint
+
+
 def _render_bridge(row: BridgeConfig) -> BridgeConfigResponse:
     return BridgeConfigResponse(
         id=row.id,
@@ -225,6 +245,7 @@ async def set_scan_bridge(
     organization; a foreign scan is `404`, never `403` (FR-012).
     """
     context = _context(principal)
+    endpoint = _valid_endpoint(body.upstream_endpoint)
     scan = await ScanRepository(session, context).get(scan_id)
     if scan is None:
         raise NotFoundError(_NO_SCAN)
@@ -236,12 +257,12 @@ async def set_scan_bridge(
                 scope=BridgeScope.SCAN.value,
                 scan_id=scan_id,
                 kind=body.kind,
-                upstream_endpoint=body.upstream_endpoint,
+                upstream_endpoint=endpoint,
                 enabled=body.enabled,
             )
         )
     else:
-        bridge.upstream_endpoint = body.upstream_endpoint
+        bridge.upstream_endpoint = endpoint
         bridge.enabled = body.enabled
     await session.flush()
     await _audit_bridge(session, context, principal.user_id, bridge)
@@ -260,6 +281,7 @@ async def set_tenant_bridge(
 ) -> BridgeConfigResponse:
     """The bridge every scan inherits unless it names its own (US3)."""
     context = _context(principal)
+    endpoint = _valid_endpoint(body.upstream_endpoint)
     bridges = BridgeConfigRepository(session, context)
     bridge = await bridges.tenant_default(body.kind)
     if bridge is None:
@@ -268,12 +290,12 @@ async def set_tenant_bridge(
                 scope=BridgeScope.TENANT_DEFAULT.value,
                 scan_id=None,
                 kind=body.kind,
-                upstream_endpoint=body.upstream_endpoint,
+                upstream_endpoint=endpoint,
                 enabled=body.enabled,
             )
         )
     else:
-        bridge.upstream_endpoint = body.upstream_endpoint
+        bridge.upstream_endpoint = endpoint
         bridge.enabled = body.enabled
     await session.flush()
     await _audit_bridge(session, context, principal.user_id, bridge)

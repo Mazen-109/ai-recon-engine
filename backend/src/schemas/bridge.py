@@ -14,10 +14,27 @@ from typing import Literal
 from urllib.parse import urlparse
 from uuid import UUID
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel
 
 BridgeKindLiteral = Literal["burp"]
 BridgeScopeLiteral = Literal["tenant_default", "scan"]
+
+
+def normalized_proxy_endpoint(value: str) -> str | None:
+    """The trimmed endpoint if it is a well-formed http(s) proxy URL, else ``None``.
+
+    A proxy endpoint, not a target: an http(s) scheme and a host are all this layer checks.
+    Kept a pure parser rather than a Pydantic ``field_validator`` so the handler can turn a
+    bad value into a **domain** refusal (``422`` with a ``rule``), the shape the contract
+    documents — a validator's ``ValueError`` would surface as the generic request-shape
+    ``400`` instead. Validated at configuration time, never discovered as a tool failure
+    mid-scan.
+    """
+    trimmed = value.strip()
+    parsed = urlparse(trimmed)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        return None
+    return trimmed
 
 
 class BridgeConfigRequest(BaseModel):
@@ -26,18 +43,6 @@ class BridgeConfigRequest(BaseModel):
     kind: BridgeKindLiteral = "burp"
     upstream_endpoint: str
     enabled: bool = True
-
-    @field_validator("upstream_endpoint")
-    @classmethod
-    def _looks_like_a_proxy_url(cls, value: str) -> str:
-        # A proxy endpoint, not a target: an http(s) scheme and a host are all this layer
-        # checks. Validated here so a malformed endpoint is a 422 at configuration time,
-        # not a tool failure mid-scan.
-        trimmed = value.strip()
-        parsed = urlparse(trimmed)
-        if parsed.scheme not in ("http", "https") or not parsed.hostname:
-            raise ValueError("upstream_endpoint must be an http(s) proxy URL with a host")
-        return trimmed
 
 
 class BridgeConfigResponse(BaseModel):
