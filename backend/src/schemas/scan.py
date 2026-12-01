@@ -56,11 +56,15 @@ class ScanCreateRequest(BaseModel):
 
     `profile` names the HexStrike tool set the scan runs after the dispatch gate clears it.
     Absent (or no body at all) is the pre-006 preflight-only path: the scan resolves and
-    denylist-checks the target and stores nothing. An unknown profile is a `422` at
-    creation, never a worker crash later (`ScanDispatcher._validated_profile`).
+    denylist-checks the target and stores nothing.
+
+    It is a plain string here, not `ScanProfileLiteral`, on purpose: an unknown profile is a
+    domain refusal — `422` with `rule: scan_profile_unknown`, decided at creation by
+    `ScanDispatcher._validated_profile` — not a generic request-schema `400`. The response's
+    `profile` still carries the enumerated literal, so clients see the valid set.
     """
 
-    profile: ScanProfileLiteral | None = None
+    profile: str | None = None
 
 
 class ScanResponse(BaseModel):
