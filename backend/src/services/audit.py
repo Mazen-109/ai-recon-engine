@@ -141,6 +141,11 @@ METADATA_ALLOWLIST: Final[dict[AuditAction, frozenset[str]]] = {
             "profile",
             "tools_ran",
             "tools_failed",
+            # US2: how many tools the intelligence layer selected to run, and how many names
+            # it returned that the profile refused (outside its list — the command path
+            # among them). Counts only; the tool names live in the attempt, not this record.
+            "tools_selected",
+            "tools_refused",
         }
     ),
     AuditAction.SCAN_EXPIRY_STOPPED: frozenset(

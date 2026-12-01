@@ -70,10 +70,10 @@ appear; attestation-only/denylisted target → refused, zero backend calls.
 **Goal**: authorized web target runs the `web` profile using intelligence tool-selection over named
 tools; selection and runs recorded.
 
-- [ ] T020 [US2] [TEST-FIRST] Integration test `backend/tests/integration/test_web_workflow.py`: authorized web target → selected tool set recorded, only named tools run, web observations stored; a selection naming the free-form command path is refused and recorded.
-- [ ] T021 [US2] Implement the `web` profile path in `execution.py`/`profiles.py`: call intelligence select-tools, intersect with the profile's named tools, run and record selected-vs-ran.
-- [ ] T022 [US2] [P] Web-observation normalization in `normalize.py` (technologies, endpoints, candidate web findings) + unit test `backend/tests/unit/test_normalize_web.py`.
-- [ ] T023 [US2] Extend the observations read endpoint/schema to surface web observation kinds (still minimal; full workspace is Spec 007).
+- [X] T020 [US2] [TEST-FIRST] Integration test `backend/tests/integration/test_web_workflow.py`: authorized web target → selected tool set recorded, only named tools run, web observations stored; a selection naming the free-form command path is refused and recorded.
+- [X] T021 [US2] Implement the `web` profile path in `execution.py`/`profiles.py`: call intelligence select-tools, intersect with the profile's named tools, run and record selected-vs-ran.
+- [X] T022 [US2] [P] Web-observation normalization in `normalize.py` (technologies, endpoints, candidate web findings) + unit test `backend/tests/unit/test_normalize_web.py`.
+- [X] T023 [US2] Extend the observations read endpoint/schema to surface web observation kinds (still minimal; full workspace is Spec 007).
 
 **Checkpoint**: US2 adds active web assessment on US1's gated path.
 

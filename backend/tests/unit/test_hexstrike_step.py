@@ -119,6 +119,67 @@ async def test_clear_gate_runs_profile_and_normalizes() -> None:
     assert len(result.normalized) == 4
 
 
+async def test_web_profile_runs_only_the_selected_tools() -> None:
+    """US2 — the web profile narrows to the intelligence layer's selection.
+
+    The handler selects two of the profile's tools and names one path outside it; only the
+    two named profile tools run, the out-of-profile name is refused, and the selection is
+    recorded on the result.
+    """
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/health":
+            return httpx.Response(200)
+        if request.url.path == "/api/intelligence/select-tools":
+            return httpx.Response(200, json={"selected_tools": ["httpx", "nuclei", "/api/command"]})
+        return httpx.Response(200, json={"results": [{"host": "a.example.com"}]})
+
+    rec = _Recorder(handler)
+    result = await run_recon(
+        TargetKind.DOMAIN,
+        "example.com",
+        _Resolver(Resolved(addresses=[ip_address("93.184.216.34")])),
+        profile="web",
+        settings=_settings(),
+        client_factory=_factory(rec),
+    )
+    assert isinstance(result, ReconResult)
+    assert [o.tool for o in result.tool_outcomes] == ["httpx", "nuclei"]
+    assert result.selected_tools == ("httpx", "nuclei")
+    assert result.refused_selections == ("/api/command",)
+    assert not any(p.startswith("/api/command") for p in rec.paths)
+
+
+async def test_a_failed_selection_falls_back_to_the_whole_profile() -> None:
+    """A malformed selection must not fail the scan: the profile's full list runs."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/health":
+            return httpx.Response(200)
+        if request.url.path == "/api/intelligence/select-tools":
+            return httpx.Response(200, json={"selected_tools": "not-a-list"})
+        return httpx.Response(200, json={"results": [{"host": "a.example.com"}]})
+
+    rec = _Recorder(handler)
+    result = await run_recon(
+        TargetKind.DOMAIN,
+        "example.com",
+        _Resolver(Resolved(addresses=[ip_address("93.184.216.34")])),
+        profile="web",
+        settings=_settings(),
+        client_factory=_factory(rec),
+    )
+    assert isinstance(result, ReconResult)
+    assert [o.tool for o in result.tool_outcomes] == [
+        "subfinder",
+        "dnsx",
+        "httpx",
+        "naabu",
+        "katana",
+        "nuclei",
+    ]
+
+
 async def test_health_down_is_backend_unavailable() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/health":

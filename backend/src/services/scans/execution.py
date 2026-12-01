@@ -534,6 +534,8 @@ async def _record_recon(
             "profile": result.profile,
             "tools_ran": ran,
             "tools_failed": failed,
+            "tools_selected": len(result.selected_tools),
+            "tools_refused": len(result.refused_selections),
         },
     )
     await apply_transition(

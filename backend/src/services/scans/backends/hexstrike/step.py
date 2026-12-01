@@ -31,12 +31,14 @@ import structlog
 
 from src.core.config import Settings
 from src.models.target import TargetKind
-from src.services.scans.backends.hexstrike.client import HexStrikeClient
+from src.services.scans.backends.hexstrike.client import HexStrikeClient, HexStrikeError
 from src.services.scans.backends.hexstrike.normalize import Normalized, normalize
 from src.services.scans.backends.hexstrike.profiles import (
     ScanProfile,
     ToolRoute,
+    route_for,
     tools_for,
+    uses_selection,
 )
 from src.services.scans.preflight import Clear, PreflightResult, preflight
 from src.services.scans.resolver import PreflightResolver
@@ -63,6 +65,14 @@ class ReconResult:
     addresses: tuple[str, ...]
     normalized: tuple[Normalized, ...] = ()
     tool_outcomes: tuple[ToolOutcome, ...] = ()
+    #: The named tools the intelligence layer selected and that survived intersection with the
+    #: profile — i.e. the ones actually dispatched (US2). Empty for a profile that runs its
+    #: whole list without selection (recon).
+    selected_tools: tuple[str, ...] = ()
+    #: Names the intelligence layer returned that the profile does not list and that were
+    #: therefore refused rather than run — the free-form command path among them. Recorded so
+    #: a selection trying to reach outside the profile is auditable, never silently dropped.
+    refused_selections: tuple[str, ...] = ()
     #: The backend as a whole could not be used (health down, or every tool failed). The
     #: caller maps this to a transient retry so the Spec 004 lifecycle governs — never to a
     #: silent success that stored nothing.
@@ -124,6 +134,37 @@ def default_client_factory(settings: Settings) -> ClientFactory:
     return factory
 
 
+async def _select_routes(
+    client: HexStrikeClient,
+    profile: ScanProfile,
+    target: str,
+    candidates: tuple[ToolRoute, ...],
+) -> tuple[tuple[ToolRoute, ...], tuple[str, ...]]:
+    """For a selecting profile, narrow `candidates` to what the intelligence layer picks.
+
+    Returns the routes to run and the names it returned that the profile does not list
+    (refused — the free-form command path among them). Selection can only ever narrow the
+    profile: a returned name is dispatched *only* if `route_for` resolves it within the
+    profile, so nothing the layer invents reaches the backend (Principle II). On any backend
+    failure the profile's full capped list runs rather than failing the scan, and an empty
+    selection falls back the same way — the gate has already cleared the target either way.
+    """
+    if not uses_selection(profile):
+        return candidates, ()
+    names = tuple(route.tool for route in candidates)
+    try:
+        selected = await client.select_tools(target, candidates=names)
+    except HexStrikeError as exc:
+        log.warning("hexstrike.select_tools_failed", profile=profile.value, error=str(exc))
+        return candidates, ()
+    chosen = set(selected)
+    refused = tuple(name for name in selected if route_for(profile, name) is None)
+    if refused:
+        log.warning("hexstrike.selection_outside_profile", profile=profile.value, refused=refused)
+    routes = tuple(route for route in candidates if route.tool in chosen)
+    return (routes or candidates), refused
+
+
 async def _run_profile(
     client: HexStrikeClient,
     profile: ScanProfile,
@@ -135,9 +176,11 @@ async def _run_profile(
         log.warning("hexstrike.health_down", profile=profile.value)
         return ReconResult(profile=profile.value, addresses=addresses, backend_unavailable=True)
 
+    routes, refused = await _select_routes(client, profile, target, capped_tools(profile, settings))
+
     normalized: list[Normalized] = []
     outcomes: list[ToolOutcome] = []
-    for route in capped_tools(profile, settings):
+    for route in routes:
         result = await client.run_tool(route, target)
         outcomes.append(ToolOutcome(tool=route.tool, ok=result.ok))
         if result.ok:
@@ -149,6 +192,7 @@ async def _run_profile(
                 )
             )
 
+    selected = tuple(route.tool for route in routes) if uses_selection(profile) else ()
     if outcomes and not any(outcome.ok for outcome in outcomes):
         # Every tool failed though the backend answered its health probe: treat the whole
         # attempt as transient rather than recording an empty success.
@@ -156,6 +200,8 @@ async def _run_profile(
             profile=profile.value,
             addresses=addresses,
             tool_outcomes=tuple(outcomes),
+            selected_tools=selected,
+            refused_selections=refused,
             backend_unavailable=True,
         )
     return ReconResult(
@@ -163,6 +209,8 @@ async def _run_profile(
         addresses=addresses,
         normalized=tuple(normalized),
         tool_outcomes=tuple(outcomes),
+        selected_tools=selected,
+        refused_selections=refused,
     )
 
 

@@ -37,6 +37,10 @@ class HexStrikeDouble:
     oversized_bytes: int = 0
     #: When True, tools return a non-list `results`, which normalization must tolerate.
     malformed: bool = False
+    #: The intelligence layer's selection (US2). None echoes the candidates back (select all);
+    #: a tuple lets a test pick a subset, or name something outside the profile to prove it is
+    #: refused rather than run.
+    selected_tools: tuple[str, ...] | None = None
     requests: list[httpx.Request] = field(default_factory=list)
 
     # ── The transport handler ─────────────────────────────────────────────────────
@@ -53,7 +57,12 @@ class HexStrikeDouble:
             return httpx.Response(200 if self.healthy else 503)
         if path == "/api/intelligence/select-tools":
             body = json.loads(request.content)
-            return httpx.Response(200, json={"selected_tools": body.get("candidates", [])})
+            chosen = (
+                list(self.selected_tools)
+                if self.selected_tools is not None
+                else body.get("candidates", [])
+            )
+            return httpx.Response(200, json={"selected_tools": chosen})
         if path == "/api/payloads/generate":
             return httpx.Response(200, json={"payload": "DEADBEEF", "format": "elf"})
         return self._tool_response(path)

@@ -87,6 +87,18 @@ _PROFILE_TOOLS: dict[ScanProfile, tuple[ToolRoute, ...]] = {
 }
 
 
+#: Profiles whose tool set is chosen per target by the intelligence layer (US2), rather than
+#: run whole. Selection only ever *narrows* the profile's fixed list — a name the layer
+#: returns that the profile does not list (the free-form command path included) is dropped,
+#: never dispatched — so the denylist/gate guarantee is unchanged by it (Principle II).
+_SELECTING_PROFILES: frozenset[ScanProfile] = frozenset({ScanProfile.WEB, ScanProfile.EXPLOIT})
+
+
+def uses_selection(profile: ScanProfile) -> bool:
+    """Whether this profile asks the intelligence layer which of its tools to run."""
+    return profile in _SELECTING_PROFILES
+
+
 def tools_for(profile: ScanProfile) -> tuple[ToolRoute, ...]:
     """The fixed, ordered tool list a profile may dispatch."""
     return _PROFILE_TOOLS[profile]
