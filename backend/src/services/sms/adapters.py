@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime
 from pathlib import Path
+from uuid import uuid4
 
 import httpx
 import structlog
@@ -43,7 +44,9 @@ class FilesystemSmsSender(SmsSender):
     async def send(self, message: SmsMessage) -> None:
         self._dir.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%f")
-        target = self._dir / f"{stamp}-{message.to.lstrip('+')}.json"
+        # Not named after the number: the path is logged below, and a phone number may
+        # not appear in any log (FR-005). The number is in the file, beside the body.
+        target = self._dir / f"{stamp}-{uuid4().hex[:8]}.json"
         target.write_text(
             json.dumps(
                 {"to": message.to, "body": message.body, "sent_at": datetime.now(UTC).isoformat()},

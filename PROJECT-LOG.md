@@ -9,7 +9,7 @@ records *what happened and what we learned* — especially decisions that were r
 assumptions that turned out wrong, and bugs that only surfaced under real infrastructure.
 Those are the things a task list cannot carry and the next person most needs.
 
-**Last updated**: 2026-10-26 · **Specs 001–004 are complete and merged to `master`** (178/178, 52/52, 142/142 and 97/97 tasks; Spec 004 through PR #5). `master` is at `1c68734`, green on every CI job (push run `39730229734`, and the scheduled full-history secret scan `39774652321`). **Spec 005, multi-factor authentication, is implemented on branch `005-mfa`**: T001-T063 and T066 (the security review) done, every phase committed separately, **not pushed**. Open: T064 (the quickstart as one run on an empty database) and T065 (success-criteria timings); the Phase 7 entry says why. **PR #11 is open and green on every CI job.** The recon pipeline is Spec 006 and has not started.
+**Last updated**: 2026-10-26 · **Specs 001–004 are complete and merged to `master`** (178/178, 52/52, 142/142 and 97/97 tasks; Spec 004 through PR #5). `master` is at `1c68734`, green on every CI job (push run `39730229734`, and the scheduled full-history secret scan `39774652321`). **Spec 005, multi-factor authentication, is implemented on branch `005-mfa`**: 66 of 67 tasks done, every phase committed separately. **PR #11 is open and green on every CI job.** The quickstart passed on an empty database on 2026-10-26 (T064, 72 of 72, nothing secret in the logs after one fix). Open: the human half of T065, timing a person against SC-001, SC-002 and SC-006; SC-009 is measured. The recon pipeline is Spec 006 and has not started.
 
 ---
 
@@ -79,7 +79,7 @@ comparison. The distinction was not available before 2026-07-31; see
 | `npm audit` (production deps) | **no blocking advisories**, after upgrading zod to 4.6.7 for GHSA-mrhx-c7xc-m3w5 (`888a940`), which had failed run `40266785061` and would fail `master` | CI ✅ run `40269928039` |
 | Migrations | `0001` → `0016` applied to an empty database by CI, and `test_migration_downgrade.py`'s round trip through `downgrade base` passes in the same run | CI ✅ run `40269928039` |
 | API operations | The contract tests pass with `NOT_YET_IMPLEMENTED` empty, so every operation in the four API contracts (Specs 001, 003, 004, 005) is served | CI ✅ run `40269928039` |
-| Quickstart scenarios | Spec 005: **not run as one sequence on an empty database** (T064); its scenarios' properties are integration tests on a fresh database each run, and most were walked in a browser on 2026-10-25 and 2026-10-26, recorded in the Phase 3-6 entries. Spec 004: all nine, by hand, with its Definition of Done, on **2026-10-19** (two deviations recorded in that entry). Spec 003: 59 / 59 scripted plus Scenario 10 in a browser, **2026-10-17**; Scenario 5's live DNS publish **not run**, no controlled zone. Spec 001: all nine pass and its Definition of Done is 9 of 9; Scenarios 3 and 4 were last run on **2026-09-29**. None re-run since | local, dated |
+| Quickstart scenarios | Spec 005: Scenarios 1-8, **72 of 72 checks on a database created empty, 0 secret values in the logs**, scripted against the API, Mailpit and the SMS outbox on **2026-10-26** (T064 entry; the screens were walked in the Phase 3-6 entries). Spec 004: all nine, by hand, with its Definition of Done, on **2026-10-19** (two deviations recorded in that entry). Spec 003: 59 / 59 scripted plus Scenario 10 in a browser, **2026-10-17**; Scenario 5's live DNS publish **not run**, no controlled zone. Spec 001: all nine pass and its Definition of Done is 9 of 9; Scenarios 3 and 4 were last run on **2026-09-29**. None re-run since | local, dated |
 | Production image | builds, runs as uid 10001 under `--read-only`, serves 24/24 operations. **Recorded during Spec 001 and not rebuilt since**: Specs 003 and 004 added operations and migrations the image has not been checked against | local, stale |
 
 **The coverage row above corrects two earlier ones.** This table once said 94.27% when CI
@@ -8748,6 +8748,93 @@ green on every CI job (T067); not merged.** Open: T064 (the quickstart as one ru
 empty database) and T065 (the success-criteria timings), explained in the Phase 7 entry.
 The owner's next decisions: reviewing and merging PR #11, and whether to rebuild the relay
 and worker images so SC-009 can be measured.
+
+## 2026-10-26 — Spec 005 quickstart on an empty database (T064), the timings (T065), and a phone number in the log
+
+**T064 is done: Scenarios 1-8 pass on a database created empty, 72 of 72 checks, and the
+logs of the run hold none of its 162 secret values.** Scenario 8 found one leak on the first
+pass, fixed test-first below, and the whole run was repeated from an empty database after
+the fix. T065 is partly done: SC-009 is measured; SC-001, SC-002 and SC-006 are measured for
+the system's share only, because what they bound is a person's time.
+
+### How it was run
+
+`recon_quickstart` was dropped and created again (it was Spec 004's run database, not the
+developer's `recon`), migrated to `0016`, and served by the API on port 8010, the outbox relay
+and one worker, all from the branch's source with every database URL pointed at it and Redis
+on db 5, so throttles and caches started empty too. The Phase 7 entry gave the relay and
+worker images predating Spec 005 as the reason SC-009 could not be measured; that was wrong
+about the cause. `scripts/dev.ps1` runs both from source, not from images, and so did this
+run. Mail went through Mailpit, texts through `SMS_PROVIDER=filesystem`.
+
+The scenarios were driven by a script, not by hand: HTTP against the API with cookies kept
+per "browser", Mailpit's API for links and codes, the SMS outbox directory for texts, RFC 6238
+codes computed from the secret the enrollment returned, and the owner connection to move time.
+The script lives outside the repository; the quickstart says it is a validation guide, not a
+test suite, and every property it checks already has an integration test. What a script cannot
+see (the confirmation dialog, the QR code rendered, "Email codes" disabled with its reason, the
+shell notice) are screens over these same answers, walked in a browser in the Phase 3-6 entries.
+
+### Results (second run, after the fix)
+
+| Scenario | Checks | Notes |
+|---|---|---|
+| 1 Enroll an authenticator, sign in with it | 12/12 | |
+| 2 The password alone never yields a session | 8/8 | 2.4 checked through 1's `sessions_ended: 1` and a refused refresh |
+| 3 Single-use, throttled, uniform | 6/6 | replay and wrong code: identical bodies, `second_factor_invalid` |
+| 4 Email and SMS codes | 13/13 | `•• 23` only; fourth send `429`; `email_would_be_alone`, then both removed |
+| 5 Recovery codes | 10/10 | 9 remaining; regenerated set voids the old; codes-only replacement |
+| 6 Delayed recovery | 19/19 | date fixed on restart; survives a password change; `cancelled_by` `link`, then `second_factor_sign_in` |
+| 7 Recent confirmation, isolation | 4/4 + suite | 7.3: `tests/security`, **300 passed**, exit 0 |
+| 8 Nothing secret logged | 0 hits | 162 values (secrets, codes, recovery codes, the phone in both forms, cookies, tokens, cancel tokens, passwords) against 2,161 lines of API, relay and worker logs |
+
+**Deviations, each changing when, never whether:**
+- **Time was moved instead of waited** in 2.2 (the pending sign-in's expiry set to the past),
+  6.5 (`recovery.remind` and `recovery.complete` set to now, as the quickstart says), and 1.1
+  and 7.1 (the session's `reauthenticated_at` set 6 minutes back).
+- **1.1 needed that move because the quickstart's text is wrong for a fresh session.** Signing
+  in counts as a recent confirmation (research R9), so enrolling right after sign-in shows no
+  dialog. The quickstart now says so.
+- **The per-source factor counter was cleared before Scenarios 3.2 to 7.** Every scenario runs
+  from 127.0.0.1, and that counter is five failures per address in fifteen minutes **across
+  accounts**: on the first attempt, two failures from Scenario 3.1 on one account and three on
+  another tripped it at the fourth wrong code, with no throttle email and no `mfa.throttled`
+  entry, because those belong to the account tier. That is the design (research R5), not a
+  defect, but it has a consequence worth knowing: people behind one office NAT share one
+  budget of five wrong codes. Clearing the key moves its window forward; the account counter
+  was never touched.
+- **3.2 ran on its own account**, so 3.1's replay did not count toward the five.
+
+### The finding: the filesystem SMS adapter logged the phone number
+
+The first pass's log scan hit nine lines, all `sms_written_to_disk`: the adapter logged the
+path of each text, and named each file after the recipient's number, so the full number was in
+the worker log. FR-005 says no phone number in any log. T060's leak test drives every flow
+through the console adapter, which logs only the last two digits, so it never saw this line.
+The adapter is refused in production, but the quickstart runs on it and Scenario 8 checks the
+real logs. Red first (`test_its_log_line_carries_no_phone_number` in
+`tests/unit/test_sms_adapters.py` found the number in the output), then green: files are now
+named by time and a random suffix, and the number stays inside the file beside the body. The
+whole quickstart was then repeated from an empty database: 72 of 72, zero hits.
+
+### T065: the timings
+
+| Criterion | Bound | Measured | What it covers |
+|---|---|---|---|
+| SC-009, `second factor added` email | 60 s | 1.05 s | commit to Mailpit, through the relay and worker |
+| SC-009, email enrollment code | 60 s | 1.98 s | the request to Mailpit |
+| SC-009, SMS enrollment code | 60 s | 0.41 s | the request to the outbox file |
+| SC-009, sign-in SMS | 60 s | 0.83 s | the slowest of three sends |
+| SC-009, recovery started | 60 s | 1.53 s email, under 0.1 s for the text after it | |
+| SC-001, enrollment | 3 min | 0.48 s | the system's share of steps 1-2 |
+| SC-006, codes-only replacement | 5 min | 0.66 s | the system's share: sign in with a code, confirm with a code, enroll, prove |
+| SC-002, the extra time of a second step | 20 s | not timed | the extra request costs a fraction of a second; the bound is about typing a code |
+
+**SC-009 is measured, and on the development adapters every send arrived within 2.1 s**,
+provider latency excluded as the criterion allows. The other three are bounds on a person:
+the system's share is under a second, so they hold or fail on the screens and the person, and
+nobody has timed a person doing them. Phases 3-6 walked them in a browser without a stopwatch.
+That is the part of T065 still open.
 
 
 ## Open items

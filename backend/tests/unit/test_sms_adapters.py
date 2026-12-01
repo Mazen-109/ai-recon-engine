@@ -89,6 +89,16 @@ class TestFilesystem:
         (written,) = tmp_path.iterdir()
         assert json.loads(written.read_text(encoding="utf-8"))["body"] == _MESSAGE.body
 
+    async def test_its_log_line_carries_no_phone_number(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        # Found by the T064 quickstart run (Scenario 8): the logged path held the number,
+        # because the file was named after it (FR-005).
+        await FilesystemSmsSender(str(tmp_path)).send(_MESSAGE)
+        out = capsys.readouterr().out
+        assert "sms_written_to_disk" in out
+        assert "5550100042" not in out
+
 
 class TestSelection:
     @pytest.mark.parametrize(
