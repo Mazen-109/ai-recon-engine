@@ -17,15 +17,26 @@ platform — **HexStrike AI** (MIT-licensed) — as the execution backend, so th
 large catalog of reconnaissance and web-security tools plus intelligent tool selection without
 re-implementing each tool adapter.
 
-The platform's existing scan orchestration (Spec 004) continues to own the job lifecycle,
-queueing, retries, and status tracking. What changes is **where the work runs**: instead of a
-worker invoking a tool directly, the worker calls a controlled, allow-listed subset of the
-HexStrike execution service, which runs the underlying tools on an isolated host.
+HexStrike is deployed **whole** as the backend service; the platform makes its **full tool
+catalog** available (reconnaissance, web, network, cloud, and binary/exploitation tooling),
+rather than a curated subset. The platform's existing scan orchestration (Spec 004) continues to
+own the job lifecycle, queueing, retries, and status tracking. What changes is **where the work
+runs**: instead of a worker invoking a tool directly, the worker calls the HexStrike execution
+service, which runs the underlying tools on an isolated host.
 
 HexStrike performs **no authorization of its own** and exposes an arbitrary-command capability.
 Therefore the single most important property of this feature is that **the platform's
-authorization layer (Spec 003) is the only gate in front of it**, and the dangerous surface area
-of HexStrike is not exposed in this phase.
+authorization layer (Spec 003) is the only gate in front of it**: every tool dispatch — whatever
+the tool — passes the authorization basis, denylist, and rate-limit checks first.
+
+There is exactly **one** HexStrike capability the platform does not expose: the free-form
+**arbitrary-command** endpoint (and any fully-unattended autonomous mode that runs on top of it).
+This is not a product preference — it is forced by the project constitution (Principle II), which
+requires the reserved/critical-infrastructure **denylist to be enforced at every dispatch**. A
+free-form shell command has no structured target the dispatch layer can denylist-check, so it is
+the one path that could bypass the authorization model. Every *named tool* in HexStrike's catalog
+takes a target the gate can evaluate and is therefore in scope; only the un-gateable free-form
+command path is deferred, to a later phase that adds command inspection/target-extraction.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -65,7 +76,7 @@ scan, and that an unauthorized target is refused before any traffic is dispatche
 ### User Story 2 - Run a web-vulnerability workflow with intelligent tool selection (Priority: P2)
 
 For an authorized web target, the user launches a web-vulnerability assessment. The platform asks
-the execution backend's intelligence layer which tools fit the target, runs that allow-listed set,
+the execution backend's intelligence layer which tools fit the target, runs that selected set,
 and stores findings-grade observations (technologies, exposed endpoints, candidate issues) linked
 to the scan.
 
@@ -75,15 +86,15 @@ execution path already working.
 
 **Independent Test**: Launch a web-vulnerability workflow on an authorized web target and confirm
 that the selected tool set is recorded, the tools run on the isolated host, and web observations
-are stored and attributed; confirm that only allow-listed tools can run even if the intelligence
-layer suggests others.
+are stored and attributed; confirm that every selected tool passes the authorization gate and the
+free-form command path is never used.
 
 **Acceptance Scenarios**:
 
 1. **Given** an authorized web target, **When** the user launches a web-vulnerability workflow,
-   **Then** the platform records which tools were selected and runs only the allow-listed subset.
-2. **Given** the intelligence layer recommends a tool outside the v1 allow-list, **When** the
-   workflow runs, **Then** that tool is skipped and the skip is recorded, not silently executed.
+   **Then** the platform records which tools were selected and runs each one through the gate.
+2. **Given** the intelligence layer recommends running a step via the free-form command path,
+   **When** the workflow runs, **Then** that step is refused and recorded, not silently executed.
 
 ---
 
@@ -143,8 +154,8 @@ engagement basis is refused.
   normalization MUST be rejected or truncated safely, not stored raw and unbounded.
 - **Rate limit reached**: per-tenant/per-target intensity caps are hit — the worker MUST throttle
   rather than let tool flags decide intensity.
-- **Backend offered a capability outside the allow-list** (e.g. arbitrary command): the platform
-  MUST NOT call it, even if reachable.
+- **Backend offers the free-form command path** (arbitrary shell): the platform MUST NOT call it,
+  even if reachable, because its target cannot be denylist-checked.
 - **Concurrent scans share one backend host**: two tenants' scans run on the same execution host —
   one tenant's results MUST NOT leak into the other's records.
 
@@ -152,8 +163,8 @@ engagement basis is refused.
 
 ### Functional Requirements
 
-- **FR-001**: The platform MUST execute reconnaissance and web-security tooling by calling an
-  allow-listed subset of the HexStrike execution service, rather than invoking those tools
+- **FR-001**: The platform MUST execute its security tooling by calling the HexStrike execution
+  service (deployed whole, with its full tool catalog available), rather than invoking tools
   directly, while the scan job lifecycle (queue, status, retry, cancel, history) remains owned by
   the existing scan engine (Spec 004).
 - **FR-002**: The platform MUST verify, for every target, a valid, in-scope, unexpired
@@ -162,16 +173,18 @@ engagement basis is refused.
   backend.
 - **FR-003**: The execution service MUST be reachable only by the platform, on an isolated network
   path, and MUST NOT be exposed to the public internet.
-- **FR-004**: The platform MUST NOT expose or call the execution service's arbitrary-command
-  capability, nor any autonomous/unattended-execution mode, in this phase.
-- **FR-005**: The platform MUST maintain an explicit allow-list of the backend capabilities and
-  tools permitted in this phase; any capability not on the allow-list MUST be unreachable from the
-  platform, even if the backend offers it.
+- **FR-004**: The platform MUST NOT expose or call the execution service's free-form
+  arbitrary-command endpoint, nor any fully-unattended autonomous mode built on it, in this phase,
+  because a free-form command carries no structured target the dispatch gate can denylist-check.
+- **FR-005**: Every HexStrike **named tool** (one that operates on a resolvable target the gate
+  can evaluate) MUST be available to the platform. The only backend capability that MUST be
+  unreachable is the free-form arbitrary-command path of FR-004. No per-tool allow-list otherwise
+  restricts the catalog.
 - **FR-006**: The platform MUST support a reconnaissance workflow (subdomain, host liveness, DNS,
   and related passive/active discovery) against an authorized target and store its results as
   observations attributed to the scan.
 - **FR-007**: The platform MUST support a web-vulnerability workflow against an authorized web
-  target, using the backend's intelligence tool-selection to choose among allow-listed tools, and
+  target, using the backend's intelligence tool-selection to choose among the catalog's tools, and
   MUST record which tools were selected and which actually ran.
 - **FR-008**: The platform MUST normalize backend results into the platform's evidence and
   observation model, bounded in size, with provenance (which tool, which scan) retained.
@@ -189,9 +202,10 @@ engagement basis is refused.
   authorization basis expires or is revoked, including mid-scan.
 - **FR-014**: Results and artifacts produced through the backend MUST be scoped to the owning
   organization and MUST NOT be readable across tenants, even when scans share an execution host.
-- **FR-015**: The platform MUST NOT depend on the deferred capabilities (binary exploitation via
-  angr/pwntools, fully autonomous attack chains, arbitrary command execution); their absence MUST
-  NOT block any v1 workflow.
+- **FR-015**: Binary and exploitation tooling (e.g. angr, pwntools, ROP tooling, debuggers) are
+  in scope as named tools, each gated like any other. The only capability the platform MUST NOT
+  depend on is the deferred free-form arbitrary-command path (FR-004); its absence MUST NOT block
+  any workflow.
 
 ### Constitution-Mandated Requirements *(state explicitly; mark N/A only with a reason)*
 
@@ -219,16 +233,17 @@ engagement basis is refused.
   written to the existing append-only audit log.
 - **CR-AI**: The backend's "intelligence" tool-selection is HexStrike's own heuristic layer, not
   the Claude API; this feature does not call the Claude API, so the model-grounding rules are N/A.
-  Tool selection never overrides the authorization gate or the allow-list: a tool the intelligence
-  layer picks still runs only if it is allow-listed and the target is eligible. (AI-assisted
-  analysis of results remains Spec 008.)
+  Tool selection never overrides the authorization gate: a tool the intelligence layer picks still
+  runs only if it is a named tool (not the free-form command path) and the target is eligible.
+  (AI-assisted analysis of results remains Spec 008.)
 
 ### Key Entities *(include if feature involves data)*
 
 - **Execution Backend Endpoint**: the isolated HexStrike service the platform calls — its network
   location and reachability policy; not tenant data.
-- **Capability Allow-List**: the explicit set of backend workflows/tools permitted in this phase;
-  everything else is denied by default.
+- **Deferred-Capability Denylist**: the single backend capability the platform refuses — the
+  free-form arbitrary-command path (and unattended autonomy on it). The full named-tool catalog is
+  otherwise available.
 - **Workflow Run**: a single execution of a reconnaissance or web workflow for a scan — which
   workflow, which tools were selected, which ran, per-tool outcome, timing.
 - **Observation / Evidence**: normalized results (assets, hosts, DNS records, technologies,
@@ -248,8 +263,8 @@ engagement basis is refused.
   (verified by audit records across a test campaign).
 - **SC-002**: A researcher can launch a reconnaissance scan on an authorized target and see
   attributed observations without any manual tool operation.
-- **SC-003**: Every workflow run records which tools were selected and which ran; no tool outside
-  the allow-list ever executes, across all test runs.
+- **SC-003**: Every workflow run records which tools were selected and which ran; the free-form
+  command path never executes, across all test runs.
 - **SC-004**: The execution backend is not reachable from the public internet (verified from an
   external vantage), and the arbitrary-command capability is never invoked by the platform
   (verified by audit and by the absence of any such call path in integration tests).
@@ -274,7 +289,9 @@ engagement basis is refused.
 - Claude-API-based analysis of results is Spec 008 and is out of scope here.
 - HexStrike is used under its MIT license; the operator is responsible for the licenses and legal
   use of the underlying third-party tools it invokes.
-- v1 deliberately excludes binary exploitation (angr, pwntools), fully autonomous attack chains,
-  and the arbitrary-command endpoint; these are deferred to a later, more heavily guarded phase.
+- The full HexStrike tool catalog (including binary/exploitation tooling) is in scope; only the
+  free-form arbitrary-command endpoint and fully-unattended autonomy built on it are deferred to a
+  later phase that adds command inspection and target extraction. This single exclusion is forced
+  by constitution Principle II (denylist enforced at every dispatch), not by product preference.
 - "Replacing Phase 6" supersedes the earlier adapter-based Spec 006 approach; that earlier,
   unmerged work is not carried forward.

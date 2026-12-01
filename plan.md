@@ -166,17 +166,23 @@ only by the platform and never exposed to the internet.
 
 ### v1 Scope
 
+HexStrike is deployed whole, and its **full named-tool catalog** is available — reconnaissance,
+web, network, cloud, and binary/exploitation tooling — each dispatch gated by Spec 003. This
+includes:
+
 - Reconnaissance workflows (subdomain, host liveness, DNS, related discovery)
-- Web-vulnerability workflows using HexStrike's intelligence tool-selection, over an explicit
-  capability allow-list
+- Web-vulnerability workflows using HexStrike's intelligence tool-selection
 - Burp Suite bridge (proxy integration) for authorized web scans
 - Metasploit MSFVenom payload generation for authorized engagements
+- Binary/exploitation tooling (angr, pwntools, ROP tooling, debuggers) as gated named tools
 - Normalization of results into the platform's evidence/observation model
 
-### Explicitly Deferred
+### Explicitly Deferred (one capability only)
 
-- Arbitrary-command execution and any autonomous/unattended execution mode
-- Binary exploitation and analysis (angr, pwntools) and fully autonomous attack chains
+- The free-form **arbitrary-command** endpoint (`/api/command`) and any fully-unattended
+  autonomous mode built on it. A free-form command exposes no structured target, so the dispatch
+  layer cannot enforce the constitution's denylist on it (Principle II). Deferred to a later phase
+  that adds command inspection and target extraction.
 
 ### Pipeline
 
@@ -185,7 +191,7 @@ Eligible Target  (Spec 003 basis + denylist + rate limits)
     ↓
 Recon Orchestrator  (Spec 004 job lifecycle)
     ↓
-HexStrike Execution Backend  (isolated host, allow-listed capabilities only)
+HexStrike Execution Backend  (isolated host, full tool catalog minus the free-form command path)
     ↓
 Normalize Results
     ↓

@@ -34,7 +34,8 @@
 - The spec names HexStrike AI and Burp/Metasploit because they are the subject of the
   integration (a product decision the user made), not an incidental implementation choice; the
   underlying tech stack (REST endpoints, ports, containers) is deliberately left to the plan.
-- One open product decision remains for `/speckit-clarify`: the exact v1 tool allow-list within
-  the reconnaissance and web-vulnerability workflows. The spec bounds this by category; the
-  precise tool set can be pinned during clarification.
+- Scope decision (mazen, 2026-12-01): deploy HexStrike whole and expose its **full named-tool
+  catalog**, not a subset. The only excluded capability is the free-form arbitrary-command path,
+  excluded because constitution Principle II requires the denylist at every dispatch and a
+  free-form command has no checkable target. This is the single deferred item.
 - Items marked incomplete require spec updates before `/speckit-clarify` or `/speckit-plan`.
