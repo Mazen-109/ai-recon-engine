@@ -240,6 +240,11 @@ jobs:
         uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # The action downloads gitleaks to a fixed name under os.tmpdir(). On a
+          # persistent self-hosted runner /tmp outlives the job, so the second run on the
+          # host found /tmp/gitleaks.tmp already there and failed before scanning. The
+          # job's own temp directory is emptied after every job.
+          TMPDIR: ${{ runner.temp }}
       - uses: astral-sh/setup-uv@v4
       - name: Python dependency audit
         # Audit the exported lockfile, not the installed environment.
