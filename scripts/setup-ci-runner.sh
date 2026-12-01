@@ -335,6 +335,8 @@ phase_runner() {
   sudo tar -xzf "$tmp" -C "$RUNNER_DIR"
   rm -f "$tmp"
   sudo chown -R "$RUNNER_USER:$RUNNER_USER" "$RUNNER_DIR"
+  # The tarball carries a ./ entry at 755, which root's tar applies to the directory.
+  sudo chmod 750 "$RUNNER_DIR"
   sudo "$RUNNER_DIR/bin/installdependencies.sh" >/dev/null
 
   say "Register"
