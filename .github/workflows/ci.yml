@@ -4,8 +4,12 @@
 name: CI
 
 on:
+  # Feature branches are tested through their pull request only. Pushing to a branch with an
+  # open PR used to start the same jobs twice (push + pull_request), which doubled the queue
+  # on the single self-hosted runner. A branch without a PR can still be run by hand
+  # (workflow_dispatch).
   push:
-    branches: ["**"]
+    branches: [master]
   pull_request:
   # The dependency scan gates on advisory feeds that move while the code does not: pyjwt on
   # 2026-09-29 and urllib3 on 2026-09-30 each turned an unchanged commit red, and each was
@@ -14,6 +18,12 @@ on:
   schedule:
     - cron: "17 6 * * *"
   workflow_dispatch:
+
+# Every job runs on the self-hosted runner that scripts/setup-ci-runner.sh installs
+# (label `ci-private`). GitHub-hosted jobs stopped starting on 2026-10-28 because the
+# account's Actions billing was blocked; self-hosted runners use no hosted minutes.
+# To go back to GitHub's machines without a commit, set the repository variable
+# CI_RUNS_ON to "ubuntu-latest" (JSON, quotes included).
 
 concurrency:
   # Scheduled runs get a group of their own, so the daily scan and a push to the default
@@ -25,7 +35,7 @@ jobs:
   backend:
     name: Backend — lint, types, tests, coverage
     if: github.event_name != 'schedule'
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '["self-hosted", "linux", "ci-private"]') }}
     services:
       postgres:
         image: postgres:16-alpine
@@ -79,7 +89,7 @@ jobs:
   frontend:
     name: Frontend — lint, types, tests, coverage
     if: github.event_name != 'schedule'
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '["self-hosted", "linux", "ci-private"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -105,7 +115,7 @@ jobs:
     # is why it only ever covered the screens someone opened.
     name: Live-DOM sweep — overflow, target size, contrast
     if: github.event_name != 'schedule'
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '["self-hosted", "linux", "ci-private"]') }}
     services:
       postgres:
         image: postgres:16-alpine
@@ -219,7 +229,7 @@ jobs:
 
   security:
     name: Dependency and secret scanning
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '["self-hosted", "linux", "ci-private"]') }}
     permissions:
       contents: read
       security-events: write
@@ -234,6 +244,11 @@ jobs:
         uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # The action downloads gitleaks to a fixed name under os.tmpdir(). On a
+          # persistent self-hosted runner /tmp outlives the job, so the second run on the
+          # host found /tmp/gitleaks.tmp already there and failed before scanning. The
+          # job's own temp directory is emptied after every job.
+          TMPDIR: ${{ runner.temp }}
       - uses: astral-sh/setup-uv@v4
       - name: Python dependency audit
         # Audit the exported lockfile, not the installed environment.
