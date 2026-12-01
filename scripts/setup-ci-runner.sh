@@ -282,12 +282,14 @@ phase_chrome() {
   [[ "$(uname -m)" == x86_64 ]] || die "Google Chrome has no Linux arm64 build"
   say "Install Google Chrome from Google's apt repository"
   info "Only ci.yml's live-DOM sweep needs it (playwright-core, channel 'chrome')."
-  info "Adds: /etc/apt/keyrings/google-chrome.gpg, /etc/apt/sources.list.d/google-chrome.list"
+  info "Adds: /etc/apt/keyrings/google-chrome.asc, /etc/apt/sources.list.d/google-chrome.list"
   confirm
   sudo install -d -m 0755 /etc/apt/keyrings
-  curl -fsSL https://dl.google.com/linux/linux_signing_key.pub \
-    | sudo gpg --dearmor --yes -o /etc/apt/keyrings/google-chrome.gpg
-  echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/google-chrome.gpg] https://dl.google.com/linux/chrome/deb/ stable main" \
+  # Kept ASCII-armored as .asc, which apt reads directly: no gpg needed (minimal
+  # Debian has none), the same way Docker's key is installed above.
+  sudo curl -fsSL https://dl.google.com/linux/linux_signing_key.pub -o /etc/apt/keyrings/google-chrome.asc
+  sudo chmod a+r /etc/apt/keyrings/google-chrome.asc
+  echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/google-chrome.asc] https://dl.google.com/linux/chrome/deb/ stable main" \
     | sudo tee /etc/apt/sources.list.d/google-chrome.list >/dev/null
   sudo apt-get update -q
   sudo apt-get install -y -q google-chrome-stable
