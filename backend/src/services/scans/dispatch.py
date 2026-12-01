@@ -53,6 +53,7 @@ from src.repositories.project import ProjectRepository
 from src.repositories.scan import IdempotencyKeyTakenError, ScanAlreadyActiveError, ScanRepository
 from src.repositories.target import TargetRepository, canonical_value
 from src.services.audit import AuditService
+from src.services.scans.backends.hexstrike.profiles import ScanProfile
 from src.services.scans.lifecycle import apply_transition, record_creation, record_scan_audit
 from src.services.targets.eligibility import EligibilityResolver
 
@@ -65,6 +66,24 @@ RETRYABLE_STATES = frozenset({ScanState.FAILED, ScanState.BLOCKED})
 IDEMPOTENCY_WINDOW = timedelta(hours=24)
 
 _NO_TARGET = "That target does not exist."
+
+
+def _validated_profile(profile: str | None) -> str | None:
+    """Reject a profile string the backend does not define before it reaches a scan row.
+
+    None is the pre-006 preflight-only path and stays None. Anything else must be a member
+    of `ScanProfile`, so a typo is a `422` at creation rather than a worker crash later.
+    """
+    if profile is None:
+        return None
+    try:
+        return ScanProfile(profile).value
+    except ValueError as exc:
+        raise UnprocessableError(
+            "Unknown scan profile.",
+            error_code="scan_profile_unknown",
+            rule="scan_profile_unknown",
+        ) from exc
 
 
 def target_value(target: Target) -> str:
@@ -112,6 +131,7 @@ class ScanDispatcher:
         target_id: UUID,
         idempotency_key: str | None = None,
         retry_of_scan_id: UUID | None = None,
+        profile: str | None = None,
     ) -> Created:
         if idempotency_key is not None:
             earlier = await self._earlier(idempotency_key)
@@ -139,6 +159,7 @@ class ScanDispatcher:
             target_id=target.id,
             target_value=value,
             target_kind=target.kind,
+            profile=_validated_profile(profile),
             state=ScanState.QUEUED.value,
             basis=ScanBasis(decision.basis.value).value,
             basis_grant_id=decision.basis_grant_id,
@@ -199,6 +220,7 @@ class ScanDispatcher:
             target_id=original.target_id,
             idempotency_key=idempotency_key,
             retry_of_scan_id=original.id,
+            profile=original.profile,
         )
         if result.created:
             await record_scan_audit(

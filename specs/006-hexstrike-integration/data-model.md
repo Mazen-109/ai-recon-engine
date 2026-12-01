@@ -95,6 +95,23 @@ Per-scan (or per-tenant default) proxy bridge settings.
   modified.
 - **`audit_entry`** (Spec 001/005): new event types appended (see contracts/platform-api.md).
 
+## Audit actions
+
+Two new `audit_action` labels (CR-Audit, FR-033), emitted from the worker's HexStrike step —
+not from an API endpoint, because the dispatch and the expiry stop are decisions the worker makes
+while a scan is `RUNNING`. Each entry carries `resource_type='scan'`, `resource_id`, the scan's
+`correlation_id`, and the same metadata shape Spec 004's scan entries use, plus the HexStrike
+descriptors below. The basis travels in metadata for the same reason it does on every scan entry:
+FR-034 requires an entry to say which basis authorized the traffic even after the scan row is gone.
+
+| Action | When | Actor |
+|---|---|---|
+| `scan.dispatched` | The gate cleared and the profile's tools were run against the backend | system. Metadata names the `profile` and the per-tool run/fail counts |
+| `scan.expiry_stopped` | Authority lapsed between take and step, so the step did not run | system. The originating user is in metadata |
+
+`sanitize_metadata`'s allowlist gains `profile`, `tools_ran`, and `tools_failed` on top of the scan
+keys. Spec 001 made that allowlist the reason no raw payload can enter an audit row.
+
 ## State & lifecycle
 
 The HexStrike step introduces **no new scan states**. It runs within `RUNNING`, produces

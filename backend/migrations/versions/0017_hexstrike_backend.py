@@ -59,6 +59,17 @@ def _in(column: str, values: tuple[str, ...]) -> str:
 
 def upgrade() -> None:
     op.add_column("scans", sa.Column("profile", sa.Text(), nullable=True))
+    # Per-tool run/fail for a HexStrike attempt (data-model §State & lifecycle): a partial
+    # failure stores its successful observations and still records which tools failed.
+    op.add_column(
+        "scan_attempts",
+        sa.Column(
+            "tool_outcomes",
+            postgresql.JSONB(),
+            nullable=False,
+            server_default=sa.text("'[]'::jsonb"),
+        ),
+    )
 
     # ── evidence_blobs (before observations, which reference it) ──────────────
     op.create_table(
@@ -192,4 +203,5 @@ def downgrade() -> None:
     op.drop_table("generated_artifacts")
     op.drop_table("observations")
     op.drop_table("evidence_blobs")
+    op.drop_column("scan_attempts", "tool_outcomes")
     op.drop_column("scans", "profile")

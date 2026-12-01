@@ -50,9 +50,7 @@ class ToolRoute:
     def __post_init__(self) -> None:
         if not self.path.startswith("/api/"):
             raise ValueError(f"tool route must be under /api/: {self.path!r}")
-        if self.path == FORBIDDEN_COMMAND_PATH or self.path.startswith(
-            FORBIDDEN_COMMAND_PATH
-        ):
+        if self.path == FORBIDDEN_COMMAND_PATH or self.path.startswith(FORBIDDEN_COMMAND_PATH):
             # Defence in depth: a profile can never name the free-form command path.
             raise ValueError(f"forbidden command path is not a tool route: {self.path!r}")
 

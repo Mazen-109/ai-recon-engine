@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from src.models.audit_entry import (
     ACTION_GROUPS,
+    EXECUTION_ACTIONS,
     FACTOR_ACTIONS,
     GRANT_ACTIONS,
     IDENTITY_ACTIONS,
@@ -69,6 +70,7 @@ from src.models.user import User
 
 __all__ = [
     "ACTION_GROUPS",
+    "EXECUTION_ACTIONS",
     "FACTOR_ACTIONS",
     "GRANT_ACTIONS",
     "IDENTITY_ACTIONS",

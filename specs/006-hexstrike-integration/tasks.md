@@ -25,7 +25,7 @@ HexStrike **contract double** — never a live offensive host.
 
 - [ ] T001 Add the HexStrike deployment under `deploy/hexstrike/` (compose service on an internal, ingress-less network attached only to the worker; non-root; CPU/memory/pids caps; healthcheck on `/health`).
 - [X] T002 [P] Add worker settings in `backend/src/core/config.py`: `HEXSTRIKE_BASE_URL`, optional `HEXSTRIKE_TOKEN`, per-tool timeout, evidence byte cap, default profile intensity. Never logged.
-- [ ] T003 [P] Add a HexStrike **contract double** test fixture in `backend/tests/doubles/hexstrike_double.py` implementing only the called endpoints (health, intelligence, recon/web tools, payloads) with canned success/failure/timeout/oversized/malformed responses; it records every request for assertion.
+- [X] T003 [P] Add a HexStrike **contract double** test fixture in `backend/tests/doubles/hexstrike_double.py` implementing only the called endpoints (health, intelligence, recon/web tools, payloads) with canned success/failure/timeout/oversized/malformed responses; it records every request for assertion.
 
 ---
 
@@ -38,8 +38,8 @@ HexStrike **contract double** — never a live offensive host.
 - [X] T006 [P] Define scan **profiles** in `backend/src/services/scans/backends/hexstrike/profiles.py` (`recon`, `web`, `exploit`) mapping each to a fixed list of named-tool routes; `/api/command` appears in none. Include per-profile default intensity.
 - [X] T007 Create the normalization layer `backend/src/services/scans/backends/hexstrike/normalize.py`: HexStrike responses → typed observation payloads + bounded evidence; oversized/malformed input rejected or truncated with a marker.
 - [X] T008 [P] Add models + migration for `observations`, `evidence_blobs`, `generated_artifacts`, `bridge_configs` (per data-model.md): non-null `organization_id`, RLS policies, FKs. Add nullable `scans.profile` column. Files: `backend/src/models/{observation,evidence_blob,generated_artifact,bridge_config}.py` + Alembic migration.
-- [ ] T009 [P] [TEST-FIRST] Tenant-isolation integration test `backend/tests/integration/test_observation_rls.py`: one org cannot read another org's observations/evidence/artifacts/bridge configs, even for the same scan id.
-- [ ] T010 [P] Add repositories for the new models in `backend/src/repositories/` (org-scoped, mirroring existing repo patterns).
+- [X] T009 [P] [TEST-FIRST] Tenant-isolation integration test `backend/tests/integration/test_observation_rls.py`: one org cannot read another org's observations/evidence/artifacts/bridge configs, even for the same scan id.
+- [X] T010 [P] Add repositories for the new models in `backend/src/repositories/` (org-scoped, mirroring existing repo patterns).
 
 ---
 
@@ -51,13 +51,13 @@ observations; an ineligible target never reaches the backend.
 **Independent test**: create an authorized target → `POST /scans profile=recon` → observations
 appear; attestation-only/denylisted target → refused, zero backend calls.
 
-- [ ] T011 [US1] [TEST-FIRST] Integration test `backend/tests/integration/test_recon_gate.py`: ineligible target (attestation-only) and denylisted target produce **zero** requests to the HexStrike double and emit `scan.refused`.
-- [ ] T012 [US1] [TEST-FIRST] Integration test `backend/tests/integration/test_recon_happy_path.py`: authorized target → scan reaches `completed`, recon observations stored with provenance (scan_id, tool, basis), `scan.dispatched` audit carries basis + denylist decision.
-- [ ] T013 [US1] Wire the HexStrike step into `backend/src/services/scans/execution.py`: after `preflight(...) == Clear` and the guard, run the profile's recon tools via the client, within the existing lease/attempt loop; renew the lease while awaiting.
-- [ ] T014 [US1] Persist results: map normalized output into `observations`/`evidence_blobs` via the repositories, inside the step's transaction, attributed to the scan and basis.
-- [ ] T015 [US1] Record per-tool outcomes on the scan attempt; a partial failure stores successful observations and marks failed tools; backend error/timeout maps to `AttemptOutcome` so the Spec 004 retry/terminal lifecycle governs.
-- [ ] T016 [US1] Emit audit events `scan.dispatched`, `scan.refused`, `scan.expiry_stopped` from the step/gate path (append-only log).
-- [ ] T017 [US1] Enforce the per-target intensity cap + existing per-org concurrency in the worker before dispatch (not via tool flags). Add unit test `backend/tests/unit/test_intensity_cap.py`.
+- [X] T011 [US1] [TEST-FIRST] Integration test `backend/tests/integration/test_recon_gate.py`: ineligible target (attestation-only) and denylisted target produce **zero** requests to the HexStrike double and emit `scan.refused`.
+- [X] T012 [US1] [TEST-FIRST] Integration test `backend/tests/integration/test_recon_happy_path.py`: authorized target → scan reaches `completed`, recon observations stored with provenance (scan_id, tool, basis), `scan.dispatched` audit carries basis + denylist decision.
+- [X] T013 [US1] Wire the HexStrike step into `backend/src/services/scans/execution.py`: after `preflight(...) == Clear` and the guard, run the profile's recon tools via the client, within the existing lease/attempt loop; renew the lease while awaiting.
+- [X] T014 [US1] Persist results: map normalized output into `observations`/`evidence_blobs` via the repositories, inside the step's transaction, attributed to the scan and basis.
+- [X] T015 [US1] Record per-tool outcomes on the scan attempt; a partial failure stores successful observations and marks failed tools; backend error/timeout maps to `AttemptOutcome` so the Spec 004 retry/terminal lifecycle governs.
+- [X] T016 [US1] Emit audit events `scan.dispatched`, `scan.refused`, `scan.expiry_stopped` from the step/gate path (append-only log).
+- [X] T017 [US1] Enforce the per-target intensity cap + existing per-org concurrency in the worker before dispatch (not via tool flags). Add unit test `backend/tests/unit/test_intensity_cap.py`.
 - [ ] T018 [US1] Add `profile` to `POST /api/v1/scans` and `GET /api/v1/scans/{id}/observations` in `backend/src/api/v1/scans.py` + schemas; contract test `backend/tests/contract/test_scans_profile_and_observations.py` (schema, status, authz failure modes).
 - [X] T019 [US1] [P] Unit test `backend/tests/unit/test_normalize_recon.py` for recon normalization (incl. oversized/malformed rejection).
 

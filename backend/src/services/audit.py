@@ -124,6 +124,35 @@ METADATA_ALLOWLIST: Final[dict[AuditAction, frozenset[str]]] = {
             AuditAction.SCAN_BLOCKED,
         )
     },
+    # ── Spec 006 (T016) ────────────────────────────────────────────────────────────
+    #
+    # The HexStrike step's own events. They carry the same basis-bearing scan keys as the
+    # Spec 004 entries — so `scan.dispatched` alone answers "which basis authorized this
+    # traffic" — plus the descriptors of *what ran*: the `profile` and the run/fail counts.
+    # No tool output, no target value, no payload: those live in `observations` and
+    # `evidence_blobs`, not in a permanent append-only record.
+    AuditAction.SCAN_DISPATCHED: frozenset(
+        {
+            "target_id",
+            "project_id",
+            "basis",
+            "basis_grant_id",
+            "originating_user_id",
+            "profile",
+            "tools_ran",
+            "tools_failed",
+        }
+    ),
+    AuditAction.SCAN_EXPIRY_STOPPED: frozenset(
+        {
+            "target_id",
+            "project_id",
+            "basis",
+            "basis_grant_id",
+            "originating_user_id",
+            "eligibility_reason",
+        }
+    ),
     # Spec 005, data-model.md §Audit actions. No code, secret, phone number or digest.
     AuditAction.MFA_ENROLLMENT_STARTED: frozenset({"kind"}),
     AuditAction.MFA_FACTOR_ACTIVATED: frozenset({"kind", "sessions_revoked"}),

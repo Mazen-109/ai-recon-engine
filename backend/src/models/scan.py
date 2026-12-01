@@ -26,10 +26,11 @@ from __future__ import annotations
 import enum
 from collections.abc import Iterable
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import CheckConstraint, ForeignKey, Index, UniqueConstraint, func, text
-from sqlalchemy.dialects.postgresql import ARRAY, INET
+from sqlalchemy.dialects.postgresql import ARRAY, INET, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import DateTime, SmallInteger, String, Text, Uuid
 
@@ -295,6 +296,12 @@ class ScanAttempt(Base):
     error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
     resolved_addresses: Mapped[list[str]] = mapped_column(
         ARRAY(INET), nullable=False, server_default=text("'{}'::inet[]")
+    )
+    #: Spec 006 — per-tool run/fail for a HexStrike attempt, so a partial failure stores its
+    #: successful observations and still records which tools failed. A list of
+    #: `{"tool": str, "ok": bool}`; empty for a preflight-only (profile-less) attempt.
+    tool_outcomes: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'[]'::jsonb")
     )
 
     __table_args__ = (

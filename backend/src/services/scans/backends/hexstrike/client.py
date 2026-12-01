@@ -134,6 +134,4 @@ class HexStrikeClient:
     async def generate_payload(self, parameters: dict[str, Any]) -> dict[str, Any]:
         """Generate an MSFVenom payload (US4). The caller enforces the authorization basis
         before calling; this method only performs the gated, parameterized generation."""
-        return await self._post(
-            "/api/payloads/generate", parameters, timeout=self._tool_timeout
-        )
+        return await self._post("/api/payloads/generate", parameters, timeout=self._tool_timeout)
