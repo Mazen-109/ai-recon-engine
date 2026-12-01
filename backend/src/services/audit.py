@@ -158,6 +158,17 @@ METADATA_ALLOWLIST: Final[dict[AuditAction, frozenset[str]]] = {
             "eligibility_reason",
         }
     ),
+    # US3 — who set which bridge, where, and whether it is on. The upstream endpoint is
+    # operator infrastructure, not a secret, but it is not recorded here: the audit says a
+    # bridge was configured, not its address (that lives on `bridge_configs`).
+    AuditAction.BRIDGE_CONFIGURED: frozenset(
+        {
+            "scope",
+            "scan_id",
+            "kind",
+            "enabled",
+        }
+    ),
     # Spec 005, data-model.md §Audit actions. No code, secret, phone number or digest.
     AuditAction.MFA_ENROLLMENT_STARTED: frozenset({"kind"}),
     AuditAction.MFA_FACTOR_ACTIVATED: frozenset({"kind", "sessions_revoked"}),

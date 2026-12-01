@@ -171,6 +171,7 @@ async def _run_profile(
     target: str,
     addresses: tuple[str, ...],
     settings: Settings,
+    proxy: str | None,
 ) -> ReconResult:
     if not await client.health(timeout=settings.hexstrike_health_timeout_seconds):
         log.warning("hexstrike.health_down", profile=profile.value)
@@ -181,7 +182,9 @@ async def _run_profile(
     normalized: list[Normalized] = []
     outcomes: list[ToolOutcome] = []
     for route in routes:
-        result = await client.run_tool(route, target)
+        # The proxy is applied only to proxy-aware routes (the client enforces this); a
+        # non-proxy tool ignores it. When a bridge is enabled there is no direct fallback.
+        result = await client.run_tool(route, target, proxy=proxy)
         outcomes.append(ToolOutcome(tool=route.tool, ok=result.ok))
         if result.ok:
             normalized.append(
@@ -222,6 +225,7 @@ async def run_recon(
     profile: str | None,
     settings: Settings,
     client_factory: ClientFactory,
+    proxy: str | None = None,
 ) -> ReconStepResult:
     """Gate, then — only on a clear gate and a set profile — run the profile's tools."""
     gate = await preflight(kind, value, resolver)
@@ -231,4 +235,4 @@ async def run_recon(
 
     scan_profile = ScanProfile(profile)
     async with client_factory() as client:
-        return await _run_profile(client, scan_profile, value, gate.addresses, settings)
+        return await _run_profile(client, scan_profile, value, gate.addresses, settings, proxy)

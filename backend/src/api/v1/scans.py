@@ -24,11 +24,15 @@ from fastapi import APIRouter, Header, Query, Response, status
 from src.api.dependencies import CurrentPrincipal, TenantSession
 from src.api.errors import NotFoundError
 from src.api.pagination import Cursor, Page, normalize_limit
+from src.models.audit_entry import AuditAction
+from src.models.bridge_config import BridgeConfig, BridgeScope
 from src.models.observation import Observation
 from src.models.scan import Scan, ScanAttempt, ScanState, ScanTransition
+from src.repositories.artifact import BridgeConfigRepository
 from src.repositories.base import OrganizationContext
 from src.repositories.observation import ObservationRepository
 from src.repositories.scan import ScanRepository
+from src.schemas.bridge import BridgeConfigRequest, BridgeConfigResponse
 from src.schemas.observation import ObservationResponse
 from src.schemas.scan import (
     ScanAttemptResponse,
@@ -38,6 +42,7 @@ from src.schemas.scan import (
     ScanStateLiteral,
     ScanTransitionResponse,
 )
+from src.services.audit import AuditService
 from src.services.scans.dispatch import ScanDispatcher
 from src.services.scans.history import ScanHistory
 from src.services.scans.views import render_scan, render_scans, user_refs
@@ -162,6 +167,117 @@ async def list_scan_observations(
         raise NotFoundError(_NO_SCAN)
     rows = await ObservationRepository(session, context).list_for_scan(scan_id)
     return [_render_observation(row) for row in rows]
+
+
+def _render_bridge(row: BridgeConfig) -> BridgeConfigResponse:
+    return BridgeConfigResponse(
+        id=row.id,
+        scope=row.scope,  # CHECK-constrained to the literal set
+        scan_id=row.scan_id,
+        kind=row.kind,
+        upstream_endpoint=row.upstream_endpoint,
+        enabled=row.enabled,
+        created_at=row.created_at,
+    )
+
+
+async def _audit_bridge(
+    session: TenantSession,
+    context: OrganizationContext,
+    actor_user_id: UUID,
+    bridge: BridgeConfig,
+) -> None:
+    """Record `bridge.configured` in the request's transaction (US3).
+
+    The upstream endpoint is never in the metadata — the record says a bridge was set, its
+    scope and whether it is on, not where it points (that lives on `bridge_configs`).
+    """
+    await AuditService(session).record(
+        action=AuditAction.BRIDGE_CONFIGURED,
+        organization_id=context.organization_id,
+        actor_user_id=actor_user_id,
+        resource_type="scan" if bridge.scan_id is not None else "organization",
+        resource_id=bridge.scan_id,
+        metadata={
+            "scope": bridge.scope,
+            "scan_id": str(bridge.scan_id) if bridge.scan_id is not None else None,
+            "kind": bridge.kind,
+            "enabled": bridge.enabled,
+        },
+    )
+
+
+@router.put(
+    "/scans/{scan_id}/bridge",
+    response_model=BridgeConfigResponse,
+    summary="Set the proxy bridge for a single scan",
+)
+async def set_scan_bridge(
+    scan_id: UUID,
+    body: BridgeConfigRequest,
+    session: TenantSession,
+    principal: CurrentPrincipal,
+) -> BridgeConfigResponse:
+    """Route this scan's proxy-aware traffic through a Burp upstream (US3).
+
+    A scan-scoped bridge overrides the tenant default — an explicit `enabled=false` here is
+    an off for this scan, not a fall-through to the default. The scan must exist in this
+    organization; a foreign scan is `404`, never `403` (FR-012).
+    """
+    context = _context(principal)
+    scan = await ScanRepository(session, context).get(scan_id)
+    if scan is None:
+        raise NotFoundError(_NO_SCAN)
+    bridges = BridgeConfigRepository(session, context)
+    bridge = await bridges.for_scan(scan_id, body.kind)
+    if bridge is None:
+        bridge = bridges.add_bridge(
+            BridgeConfig(
+                scope=BridgeScope.SCAN.value,
+                scan_id=scan_id,
+                kind=body.kind,
+                upstream_endpoint=body.upstream_endpoint,
+                enabled=body.enabled,
+            )
+        )
+    else:
+        bridge.upstream_endpoint = body.upstream_endpoint
+        bridge.enabled = body.enabled
+    await session.flush()
+    await _audit_bridge(session, context, principal.user_id, bridge)
+    return _render_bridge(bridge)
+
+
+@router.put(
+    "/bridge-default",
+    response_model=BridgeConfigResponse,
+    summary="Set the organization's default proxy bridge",
+)
+async def set_tenant_bridge(
+    body: BridgeConfigRequest,
+    session: TenantSession,
+    principal: CurrentPrincipal,
+) -> BridgeConfigResponse:
+    """The bridge every scan inherits unless it names its own (US3)."""
+    context = _context(principal)
+    bridges = BridgeConfigRepository(session, context)
+    bridge = await bridges.tenant_default(body.kind)
+    if bridge is None:
+        bridge = bridges.add_bridge(
+            BridgeConfig(
+                scope=BridgeScope.TENANT_DEFAULT.value,
+                scan_id=None,
+                kind=body.kind,
+                upstream_endpoint=body.upstream_endpoint,
+                enabled=body.enabled,
+            )
+        )
+    else:
+        bridge.upstream_endpoint = body.upstream_endpoint
+        bridge.enabled = body.enabled
+    await session.flush()
+    await _audit_bridge(session, context, principal.user_id, bridge)
+    return _render_bridge(bridge)
 
 
 @router.post(

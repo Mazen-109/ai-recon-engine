@@ -98,3 +98,14 @@ class HexStrikeDouble:
 
     def tool_paths(self) -> list[str]:
         return [p for p in self.paths() if p.startswith("/api/tools/")]
+
+    def proxies_seen(self) -> list[str]:
+        """The `proxy` value every tool request carried (US3) — absent reads as empty."""
+        seen: list[str] = []
+        for request in self.requests:
+            if not request.url.path.startswith("/api/tools/"):
+                continue
+            body = json.loads(request.content) if request.content else {}
+            if body.get("proxy"):
+                seen.append(str(body["proxy"]))
+        return seen

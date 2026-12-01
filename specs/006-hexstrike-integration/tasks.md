@@ -84,9 +84,9 @@ tools; selection and runs recorded.
 **Goal**: route an authorized web scan's traffic through a configured Burp proxy; clear status when
 unavailable.
 
-- [ ] T024 [US3] [TEST-FIRST] Integration test `backend/tests/integration/test_burp_bridge.py`: enabled bridge → the double receives the proxy param; unreachable proxy → scan surfaces a clear status, no silent direct run.
-- [ ] T025 [US3] Implement `PUT /api/v1/scans/{id}/bridge` (+ tenant-default variant) in `backend/src/api/v1/scans.py` with `bridge_config` persistence + `bridge.configured` audit; contract test `backend/tests/contract/test_bridge_config.py`.
-- [ ] T026 [US3] Pass the enabled bridge's `upstream_endpoint` into the client's proxy-aware calls; detect an unreachable proxy and set a clear scan status.
+- [X] T024 [US3] [TEST-FIRST] Integration test `backend/tests/integration/test_burp_bridge.py`: enabled bridge → the double receives the proxy param; unreachable proxy → scan surfaces a clear status, no silent direct run.
+- [X] T025 [US3] Implement `PUT /api/v1/scans/{id}/bridge` (+ tenant-default variant) in `backend/src/api/v1/scans.py` with `bridge_config` persistence + `bridge.configured` audit; contract test `backend/tests/contract/test_bridge_config.py`.
+- [X] T026 [US3] Pass the enabled bridge's `upstream_endpoint` into the client's proxy-aware calls; detect an unreachable proxy and set a clear scan status.
 
 **Checkpoint**: US3 adds proxy routing to the web path.
 

@@ -89,5 +89,5 @@ class TestTheGroupsPartitionTheEnum:
         assert len(GRANT_ACTIONS) == 5
         assert len(SCAN_ACTIONS) == 7
         assert len(FACTOR_ACTIONS) == 15
-        assert len(EXECUTION_ACTIONS) == 2
-        assert len(AuditAction) == 54
+        assert len(EXECUTION_ACTIONS) == 3
+        assert len(AuditAction) == 55

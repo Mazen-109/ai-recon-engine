@@ -47,6 +47,64 @@ security:
 
 paths:
 
+  /bridge-default:
+    put:
+      tags: [scans]
+      summary: Set the organization's default proxy bridge
+      description: |
+        The Burp bridge every scan inherits unless it names its own (US3). Writes
+        `bridge.configured`. The upstream endpoint is operator infrastructure, not a scan
+        target, so it is not denylist-checked, but it must be a well-formed http(s) proxy URL.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BridgeConfigRequest' }
+      responses:
+        '200':
+          description: The tenant-default bridge, created or updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BridgeConfig' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '422':
+          description: The upstream endpoint is not a valid http(s) proxy URL.
+          content:
+            application/problem+json:
+              schema: { type: object }
+
+  /scans/{scan_id}/bridge:
+    parameters:
+      - name: scan_id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    put:
+      tags: [scans]
+      summary: Set the proxy bridge for a single scan
+      description: |
+        Route one scan's proxy-aware traffic through a Burp upstream (US3). A scan-scoped
+        bridge overrides the tenant default; `enabled=false` is an explicit off for this
+        scan, not a fall-through. Writes `bridge.configured`. A foreign scan is `404`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BridgeConfigRequest' }
+      responses:
+        '200':
+          description: The scan's bridge, created or updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BridgeConfig' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422':
+          description: The upstream endpoint is not a valid http(s) proxy URL.
+          content:
+            application/problem+json:
+              schema: { type: object }
+
   /scans/{scan_id}/observations:
     parameters:
       - name: scan_id
@@ -91,6 +149,26 @@ components:
           schema: { type: object }
 
   schemas:
+    BridgeConfigRequest:
+      type: object
+      required: [upstream_endpoint]
+      properties:
+        kind: { type: string, enum: [burp] }
+        upstream_endpoint: { type: string, description: An http(s) proxy URL. }
+        enabled: { type: boolean }
+
+    BridgeConfig:
+      type: object
+      description: A configured proxy bridge, scan-scoped or the tenant default.
+      properties:
+        id: { type: string, format: uuid }
+        scope: { type: string, enum: [tenant_default, scan] }
+        scan_id: { type: string, format: uuid }
+        kind: { type: string, enum: [burp] }
+        upstream_endpoint: { type: string }
+        enabled: { type: boolean }
+        created_at: { type: string, format: date-time }
+
     Observation:
       type: object
       description: One normalized finding a tool produced during a scan, with its provenance.

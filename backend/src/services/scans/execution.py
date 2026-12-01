@@ -49,11 +49,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.config import get_settings
 from src.core.db import get_sessionmaker, set_org_context
 from src.models.audit_entry import AuditAction
+from src.models.bridge_config import BridgeKind
 from src.models.evidence_blob import EvidenceBlob
 from src.models.observation import Observation
 from src.models.outbox import InstructionKind, OutboxInstruction
 from src.models.scan import AttemptOutcome, Scan, ScanAttempt, ScanReason, ScanState
 from src.models.target import TargetKind
+from src.repositories.artifact import BridgeConfigRepository
 from src.repositories.base import OrganizationContext
 from src.repositories.observation import EvidenceBlobRepository, ObservationRepository
 from src.repositories.outbox import OutboxRepository
@@ -686,6 +688,24 @@ async def _record(
 # ── The handlers ────────────────────────────────────────────────────────────────
 
 
+async def _effective_proxy(
+    session: AsyncSession, context: OrganizationContext, scan_id: UUID
+) -> str | None:
+    """US3 — the upstream of the Burp bridge that applies to this scan, if enabled.
+
+    The scan's own bridge wins over the tenant default; a disabled bridge yields None (an
+    explicit off, read before the step so the decision is made once, inside the guard's
+    transaction, not mid-flight). None means proxy-aware tools run direct — which is correct
+    only because no enabled bridge applies, never a silent fallback from one that does.
+    """
+    bridge = await BridgeConfigRepository(session, context).effective(
+        scan_id, BridgeKind.BURP.value
+    )
+    if bridge is None or not bridge.enabled:
+        return None
+    return bridge.upstream_endpoint
+
+
 @dataclass(frozen=True, slots=True)
 class _StepInput:
     kind: TargetKind
@@ -693,6 +713,10 @@ class _StepInput:
     #: Spec 006 — the HexStrike profile to run after the gate clears; None keeps the
     #: pre-006 preflight-only path.
     profile: str | None
+    #: US3 — the effective Burp bridge's upstream, passed to proxy-aware tools. None when no
+    #: bridge applies or the applicable one is disabled (an explicit off, not a direct-run
+    #: fallback: the worker never silently runs a proxy-aware tool direct when a bridge is on).
+    proxy: str | None = None
 
 
 async def handle_run(
@@ -733,7 +757,12 @@ async def handle_run(
         elif scan is not None and scan.state == ScanState.RUNNING.value and scan.lease_owner == me:
             stop = await guard(session, context, scan)
             if stop is None:
-                step_input = _StepInput(scan.target_kind, scan.target_value, scan.profile)
+                step_input = _StepInput(
+                    scan.target_kind,
+                    scan.target_value,
+                    scan.profile,
+                    proxy=await _effective_proxy(session, context, scan.id),
+                )
             else:
                 await _end_attempt(
                     ScanRepository(session, context),
@@ -762,6 +791,7 @@ async def handle_run(
             profile=step_input.profile,
             settings=settings,
             client_factory=make_client,
+            proxy=step_input.proxy,
         ),
     )
     async with tenant_transaction(context) as session:

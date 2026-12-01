@@ -36,7 +36,7 @@ from src.core.ids import new_id
 
 
 class AuditAction(enum.StrEnum):
-    """The 54 auditable actions.
+    """The 55 auditable actions.
 
     Items 1-16 are Spec 001's CR-Audit table, in its order. The next fourteen are Spec
     003's, then Spec 004's seven, Spec 005's fifteen, and Spec 006's two — each in the
@@ -110,6 +110,7 @@ class AuditAction(enum.StrEnum):
     # HexStrike execution backend — Spec 006, data-model.md §Audit actions
     SCAN_DISPATCHED = "scan.dispatched"
     SCAN_EXPIRY_STOPPED = "scan.expiry_stopped"
+    BRIDGE_CONFIGURED = "bridge.configured"
 
 
 #: The subset surfaced by `GET /me/security-activity` and asserted by T066.
@@ -210,6 +211,10 @@ EXECUTION_ACTIONS: frozenset[AuditAction] = frozenset(
     {
         AuditAction.SCAN_DISPATCHED,
         AuditAction.SCAN_EXPIRY_STOPPED,
+        # US3 — a Burp proxy bridge was set for a scan or as the tenant default. Written by
+        # the API endpoint, not a worker step, but it belongs with the execution backend's
+        # events: it governs how a scan's traffic is routed.
+        AuditAction.BRIDGE_CONFIGURED,
     }
 )
 
