@@ -1,0 +1,127 @@
+"""Spec 006 T005 — the HexStrike client, with the NON-NEGOTIABLE guard: no method of this
+client ever constructs the free-form `/api/command` path. The seam is the transport, so the
+guard cannot be faked along with the socket.
+
+No test here touches a live host (Principle IV).
+"""
+
+from __future__ import annotations
+
+import httpx
+import pytest
+
+from src.services.scans.backends.hexstrike import client as client_mod
+from src.services.scans.backends.hexstrike.client import (
+    HexStrikeClient,
+    HexStrikeForbiddenPathError,
+)
+from src.services.scans.backends.hexstrike.profiles import (
+    FORBIDDEN_COMMAND_PATH,
+    ScanProfile,
+    ToolRoute,
+    tools_for,
+)
+
+
+class _Recorder:
+    """An httpx transport double that records every requested path and returns canned JSON."""
+
+    def __init__(self, handler: object = None) -> None:
+        self.paths: list[str] = []
+        self._handler = handler
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.paths.append(request.url.path)
+        if callable(self._handler):
+            return self._handler(request)
+        return httpx.Response(200, json={"results": []})
+
+
+def _client(recorder: _Recorder) -> HexStrikeClient:
+    http = httpx.AsyncClient(
+        base_url="http://hexstrike.internal:8888",
+        transport=httpx.MockTransport(recorder),
+    )
+    return HexStrikeClient(http, tool_timeout=5.0)
+
+
+async def test_run_tool_posts_to_route_with_target() -> None:
+    rec = _Recorder()
+    c = _client(rec)
+    route = ToolRoute("subfinder", "/api/tools/subfinder")
+    result = await c.run_tool(route, "example.com")
+    assert result.ok and result.tool == "subfinder"
+    assert rec.paths == ["/api/tools/subfinder"]
+
+
+async def test_proxy_only_passed_to_proxy_aware_tools() -> None:
+    captured: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        import json
+
+        captured[request.url.path] = json.loads(request.content)
+        return httpx.Response(200, json={"results": []})
+
+    rec = _Recorder(handler)
+    c = _client(rec)
+    aware = ToolRoute("httpx", "/api/tools/httpx", proxy_aware=True)
+    plain = ToolRoute("naabu", "/api/tools/naabu", proxy_aware=False)
+    await c.run_tool(aware, "h", proxy="burp:8080")
+    await c.run_tool(plain, "h", proxy="burp:8080")
+    assert captured["/api/tools/httpx"]["proxy"] == "burp:8080"
+    assert "proxy" not in captured["/api/tools/naabu"]
+
+
+async def test_forbidden_command_path_raises_and_is_never_sent() -> None:
+    rec = _Recorder()
+    c = _client(rec)
+    # Reaching the guard directly (a future caller passing the command path) must raise
+    # BEFORE any request is sent.
+    with pytest.raises(HexStrikeForbiddenPathError):
+        await c._post(FORBIDDEN_COMMAND_PATH, {"cmd": "id"}, timeout=1.0)
+    with pytest.raises(HexStrikeForbiddenPathError):
+        await c._post(FORBIDDEN_COMMAND_PATH + "/x", {}, timeout=1.0)
+    assert rec.paths == []  # nothing left the client
+
+
+async def test_no_public_method_reaches_the_command_path() -> None:
+    """Exercise every public call surface and assert the command path is never requested."""
+    rec = _Recorder()
+    c = _client(rec)
+    await c.health(timeout=1.0)
+    await c.select_tools("example.com", candidates=("subfinder", "httpx"))
+    for profile in ScanProfile:
+        for route in tools_for(profile):
+            await c.run_tool(route, "example.com")
+    await c.generate_payload({"platform": "linux", "format": "elf"})
+    assert all(not p.startswith(FORBIDDEN_COMMAND_PATH) for p in rec.paths)
+
+
+async def test_server_error_becomes_failed_tool_result_not_exception() -> None:
+    rec = _Recorder(lambda request: httpx.Response(502, text="bad gateway"))
+    c = _client(rec)
+    result = await c.run_tool(ToolRoute("nuclei", "/api/tools/nuclei"), "example.com")
+    assert result.ok is False  # mapped to a failed tool, caller decides retry/partial
+
+
+def test_no_profile_route_is_the_command_path() -> None:
+    for profile in ScanProfile:
+        for route in tools_for(profile):
+            assert not route.path.startswith(FORBIDDEN_COMMAND_PATH)
+
+
+def test_tool_route_rejects_command_path_at_construction() -> None:
+    with pytest.raises(ValueError, match="forbidden command path"):
+        ToolRoute("evil", FORBIDDEN_COMMAND_PATH)
+    with pytest.raises(ValueError, match="under /api/"):
+        ToolRoute("evil", "/not-api/x")
+
+
+def test_module_exposes_no_run_command_helper() -> None:
+    # A regression guard: the module must not grow a generic command runner.
+    assert not any(
+        "command" in name.lower() and name.lower() not in {"forbidden_command_path"}
+        for name in dir(client_mod)
+        if not name.startswith("_") and name != "HexStrikeForbiddenPathError"
+    )

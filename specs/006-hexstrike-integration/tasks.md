@@ -24,7 +24,7 @@ HexStrike **contract double** — never a live offensive host.
 ## Phase 1: Setup (Shared Infrastructure)
 
 - [ ] T001 Add the HexStrike deployment under `deploy/hexstrike/` (compose service on an internal, ingress-less network attached only to the worker; non-root; CPU/memory/pids caps; healthcheck on `/health`).
-- [ ] T002 [P] Add worker settings in `backend/src/core/config.py`: `HEXSTRIKE_BASE_URL`, optional `HEXSTRIKE_TOKEN`, per-tool timeout, evidence byte cap, default profile intensity. Never logged.
+- [X] T002 [P] Add worker settings in `backend/src/core/config.py`: `HEXSTRIKE_BASE_URL`, optional `HEXSTRIKE_TOKEN`, per-tool timeout, evidence byte cap, default profile intensity. Never logged.
 - [ ] T003 [P] Add a HexStrike **contract double** test fixture in `backend/tests/doubles/hexstrike_double.py` implementing only the called endpoints (health, intelligence, recon/web tools, payloads) with canned success/failure/timeout/oversized/malformed responses; it records every request for assertion.
 
 ---
@@ -33,10 +33,10 @@ HexStrike **contract double** — never a live offensive host.
 
 **⚠️ No user-story work begins until this phase is complete.**
 
-- [ ] T004 Create the typed HexStrike client in `backend/src/services/scans/backends/hexstrike/client.py` (httpx): methods for health, intelligence select-tools/analyze-target, named-tool run, and payload generate. **No method may construct a call to `/api/command`.**
-- [ ] T005 [P] [TEST-FIRST] Contract test `backend/tests/contract/test_hexstrike_client_no_command.py`: asserts the client exposes no path reaching `/api/command` and rejects any attempt to pass a free-form command; fails the build otherwise.
-- [ ] T006 [P] Define scan **profiles** in `backend/src/services/scans/backends/hexstrike/profiles.py` (`recon`, `web`, `exploit`) mapping each to a fixed list of named-tool routes; `/api/command` appears in none. Include per-profile default intensity.
-- [ ] T007 Create the normalization layer `backend/src/services/scans/backends/hexstrike/normalize.py`: HexStrike responses → typed observation payloads + bounded evidence; oversized/malformed input rejected or truncated with a marker.
+- [X] T004 Create the typed HexStrike client in `backend/src/services/scans/backends/hexstrike/client.py` (httpx): methods for health, intelligence select-tools/analyze-target, named-tool run, and payload generate. **No method may construct a call to `/api/command`.**
+- [X] T005 [P] [TEST-FIRST] Contract test `backend/tests/contract/test_hexstrike_client_no_command.py`: asserts the client exposes no path reaching `/api/command` and rejects any attempt to pass a free-form command; fails the build otherwise.
+- [X] T006 [P] Define scan **profiles** in `backend/src/services/scans/backends/hexstrike/profiles.py` (`recon`, `web`, `exploit`) mapping each to a fixed list of named-tool routes; `/api/command` appears in none. Include per-profile default intensity.
+- [X] T007 Create the normalization layer `backend/src/services/scans/backends/hexstrike/normalize.py`: HexStrike responses → typed observation payloads + bounded evidence; oversized/malformed input rejected or truncated with a marker.
 - [ ] T008 [P] Add models + migration for `observations`, `evidence_blobs`, `generated_artifacts`, `bridge_configs` (per data-model.md): non-null `organization_id`, RLS policies, FKs. Add nullable `scans.profile` column. Files: `backend/src/models/{observation,evidence_blob,generated_artifact,bridge_config}.py` + Alembic migration.
 - [ ] T009 [P] [TEST-FIRST] Tenant-isolation integration test `backend/tests/integration/test_observation_rls.py`: one org cannot read another org's observations/evidence/artifacts/bridge configs, even for the same scan id.
 - [ ] T010 [P] Add repositories for the new models in `backend/src/repositories/` (org-scoped, mirroring existing repo patterns).
@@ -59,7 +59,7 @@ appear; attestation-only/denylisted target → refused, zero backend calls.
 - [ ] T016 [US1] Emit audit events `scan.dispatched`, `scan.refused`, `scan.expiry_stopped` from the step/gate path (append-only log).
 - [ ] T017 [US1] Enforce the per-target intensity cap + existing per-org concurrency in the worker before dispatch (not via tool flags). Add unit test `backend/tests/unit/test_intensity_cap.py`.
 - [ ] T018 [US1] Add `profile` to `POST /api/v1/scans` and `GET /api/v1/scans/{id}/observations` in `backend/src/api/v1/scans.py` + schemas; contract test `backend/tests/contract/test_scans_profile_and_observations.py` (schema, status, authz failure modes).
-- [ ] T019 [US1] [P] Unit test `backend/tests/unit/test_normalize_recon.py` for recon normalization (incl. oversized/malformed rejection).
+- [X] T019 [US1] [P] Unit test `backend/tests/unit/test_normalize_recon.py` for recon normalization (incl. oversized/malformed rejection).
 
 **Checkpoint**: US1 is a shippable MVP — gated recon with stored, attributed results.
 

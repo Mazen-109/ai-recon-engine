@@ -1,0 +1,106 @@
+"""Spec 006 — scan profiles: which HexStrike named tools a scan runs.
+
+A **profile** is the bounded, auditable answer to "what will this scan run?". Each profile
+names a fixed list of HexStrike *named-tool* routes — routes that take a resolvable target
+the dispatch gate has already cleared. The free-form arbitrary-command endpoint
+(`/api/command`) appears in **no** profile and has no route constant here, because a
+free-form command carries no target the denylist can be enforced against (constitution
+Principle II). The intelligence layer may *choose among* a profile's tools; it can never
+introduce a route the profile does not list, and never the command path.
+
+The exact HexStrike route strings are pinned against the deployed backend version at
+implementation time; what this module fixes is that profiles are explicit, target-bound,
+and command-path-free. `ToolRoute.path` is always under `/api/` and never equals or starts
+with the forbidden command path (asserted in tests).
+"""
+
+from __future__ import annotations
+
+import enum
+from dataclasses import dataclass
+
+#: The single HexStrike capability the platform refuses to reach. Defined here (and in the
+#: client) so a test can assert no profile route and no client method can construct it.
+FORBIDDEN_COMMAND_PATH = "/api/command"
+
+
+class ScanProfile(enum.StrEnum):
+    """The profile chosen at scan creation; stored on `scans.profile`."""
+
+    RECON = "recon"
+    WEB = "web"
+    EXPLOIT = "exploit"
+
+
+@dataclass(frozen=True, slots=True)
+class ToolRoute:
+    """One named HexStrike tool the platform may dispatch.
+
+    `tool` is the stable name recorded on observations/attempts; `path` is the backend
+    route. `target_param` names the request field the gated target value is placed in, so
+    the worker never forwards a free-form string.
+    """
+
+    tool: str
+    path: str
+    target_param: str = "target"
+    #: Whether this tool honours an upstream proxy (used by the Burp bridge, US3).
+    proxy_aware: bool = False
+
+    def __post_init__(self) -> None:
+        if not self.path.startswith("/api/"):
+            raise ValueError(f"tool route must be under /api/: {self.path!r}")
+        if self.path == FORBIDDEN_COMMAND_PATH or self.path.startswith(
+            FORBIDDEN_COMMAND_PATH
+        ):
+            # Defence in depth: a profile can never name the free-form command path.
+            raise ValueError(f"forbidden command path is not a tool route: {self.path!r}")
+
+
+# Reconnaissance: passive/active discovery of subdomains, live hosts, and DNS.
+_RECON_TOOLS: tuple[ToolRoute, ...] = (
+    ToolRoute("subfinder", "/api/tools/subfinder"),
+    ToolRoute("dnsx", "/api/tools/dnsx"),
+    ToolRoute("httpx", "/api/tools/httpx", proxy_aware=True),
+    ToolRoute("naabu", "/api/tools/naabu"),
+)
+
+# Web assessment: the recon set plus crawling and templated web scanning. The intelligence
+# layer selects among these; selection is recorded and intersected with this list.
+_WEB_TOOLS: tuple[ToolRoute, ...] = (
+    *_RECON_TOOLS,
+    ToolRoute("katana", "/api/tools/katana", proxy_aware=True),
+    ToolRoute("nuclei", "/api/tools/nuclei", proxy_aware=True),
+)
+
+# Exploit: web set plus the heavier offensive/binary tooling. Still gated per dispatch and
+# still command-path-free; enabled per mazen's full-catalog decision (2026-12-01).
+_EXPLOIT_TOOLS: tuple[ToolRoute, ...] = (
+    *_WEB_TOOLS,
+    ToolRoute("metasploit", "/api/tools/metasploit"),
+    ToolRoute("pwntools", "/api/tools/pwntools"),
+    ToolRoute("angr", "/api/tools/angr"),
+)
+
+_PROFILE_TOOLS: dict[ScanProfile, tuple[ToolRoute, ...]] = {
+    ScanProfile.RECON: _RECON_TOOLS,
+    ScanProfile.WEB: _WEB_TOOLS,
+    ScanProfile.EXPLOIT: _EXPLOIT_TOOLS,
+}
+
+
+def tools_for(profile: ScanProfile) -> tuple[ToolRoute, ...]:
+    """The fixed, ordered tool list a profile may dispatch."""
+    return _PROFILE_TOOLS[profile]
+
+
+def route_for(profile: ScanProfile, tool: str) -> ToolRoute | None:
+    """The route for `tool` within `profile`, or None if the tool is not in the profile.
+
+    Used to intersect the intelligence layer's selection with the profile: a name the
+    profile does not list resolves to None and is skipped, never dispatched.
+    """
+    for route in _PROFILE_TOOLS[profile]:
+        if route.tool == tool:
+            return route
+    return None
