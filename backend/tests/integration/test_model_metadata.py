@@ -48,8 +48,12 @@ EXPECTED_TABLES = frozenset(
     {
         "audit_entries",
         "authorization_grants",
+        "bridge_configs",
         "derived_targets",
+        "evidence_blobs",
+        "generated_artifacts",
         "grant_scope_entries",
+        "observations",
         "one_time_tokens",
         "organizations",
         "outbound_messages",

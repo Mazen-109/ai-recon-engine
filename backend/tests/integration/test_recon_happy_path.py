@@ -115,7 +115,9 @@ async def test_authorized_recon_stores_attributed_observations(
 async def test_a_backend_that_is_down_retries_rather_than_storing_nothing(
     api_client: Any, engine: InlineEngine, scan_eligible_target: Any, scan_settings: Any
 ) -> None:
-    scan_settings(SCAN_RETRY_BASE_SECONDS=0)
+    # No retries, so the first transient attempt (health never up) ends the scan at once —
+    # drain cannot wait out the real backoff, and the point here is the terminal outcome.
+    scan_settings(SCAN_MAX_RETRIES=0)
     down = HexStrikeDouble(healthy=False)
     set_client_factory(down.client_factory())
     try:
