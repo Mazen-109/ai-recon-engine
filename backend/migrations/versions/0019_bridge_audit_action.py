@@ -13,8 +13,11 @@ that silently dropped rows it could not represent would be the one operation the
 built to prevent. A rollback past this revision is possible exactly while no bridge has been
 configured and audited.
 
-Revision ID: 0019_bridge_configured_audit_action
+Revision ID: 0019_bridge_audit_action
 Revises: 0018_execution_audit_actions
+
+(The id is kept to 32 characters — Alembic stores it in `alembic_version.version_num`,
+a `varchar(32)` — so it reads short where the docstring carries the full intent.)
 """
 
 from __future__ import annotations
@@ -23,7 +26,7 @@ from collections.abc import Sequence
 
 from alembic import op
 
-revision: str = "0019_bridge_configured_audit_action"
+revision: str = "0019_bridge_audit_action"
 down_revision: str | None = "0018_execution_audit_actions"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
