@@ -58,7 +58,7 @@ appear; attestation-only/denylisted target → refused, zero backend calls.
 - [X] T015 [US1] Record per-tool outcomes on the scan attempt; a partial failure stores successful observations and marks failed tools; backend error/timeout maps to `AttemptOutcome` so the Spec 004 retry/terminal lifecycle governs.
 - [X] T016 [US1] Emit audit events `scan.dispatched`, `scan.refused`, `scan.expiry_stopped` from the step/gate path (append-only log).
 - [X] T017 [US1] Enforce the per-target intensity cap + existing per-org concurrency in the worker before dispatch (not via tool flags). Add unit test `backend/tests/unit/test_intensity_cap.py`.
-- [ ] T018 [US1] Add `profile` to `POST /api/v1/scans` and `GET /api/v1/scans/{id}/observations` in `backend/src/api/v1/scans.py` + schemas; contract test `backend/tests/contract/test_scans_profile_and_observations.py` (schema, status, authz failure modes).
+- [X] T018 [US1] Add `profile` to `POST /api/v1/scans` and `GET /api/v1/scans/{id}/observations` in `backend/src/api/v1/scans.py` + schemas; contract test `backend/tests/contract/test_scans_profile_and_observations.py` (schema, status, authz failure modes).
 - [X] T019 [US1] [P] Unit test `backend/tests/unit/test_normalize_recon.py` for recon normalization (incl. oversized/malformed rejection).
 
 **Checkpoint**: US1 is a shippable MVP — gated recon with stored, attributed results.

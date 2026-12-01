@@ -34,6 +34,9 @@ CONTRACT_PATHS: tuple[Path, ...] = (
     _SPECS / "004-scan-engine" / "contracts" / "openapi.yaml",
     # Spec 005 (T030), added with its first five operations for the same reason.
     _SPECS / "005-mfa" / "contracts" / "openapi.yaml",
+    # Spec 006 (T018): the observations read surface, and the `profile` additions to scan
+    # creation and the `Scan` body (documented here, not by editing Spec 004 — additive).
+    _SPECS / "006-hexstrike-integration" / "contracts" / "openapi.yaml",
 )
 
 HTTP_METHODS = frozenset({"get", "post", "put", "patch", "delete"})

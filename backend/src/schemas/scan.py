@@ -17,6 +17,10 @@ from pydantic import BaseModel, Field
 ScanStateLiteral = Literal[
     "queued", "running", "cancelling", "succeeded", "failed", "blocked", "cancelled"
 ]
+#: Spec 006 — the HexStrike profile a scan may run. Spelled out (not derived from
+#: `ScanProfile`) for the same reason the state literals are: the generated OpenAPI names
+#: every value and the contract test pins them.
+ScanProfileLiteral = Literal["recon", "web", "exploit"]
 ScanReasonLiteral = Literal[
     "target_no_longer_eligible",
     "denied_by_denylist",
@@ -47,11 +51,24 @@ class UserRef(BaseModel):
     display_name: str
 
 
+class ScanCreateRequest(BaseModel):
+    """Optional body for starting a scan (Spec 006).
+
+    `profile` names the HexStrike tool set the scan runs after the dispatch gate clears it.
+    Absent (or no body at all) is the pre-006 preflight-only path: the scan resolves and
+    denylist-checks the target and stores nothing. An unknown profile is a `422` at
+    creation, never a worker crash later (`ScanDispatcher._validated_profile`).
+    """
+
+    profile: ScanProfileLiteral | None = None
+
+
 class ScanResponse(BaseModel):
     id: UUID
     project_id: UUID
     target_id: UUID
     target_value: str
+    profile: ScanProfileLiteral | None = None
     state: ScanStateLiteral
     reason: ScanReasonLiteral | None = None
     eligibility_reason: str | None = None

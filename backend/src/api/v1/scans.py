@@ -24,11 +24,15 @@ from fastapi import APIRouter, Header, Query, Response, status
 from src.api.dependencies import CurrentPrincipal, TenantSession
 from src.api.errors import NotFoundError
 from src.api.pagination import Cursor, Page, normalize_limit
+from src.models.observation import Observation
 from src.models.scan import Scan, ScanAttempt, ScanState, ScanTransition
 from src.repositories.base import OrganizationContext
+from src.repositories.observation import ObservationRepository
 from src.repositories.scan import ScanRepository
+from src.schemas.observation import ObservationResponse
 from src.schemas.scan import (
     ScanAttemptResponse,
+    ScanCreateRequest,
     ScanDetailResponse,
     ScanResponse,
     ScanStateLiteral,
@@ -57,6 +61,21 @@ def _render_transition(row: ScanTransition) -> ScanTransitionResponse:
     )
 
 
+def _render_observation(row: Observation) -> ObservationResponse:
+    return ObservationResponse(
+        id=row.id,
+        scan_id=row.scan_id,
+        target_id=row.target_id,
+        kind=row.kind,  # CHECK-constrained to the literal set
+        tool=row.tool,
+        basis=row.basis,
+        basis_grant_id=row.basis_grant_id,
+        evidence_blob_id=row.evidence_blob_id,
+        data=row.data,
+        created_at=row.created_at,
+    )
+
+
 def _render_attempt(row: ScanAttempt) -> ScanAttemptResponse:
     return ScanAttemptResponse(
         number=row.number,
@@ -81,13 +100,17 @@ async def create_scan(
     response: Response,
     session: TenantSession,
     principal: CurrentPrincipal,
+    body: ScanCreateRequest | None = None,
     idempotency_key: Annotated[
         str | None, Header(alias="Idempotency-Key", min_length=1, max_length=128)
     ] = None,
 ) -> ScanResponse:
     context = _context(principal)
     result = await ScanDispatcher(session, context, actor_user_id=principal.user_id).create_scan(
-        project_id=project_id, target_id=target_id, idempotency_key=idempotency_key
+        project_id=project_id,
+        target_id=target_id,
+        idempotency_key=idempotency_key,
+        profile=body.profile if body is not None else None,
     )
     scan = result.scan
     if not result.created:
@@ -117,6 +140,28 @@ async def get_scan(
         transitions=[_render_transition(row) for row in await scans.transitions_for(scan.id)],
         attempts=[_render_attempt(row) for row in await scans.attempts_for(scan.id)],
     )
+
+
+@router.get(
+    "/scans/{scan_id}/observations",
+    response_model=list[ObservationResponse],
+    summary="List the observations a recon scan stored",
+)
+async def list_scan_observations(
+    scan_id: UUID, session: TenantSession, principal: CurrentPrincipal
+) -> list[ObservationResponse]:
+    """A scan's normalized findings, oldest first, each carrying its basis (Spec 006).
+
+    A scan of another organization is **not found**, never forbidden (FR-012): the scan is
+    resolved under the tenant first, so a foreign scan id cannot read its observations. A
+    scan that ran no profile, or stored nothing, is an empty list, not a 404.
+    """
+    context = _context(principal)
+    scan = await ScanRepository(session, context).get(scan_id)
+    if scan is None:
+        raise NotFoundError(_NO_SCAN)
+    rows = await ObservationRepository(session, context).list_for_scan(scan_id)
+    return [_render_observation(row) for row in rows]
 
 
 @router.post(
