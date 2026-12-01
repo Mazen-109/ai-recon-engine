@@ -15,6 +15,11 @@
 #   ./setup-ci-runner.sh runner    # download, register (asks for URL, token, name), systemd
 #   ./setup-ci-runner.sh verify    # read-only: the checks the setup promises
 #
+# A second runner beside an existing one (same `actions` account, its own directory and
+# systemd service, the existing runner untouched):
+#   RUNNER_DIR=/opt/actions-runner-recon ./setup-ci-runner.sh runner
+#   RUNNER_DIR=/opt/actions-runner-recon ./setup-ci-runner.sh verify
+#
 # Every phase that changes something prints what it will change and asks before doing it.
 # Nothing here touches SSH, the firewall, passwords, existing users' groups or sudo rules,
 # reboots, prunes, or deletes an existing file, volume or directory.
@@ -25,7 +30,10 @@
 set -euo pipefail
 
 RUNNER_USER=actions
-RUNNER_DIR=/opt/actions-runner
+# The account's home. A runner can live there or, for a second runner on the same host,
+# in its own directory: RUNNER_DIR=/opt/actions-runner-recon ./setup-ci-runner.sh runner
+RUNNER_HOME=/opt/actions-runner
+RUNNER_DIR="${RUNNER_DIR:-$RUNNER_HOME}"
 RUNNER_LABEL=ci-private
 DAEMON_JSON=/etc/docker/daemon.json
 
@@ -240,18 +248,18 @@ phase_user() {
 
   if id "$RUNNER_USER" >/dev/null 2>&1; then
     say "User $RUNNER_USER already exists: $(getent passwd "$RUNNER_USER")"
-    info "Not modifying it. Check that its home is $RUNNER_DIR and its shell is nologin."
+    info "Not modifying it. Check that its home is $RUNNER_HOME and its shell is nologin."
   else
-    [[ -e "$RUNNER_DIR" ]] && die "$RUNNER_DIR already exists and no $RUNNER_USER user does; not taking it over"
+    [[ -e "$RUNNER_HOME" ]] && die "$RUNNER_HOME already exists and no $RUNNER_USER user does; not taking it over"
     say "Create the service account $RUNNER_USER"
-    info "system account, own group, home $RUNNER_DIR (mode 750, owned by $RUNNER_USER)"
+    info "system account, own group, home $RUNNER_HOME (mode 750, owned by $RUNNER_USER)"
     info "shell /usr/sbin/nologin and a locked password: no interactive or SSH login"
     info "no sudo rule; added to the docker group only"
     confirm
-    sudo useradd --system --user-group --home-dir "$RUNNER_DIR" --create-home \
+    sudo useradd --system --user-group --home-dir "$RUNNER_HOME" --create-home \
       --shell /usr/sbin/nologin --comment "GitHub Actions runner" "$RUNNER_USER"
     sudo passwd -l "$RUNNER_USER" >/dev/null
-    sudo chmod 750 "$RUNNER_DIR"
+    sudo chmod 750 "$RUNNER_HOME"
   fi
 
   if ! id -nG "$RUNNER_USER" | grep -qw docker; then
@@ -290,9 +298,19 @@ phase_chrome() {
 phase_runner() {
   need_sudo
   id "$RUNNER_USER" >/dev/null 2>&1 || die "run the user phase first"
+  sudo test -f "$RUNNER_DIR/.runner" && die "$RUNNER_DIR already holds a configured runner; pick another RUNNER_DIR"
   local units; units="$(runner_units)"
-  [[ -z "$units" ]] || die "a runner service already exists (${units//$'\n'/ }); this host runs one runner"
-  sudo test -f "$RUNNER_DIR/.runner" && die "$RUNNER_DIR already holds a configured runner"
+  if [[ -n "$units" ]]; then
+    say "Runner services already on this host (left untouched): ${units//$'\n'/ }"
+    info "This adds another one in $RUNNER_DIR. Runners take jobs independently, so two"
+    info "jobs can run at once; on a small host they share its CPU, memory and ports."
+    confirm
+  fi
+  if ! sudo test -d "$RUNNER_DIR"; then
+    say "Create $RUNNER_DIR (owner $RUNNER_USER, mode 750)"
+    confirm
+    sudo install -d -o "$RUNNER_USER" -g "$RUNNER_USER" -m 750 "$RUNNER_DIR"
+  fi
   command -v jq >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q jq; }
 
   local arch version tarball expected tmp
@@ -341,7 +359,9 @@ phase_runner() {
   say "Install and start the systemd service, running as $RUNNER_USER"
   # $RUNNER_DIR is mode 750 and owned by $RUNNER_USER, so the cd happens under sudo too.
   sudo bash -c 'cd "$1" && ./svc.sh install "$2" && ./svc.sh start' _ "$RUNNER_DIR" "$RUNNER_USER" | sed 's/^/    /'
-  local unit; unit="$(runner_units | head -1)"
+  # svc.sh records the unit it created in .service; that names this runner's service
+  # even when others exist.
+  local unit; unit="$(sudo cat "$RUNNER_DIR/.service")"
   sudo systemctl enable "$unit" >/dev/null 2>&1 || true
   sleep 5
   if sudo journalctl -u "$unit" --since "-2 min" --no-pager | grep -q 'Listening for Jobs'; then
@@ -356,7 +376,8 @@ phase_verify() {
   local ok=1 unit units
   check() { if eval "$2"; then info "ok    $1"; else info "FAIL  $1"; ok=0; fi; }
   units="$(runner_units)"
-  unit="$(echo "$units" | head -1)"
+  unit="$(sudo cat "$RUNNER_DIR/.service" 2>/dev/null || true)"
+  [[ -n "$unit" ]] || die "no runner service recorded in $RUNNER_DIR/.service"
 
   say "Checks"
   check "$RUNNER_USER has no sudo" \
@@ -364,13 +385,14 @@ phase_verify() {
   check "$RUNNER_USER cannot log in (shell is nologin, password locked)" \
     "[[ \$(getent passwd $RUNNER_USER | cut -d: -f7) == */nologin ]] && sudo passwd -S $RUNNER_USER | awk '{print \$2}' | grep -q '^L'"
   check "$RUNNER_USER owns $RUNNER_DIR" "[[ \$(stat -c %U $RUNNER_DIR) == $RUNNER_USER ]]"
+  check "$RUNNER_DIR is not readable by other users" "[[ \$(stat -c %a $RUNNER_DIR) == 750 || \$(stat -c %a $RUNNER_DIR) == 700 ]]"
   check "docker group holds only $RUNNER_USER" \
     "[[ \$(getent group docker | cut -d: -f4) == $RUNNER_USER ]]"
   check "Docker is active and enabled" \
     "systemctl is-active --quiet docker && systemctl is-enabled --quiet docker"
   check "$RUNNER_USER can run a container" \
     "sudo -u $RUNNER_USER docker run --rm hello-world >/dev/null 2>&1"
-  check "exactly one runner service" "[[ \$(echo \"$units\" | grep -c .) == 1 ]]"
+  info "runner services on this host: ${units//$'\n'/ }"
   check "runner service is active and enabled" \
     "systemctl is-active --quiet '$unit' && systemctl is-enabled --quiet '$unit'"
   check "runner service runs as $RUNNER_USER" \

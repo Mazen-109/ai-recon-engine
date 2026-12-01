@@ -346,7 +346,12 @@ df -h / /opt
   socket is root-equivalent on the host. Restrict the runner (or its runner group) to this
   repository; never use it for a public repository, a fork's pull request, or a job that
   holds production secrets.
-- One runner runs one job at a time (2 vCPU / 8 GB), so a push's four jobs queue.
+- The VPS also hosts another repository's runner in `/opt/actions-runner`. This
+  repository's runner lives beside it in `/opt/actions-runner-recon`, under the same
+  `actions` account, installed with
+  `RUNNER_DIR=/opt/actions-runner-recon ./scripts/setup-ci-runner.sh runner`.
+  Each runner runs one job at a time, so a push's four jobs queue on this one; but a job
+  from each repository can run at once and they share 2 vCPU / 8 GB and the host's ports.
 - The jobs publish postgres on 5432 and redis on 6379 and start servers on 8000 and 5173.
   Nothing else on the host may hold those ports.
 - If the VPS is down, jobs wait in the queue rather than fail. To run on GitHub's machines
