@@ -1,124 +1,401 @@
 #!/usr/bin/env bash
-# Install a GitHub Actions self-hosted runner for this repository on an Ubuntu/Debian
-# server, set up to run .github/workflows/ci.yml exactly as GitHub's ubuntu-latest does.
+# One persistent GitHub Actions self-hosted runner on an Ubuntu/Debian VPS, run by systemd
+# as the unprivileged service account `actions`, able to run Docker jobs.
 #
-# Why: GitHub-hosted runners stop when the account's Actions billing is blocked
-# (scheduled runs on master failed from 2026-10-28 with "recent account payments have
-# failed"). Self-hosted runners use no hosted minutes.
+# For trusted PRIVATE repositories only. The runner's account is in the `docker` group,
+# and the Docker socket is root-equivalent on this host: never point it at a public
+# repository, a fork's pull request, or a job that holds production secrets.
 #
-# What ci.yml needs from the machine, and what this installs for it:
-#   * Docker            - every `services:` block (postgres, redis) is a container, and
-#                         service containers only work on Linux runners with Docker.
-#   * Google Chrome     - the live-DOM sweep launches playwright-core with channel 'chrome'.
-#   * git, curl, jq, unzip, build tools - what ubuntu-latest has and the steps assume.
-#   uv and Node are installed per job by setup-uv / setup-node, as on GitHub.
+# Run it as a sudo-capable admin, one phase at a time, in this order:
 #
-# Usage (as root, on the server):
-#   RUNNER_TOKEN=<token> ./setup-ci-runner.sh
+#   ./setup-ci-runner.sh inspect   # read-only: OS, arch, disk, memory, Docker, SSH, earlier setup
+#   ./setup-ci-runner.sh docker    # Docker Engine + Compose plugin if absent, log rotation, test
+#   ./setup-ci-runner.sh user      # the `actions` service account, home /opt/actions-runner
+#   ./setup-ci-runner.sh chrome    # optional: Google Chrome, which ci.yml's live-DOM sweep needs
+#   ./setup-ci-runner.sh runner    # download, register (asks for URL, token, name), systemd
+#   ./setup-ci-runner.sh verify    # read-only: the checks the setup promises
 #
-# The token comes from GitHub: repository Settings -> Actions -> Runners ->
-# New self-hosted runner (it is the value after --token). It is single-use and
-# expires after one hour. It is read from the environment, never from argv, so it does
-# not show up in `ps` or shell history.
+# Every phase that changes something prints what it will change and asks before doing it.
+# Nothing here touches SSH, the firewall, passwords, existing users' groups or sudo rules,
+# reboots, prunes, or deletes an existing file, volume or directory.
 #
-# Optional environment:
-#   RUNNER_REPO     owner/repo           (default Mazen-109/ai-recon-engine)
-#   RUNNER_NAME     runner name          (default: this host's name)
-#   RUNNER_LABELS   extra labels         (default recon-ci; ci.yml targets this label)
-#   RUNNER_VERSION  e.g. 2.329.0         (default: latest release)
-#   RUNNER_USER     unix account         (default github-runner)
+# The registration token is read from the terminal with echo off and handed to the runner
+# through its environment (ACTIONS_RUNNER_INPUT_TOKEN), so it never appears in argv, `ps`,
+# shell history, this script's output, or a file.
 set -euo pipefail
 
-RUNNER_REPO="${RUNNER_REPO:-Mazen-109/ai-recon-engine}"
-RUNNER_NAME="${RUNNER_NAME:-$(hostname)}"
-RUNNER_LABELS="${RUNNER_LABELS:-recon-ci}"
-RUNNER_USER="${RUNNER_USER:-github-runner}"
-RUNNER_HOME="/home/${RUNNER_USER}"
-RUNNER_DIR="${RUNNER_HOME}/actions-runner"
+RUNNER_USER=actions
+RUNNER_DIR=/opt/actions-runner
+RUNNER_LABEL=ci-private
+DAEMON_JSON=/etc/docker/daemon.json
 
-die() { echo "error: $*" >&2; exit 1; }
+# ── helpers ──────────────────────────────────────────────────────────────────────────
+say()  { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
+info() { printf '    %s\n' "$*"; }
+warn() { printf '\033[33mwarning:\033[0m %s\n' "$*" >&2; }
+die()  { printf '\033[31merror:\033[0m %s\n' "$*" >&2; exit 1; }
 
-[[ $EUID -eq 0 ]] || die "run as root (sudo -E $0), so packages and the service can be installed"
-[[ -n "${RUNNER_TOKEN:-}" ]] || die "RUNNER_TOKEN is not set; see the header of this script"
-command -v apt-get >/dev/null || die "this script supports Ubuntu/Debian (apt) only"
-[[ "$(uname -m)" == "x86_64" ]] || die "x86_64 only: Google Chrome has no Linux arm64 build"
+confirm() {
+  # Explain first, then ask. ASSUME_YES=1 skips the question for an unattended run.
+  [[ "${ASSUME_YES:-0}" == 1 ]] && return 0
+  local answer
+  read -r -p "    Proceed? [y/N] " answer </dev/tty
+  [[ "$answer" =~ ^[Yy]$ ]] || die "stopped; nothing further was changed"
+}
 
-echo "==> Base packages"
-export DEBIAN_FRONTEND=noninteractive
-apt-get update -q
-apt-get install -y -q ca-certificates curl git jq unzip tar gnupg build-essential
+need_sudo() {
+  sudo -v || die "this phase needs sudo"
+}
 
-echo "==> Docker"
-if ! command -v docker >/dev/null; then
-  curl -fsSL https://get.docker.com | sh
-fi
-systemctl enable --now docker
+runner_units() {
+  { systemctl list-unit-files --no-legend 'actions.runner.*' 2>/dev/null || true; } | awk '{print $1}'
+}
 
-echo "==> Google Chrome (the sweep's browser)"
-if ! command -v google-chrome >/dev/null; then
-  install -d -m 0755 /etc/apt/keyrings
-  curl -fsSL https://dl.google.com/linux/linux_signing_key.pub \
-    | gpg --dearmor --yes -o /etc/apt/keyrings/google-chrome.gpg
-  echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/google-chrome.gpg] https://dl.google.com/linux/chrome/deb/ stable main" \
-    > /etc/apt/sources.list.d/google-chrome.list
-  apt-get update -q
-  apt-get install -y -q google-chrome-stable
-fi
+os_id() { . /etc/os-release; echo "$ID"; }
+os_codename() { . /etc/os-release; echo "${VERSION_CODENAME:-}"; }
 
-echo "==> Ports the jobs bind"
-# The backend and sweep jobs publish postgres on 5432 and redis on 6379 and start the
-# API on 8000 and the UI on 5173. Something already listening there fails the job.
-for port in 5432 6379 8000 5173; do
-  if ss -ltn "sport = :${port}" | grep -q LISTEN; then
-    echo "warning: port ${port} is already in use on this host; CI jobs that need it will fail" >&2
+runner_arch() {
+  case "$(uname -m)" in
+    x86_64) echo x64 ;;
+    aarch64) echo arm64 ;;
+    *) die "unsupported architecture $(uname -m)" ;;
+  esac
+}
+
+# ── 1. inspect (read-only) ────────────────────────────────────────────────────────────
+phase_inspect() {
+  say "System"
+  . /etc/os-release
+  info "OS:            ${PRETTY_NAME}"
+  info "Kernel / arch: $(uname -r) / $(uname -m)"
+  info "CPUs:          $(nproc)"
+  free -h | sed 's/^/    /'
+  df -h / /opt 2>/dev/null | sed 's/^/    /' | awk '!seen[$0]++'
+
+  say "Current user and sudo"
+  info "user: $(id -un)  groups: $(id -Gn)"
+  if sudo -n true 2>/dev/null; then
+    info "sudo: yes, without a password prompt"
+  elif sudo -l -n >/dev/null 2>&1 || id -Gn | grep -qwE 'sudo|wheel'; then
+    info "sudo: yes (will prompt for the password)"
+  else
+    warn "this account does not appear to have sudo"
   fi
-done
 
-echo "==> Runner account ${RUNNER_USER}"
-if ! id "${RUNNER_USER}" >/dev/null 2>&1; then
-  useradd --create-home --shell /bin/bash "${RUNNER_USER}"
-fi
-# Docker access is root-equivalent on this host. That is the price of service
-# containers; it is why this runner should serve this private repository only.
-usermod -aG docker "${RUNNER_USER}"
+  say "SSH"
+  for unit in ssh sshd; do
+    if systemctl list-unit-files --no-legend "${unit}.service" 2>/dev/null | grep -q .; then
+      info "${unit}.service: $(systemctl is-active "${unit}" 2>/dev/null || true) / $(systemctl is-enabled "${unit}" 2>/dev/null || true)"
+    fi
+  done
+  if systemctl list-unit-files --no-legend ssh.socket 2>/dev/null | grep -q .; then
+    info "ssh.socket:    $(systemctl is-active ssh.socket 2>/dev/null || true)"
+  fi
 
-echo "==> Runner ${RUNNER_VERSION:-latest}"
-if [[ -z "${RUNNER_VERSION:-}" ]]; then
-  RUNNER_VERSION="$(curl -fsSL https://api.github.com/repos/actions/runner/releases/latest \
-    | jq -r .tag_name | sed 's/^v//')"
-fi
-tarball="actions-runner-linux-x64-${RUNNER_VERSION}.tar.gz"
-url="https://github.com/actions/runner/releases/download/v${RUNNER_VERSION}/${tarball}"
-# The release notes publish each tarball's SHA-256; check it before unpacking.
-expected="$(curl -fsSL "https://api.github.com/repos/actions/runner/releases/tags/v${RUNNER_VERSION}" \
-  | jq -r .body \
-  | grep -oP "(?<=<!-- BEGIN SHA linux-x64 -->)[0-9a-f]{64}(?=<!-- END SHA linux-x64 -->)" || true)"
-[[ -n "${expected}" ]] || die "could not read the published SHA-256 for ${tarball}"
+  say "Docker"
+  if command -v docker >/dev/null; then
+    info "engine:  $(docker --version)"
+    info "compose: $(docker compose version 2>/dev/null || echo 'plugin not installed')"
+    info "service: $(systemctl is-active docker 2>/dev/null || true) / $(systemctl is-enabled docker 2>/dev/null || true)"
+    local running
+    if running="$(sudo -n docker ps -q 2>/dev/null)"; then
+      info "running containers: $(grep -c . <<<"$running" || true)"
+    else
+      info "running containers: unknown (sudo asks for a password; rerun after sudo -v)"
+    fi
+    info "docker group members: $(getent group docker | cut -d: -f4)"
+  else
+    info "not installed"
+  fi
+  if [[ -f "$DAEMON_JSON" ]]; then
+    info "$DAEMON_JSON exists:"
+    sed 's/^/      /' "$DAEMON_JSON"
+  else
+    info "$DAEMON_JSON: none"
+  fi
 
-install -d -o "${RUNNER_USER}" -g "${RUNNER_USER}" "${RUNNER_DIR}"
-tmp="$(mktemp)"
-curl -fsSL -o "${tmp}" "${url}"
-echo "${expected}  ${tmp}" | sha256sum -c - >/dev/null || die "SHA-256 mismatch for ${tarball}"
-tar -xzf "${tmp}" -C "${RUNNER_DIR}"
-rm -f "${tmp}"
-chown -R "${RUNNER_USER}:${RUNNER_USER}" "${RUNNER_DIR}"
-"${RUNNER_DIR}/bin/installdependencies.sh"
+  say "Earlier runner setup"
+  local units; units="$(runner_units)"
+  [[ -n "$units" ]] && info "runner services: ${units//$'\n'/ }" || info "runner services: none"
+  if [[ -e "$RUNNER_DIR" ]]; then
+    info "$RUNNER_DIR exists (owner $(stat -c %U "$RUNNER_DIR"))"
+    [[ -f "$RUNNER_DIR/.runner" ]] && info "  and holds a configured runner"
+  else
+    info "$RUNNER_DIR: none"
+  fi
+  if id "$RUNNER_USER" >/dev/null 2>&1; then
+    info "user $RUNNER_USER exists: $(getent passwd "$RUNNER_USER")"
+  else
+    info "user $RUNNER_USER: none"
+  fi
+  local others
+  others="$(find / -xdev -maxdepth 4 -name .runner -path '*runner*' 2>/dev/null | grep -v "^$RUNNER_DIR/" || true)"
+  [[ -n "$others" ]] && warn "other runner configurations found: ${others//$'\n'/ }"
 
-echo "==> Registering with ${RUNNER_REPO} as ${RUNNER_NAME} [${RUNNER_LABELS}]"
-cd "${RUNNER_DIR}"
-sudo -u "${RUNNER_USER}" RUNNER_TOKEN="${RUNNER_TOKEN}" bash -c '
-  ./config.sh --unattended --replace \
-    --url "https://github.com/'"${RUNNER_REPO}"'" \
-    --token "$RUNNER_TOKEN" \
-    --name "'"${RUNNER_NAME}"'" \
-    --labels "'"${RUNNER_LABELS}"'" \
-    --work _work
-'
+  say "Ports ci.yml binds on the host (postgres, redis, API, UI)"
+  for port in 5432 6379 8000 5173; do
+    if ss -ltnH "sport = :${port}" 2>/dev/null | grep -q .; then
+      warn "port ${port} is in use; the CI job that needs it will fail"
+    else
+      info "${port}: free"
+    fi
+  done
+}
 
-echo "==> Service"
-./svc.sh install "${RUNNER_USER}"
-./svc.sh start
-./svc.sh status --no-pager || true
+# ── 2. docker ──────────────────────────────────────────────────────────────────────────
+merge_log_rotation() {
+  # Adds json-file rotation to daemon.json without replacing anything already there.
+  # A log driver someone already chose is kept; only missing keys are added.
+  sudo python3 - "$DAEMON_JSON" <<'PY'
+import json, os, sys
+path = sys.argv[1]
+cfg = {}
+if os.path.exists(path):
+    with open(path) as f:
+        text = f.read().strip()
+    cfg = json.loads(text) if text else {}
+driver = cfg.setdefault("log-driver", "json-file")
+if driver in ("json-file", "local"):
+    opts = cfg.setdefault("log-opts", {})
+    opts.setdefault("max-size", "10m")
+    opts.setdefault("max-file", "3")
+else:
+    print(f"    log-driver is {driver!r}; left as it is, no rotation options added", file=sys.stderr)
+tmp = path + ".new"
+with open(tmp, "w") as f:
+    json.dump(cfg, f, indent=2)
+    f.write("\n")
+os.replace(tmp, path)
+PY
+}
 
-echo
-echo "Done. The runner should show as Idle under Settings -> Actions -> Runners."
+phase_docker() {
+  need_sudo
+  local id codename; id="$(os_id)"; codename="$(os_codename)"
+  [[ "$id" == ubuntu || "$id" == debian ]] || die "Docker's apt repository covers Ubuntu and Debian; this is $id"
+
+  if command -v docker >/dev/null; then
+    say "Docker is already installed ($(docker --version)); not reinstalling"
+    if ! docker compose version >/dev/null 2>&1; then
+      say "The Compose plugin is missing"
+      info "Will install: docker-compose-plugin (from the apt sources already configured)"
+      confirm
+      sudo apt-get update -q
+      sudo apt-get install -y -q docker-compose-plugin \
+        || warn "docker-compose-plugin is not in the configured apt sources; install it by hand"
+    fi
+  else
+    say "Install Docker Engine and the Compose plugin from Docker's official apt repository"
+    info "Adds: /etc/apt/keyrings/docker.asc, /etc/apt/sources.list.d/docker.list"
+    info "Installs: docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin"
+    confirm
+    sudo apt-get update -q
+    sudo apt-get install -y -q ca-certificates curl
+    sudo install -m 0755 -d /etc/apt/keyrings
+    sudo curl -fsSL "https://download.docker.com/linux/${id}/gpg" -o /etc/apt/keyrings/docker.asc
+    sudo chmod a+r /etc/apt/keyrings/docker.asc
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/${id} ${codename} stable" \
+      | sudo tee /etc/apt/sources.list.d/docker.list >/dev/null
+    sudo apt-get update -q
+    sudo apt-get install -y -q docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+  fi
+
+  say "Start Docker on boot"
+  sudo systemctl enable --now docker.service containerd.service
+
+  say "Log rotation in $DAEMON_JSON"
+  local before=""
+  [[ -f "$DAEMON_JSON" ]] && before="$(sudo cat "$DAEMON_JSON")"
+  if [[ -n "$before" ]] && echo "$before" | python3 -c 'import json,sys; c=json.load(sys.stdin); o=c.get("log-opts",{}); sys.exit(0 if "max-size" in o and "max-file" in o else 1)' 2>/dev/null; then
+    info "already set; unchanged"
+  else
+    info "Will merge into the existing file (other keys kept): log-driver json-file, log-opts max-size 10m, max-file 3"
+    [[ -n "$before" ]] && info "A copy of the current file is kept as ${DAEMON_JSON}.bak-<timestamp>"
+    info "Docker must restart to read it. Running containers stop and start again unless"
+    info "they have no restart policy, in which case they stay stopped."
+    info "Running now: $(sudo docker ps --format '{{.Names}}' | tr '\n' ' ')"
+    confirm
+    sudo install -d -m 0755 /etc/docker
+    [[ -n "$before" ]] && sudo cp -p "$DAEMON_JSON" "${DAEMON_JSON}.bak-$(date +%Y%m%d%H%M%S)"
+    merge_log_rotation
+    if sudo dockerd --validate --config-file "$DAEMON_JSON" >/dev/null 2>&1; then
+      info "dockerd accepts the merged file"
+    else
+      warn "dockerd --validate rejected the file or is unavailable; check before restarting"
+      confirm
+    fi
+    sudo systemctl restart docker
+    info "applies to containers created from now on; existing ones keep their log settings"
+  fi
+
+  say "Test"
+  sudo docker run --rm hello-world | grep -m1 'Hello from Docker' | sed 's/^/    /'
+  sudo docker compose version | sed 's/^/    /'
+}
+
+# ── 3. user ────────────────────────────────────────────────────────────────────────────
+phase_user() {
+  need_sudo
+  getent group docker >/dev/null || die "the docker group does not exist yet; run the docker phase first"
+
+  if id "$RUNNER_USER" >/dev/null 2>&1; then
+    say "User $RUNNER_USER already exists: $(getent passwd "$RUNNER_USER")"
+    info "Not modifying it. Check that its home is $RUNNER_DIR and its shell is nologin."
+  else
+    [[ -e "$RUNNER_DIR" ]] && die "$RUNNER_DIR already exists and no $RUNNER_USER user does; not taking it over"
+    say "Create the service account $RUNNER_USER"
+    info "system account, own group, home $RUNNER_DIR (mode 750, owned by $RUNNER_USER)"
+    info "shell /usr/sbin/nologin and a locked password: no interactive or SSH login"
+    info "no sudo rule; added to the docker group only"
+    confirm
+    sudo useradd --system --user-group --home-dir "$RUNNER_DIR" --create-home \
+      --shell /usr/sbin/nologin --comment "GitHub Actions runner" "$RUNNER_USER"
+    sudo passwd -l "$RUNNER_USER" >/dev/null
+    sudo chmod 750 "$RUNNER_DIR"
+  fi
+
+  if ! id -nG "$RUNNER_USER" | grep -qw docker; then
+    say "Add $RUNNER_USER (and only $RUNNER_USER) to the docker group"
+    confirm
+    sudo usermod -aG docker "$RUNNER_USER"
+  fi
+
+  say "Check"
+  info "$(id "$RUNNER_USER")"
+  sudo -u "$RUNNER_USER" docker run --rm hello-world | grep -m1 'Hello from Docker' | sed 's/^/    /'
+}
+
+# ── 3b. chrome (optional) ──────────────────────────────────────────────────────────────
+phase_chrome() {
+  need_sudo
+  if command -v google-chrome >/dev/null; then
+    say "Google Chrome already installed: $(google-chrome --version)"; return
+  fi
+  [[ "$(uname -m)" == x86_64 ]] || die "Google Chrome has no Linux arm64 build"
+  say "Install Google Chrome from Google's apt repository"
+  info "Only ci.yml's live-DOM sweep needs it (playwright-core, channel 'chrome')."
+  info "Adds: /etc/apt/keyrings/google-chrome.gpg, /etc/apt/sources.list.d/google-chrome.list"
+  confirm
+  sudo install -d -m 0755 /etc/apt/keyrings
+  curl -fsSL https://dl.google.com/linux/linux_signing_key.pub \
+    | sudo gpg --dearmor --yes -o /etc/apt/keyrings/google-chrome.gpg
+  echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/google-chrome.gpg] https://dl.google.com/linux/chrome/deb/ stable main" \
+    | sudo tee /etc/apt/sources.list.d/google-chrome.list >/dev/null
+  sudo apt-get update -q
+  sudo apt-get install -y -q google-chrome-stable
+  info "$(google-chrome --version)"
+}
+
+# ── 4. runner ──────────────────────────────────────────────────────────────────────────
+phase_runner() {
+  need_sudo
+  id "$RUNNER_USER" >/dev/null 2>&1 || die "run the user phase first"
+  local units; units="$(runner_units)"
+  [[ -z "$units" ]] || die "a runner service already exists (${units//$'\n'/ }); this host runs one runner"
+  sudo test -f "$RUNNER_DIR/.runner" && die "$RUNNER_DIR already holds a configured runner"
+  command -v jq >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q jq; }
+
+  local arch version tarball expected tmp
+  arch="$(runner_arch)"
+  version="${RUNNER_VERSION:-$(curl -fsSL https://api.github.com/repos/actions/runner/releases/latest | jq -r .tag_name)}"
+  version="${version#v}"
+  tarball="actions-runner-linux-${arch}-${version}.tar.gz"
+  # The release notes publish each tarball's SHA-256 between these markers.
+  expected="$(curl -fsSL "https://api.github.com/repos/actions/runner/releases/tags/v${version}" \
+    | jq -r .body | grep -oP "(?<=<!-- BEGIN SHA linux-${arch} -->)[0-9a-f]{64}(?=<!-- END SHA linux-${arch} -->)" || true)"
+  [[ -n "$expected" ]] || die "could not read the published SHA-256 for $tarball"
+
+  say "Download the official runner $version ($arch) into $RUNNER_DIR"
+  info "SHA-256 checked against the release notes before unpacking"
+  info "then installdependencies.sh (apt packages the runner needs, as root)"
+  confirm
+  tmp="$(mktemp)"
+  curl -fsSL -o "$tmp" "https://github.com/actions/runner/releases/download/v${version}/${tarball}"
+  echo "${expected}  ${tmp}" | sha256sum -c --quiet - || { rm -f "$tmp"; die "SHA-256 mismatch for $tarball"; }
+  sudo tar -xzf "$tmp" -C "$RUNNER_DIR"
+  rm -f "$tmp"
+  sudo chown -R "$RUNNER_USER:$RUNNER_USER" "$RUNNER_DIR"
+  sudo "$RUNNER_DIR/bin/installdependencies.sh" >/dev/null
+
+  say "Register"
+  local url name token
+  read -r -p "    Repository or organization URL (https://github.com/OWNER/REPO): " url </dev/tty
+  [[ "$url" =~ ^https://github\.com/[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)?/?$ ]] || die "not a github.com repository or organization URL"
+  read -r -p "    Runner name [ci-vps-01]: " name </dev/tty
+  name="${name:-ci-vps-01}"
+  [[ "$name" =~ ^[A-Za-z0-9._-]+$ ]] || die "runner names are letters, digits, dot, dash and underscore"
+  read -r -s -p "    Registration token (not echoed): " token </dev/tty; echo
+  [[ -n "$token" ]] || die "no token given"
+
+  info "Registering as $name with label $RUNNER_LABEL, run as $RUNNER_USER"
+  # The token goes in on stdin from a shell builtin (no argv anywhere, so not in `ps`),
+  # becomes ACTIONS_RUNNER_INPUT_TOKEN inside $RUNNER_USER's shell, which the runner reads
+  # in place of --token, and is unset here as soon as it is sent.
+  printf '%s\n' "$token" | sudo -u "$RUNNER_USER" bash -c '
+    IFS= read -r ACTIONS_RUNNER_INPUT_TOKEN; export ACTIONS_RUNNER_INPUT_TOKEN
+    cd "$1" && exec ./config.sh --unattended --url "$2" --name "$3" --labels "$4" --work _work
+  ' _ "$RUNNER_DIR" "$url" "$name" "$RUNNER_LABEL" 2>&1 | grep -v -i token | sed 's/^/    /' || true
+  unset token
+  sudo test -f "$RUNNER_DIR/.runner" || die "registration failed; see the output above (an expired token is the usual cause)"
+
+  say "Install and start the systemd service, running as $RUNNER_USER"
+  # $RUNNER_DIR is mode 750 and owned by $RUNNER_USER, so the cd happens under sudo too.
+  sudo bash -c 'cd "$1" && ./svc.sh install "$2" && ./svc.sh start' _ "$RUNNER_DIR" "$RUNNER_USER" | sed 's/^/    /'
+  local unit; unit="$(runner_units | head -1)"
+  sudo systemctl enable "$unit" >/dev/null 2>&1 || true
+  sleep 5
+  if sudo journalctl -u "$unit" --since "-2 min" --no-pager | grep -q 'Listening for Jobs'; then
+    info "$unit: Listening for Jobs"
+  else
+    warn "$unit has not reported 'Listening for Jobs' yet; check: journalctl -u $unit -f"
+  fi
+}
+
+# ── 5. verify (read-only) ─────────────────────────────────────────────────────────────
+phase_verify() {
+  local ok=1 unit units
+  check() { if eval "$2"; then info "ok    $1"; else info "FAIL  $1"; ok=0; fi; }
+  units="$(runner_units)"
+  unit="$(echo "$units" | head -1)"
+
+  say "Checks"
+  check "$RUNNER_USER has no sudo" \
+    "sudo -l -U $RUNNER_USER 2>/dev/null | grep -q 'not allowed'"
+  check "$RUNNER_USER cannot log in (shell is nologin, password locked)" \
+    "[[ \$(getent passwd $RUNNER_USER | cut -d: -f7) == */nologin ]] && sudo passwd -S $RUNNER_USER | awk '{print \$2}' | grep -q '^L'"
+  check "$RUNNER_USER owns $RUNNER_DIR" "[[ \$(stat -c %U $RUNNER_DIR) == $RUNNER_USER ]]"
+  check "docker group holds only $RUNNER_USER" \
+    "[[ \$(getent group docker | cut -d: -f4) == $RUNNER_USER ]]"
+  check "Docker is active and enabled" \
+    "systemctl is-active --quiet docker && systemctl is-enabled --quiet docker"
+  check "$RUNNER_USER can run a container" \
+    "sudo -u $RUNNER_USER docker run --rm hello-world >/dev/null 2>&1"
+  check "exactly one runner service" "[[ \$(echo \"$units\" | grep -c .) == 1 ]]"
+  check "runner service is active and enabled" \
+    "systemctl is-active --quiet '$unit' && systemctl is-enabled --quiet '$unit'"
+  check "runner service runs as $RUNNER_USER" \
+    "[[ \$(systemctl show -p User --value '$unit') == $RUNNER_USER ]]"
+  check "no runner process runs as root" \
+    "! pgrep -u root -f 'Runner.Listener' >/dev/null"
+  check "runner is listening for jobs" \
+    "sudo journalctl -u '$unit' --no-pager -n 200 | grep -q 'Listening for Jobs'"
+  check "Docker log rotation configured" \
+    "python3 -c 'import json; o=json.load(open(\"$DAEMON_JSON\")).get(\"log-opts\",{}); exit(0 if \"max-size\" in o else 1)'"
+
+  say "Watching it"
+  info "systemctl status '$unit'"
+  info "journalctl -u '$unit' -f"
+  info "docker system df"
+  info "df -h / /opt"
+  [[ $ok == 1 ]] || exit 1
+}
+
+case "${1:-}" in
+  inspect) phase_inspect ;;
+  docker)  phase_docker ;;
+  user)    phase_user ;;
+  chrome)  phase_chrome ;;
+  runner)  phase_runner ;;
+  verify)  phase_verify ;;
+  *) sed -n '2,24p' "$0"; exit 2 ;;
+esac

@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
 
 # Every job runs on the self-hosted runner that scripts/setup-ci-runner.sh installs
-# (label `recon-ci`). GitHub-hosted jobs stopped starting on 2026-10-28 because the
+# (label `ci-private`). GitHub-hosted jobs stopped starting on 2026-10-28 because the
 # account's Actions billing was blocked; self-hosted runners use no hosted minutes.
 # To go back to GitHub's machines without a commit, set the repository variable
 # CI_RUNS_ON to "ubuntu-latest" (JSON, quotes included).
@@ -31,7 +31,7 @@ jobs:
   backend:
     name: Backend — lint, types, tests, coverage
     if: github.event_name != 'schedule'
-    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '["self-hosted", "linux", "x64", "recon-ci"]') }}
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '["self-hosted", "linux", "ci-private"]') }}
     services:
       postgres:
         image: postgres:16-alpine
@@ -85,7 +85,7 @@ jobs:
   frontend:
     name: Frontend — lint, types, tests, coverage
     if: github.event_name != 'schedule'
-    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '["self-hosted", "linux", "x64", "recon-ci"]') }}
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '["self-hosted", "linux", "ci-private"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -111,7 +111,7 @@ jobs:
     # is why it only ever covered the screens someone opened.
     name: Live-DOM sweep — overflow, target size, contrast
     if: github.event_name != 'schedule'
-    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '["self-hosted", "linux", "x64", "recon-ci"]') }}
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '["self-hosted", "linux", "ci-private"]') }}
     services:
       postgres:
         image: postgres:16-alpine
@@ -225,7 +225,7 @@ jobs:
 
   security:
     name: Dependency and secret scanning
-    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '["self-hosted", "linux", "x64", "recon-ci"]') }}
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '["self-hosted", "linux", "ci-private"]') }}
     permissions:
       contents: read
       security-events: write
