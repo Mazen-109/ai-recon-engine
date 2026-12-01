@@ -309,7 +309,37 @@ an attack from a misconfigured proxy applies unchanged.
 
 ---
 
-## 9. Quick reference
+## 9. The CI runner
+
+CI runs on a self-hosted runner, not on GitHub's machines: GitHub-hosted jobs stopped
+starting on 2026-10-28 when the account's Actions billing was blocked. Every job in
+`.github/workflows/ci.yml` targets the label `recon-ci`.
+
+**Installing it** on an Ubuntu/Debian x86_64 server, as root:
+
+1. On GitHub: Settings -> Actions -> Runners -> New self-hosted runner. Copy the value
+   after `--token` (single use, valid for one hour).
+2. On the server: `RUNNER_TOKEN=<token> ./scripts/setup-ci-runner.sh`
+
+The script installs Docker (the `services:` containers), Google Chrome (the live-DOM
+sweep), the runner itself with its published SHA-256 checked, and a systemd service under
+a dedicated `github-runner` account. The runner should then show as **Idle**.
+
+**What to know:**
+
+- The jobs publish postgres on 5432 and redis on 6379 and start servers on 8000 and 5173.
+  Nothing else on the host may hold those ports.
+- One runner runs one job at a time, so the four jobs of a push queue behind each other.
+  A second runner (same script, another `RUNNER_NAME`, on another host) runs them in
+  parallel.
+- The `github-runner` account is in the `docker` group, which is root-equivalent. The
+  runner must serve this private repository only; never attach it to a public one, where a
+  fork's pull request would run code on the host.
+- If the server is down, jobs wait in the queue rather than fail. To run on GitHub's
+  machines instead without a commit, set the repository variable `CI_RUNS_ON` to
+  `"ubuntu-latest"` (Settings -> Secrets and variables -> Actions -> Variables).
+
+## 10. Quick reference
 
 ```bash
 docker compose up -d

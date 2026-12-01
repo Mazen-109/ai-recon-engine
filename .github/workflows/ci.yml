@@ -15,6 +15,12 @@ on:
     - cron: "17 6 * * *"
   workflow_dispatch:
 
+# Every job runs on the self-hosted runner that scripts/setup-ci-runner.sh installs
+# (label `recon-ci`). GitHub-hosted jobs stopped starting on 2026-10-28 because the
+# account's Actions billing was blocked; self-hosted runners use no hosted minutes.
+# To go back to GitHub's machines without a commit, set the repository variable
+# CI_RUNS_ON to "ubuntu-latest" (JSON, quotes included).
+
 concurrency:
   # Scheduled runs get a group of their own, so the daily scan and a push to the default
   # branch never cancel each other. Push and pull_request grouping is unchanged.
@@ -25,7 +31,7 @@ jobs:
   backend:
     name: Backend — lint, types, tests, coverage
     if: github.event_name != 'schedule'
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '["self-hosted", "linux", "x64", "recon-ci"]') }}
     services:
       postgres:
         image: postgres:16-alpine
@@ -79,7 +85,7 @@ jobs:
   frontend:
     name: Frontend — lint, types, tests, coverage
     if: github.event_name != 'schedule'
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '["self-hosted", "linux", "x64", "recon-ci"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -105,7 +111,7 @@ jobs:
     # is why it only ever covered the screens someone opened.
     name: Live-DOM sweep — overflow, target size, contrast
     if: github.event_name != 'schedule'
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '["self-hosted", "linux", "x64", "recon-ci"]') }}
     services:
       postgres:
         image: postgres:16-alpine
@@ -219,7 +225,7 @@ jobs:
 
   security:
     name: Dependency and secret scanning
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '["self-hosted", "linux", "x64", "recon-ci"]') }}
     permissions:
       contents: read
       security-events: write
