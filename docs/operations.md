@@ -352,6 +352,9 @@ df -h / /opt
   `RUNNER_DIR=/opt/actions-runner-recon ./scripts/setup-ci-runner.sh runner`.
   Each runner runs one job at a time, so a push's four jobs queue on this one; but a job
   from each repository can run at once and they share 2 vCPU / 8 GB and the host's ports.
+- Pushes run CI only on `master`; a feature branch runs through its pull request, so one
+  push starts one run of four jobs. A branch with no PR can be run from the Actions tab
+  (Run workflow).
 - The jobs publish postgres on 5432 and redis on 6379 and start servers on 8000 and 5173.
   Nothing else on the host may hold those ports.
 - If the VPS is down, jobs wait in the queue rather than fail. To run on GitHub's machines

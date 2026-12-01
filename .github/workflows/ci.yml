@@ -4,8 +4,12 @@
 name: CI
 
 on:
+  # Feature branches are tested through their pull request only. Pushing to a branch with an
+  # open PR used to start the same jobs twice (push + pull_request), which doubled the queue
+  # on the single self-hosted runner. A branch without a PR can still be run by hand
+  # (workflow_dispatch).
   push:
-    branches: ["**"]
+    branches: [master]
   pull_request:
   # The dependency scan gates on advisory feeds that move while the code does not: pyjwt on
   # 2026-09-29 and urllib3 on 2026-09-30 each turned an unchanged commit red, and each was
