@@ -97,7 +97,7 @@ Per-scan (or per-tenant default) proxy bridge settings.
 
 ## Audit actions
 
-Three new `audit_action` labels (CR-Audit, FR-033). The first two are emitted from the worker's
+Six new `audit_action` labels (CR-Audit, FR-033). The first two are emitted from the worker's
 HexStrike step — not from an API endpoint, because the dispatch and the expiry stop are decisions
 the worker makes while a scan is `RUNNING`. Each scan entry carries `resource_type='scan'`,
 `resource_id`, the scan's `correlation_id`, and the same metadata shape Spec 004's scan entries
@@ -110,9 +110,13 @@ after the scan row is gone.
 | `scan.dispatched` | The gate cleared and the profile's tools were run against the backend | system. Metadata names the `profile`, the per-tool run/fail counts, and the selected/refused counts |
 | `scan.expiry_stopped` | Authority lapsed between take and step, so the step did not run | system. The originating user is in metadata |
 | `bridge.configured` | A Burp proxy bridge was set for a scan or as the tenant default (US3) | the user who set it. Metadata names the `scope`, `scan_id`, `kind` and `enabled` — never the upstream endpoint |
+| `payload.requested` | An MSFVenom payload was requested for an engagement (US4) | the user who requested it. Metadata names the `engagement_target_id`, `project_id`, `kind` and `payload_format` |
+| `payload.generated` | The payload was generated and retained as an attributed artifact (US4) | the user. Metadata adds the `basis`, `basis_grant_id` and `byte_size` — never the payload content |
+| `payload.failed` | A payload was refused for want of a valid engagement basis, or generation failed; nothing was retained (US4) | the user. Metadata names the `reason`/`eligibility_reason` |
 
 `sanitize_metadata`'s allowlist gains `profile`, `tools_ran`, and `tools_failed` on top of the scan
-keys. Spec 001 made that allowlist the reason no raw payload can enter an audit row.
+keys, and the payload keys above for the three `payload.*` actions. Spec 001 made that allowlist
+the reason no raw payload can enter an audit row — the generated payload content never does.
 
 ## State & lifecycle
 

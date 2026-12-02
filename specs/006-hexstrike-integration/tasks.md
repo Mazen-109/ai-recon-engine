@@ -96,9 +96,9 @@ unavailable.
 
 **Goal**: generate a payload for an authorized engagement; refuse without a valid basis.
 
-- [ ] T027 [US4] [TEST-FIRST] Integration test `backend/tests/integration/test_payload_generation.py`: authorized engagement → artifact generated, retained, attributed; no valid basis → refused with `payload.failed`, nothing generated.
-- [ ] T028 [US4] Implement `POST /api/v1/payloads`, `GET /api/v1/payloads`, `GET /api/v1/payloads/{id}` + org-scoped download in `backend/src/api/v1/payloads.py` + schemas; basis check at request time; audit `payload.requested|generated|failed`. Contract test `backend/tests/contract/test_payloads_api.py`.
-- [ ] T029 [US4] Wire the client's payload-generate call + `generated_artifacts` persistence; bound artifact size.
+- [X] T027 [US4] [TEST-FIRST] Integration test `backend/tests/integration/test_payload_generation.py`: authorized engagement → artifact generated, retained, attributed; no valid basis → refused with `payload.failed`, nothing generated.
+- [X] T028 [US4] Implement `POST /api/v1/payloads`, `GET /api/v1/payloads`, `GET /api/v1/payloads/{id}` + org-scoped download in `backend/src/api/v1/payloads.py` + schemas; basis check at request time; audit `payload.requested|generated|failed`. Contract test `backend/tests/contract/test_payloads_api.py`.
+- [X] T029 [US4] Wire the client's payload-generate call + `generated_artifacts` persistence; bound artifact size.
 
 **Checkpoint**: US4 adds the first gated offensive-artifact path.
 

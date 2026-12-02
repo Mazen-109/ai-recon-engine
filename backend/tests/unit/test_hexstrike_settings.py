@@ -24,6 +24,7 @@ def test_defaults_are_conservative() -> None:
     assert s.hexstrike_health_timeout_seconds == 5.0
     assert s.hexstrike_evidence_max_bytes == 1_048_576
     assert s.hexstrike_max_tools_per_scan == 25
+    assert s.hexstrike_payload_max_bytes == 5_242_880
 
 
 def test_token_is_secret_and_not_rendered() -> None:

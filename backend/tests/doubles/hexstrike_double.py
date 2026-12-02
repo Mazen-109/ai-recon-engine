@@ -41,6 +41,9 @@ class HexStrikeDouble:
     #: a tuple lets a test pick a subset, or name something outside the profile to prove it is
     #: refused rather than run.
     selected_tools: tuple[str, ...] | None = None
+    #: When True, `/api/payloads/generate` returns a 502 so the generation path's
+    #: backend-unavailable branch (US4) is exercised without a live host.
+    payload_fails: bool = False
     requests: list[httpx.Request] = field(default_factory=list)
 
     # ── The transport handler ─────────────────────────────────────────────────────
@@ -64,6 +67,8 @@ class HexStrikeDouble:
             )
             return httpx.Response(200, json={"selected_tools": chosen})
         if path == "/api/payloads/generate":
+            if self.payload_fails:
+                return httpx.Response(502, text="generation failed")
             return httpx.Response(200, json={"payload": "DEADBEEF", "format": "elf"})
         return self._tool_response(path)
 

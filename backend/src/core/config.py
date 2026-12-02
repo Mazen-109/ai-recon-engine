@@ -275,6 +275,10 @@ class Settings(BaseSettings):
     #: FR-011 — per-target intensity cap enforced by the worker, independent of tool
     #: flags. The maximum tool invocations one scan may dispatch in a single run.
     hexstrike_max_tools_per_scan: int = Field(default=25, ge=1)
+    #: US4 — hard cap on a single generated payload artifact; a larger result is rejected
+    #: rather than retained unbounded (T029). Separate from the evidence cap: a payload is
+    #: retained whole or not at all, never truncated into a partial binary.
+    hexstrike_payload_max_bytes: int = Field(default=5_242_880, ge=1_024)
 
     # ── Email (research.md R7) ────────────────────────────────────────────────
     email_adapter: EmailAdapter = "console"

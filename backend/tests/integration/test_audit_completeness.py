@@ -138,7 +138,7 @@ def parse_spec_005_actions() -> set[str]:
 
 
 def parse_spec_006_actions() -> set[str]:
-    """The three HexStrike execution actions from Spec 006's `## Audit actions` table."""
+    """The six Spec 006 actions from its `## Audit actions` table (3 execution + 3 payload)."""
     return _first_column_actions(SPEC_006_DATA_MODEL_MD)
 
 
@@ -243,11 +243,11 @@ class TestTheEnumMatchesTheSpecification:
             f"{sorted(actions)}"
         )
 
-    def test_spec_006_still_enumerates_its_three(self) -> None:
-        """Same guard for the fifth authority (Spec 006's data model)."""
+    def test_spec_006_still_enumerates_its_six(self) -> None:
+        """Same guard for the fifth authority (Spec 006's data model): 3 execution + 3 payload."""
         actions = parse_spec_006_actions()
-        assert len(actions) == 3, (
-            f"parsed {len(actions)} actions out of {SPEC_006_DATA_MODEL_MD}, expected 3: "
+        assert len(actions) == 6, (
+            f"parsed {len(actions)} actions out of {SPEC_006_DATA_MODEL_MD}, expected 6: "
             f"{sorted(actions)}"
         )
 
