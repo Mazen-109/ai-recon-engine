@@ -15,6 +15,7 @@ import { useState } from 'react';
 import type { JSX } from 'react';
 
 import { Button } from '../../components/Button';
+import { Choice } from '../../components/Choice';
 import { Field } from '../../components/Field';
 import { Notice } from '../../components/Notice';
 import { ApiError } from '../../services/api';
@@ -69,17 +70,16 @@ export function BridgeToggle({ scanId }: BridgeToggleProps): JSX.Element {
         }}
         placeholder="http://127.0.0.1:8080"
       />
-      <label className={styles.fieldRow}>
-        <input
-          type="checkbox"
-          checked={enabled}
-          onChange={(event) => {
-            setEnabled(event.target.checked);
-            setSaved(false);
-          }}
-        />
-        Route this scan&rsquo;s traffic through the bridge
-      </label>
+      <Choice
+        id={`bridge-enabled-${scanId}`}
+        type="checkbox"
+        label="Route this scan’s traffic through the bridge"
+        checked={enabled}
+        onChange={(event) => {
+          setEnabled(event.target.checked);
+          setSaved(false);
+        }}
+      />
       <div className={styles.actions}>
         <Button type="submit" variant="primary" loading={busy} disabled={endpoint.trim() === ''}>
           Save bridge
