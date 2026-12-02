@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.errors import NotFoundError, ServiceUnavailableError, UnprocessableError
 from src.core.config import Settings, get_settings
+from src.core.db import durable_tenant_transaction
 from src.models.audit_entry import AuditAction, AuditOutcome
 from src.models.generated_artifact import ArtifactKind, GeneratedArtifact
 from src.repositories.artifact import GeneratedArtifactRepository
@@ -54,6 +55,32 @@ class PayloadRequest:
     payload: str
     output_format: str
     options: dict[str, str]
+
+
+async def _record_failure(
+    context: OrganizationContext,
+    actor_user_id: UUID,
+    resource_id: UUID,
+    metadata: dict[str, Any],
+) -> None:
+    """`payload.failed` in its own committed transaction (the `scan.refused` pattern).
+
+    The caller raises next, which rolls the request back; a refusal that left no record
+    would be the one decision an incident responder most needs and could not find. The
+    `payload.requested` entry written in the request transaction rolls back with it, so this
+    durable entry — carrying the engagement, the reason, and the basis-less outcome — is the
+    standing record of the refused attempt (FR-033).
+    """
+    async with durable_tenant_transaction(context.organization_id) as db:
+        await AuditService(db).record(
+            action=AuditAction.PAYLOAD_FAILED,
+            organization_id=context.organization_id,
+            actor_user_id=actor_user_id,
+            outcome=AuditOutcome.FAILURE,
+            resource_type="target",
+            resource_id=resource_id,
+            metadata=metadata,
+        )
 
 
 def _resolve_client_factory(settings: Settings, factory: ClientFactory | None) -> ClientFactory:
@@ -105,18 +132,11 @@ async def generate_payload(
 
     decision = await EligibilityResolver(session, context).resolve(target_value(target))
     if not decision.eligible or decision.basis is None:
-        await audit.record(
-            action=AuditAction.PAYLOAD_FAILED,
-            organization_id=context.organization_id,
-            actor_user_id=actor_user_id,
-            outcome=AuditOutcome.FAILURE,
-            resource_type="target",
-            resource_id=target.id,
-            metadata={
-                **base_metadata,
-                "reason": "no_basis",
-                "eligibility_reason": decision.reason.value,
-            },
+        await _record_failure(
+            context,
+            actor_user_id,
+            target.id,
+            {**base_metadata, "reason": "no_basis", "eligibility_reason": decision.reason.value},
         )
         raise UnprocessableError(
             _NO_BASIS, error_code="payload_basis_invalid", rule="payload_basis_invalid"
@@ -132,14 +152,8 @@ async def generate_payload(
             content = await _generate(client, parameters, cap=settings.hexstrike_payload_max_bytes)
     except HexStrikeError as exc:
         log.warning("payload.backend_unavailable", error=str(exc))
-        await audit.record(
-            action=AuditAction.PAYLOAD_FAILED,
-            organization_id=context.organization_id,
-            actor_user_id=actor_user_id,
-            outcome=AuditOutcome.FAILURE,
-            resource_type="target",
-            resource_id=target.id,
-            metadata={**base_metadata, "reason": "backend_unavailable"},
+        await _record_failure(
+            context, actor_user_id, target.id, {**base_metadata, "reason": "backend_unavailable"}
         )
         raise ServiceUnavailableError(
             _UNAVAILABLE,
