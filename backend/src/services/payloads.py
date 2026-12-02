@@ -23,6 +23,7 @@ import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.errors import NotFoundError, ServiceUnavailableError, UnprocessableError
+from src.core import metrics
 from src.core.config import Settings, get_settings
 from src.core.db import durable_tenant_transaction
 from src.models.audit_entry import AuditAction, AuditOutcome
@@ -71,6 +72,8 @@ async def _record_failure(
     durable entry — carrying the engagement, the reason, and the basis-less outcome — is the
     standing record of the refused attempt (FR-033).
     """
+    outcome = "unavailable" if metadata.get("reason") == "backend_unavailable" else "refused"
+    metrics.increment(metrics.HEXSTRIKE_PAYLOAD_OUTCOMES, labels={"outcome": outcome})
     async with durable_tenant_transaction(context.organization_id) as db:
         await AuditService(db).record(
             action=AuditAction.PAYLOAD_FAILED,
@@ -175,6 +178,7 @@ async def generate_payload(
         )
     )
     await session.flush()
+    metrics.increment(metrics.HEXSTRIKE_PAYLOAD_OUTCOMES, labels={"outcome": "generated"})
     await audit.record(
         action=AuditAction.PAYLOAD_GENERATED,
         organization_id=context.organization_id,

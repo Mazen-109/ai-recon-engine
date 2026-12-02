@@ -8915,6 +8915,45 @@ Definition of Done for Spec 001.
 
 ---
 
+### 2026-12-02 — Spec 006: HexStrike as the execution backend, and the one deferral
+
+The recon pipeline (Spec 006) was built by **integrating HexStrike AI as the execution
+backend** rather than rebuilding six scanner adapters. The decision that shaped everything
+else: HexStrike exposes a free-form `POST /api/command`, and the platform excludes it
+**permanently** — it is in no scan profile, and the typed client has no method that can
+construct the path. A build-failing contract test (`test_hexstrike_client_no_command.py`)
+asserts the exclusion so a future caller cannot quietly add it. The reasoning is Principle II:
+a tool is pointed at a target only after the gate (DNS resolve + denylist) clears it for an
+engagement with a valid basis, and an arbitrary-command endpoint is an un-gated capability
+behind the authorization layer — exactly what the constitution forbids. Arbitrary-command and
+autonomous binary-exploitation are the single, explicit deferral to a later, more heavily
+guarded phase.
+
+All four user stories landed on branch `006-hexstrike-integration`, PR #14, green on every CI
+job: US1 gated recon (observations stored with provenance + basis), US2 the `web` profile with
+intelligence tool-selection over named tools, US3 the Burp proxy bridge, US4 MSFVenom payload
+generation gated on the engagement's basis and retained as an attributed artifact. Tests run
+only against a recorded transport **contract double** — no live offensive host is ever
+contacted (Principle IV).
+
+Three bugs infrastructure revealed, each worth carrying forward:
+
+- **Alembic revision ids are `varchar(32)`.** `0019_bridge_configured_audit_action` (35 chars)
+  passed lint, mypy and every no-DB test, then failed the migration's own `INSERT` into
+  `alembic_version`. New audit-action migration ids are now kept short.
+- **A domain refusal must be a handler-raised `UnprocessableError(rule=...)` (→422), not a
+  Pydantic `field_validator` ValueError**, which surfaces as the generic request-shape 400.
+  Bit us on the unknown scan profile and again on the malformed bridge endpoint.
+- **A refusal's audit entry must be written in a `durable_tenant_transaction`.** Writing
+  `payload.failed` on the request session and then raising rolled it back with the request —
+  the refused attempt left no record. Same pattern the scan engine already used for
+  `scan.refused`; the payload path had to adopt it.
+
+Deploy/isolation is `deploy/hexstrike/` (internal ingress-less network, worker-only,
+non-root, caps dropped); operator runbook §10 in `docs/operations.md`.
+
+---
+
 ## Maintaining this file
 
 Add an entry when a phase completes or a substantive change lands. Keep the status table

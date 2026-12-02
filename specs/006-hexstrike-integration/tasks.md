@@ -23,7 +23,7 @@ HexStrike **contract double** — never a live offensive host.
 
 ## Phase 1: Setup (Shared Infrastructure)
 
-- [ ] T001 Add the HexStrike deployment under `deploy/hexstrike/` (compose service on an internal, ingress-less network attached only to the worker; non-root; CPU/memory/pids caps; healthcheck on `/health`).
+- [X] T001 Add the HexStrike deployment under `deploy/hexstrike/` (compose service on an internal, ingress-less network attached only to the worker; non-root; CPU/memory/pids caps; healthcheck on `/health`).
 - [X] T002 [P] Add worker settings in `backend/src/core/config.py`: `HEXSTRIKE_BASE_URL`, optional `HEXSTRIKE_TOKEN`, per-tool timeout, evidence byte cap, default profile intensity. Never logged.
 - [X] T003 [P] Add a HexStrike **contract double** test fixture in `backend/tests/doubles/hexstrike_double.py` implementing only the called endpoints (health, intelligence, recon/web tools, payloads) with canned success/failure/timeout/oversized/malformed responses; it records every request for assertion.
 
@@ -106,11 +106,11 @@ unavailable.
 
 ## Phase 7: Polish & Cross-Cutting
 
-- [ ] T030 [P] Per-tool duration/outcome metrics + structured logs (correlation_id, org, scan, tool), no secrets, shipped with the feature.
-- [ ] T031 [P] Update `docs/operations.md`: HexStrike backend deploy/isolation, config keys, the `/api/command` exclusion and why, and the operator isolation check from quickstart.
+- [X] T030 [P] Per-tool duration/outcome metrics + structured logs (correlation_id, org, scan, tool), no secrets, shipped with the feature.
+- [X] T031 [P] Update `docs/operations.md`: HexStrike backend deploy/isolation, config keys, the `/api/command` exclusion and why, and the operator isolation check from quickstart.
 - [ ] T032 [P] Frontend: minimal observations list + a bridge toggle in `frontend/src` (full workspace deferred to Spec 007); Vitest coverage for the new components.
 - [ ] T033 Run the quickstart scenarios end-to-end against the contract double; confirm coverage ≥80% on `src/` and the `/api/command` non-exposure assertion is green.
-- [ ] T034 [P] PROJECT-LOG.md entry recording the HexStrike-backend decision and the single `/api/command` deferral.
+- [X] T034 [P] PROJECT-LOG.md entry recording the HexStrike-backend decision and the single `/api/command` deferral.
 
 ---
 

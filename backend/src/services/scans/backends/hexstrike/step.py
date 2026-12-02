@@ -29,6 +29,7 @@ from dataclasses import dataclass
 import httpx
 import structlog
 
+from src.core import metrics
 from src.core.config import Settings
 from src.models.target import TargetKind
 from src.services.scans.backends.hexstrike.client import HexStrikeClient, HexStrikeError
@@ -184,7 +185,12 @@ async def _run_profile(
     for route in routes:
         # The proxy is applied only to proxy-aware routes (the client enforces this); a
         # non-proxy tool ignores it. When a bridge is enabled there is no direct fallback.
-        result = await client.run_tool(route, target, proxy=proxy)
+        with metrics.timed(metrics.HEXSTRIKE_TOOL_DURATION, labels={"tool": route.tool}):
+            result = await client.run_tool(route, target, proxy=proxy)
+        metrics.increment(
+            metrics.HEXSTRIKE_TOOL_OUTCOMES,
+            labels={"tool": route.tool, "outcome": "ok" if result.ok else "failed"},
+        )
         outcomes.append(ToolOutcome(tool=route.tool, ok=result.ok))
         if result.ok:
             normalized.append(
