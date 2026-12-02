@@ -109,7 +109,7 @@ unavailable.
 - [X] T030 [P] Per-tool duration/outcome metrics + structured logs (correlation_id, org, scan, tool), no secrets, shipped with the feature.
 - [X] T031 [P] Update `docs/operations.md`: HexStrike backend deploy/isolation, config keys, the `/api/command` exclusion and why, and the operator isolation check from quickstart.
 - [X] T032 [P] Frontend: minimal observations list + a bridge toggle in `frontend/src` (full workspace deferred to Spec 007); Vitest coverage for the new components.
-- [ ] T033 Run the quickstart scenarios end-to-end against the contract double; confirm coverage ≥80% on `src/` and the `/api/command` non-exposure assertion is green.
+- [X] T033 Run the quickstart scenarios end-to-end against the contract double; confirm coverage ≥80% on `src/` and the `/api/command` non-exposure assertion is green.
 - [X] T034 [P] PROJECT-LOG.md entry recording the HexStrike-backend decision and the single `/api/command` deferral.
 
 ---
