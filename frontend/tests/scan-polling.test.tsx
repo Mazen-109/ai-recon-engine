@@ -11,7 +11,7 @@
 
 import { act, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
 import { ScanDetailPage } from '../src/pages/scans/ScanDetail';
 import { ScanAction } from '../src/pages/targets/ScanAction';
@@ -68,7 +68,7 @@ function respond(body: unknown): Response {
   });
 }
 
-let fetchMock: ReturnType<typeof vi.fn>;
+let fetchMock: Mock<(input: unknown) => Promise<Response>>;
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
@@ -81,6 +81,23 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/**
+ * The scan page now also reads `/scans/{id}/observations`, which shares the `/scans/` prefix.
+ * Route by URL so the scripted detail sequence is not consumed by the observations fetch, and
+ * so the request count below measures the detail poll alone.
+ */
+function routeScanDetail(detail: readonly unknown[]): void {
+  const queue = [...detail];
+  let last: unknown = detail[detail.length - 1];
+  const impl = (input: unknown): Promise<Response> => {
+    const u = String(input);
+    if (u.includes('/observations')) return Promise.resolve(respond([]));
+    last = queue.length > 0 ? queue.shift() : last;
+    return Promise.resolve(respond(last));
+  };
+  fetchMock.mockImplementation(impl);
+}
+
 async function flush(ms = 0): Promise<void> {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(ms);
@@ -88,15 +105,15 @@ async function flush(ms = 0): Promise<void> {
 }
 
 function scanRequests(): number {
-  return fetchMock.mock.calls.filter(([url]) => String(url).includes('/scans/')).length;
+  return fetchMock.mock.calls.filter(([url]) => {
+    const u = String(url);
+    return u.includes('/scans/') && !u.includes('/observations');
+  }).length;
 }
 
 describe('scan polling', () => {
   it('shows a server-side change within one interval, and stops once terminal', async () => {
-    fetchMock
-      .mockResolvedValueOnce(respond(QUEUED))
-      .mockResolvedValueOnce(respond(RUNNING))
-      .mockResolvedValueOnce(respond(SUCCEEDED));
+    routeScanDetail([QUEUED, RUNNING, SUCCEEDED]);
     render(
       <MemoryRouter initialEntries={[`/scans?id=${SCAN_ID}`]}>
         <ScanDetailPage />
@@ -117,7 +134,7 @@ describe('scan polling', () => {
   });
 
   it('reads a finished scan once and never again', async () => {
-    fetchMock.mockResolvedValue(respond(SUCCEEDED));
+    routeScanDetail([SUCCEEDED]);
     render(
       <MemoryRouter initialEntries={[`/scans?id=${SCAN_ID}`]}>
         <ScanDetailPage />
