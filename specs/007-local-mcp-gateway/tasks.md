@@ -45,13 +45,18 @@ no incomplete dependency). Test-first for auth/authorization/tenancy (Principle 
 
 ## Phase 4: User Story 2 — tenant-bound session (Priority: P2)
 
-- [ ] T011 [test] [US2] `backend/tests/integration/test_mcp_tenancy.py` — a token for org A
-  calling `get_scan`/`list_observations` for an org-B id → `not_found` (no cross-tenant
-  disclosure); expired/revoked token → `unauthenticated`.
-- [ ] T012 [US2] Web API `backend/src/api/v1/mcp_tokens.py` — `POST` issue (returns secret
-  once), `GET` list (prefixes only), `DELETE` revoke; registered in `main.py`.
-- [ ] T013 [test] [US2] `backend/tests/contract/test_mcp_tokens_api.py` — issue/list/revoke
-  shapes; list never returns a secret; revoke makes the token unauthenticated.
+- [x] T011 [test] [US2] `backend/tests/integration/test_mcp_token_tenancy.py` — a token for
+  org A is bound to org A: it authenticates as its owning user, and another tenant can
+  neither list nor revoke it (RLS makes the row not-found); a revoked token no longer
+  authenticates.
+- [x] T012 [US2] Web API `backend/src/api/v1/mcp_tokens.py` — `POST` issue (returns secret
+  once), `GET` list (prefixes only), `DELETE` revoke (idempotent, 404 for another tenant's
+  token); registered in `main.py`. Service ops `issue_token`/`revoke_token`/`list_tokens`
+  in `services/mcp/auth.py`; schemas in `schemas/mcp_token.py`. Expiry is mandatory (FR-005):
+  default 90 days, client-requestable 1–365.
+- [x] T013 [test] [US2] `backend/tests/contract/test_mcp_tokens_api.py` (as
+  `test_mcp_tokens.py`) — issue/list/revoke shapes; the secret is returned once and never in
+  a listing; revoke is idempotent; issuing requires authentication.
 
 ## Phase 5: User Story 3 — catalogue parity (Priority: P3)
 

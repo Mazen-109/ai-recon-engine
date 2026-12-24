@@ -21,14 +21,24 @@ from __future__ import annotations
 
 import secrets
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core import sealing
+from src.core.ids import new_id
+from src.models.audit_entry import AuditAction
 from src.models.mcp_token import MCPAccessToken
+from src.services.audit import AuditService
+
+#: Default lifetime of an issued token (FR-005 — expiry is mandatory, not optional). A
+#: standing MCP session wants a long-lived credential; 90 days balances that against the
+#: blast radius of a leak, and the user can revoke sooner or issue a shorter one.
+DEFAULT_TTL = timedelta(days=90)
+#: The resource type recorded on every MCP-token audit entry.
+_RESOURCE_TYPE = "mcp_access_token"
 
 #: Bytes of entropy behind the secret, before URL-safe encoding. 32 bytes = 256 bits.
 TOKEN_BYTE_LENGTH = 32
@@ -94,3 +104,97 @@ async def authenticate(
     return AuthenticatedToken(
         token_id=row.id, organization_id=row.organization_id, user_id=row.user_id
     )
+
+
+@dataclass(frozen=True, slots=True)
+class IssuedToken:
+    """What issuance returns: the secret, shown to the user exactly once, and the stored row
+    (which holds only the hash and prefix, never the secret)."""
+
+    secret: str
+    record: MCPAccessToken
+
+
+async def issue_token(
+    session: AsyncSession,
+    *,
+    organization_id: UUID,
+    user_id: UUID,
+    name: str,
+    ttl: timedelta = DEFAULT_TTL,
+    now: datetime | None = None,
+) -> IssuedToken:
+    """Mint a token for a user in their own organization, under the tenant session.
+
+    The token grants no authority the user does not already have (Principle III): it is
+    issued for, and bound to, the acting user. The secret is returned once and never stored;
+    the row keeps only its keyed hash and non-secret prefix. The issuance is audited.
+    """
+    now = now or datetime.now(UTC)
+    secret = generate_token_secret()
+    record = MCPAccessToken(
+        id=new_id(),
+        organization_id=organization_id,
+        user_id=user_id,
+        name=name,
+        token_hash=hash_token(secret),
+        token_prefix=token_prefix(secret),
+        expires_at=now + ttl,
+    )
+    session.add(record)
+    await session.flush()
+    await AuditService(session).record(
+        action=AuditAction.MCP_TOKEN_ISSUED,
+        organization_id=organization_id,
+        actor_user_id=user_id,
+        resource_type=_RESOURCE_TYPE,
+        resource_id=record.id,
+        metadata={
+            "prefix": record.token_prefix,
+            "name": name,
+            "expires_at": record.expires_at.isoformat(),
+        },
+    )
+    return IssuedToken(secret=secret, record=record)
+
+
+async def revoke_token(
+    session: AsyncSession,
+    *,
+    organization_id: UUID,
+    token_id: UUID,
+    actor_user_id: UUID,
+    now: datetime | None = None,
+) -> bool:
+    """Revoke a token the caller's organization owns. Returns False if no such token exists
+    in this tenant (RLS makes another tenant's token simply absent). Idempotent: revoking an
+    already-revoked token succeeds and audits nothing a second time."""
+    now = now or datetime.now(UTC)
+    row = (
+        await session.execute(select(MCPAccessToken).where(MCPAccessToken.id == token_id))
+    ).scalar_one_or_none()
+    if row is None:
+        return False
+    if row.revoked_at is None:
+        row.revoked_at = now
+        await session.flush()
+        await AuditService(session).record(
+            action=AuditAction.MCP_TOKEN_REVOKED,
+            organization_id=organization_id,
+            actor_user_id=actor_user_id,
+            resource_type=_RESOURCE_TYPE,
+            resource_id=row.id,
+            metadata={"prefix": row.token_prefix},
+        )
+    return True
+
+
+async def list_tokens(session: AsyncSession) -> list[MCPAccessToken]:
+    """The caller's organization's tokens, newest first. RLS scopes this to one tenant; the
+    secret is not stored, so a listing can never disclose one."""
+    rows = (
+        (await session.execute(select(MCPAccessToken).order_by(MCPAccessToken.created_at.desc())))
+        .scalars()
+        .all()
+    )
+    return list(rows)

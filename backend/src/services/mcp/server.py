@@ -131,6 +131,10 @@ def build_mcp_server() -> FastMCP:
             issuer_url=base_url,
             resource_server_url=base_url,
             required_scopes=[],
+            # Our verifier resolves the presented secret against our own token table and is
+            # the sole authority on validity; there is no external OAuth audience to check,
+            # so the framework's resource-audience check is explicitly off.
+            validate_token_resource=False,
         ),
     )
     # One registered tool per catalogue entry — no more, no less, so the surface is exactly

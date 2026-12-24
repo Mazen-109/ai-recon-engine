@@ -205,6 +205,9 @@ def _include_v1_routers(app: FastAPI) -> None:
         # At the version root: a generated payload is an organization-scoped artifact of
         # an engagement, addressed by its own id (Spec 006 US4).
         ("src.api.v1.payloads", "/api/v1"),
+        # At the version root: an MCP token is an organization-scoped credential addressed
+        # by its own id (Spec 007 US2).
+        ("src.api.v1.mcp_tokens", "/api/v1"),
     ):
         try:
             module = import_module(module_name)
