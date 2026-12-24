@@ -20,8 +20,15 @@ whole point, so those are written test-first against the database, not here.
 from __future__ import annotations
 
 import secrets
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core import sealing
+from src.models.mcp_token import MCPAccessToken
 
 #: Bytes of entropy behind the secret, before URL-safe encoding. 32 bytes = 256 bits.
 TOKEN_BYTE_LENGTH = 32
@@ -49,3 +56,41 @@ def hash_token(secret: str) -> str:
 def token_prefix(secret: str) -> str:
     """The non-secret head of the secret, for listings."""
     return secret[:PREFIX_LENGTH]
+
+
+@dataclass(frozen=True, slots=True)
+class AuthenticatedToken:
+    """The identity a presented secret resolves to. The server turns this into the session's
+    `MCPPrincipal`; it is never built from anything the client sends."""
+
+    token_id: UUID
+    organization_id: UUID
+    user_id: UUID
+
+
+async def authenticate(
+    session: AsyncSession, presented: str, *, now: datetime | None = None
+) -> AuthenticatedToken | None:
+    """Resolve a presented token secret to its identity, or `None` if it authenticates nothing.
+
+    **Runs before any organization context exists**, so the caller must pass a session on the
+    pre-authentication role (`db.auth_session`): migration `0022` grants that role a column-
+    scoped SELECT and a pre-auth read policy on `mcp_access_tokens`, exactly as `0003`/`0004`
+    do for sign-in against `users`. Lookup is by the unique keyed hash of the secret — a read
+    of the table cannot test a guess — and a revoked or expired token resolves to nothing
+    (fail-closed: unknown, revoked and expired are one answer to the client).
+
+    This performs no write. Recording `mcp.session.authenticated` and touching `last_used_at`
+    happen afterwards under the resolved tenant's own context, where the audit belongs.
+    """
+    now = now or datetime.now(UTC)
+    row = (
+        await session.execute(
+            select(MCPAccessToken).where(MCPAccessToken.token_hash == hash_token(presented))
+        )
+    ).scalar_one_or_none()
+    if row is None or row.revoked_at is not None or row.expires_at <= now:
+        return None
+    return AuthenticatedToken(
+        token_id=row.id, organization_id=row.organization_id, user_id=row.user_id
+    )

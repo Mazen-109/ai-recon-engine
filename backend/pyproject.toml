@@ -55,6 +55,12 @@ dependencies = [
     # Python with no dependencies of its own; the alternative was a QR library in the
     # production frontend bundle.
     "segno>=1.6",
+    # ── Spec 007 (T001) — the local MCP gateway ───────────────────────────────
+    # The official Model Context Protocol SDK (github.com/modelcontextprotocol/python-sdk),
+    # for the platform's OWN authenticated streamable-HTTP MCP server (research R1/R2). It is
+    # a façade over the already-gated Spec 006 services, never HexStrike's stock bridge — so
+    # the authorization gate stays on the only path a model can reach (constitution II).
+    "mcp>=1.2",
 ]
 
 [dependency-groups]

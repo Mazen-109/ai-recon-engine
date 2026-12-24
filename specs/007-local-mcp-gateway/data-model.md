@@ -38,9 +38,9 @@ Spec 006 pattern; revision id ≤ 32 chars):
 
 | Action | Emitted when |
 |--------|--------------|
-| `mcp_token.issued` | A user issues an MCP token. Metadata: token id, prefix, name, expiry. Never the secret. |
-| `mcp_token.revoked` | A user (or expiry sweep) revokes one. |
-| `mcp.session.authenticated` | A valid token authenticates an MCP session. Metadata: token id, user, org. |
+| `mcp_token.issued` | A user issues an MCP token. The token id is the entry's `resource_id`, the user its `actor_user_id`; metadata adds `prefix`, `name`, `expires_at`. Never the secret. |
+| `mcp_token.revoked` | A user (or expiry sweep) revokes one. Token id in `resource_id`; metadata adds `prefix`. |
+| `mcp.session.authenticated` | A valid token authenticates an MCP session. Token id in `resource_id`, user in `actor_user_id`, org on the entry; metadata adds `prefix`. |
 
 Tool dispatches, refusals, and backend failures made through MCP reuse the **existing**
 Spec 004/006 audit actions (`scan.*`, `payload.*`, tool outcomes, refusals) unchanged, so a

@@ -7,21 +7,21 @@ no incomplete dependency). Test-first for auth/authorization/tenancy (Principle 
 
 ## Phase 1: Setup
 
-- [ ] T001 Pin an MCP server library in `backend/pyproject.toml` (and lock), and add an empty
+- [x] T001 Pin an MCP server library in `backend/pyproject.toml` (and lock), and add an empty
   `backend/src/services/mcp/__init__.py` package.
 
 ## Phase 2: Foundational (blocking prerequisites)
 
-- [ ] T002 [P] `MCPAccessToken` model in `backend/src/models/mcp_token.py` (columns per
+- [x] T002 [P] `MCPAccessToken` model in `backend/src/models/mcp_token.py` (columns per
   data-model.md: org, user, name, token_hash unique, token_prefix, created/expires/revoked/
   last_used).
-- [ ] T003 [P] Add `mcp_token.issued`, `mcp_token.revoked`, `mcp.session.authenticated` to
+- [x] T003 [P] Add `mcp_token.issued`, `mcp_token.revoked`, `mcp.session.authenticated` to
   `AuditAction` in `backend/src/models/audit_entry.py`, register their metadata keys in
   `backend/src/services/audit.py` (allowlist), and group them.
-- [ ] T004 Migration `backend/migrations/versions/0021_mcp_tokens.py` (revision id ≤32 chars):
+- [x] T004 Migration `backend/migrations/versions/0021_mcp_tokens.py` (revision id ≤32 chars):
   create `mcp_access_tokens` with non-null `organization_id` + forced RLS, and
   `ALTER TYPE audit_action ADD VALUE` for the three labels.
-- [ ] T005 [test] `backend/tests/unit/test_mcp_token_auth.py` — issue mints a hash+prefix with
+- [x] T005 [test] `backend/tests/unit/test_mcp_token_auth.py` — issue mints a hash+prefix with
   expiry; verify accepts a live token and resolves user+org+role; rejects missing/expired/
   revoked. (Before T006.)
 - [ ] T006 Token service `backend/src/services/mcp/auth.py` — `issue`, `verify` →
@@ -29,7 +29,7 @@ no incomplete dependency). Test-first for auth/authorization/tenancy (Principle 
 
 ## Phase 3: User Story 1 — the gate on every tool (Priority: P1)
 
-- [ ] T007 [test] [US1] `backend/tests/contract/test_mcp_no_command.py` — no MCP tool, and no
+- [x] T007 [test] [US1] `backend/tests/contract/test_mcp_no_command.py` — no MCP tool, and no
   reachable path from one, constructs `/api/command`; the stock bridge is not mounted. (Before
   T009.)
 - [ ] T008 [test] [US1] `backend/tests/integration/test_mcp_recon_gate.py` — `start_recon_scan`
