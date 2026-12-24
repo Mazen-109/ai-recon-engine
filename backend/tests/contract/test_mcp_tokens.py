@@ -72,7 +72,9 @@ async def test_expiry_is_bounded_and_authentication_is_required(
     too_short = await api_client.post(
         "/api/v1/mcp-tokens", headers=headers, json={"name": "x", "expires_in_days": 0}
     )
-    assert too_short.status_code == 422, too_short.text
+    # A field-constraint violation is a request-shape error: this app maps Pydantic validation
+    # to 400 `validation_error` (a semantic refusal would be a handler-raised 422).
+    assert too_short.status_code == 400, too_short.text
 
     anonymous = await api_client.post("/api/v1/mcp-tokens", json={"name": "x"})
     assert anonymous.status_code == 401, anonymous.text

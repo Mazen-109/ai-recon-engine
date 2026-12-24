@@ -34,7 +34,7 @@ async def _a_user_in(org_id: UUID) -> UUID:
 async def test_a_token_authenticates_as_its_owner(
     app_session: AsyncSession, scan_tenant: dict[str, Any]
 ) -> None:
-    org = UUID(scan_tenant["organization_id"])
+    org = scan_tenant["organization_id"]  # already a UUID from the fixture
     user = await _a_user_in(org)
     await set_org_context(app_session, org)
 
@@ -53,7 +53,7 @@ async def test_a_token_authenticates_as_its_owner(
 async def test_another_tenant_can_neither_see_nor_revoke_the_token(
     app_session: AsyncSession, scan_tenant: dict[str, Any]
 ) -> None:
-    org = UUID(scan_tenant["organization_id"])
+    org = scan_tenant["organization_id"]  # already a UUID from the fixture
     user = await _a_user_in(org)
     await set_org_context(app_session, org)
     issued = await auth.issue_token(app_session, organization_id=org, user_id=user, name="laptop")
