@@ -53,10 +53,13 @@ async def _principal_and_project(target_id: UUID) -> tuple[MCPPrincipal, UUID]:
         "SELECT organization_id, project_id, created_by_user_id FROM targets WHERE id = :t",
         t=target_id,
     )
+    # asyncpg returns its own UUID type; coerce to stdlib UUID so the ids compose with the
+    # service and with UUID(...) calls in the tests.
     principal = MCPPrincipal(
-        organization_id=row["organization_id"], user_id=row["created_by_user_id"]
+        organization_id=UUID(str(row["organization_id"])),
+        user_id=UUID(str(row["created_by_user_id"])),
     )
-    return principal, row["project_id"]
+    return principal, UUID(str(row["project_id"]))
 
 
 async def test_a_no_basis_target_is_refused_and_nothing_dispatched(
@@ -78,7 +81,7 @@ async def test_a_no_basis_target_is_refused_and_nothing_dispatched(
 
     await set_org_context(app_session, principal.organization_id)
     result = await tools.start_recon_scan(
-        app_session, principal, project_id=UUID(project_id), target_id=UUID(target["id"])
+        app_session, principal, project_id=project_id, target_id=UUID(target["id"])
     )
 
     assert result["status"] == "refused", result
@@ -108,7 +111,7 @@ async def test_an_authorized_target_creates_a_basis_attributed_enqueued_scan(
 
     await set_org_context(app_session, principal.organization_id)
     result = await tools.start_recon_scan(
-        app_session, principal, project_id=UUID(project_id), target_id=UUID(target["id"])
+        app_session, principal, project_id=project_id, target_id=UUID(target["id"])
     )
 
     assert result["status"] == "created", result

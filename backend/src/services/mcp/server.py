@@ -1,0 +1,141 @@
+"""Spec 007 US1/US2 (T009) — the platform's own MCP server.
+
+An authenticated streamable-HTTP MCP endpoint (research R2) that exposes exactly the
+`tools.CATALOGUE` surface. Two things make it safe:
+
+* **The token is the identity.** A request carries a bearer MCP access token; the verifier
+  resolves it — on the pre-auth role, before any tenant context — to the user and
+  organization it was issued for, and the session acts only as that principal. An invalid,
+  revoked or expired token authenticates nothing.
+* **The gate is unavoidable.** Each tool opens a session bound to the resolved tenant and
+  calls the same gated Spec 006 service the web API calls (`tools.py`). This server adds no
+  dispatch logic and no path to the backend except a gated scan — HexStrike's stock bridge
+  is never mounted.
+
+`build_mcp_server()` returns the configured `FastMCP`; `streamable_http_app()` on it is the
+ASGI app the service mounts.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+from uuid import UUID
+
+from mcp.server.auth.middleware.auth_context import get_access_token
+from mcp.server.auth.provider import AccessToken, TokenVerifier
+from mcp.server.auth.settings import AuthSettings
+from mcp.server.fastmcp import FastMCP
+
+from src.core import db
+from src.core.config import get_settings
+from src.services.mcp import auth
+from src.services.mcp import tools as mcp_tools
+from src.services.mcp.tools import MCPPrincipal
+
+_SERVER_NAME = "recon-engine"
+#: Claims we stash on the verified token so each tool call recovers the principal without a
+#: second lookup. Non-secret: the organization and user the token already named.
+_ORG_CLAIM = "org"
+_USER_CLAIM = "user"
+
+
+class MCPTokenVerifier(TokenVerifier):
+    """Resolves a presented bearer token to its tenant identity, or rejects it.
+
+    Runs on the pre-authentication role (`db.auth_session`), because the token must resolve
+    before any organization context exists — the same bootstrap sign-in uses. The resolved
+    organization and user ride in the returned token's `claims`; the tools read them back.
+    """
+
+    async def verify_token(self, token: str) -> AccessToken | None:
+        maker = db.get_auth_sessionmaker()
+        async with maker() as session:
+            resolved = await auth.authenticate(session, token)
+        if resolved is None:
+            return None
+        return AccessToken(
+            token=token,
+            client_id=str(resolved.user_id),
+            scopes=[],
+            subject=str(resolved.user_id),
+            claims={
+                _ORG_CLAIM: str(resolved.organization_id),
+                _USER_CLAIM: str(resolved.user_id),
+            },
+        )
+
+
+def _principal() -> MCPPrincipal:
+    """The principal of the authenticated request. Built from the verified token's claims,
+    never from anything the tool call carries."""
+    access = get_access_token()
+    claims = access.claims if access is not None else None
+    if not claims:  # pragma: no cover - auth is required, so this cannot be reached
+        raise PermissionError("unauthenticated MCP request")
+    return MCPPrincipal(
+        organization_id=UUID(claims[_ORG_CLAIM]),
+        user_id=UUID(claims[_USER_CLAIM]),
+    )
+
+
+async def _start_recon_scan(project_id: str, target_id: str) -> dict[str, Any]:
+    """Start a reconnaissance scan of a target your organization owns."""
+    principal = _principal()
+    maker = db.get_sessionmaker()
+    async with maker() as session:
+        await db.set_org_context(session, principal.organization_id)
+        result = await mcp_tools.start_recon_scan(
+            session, principal, project_id=UUID(project_id), target_id=UUID(target_id)
+        )
+        await session.commit()
+        return result
+
+
+async def _get_scan(scan_id: str) -> dict[str, Any]:
+    """Read one scan your organization owns."""
+    principal = _principal()
+    maker = db.get_sessionmaker()
+    async with maker() as session:
+        await db.set_org_context(session, principal.organization_id)
+        return await mcp_tools.get_scan(session, principal, scan_id=UUID(scan_id))
+
+
+async def _list_observations(scan_id: str, limit: int = 200) -> list[dict[str, Any]]:
+    """The observations a scan of your organization's produced."""
+    principal = _principal()
+    maker = db.get_sessionmaker()
+    async with maker() as session:
+        await db.set_org_context(session, principal.organization_id)
+        return await mcp_tools.list_observations(
+            session, principal, scan_id=UUID(scan_id), limit=limit
+        )
+
+
+#: Each catalogue function paired with the thin transport wrapper that supplies it a
+#: tenant-bound session. The names are the tool names the client sees.
+_REGISTRY: tuple[tuple[str, Any], ...] = (
+    ("start_recon_scan", _start_recon_scan),
+    ("get_scan", _get_scan),
+    ("list_observations", _list_observations),
+)
+
+
+def build_mcp_server() -> FastMCP:
+    """The configured MCP server. `.streamable_http_app()` is the ASGI app to mount."""
+    settings = get_settings()
+    base_url = settings.public_app_url
+    server = FastMCP(
+        name=_SERVER_NAME,
+        token_verifier=MCPTokenVerifier(),
+        auth=AuthSettings(
+            issuer_url=base_url,
+            resource_server_url=base_url,
+            required_scopes=[],
+        ),
+    )
+    # One registered tool per catalogue entry — no more, no less, so the surface is exactly
+    # what the contract test asserts and no free-form path can be added unseen.
+    assert len(_REGISTRY) == len(mcp_tools.CATALOGUE)
+    for name, fn in _REGISTRY:
+        server.add_tool(fn, name=name)
+    return server

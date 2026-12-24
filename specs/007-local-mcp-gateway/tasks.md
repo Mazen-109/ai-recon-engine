@@ -36,11 +36,11 @@ no incomplete dependency). Test-first for auth/authorization/tenancy (Principle 
   against a no-basis target → structured `no_basis` refusal, nothing dispatched, refusal
   audited; against an authorized target → scan created, basis-attributed, enqueued. Uses the
   Spec 006 HexStrike transport double.
-- [ ] T009 [US1] MCP server `backend/src/services/mcp/server.py` (mount authenticated
+- [x] T009 [US1] MCP server `backend/src/services/mcp/server.py` (mount authenticated
   streamable-HTTP; bearer token → `auth.verify` → context) and `backend/src/services/mcp/
   tools.py` with `start_recon_scan` delegating to `services/scans/dispatch.create_scan`
   (no new dispatch logic).
-- [ ] T010 [US1] Read tools `get_scan` and `list_observations` in `tools.py`, tenant-scoped
+- [x] T010 [US1] Read tools `get_scan` and `list_observations` in `tools.py`, tenant-scoped
   through the existing repositories under the session context.
 
 ## Phase 4: User Story 2 — tenant-bound session (Priority: P2)
@@ -70,6 +70,9 @@ no incomplete dependency). Test-first for auth/authorization/tenancy (Principle 
   in `tools.py`; confirm the MCP token is never logged.
 - [ ] T019 [P] `docs/operations.md` — the MCP endpoint, token issuance/revocation, and the
   gate guarantee (the stock bridge is not exposed; `/api/command` cannot be constructed).
+- [ ] T019a Mount `build_mcp_server().streamable_http_app()` into `create_app` (stateless-HTTP,
+  its session-manager lifespan combined into the app lifespan). Deferred here from T009 so the
+  ASGI mount lands with the e2e test that exercises the running endpoint, not before it.
 - [ ] T020 Run the quickstart against the transport double; confirm coverage ≥80% on changed
   code and the no-command assertion is green.
 
