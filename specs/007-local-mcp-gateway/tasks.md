@@ -60,14 +60,17 @@ no incomplete dependency). Test-first for auth/authorization/tenancy (Principle 
 
 ## Phase 5: User Story 3 — catalogue parity (Priority: P3)
 
-- [ ] T014 [P] [US3] `start_web_scan` and `start_exploit_scan` tools in `tools.py` (via
-  `create_scan` with the web/exploit profiles).
-- [ ] T015 [P] [US3] `generate_payload` tool in `tools.py` (synchronous, via
-  `services/payloads.generate_payload`).
-- [ ] T016 [P] [US3] `set_scan_bridge` and `list_generated_artifacts` tools in `tools.py`.
-- [ ] T017 [test] [US3] `backend/tests/integration/test_mcp_catalogue.py` — the advertised tool
-  set equals the gated capabilities and contains no free-form command tool; each traffic tool
-  refuses a no-basis target.
+- [x] T014 [P] [US3] `start_web_scan` and `start_exploit_scan` tools in `tools.py` (via the
+  shared `_start_scan` → `create_scan` with the web/exploit profiles); server wrappers added.
+- [x] T015 [P] [US3] `generate_payload` tool in `tools.py` (synchronous, via
+  `services/payloads.generate_payload`); server wrapper rolls back on refusal (web semantics).
+- [x] T016 [P] [US3] `set_scan_bridge` (via a new shared `services/scans/bridge.py` the web
+  API now also calls) and `list_generated_artifacts` tools in `tools.py`.
+- [x] T017 [test] [US3] `backend/tests/integration/test_mcp_catalogue.py` — the advertised tool
+  set equals the gated capabilities and contains no free-form command tool; recon/web/exploit
+  each refuse a no-basis target (backend double untouched); payload/artifact tools refuse a
+  missing engagement. The no-command contract test (`test_mcp_no_command.py`) updated to the
+  8-tool surface.
 
 ## Phase 6: Polish & cross-cutting
 

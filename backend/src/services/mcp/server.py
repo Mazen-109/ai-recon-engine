@@ -78,17 +78,99 @@ def _principal() -> MCPPrincipal:
     )
 
 
-async def _start_recon_scan(project_id: str, target_id: str) -> dict[str, Any]:
-    """Start a reconnaissance scan of a target your organization owns."""
+async def _run_scan(fn: Any, project_id: str, target_id: str) -> dict[str, Any]:
+    """Shared body for the three scan tools: a tenant-bound session, the gated dispatch, a
+    commit. A gate refusal is returned as data (the dispatcher records it in its own
+    transaction), so the commit is correct whether the scan was created or refused."""
     principal = _principal()
     maker = db.get_sessionmaker()
     async with maker() as session:
         await db.set_org_context(session, principal.organization_id)
-        result = await mcp_tools.start_recon_scan(
+        result: dict[str, Any] = await fn(
             session, principal, project_id=UUID(project_id), target_id=UUID(target_id)
         )
         await session.commit()
         return result
+
+
+async def _start_recon_scan(project_id: str, target_id: str) -> dict[str, Any]:
+    """Start a reconnaissance scan of a target your organization owns."""
+    return await _run_scan(mcp_tools.start_recon_scan, project_id, target_id)
+
+
+async def _start_web_scan(project_id: str, target_id: str) -> dict[str, Any]:
+    """Start a web scan of a target your organization owns."""
+    return await _run_scan(mcp_tools.start_web_scan, project_id, target_id)
+
+
+async def _start_exploit_scan(project_id: str, target_id: str) -> dict[str, Any]:
+    """Start an exploit-profile scan of a target your organization owns."""
+    return await _run_scan(mcp_tools.start_exploit_scan, project_id, target_id)
+
+
+async def _generate_payload(
+    engagement_target_id: str,
+    payload: str,
+    output_format: str,
+    options: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Generate a payload for an engagement target your organization owns."""
+    principal = _principal()
+    maker = db.get_sessionmaker()
+    async with maker() as session:
+        await db.set_org_context(session, principal.organization_id)
+        result = await mcp_tools.generate_payload(
+            session,
+            principal,
+            engagement_target_id=UUID(engagement_target_id),
+            payload=payload,
+            output_format=output_format,
+            options=options,
+        )
+        # On a refusal the service has already persisted `payload.failed` in its own
+        # transaction and left the request transaction (the `payload.requested` entry) to be
+        # discarded — so roll back rather than commit it, matching the web request's semantics.
+        if result.get("status") == "refused":
+            await session.rollback()
+        else:
+            await session.commit()
+        return result
+
+
+async def _set_scan_bridge(
+    scan_id: str, upstream_endpoint: str, kind: str = "burp", enabled: bool = True
+) -> dict[str, Any]:
+    """Route a scan's proxy-aware traffic through a Burp upstream."""
+    principal = _principal()
+    maker = db.get_sessionmaker()
+    async with maker() as session:
+        await db.set_org_context(session, principal.organization_id)
+        result = await mcp_tools.set_scan_bridge(
+            session,
+            principal,
+            scan_id=UUID(scan_id),
+            upstream_endpoint=upstream_endpoint,
+            kind=kind,
+            enabled=enabled,
+        )
+        if result.get("status") == "refused":
+            await session.rollback()
+        else:
+            await session.commit()
+        return result
+
+
+async def _list_generated_artifacts(
+    engagement_target_id: str, limit: int = 100
+) -> list[dict[str, Any]]:
+    """The artifacts generated for an engagement target your organization owns."""
+    principal = _principal()
+    maker = db.get_sessionmaker()
+    async with maker() as session:
+        await db.set_org_context(session, principal.organization_id)
+        return await mcp_tools.list_generated_artifacts(
+            session, principal, engagement_target_id=UUID(engagement_target_id), limit=limit
+        )
 
 
 async def _get_scan(scan_id: str) -> dict[str, Any]:
@@ -115,8 +197,13 @@ async def _list_observations(scan_id: str, limit: int = 200) -> list[dict[str, A
 #: tenant-bound session. The names are the tool names the client sees.
 _REGISTRY: tuple[tuple[str, Any], ...] = (
     ("start_recon_scan", _start_recon_scan),
+    ("start_web_scan", _start_web_scan),
+    ("start_exploit_scan", _start_exploit_scan),
     ("get_scan", _get_scan),
     ("list_observations", _list_observations),
+    ("generate_payload", _generate_payload),
+    ("set_scan_bridge", _set_scan_bridge),
+    ("list_generated_artifacts", _list_generated_artifacts),
 )
 
 

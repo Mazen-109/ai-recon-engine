@@ -9,8 +9,9 @@ the backend except a gated scan. Two ways that could be undone, both asserted he
 * mounting HexStrike's own stock MCP bridge (`hexstrike_mcp.py`), a stdio translator that
   turns MCP calls straight into HTTP against the backend, below our gate.
 
-So the whole MCP tool surface is the three named tools, none of which is a command, and no
-module under `src/` references the stock bridge. A regression that adds either fails here.
+So the whole MCP tool surface is a fixed set of named capability tools, none of which is a
+command, and no module under `src/` references the stock bridge. A regression that adds
+either fails here.
 """
 
 from __future__ import annotations
@@ -22,7 +23,19 @@ from tests.conftest import BACKEND_ROOT
 
 pytestmark = pytest.mark.contract
 
-_ALLOWED_TOOLS = {"start_recon_scan", "get_scan", "list_observations"}
+#: The whole advertised surface — scans (recon/web/exploit), scan reads, observations,
+#: payload generation, the proxy bridge, and artifact listing. Each maps to an
+#: already-gated Spec 006 capability; none is a free-form command.
+_ALLOWED_TOOLS = {
+    "start_recon_scan",
+    "start_web_scan",
+    "start_exploit_scan",
+    "get_scan",
+    "list_observations",
+    "generate_payload",
+    "set_scan_bridge",
+    "list_generated_artifacts",
+}
 
 
 class TestTheToolSurface:
