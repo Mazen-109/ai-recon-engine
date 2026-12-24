@@ -198,6 +198,7 @@ async def _run_profile(
                     route.tool,
                     result.payload,
                     evidence_cap=settings.hexstrike_evidence_max_bytes,
+                    target=target,
                 )
             )
 

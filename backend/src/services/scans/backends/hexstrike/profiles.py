@@ -17,7 +17,8 @@ with the forbidden command path (asserted in tests).
 from __future__ import annotations
 
 import enum
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Any
 
 #: The single HexStrike capability the platform refuses to reach. Defined here (and in the
 #: client) so a test can assert no profile route and no client method can construct it.
@@ -50,6 +51,13 @@ class ToolRoute:
     #: first run is slow (e.g. nuclei installs its template set before scanning). None uses
     #: the client's configured `tool_timeout`.
     timeout_seconds: float | None = None
+    #: Extra fixed request fields the HexStrike handler expects for this tool — chiefly the
+    #: JSON-output flag (and, for traffic tools, the rate-limit/tag caps) in `additional_args`,
+    #: so the tool emits machine-parseable JSONL on stdout rather than human text. Fixed per
+    #: route (never target-derived or client-supplied), so the dispatched command stays bounded.
+    #: Excluded from equality/hash so the route stays hashable (a mapping is not) — a route is
+    #: still identified by its tool and path.
+    extra_args: dict[str, Any] | None = field(default=None, compare=False)
 
     def __post_init__(self) -> None:
         if not self.path.startswith("/api/"):
@@ -73,10 +81,34 @@ _RECON_TOOLS: tuple[ToolRoute, ...] = (
 # layer selects among these; selection is recorded and intersected with this list. nuclei is
 # given a longer timeout — its first run installs the template set before scanning, which the
 # client's default tool timeout does not allow for.
+# The `additional_args` below are the flags verified against a real HexStrike run to produce
+# parseable JSONL on stdout:
+#   katana  — `-or -ob` (omit raw/body) alongside a bounded crawl depth; the handler emits JSONL.
+#   nuclei  — `-jsonl` JSONL output; `-ni` disables the public Interactsh (oast.site) OOB server,
+#             a deliberate no-third-party choice; `-omit-raw` trims the record; `-rl 30 -c 5`
+#             rate-limits so the target survives (a broad run OOM-killed a test target); `-tags`
+#             scopes templates to a fast, high-signal set.
 _WEB_TOOLS: tuple[ToolRoute, ...] = (
     *_RECON_TOOLS,
-    ToolRoute("katana", "/api/tools/katana", target_param="url", proxy_aware=True),
-    ToolRoute("nuclei", "/api/tools/nuclei", proxy_aware=True, timeout_seconds=300.0),
+    ToolRoute(
+        "katana",
+        "/api/tools/katana",
+        target_param="url",
+        proxy_aware=True,
+        extra_args={"depth": 2, "additional_args": "-or -ob"},
+    ),
+    ToolRoute(
+        "nuclei",
+        "/api/tools/nuclei",
+        proxy_aware=True,
+        timeout_seconds=300.0,
+        extra_args={
+            "additional_args": (
+                "-jsonl -ni -omit-raw -rl 30 -c 5 "
+                "-tags tech,swagger,prometheus,headers,security-txt"
+            )
+        },
+    ),
 )
 
 # Exploit: web set plus the heavier offensive/binary tooling. Still gated per dispatch and

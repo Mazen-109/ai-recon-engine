@@ -146,8 +146,30 @@ def test_recon_and_web_tools_use_their_handler_target_fields() -> None:
     routes = {route.tool: route for route in tools_for(ScanProfile.WEB)}
     assert routes["subfinder"].target_param == "domain"
     assert routes["katana"].target_param == "url"
-    # nuclei is given headroom for its first-run template install.
+    # nuclei is given headroom for its first-run template install, and the JSON-output flag.
     assert routes["nuclei"].timeout_seconds == 300.0
+    assert "-jsonl" in routes["nuclei"].extra_args["additional_args"]
+    assert "-ni" in routes["nuclei"].extra_args["additional_args"]  # no public OOB server
+    assert routes["katana"].extra_args["additional_args"] == "-or -ob"
+
+
+async def test_run_tool_sends_a_routes_extra_args() -> None:
+    """The per-route extra_args (the JSON-output flag) are placed in the request body, so the
+    tool emits parseable JSONL rather than human text."""
+    captured: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        import json
+
+        captured.update(json.loads(request.content))
+        return httpx.Response(200, json={"success": True, "return_code": 0, "stdout": ""})
+
+    rec = _Recorder(handler)
+    c = _client(rec)
+    route = ToolRoute("nuclei", "/api/tools/nuclei", extra_args={"additional_args": "-jsonl -ni"})
+    await c.run_tool(route, "http://target")
+    assert captured["additional_args"] == "-jsonl -ni"
+    assert captured["target"] == "http://target"
 
 
 def test_no_profile_route_is_the_command_path() -> None:

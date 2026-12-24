@@ -144,6 +144,8 @@ class HexStrikeClient:
         target string.
         """
         body: dict[str, Any] = dict(params or {})
+        if route.extra_args:
+            body.update(route.extra_args)
         body[route.target_param] = target
         if proxy is not None and route.proxy_aware:
             body["proxy"] = proxy
