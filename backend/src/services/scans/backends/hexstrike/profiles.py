@@ -46,6 +46,10 @@ class ToolRoute:
     target_param: str = "target"
     #: Whether this tool honours an upstream proxy (used by the Burp bridge, US3).
     proxy_aware: bool = False
+    #: A per-tool request timeout (seconds) overriding the client's default, for tools whose
+    #: first run is slow (e.g. nuclei installs its template set before scanning). None uses
+    #: the client's configured `tool_timeout`.
+    timeout_seconds: float | None = None
 
     def __post_init__(self) -> None:
         if not self.path.startswith("/api/"):
@@ -55,20 +59,24 @@ class ToolRoute:
             raise ValueError(f"forbidden command path is not a tool route: {self.path!r}")
 
 
-# Reconnaissance: passive/active discovery of subdomains, live hosts, and DNS.
+# Reconnaissance: passive/active discovery of subdomains, live hosts, and DNS. Each tool's
+# target field is the one its HexStrike handler expects — subfinder takes a `domain`, not a
+# generic `target`, so sending `target` is a 400 (and, pre-fix, a silent failed run).
 _RECON_TOOLS: tuple[ToolRoute, ...] = (
-    ToolRoute("subfinder", "/api/tools/subfinder"),
+    ToolRoute("subfinder", "/api/tools/subfinder", target_param="domain"),
     ToolRoute("dnsx", "/api/tools/dnsx"),
     ToolRoute("httpx", "/api/tools/httpx", proxy_aware=True),
     ToolRoute("naabu", "/api/tools/naabu"),
 )
 
 # Web assessment: the recon set plus crawling and templated web scanning. The intelligence
-# layer selects among these; selection is recorded and intersected with this list.
+# layer selects among these; selection is recorded and intersected with this list. nuclei is
+# given a longer timeout — its first run installs the template set before scanning, which the
+# client's default tool timeout does not allow for.
 _WEB_TOOLS: tuple[ToolRoute, ...] = (
     *_RECON_TOOLS,
-    ToolRoute("katana", "/api/tools/katana", proxy_aware=True),
-    ToolRoute("nuclei", "/api/tools/nuclei", proxy_aware=True),
+    ToolRoute("katana", "/api/tools/katana", target_param="url", proxy_aware=True),
+    ToolRoute("nuclei", "/api/tools/nuclei", proxy_aware=True, timeout_seconds=300.0),
 )
 
 # Exploit: web set plus the heavier offensive/binary tooling. Still gated per dispatch and
