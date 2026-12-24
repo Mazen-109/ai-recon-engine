@@ -60,7 +60,10 @@ dependencies = [
     # for the platform's OWN authenticated streamable-HTTP MCP server (research R1/R2). It is
     # a façade over the already-gated Spec 006 services, never HexStrike's stock bridge — so
     # the authorization gate stays on the only path a model can reach (constitution II).
-    "mcp>=1.2",
+    # Pinned to v1: its FastMCP exposes `streamable_http_app()` + a `token_verifier` hook,
+    # the exact shape the server needs (research R2) and the one the community image follows.
+    # v2 renamed FastMCP→MCPServer and reshaped auth; move to it deliberately, not by float.
+    "mcp>=1.2,<2",
 ]
 
 [dependency-groups]
