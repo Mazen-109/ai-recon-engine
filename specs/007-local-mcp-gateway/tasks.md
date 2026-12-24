@@ -32,7 +32,7 @@ no incomplete dependency). Test-first for auth/authorization/tenancy (Principle 
 - [x] T007 [test] [US1] `backend/tests/contract/test_mcp_no_command.py` — no MCP tool, and no
   reachable path from one, constructs `/api/command`; the stock bridge is not mounted. (Before
   T009.)
-- [ ] T008 [test] [US1] `backend/tests/integration/test_mcp_recon_gate.py` — `start_recon_scan`
+- [x] T008 [test] [US1] `backend/tests/integration/test_mcp_recon_gate.py` — `start_recon_scan`
   against a no-basis target → structured `no_basis` refusal, nothing dispatched, refusal
   audited; against an authorized target → scan created, basis-attributed, enqueued. Uses the
   Spec 006 HexStrike transport double.
