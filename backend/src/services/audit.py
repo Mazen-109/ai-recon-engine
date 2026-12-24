@@ -213,6 +213,11 @@ METADATA_ALLOWLIST: Final[dict[AuditAction, frozenset[str]]] = {
     AuditAction.RECOVERY_REMINDED: frozenset(),
     AuditAction.RECOVERY_CANCELLED: frozenset({"cancelled_by"}),
     AuditAction.RECOVERY_COMPLETED: frozenset({"factors_removed", "sessions_revoked"}),
+    # Spec 007, data-model.md §Audit actions. The token prefix is non-secret by construction;
+    # the secret and its hash are never placed in metadata.
+    AuditAction.MCP_TOKEN_ISSUED: frozenset({"token_id", "token_prefix", "name", "expires_at"}),
+    AuditAction.MCP_TOKEN_REVOKED: frozenset({"token_id", "token_prefix"}),
+    AuditAction.MCP_SESSION_AUTHENTICATED: frozenset({"token_id", "mcp_user_id"}),
 }
 
 #: Belt-and-braces: even an allowlisted key is rejected if it looks credential-shaped.

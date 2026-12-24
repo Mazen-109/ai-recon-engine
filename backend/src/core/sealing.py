@@ -106,3 +106,19 @@ def sent_code_digest(code: str) -> bytes:
         factor_key()
     )
     return hmac.new(key, code.encode(), hashlib.sha256).digest()
+
+
+def mcp_token_digest(token: str) -> str:
+    """A keyed digest of an MCP access token's secret (Spec 007, research R4).
+
+    The secret is high-entropy, so a plain hash would already resist guessing; it is keyed
+    all the same so a read of `mcp_access_tokens` alone cannot confirm a stolen token
+    against its row. Argon2id is deliberately *not* used — that is the password primitive,
+    and a per-request verification on a high-entropy value does not want its cost. The key
+    is derived from SECRET_KEY under its own label, so it is never the same bytes as the
+    sealing or sent-code keys. Hex, to sit in the `Text`, unique `token_hash` column.
+    """
+    key = HKDF(algorithm=SHA256(), length=32, salt=None, info=b"recon/mcp-token/v1").derive(
+        get_settings().secret_key.get_secret_value().encode()
+    )
+    return hmac.new(key, token.encode(), hashlib.sha256).hexdigest()

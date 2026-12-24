@@ -49,6 +49,7 @@ SPEC_005_DATA_MODEL_MD = BACKEND_ROOT.parent / "specs" / "005-mfa" / "data-model
 SPEC_006_DATA_MODEL_MD = (
     BACKEND_ROOT.parent / "specs" / "006-hexstrike-integration" / "data-model.md"
 )
+SPEC_007_DATA_MODEL_MD = BACKEND_ROOT.parent / "specs" / "007-local-mcp-gateway" / "data-model.md"
 
 #: The CR-Audit table in `spec.md` names actions in prose; the enum names them as
 #: machine values. Neither is derivable from the other, so the correspondence is
@@ -142,6 +143,21 @@ def parse_spec_006_actions() -> set[str]:
     return _first_column_actions(SPEC_006_DATA_MODEL_MD)
 
 
+def parse_spec_007_actions() -> set[str]:
+    """The three MCP actions from Spec 007's `## Audit actions` table.
+
+    Its own parser because one of them — `mcp.session.authenticated` — is a three-segment
+    dotted name, and `_first_column_actions`'s regex stops at the second segment. A looser
+    segment pattern is used here rather than widened there, so the Spec 004/005/006 parsers
+    keep their deliberately strict two-segment shape.
+    """
+    text_content = SPEC_007_DATA_MODEL_MD.read_text(encoding="utf-8")
+    start = text_content.index("## Audit actions")
+    following = text_content.find("\n## ", start + 1)
+    section = text_content[start : following if following != -1 else None]
+    return set(re.findall(r"^\| `([a-z_]+(?:\.[a-z_]+)+)` \|", section, flags=re.MULTILINE))
+
+
 def _first_column_actions(path: Path) -> set[str]:
     text_content = path.read_text(encoding="utf-8")
     start = text_content.index("## Audit actions")
@@ -189,6 +205,7 @@ class TestTheEnumMatchesTheSpecification:
             | parse_spec_004_actions()
             | parse_spec_005_actions()
             | parse_spec_006_actions()
+            | parse_spec_007_actions()
         )
         orphaned = {a.value for a in AuditAction} - authorised
 
@@ -204,6 +221,7 @@ class TestTheEnumMatchesTheSpecification:
             | parse_spec_004_actions()
             | parse_spec_005_actions()
             | parse_spec_006_actions()
+            | parse_spec_007_actions()
         )
         implemented = {a.value for a in AuditAction}
 
@@ -250,6 +268,19 @@ class TestTheEnumMatchesTheSpecification:
             f"parsed {len(actions)} actions out of {SPEC_006_DATA_MODEL_MD}, expected 6: "
             f"{sorted(actions)}"
         )
+
+    def test_spec_007_still_enumerates_its_three(self) -> None:
+        """Same guard for the sixth authority (Spec 007's data model): the three MCP actions.
+
+        This one also pins that the three-segment `mcp.session.authenticated` is captured —
+        a regression to the two-segment regex would silently drop it and weaken both unions
+        above without failing here."""
+        actions = parse_spec_007_actions()
+        assert actions == {
+            "mcp_token.issued",
+            "mcp_token.revoked",
+            "mcp.session.authenticated",
+        }, f"parsed {sorted(actions)} out of {SPEC_007_DATA_MODEL_MD}, want the three MCP actions"
 
     def test_the_mapping_is_one_to_one(self) -> None:
         """Two labels pointing at one action would hide a missing action behind a

@@ -38,6 +38,7 @@ from src.models.bridge_config import BridgeConfig, BridgeKind, BridgeScope
 from src.models.derived_target import DerivedTarget
 from src.models.evidence_blob import EvidenceBlob
 from src.models.generated_artifact import ArtifactKind, GeneratedArtifact
+from src.models.mcp_token import MCPAccessToken
 from src.models.observation import Observation, ObservationKind
 from src.models.one_time_token import OneTimeToken, TokenPurpose
 from src.models.organization import Organization
@@ -98,6 +99,7 @@ __all__ = [
     "GrantScopeEntry",
     "InstructionKind",
     "InstructionStatus",
+    "MCPAccessToken",
     "MessageKind",
     "MessageState",
     "Observation",
