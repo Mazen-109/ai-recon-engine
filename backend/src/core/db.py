@@ -77,6 +77,8 @@ TENANT_TABLES: Final[tuple[str, ...]] = (
     "evidence_blobs",
     "generated_artifacts",
     "bridge_configs",
+    # Spec 007 — the local MCP gateway (migration 0021)
+    "mcp_access_tokens",
 )
 
 #: Transaction-local GUC compared against ``organization_id`` by every RLS policy.

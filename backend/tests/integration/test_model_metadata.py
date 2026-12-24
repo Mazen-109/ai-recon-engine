@@ -53,6 +53,7 @@ EXPECTED_TABLES = frozenset(
         "evidence_blobs",
         "generated_artifacts",
         "grant_scope_entries",
+        "mcp_access_tokens",
         "observations",
         "one_time_tokens",
         "organizations",
