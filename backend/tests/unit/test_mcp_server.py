@@ -65,24 +65,41 @@ def test_the_server_authenticates_with_our_verifier() -> None:
     assert authenticate.__module__ == "src.services.mcp.auth"
 
 
-def test_the_mcp_server_is_mounted_and_auth_gated(settings_env: None) -> None:
-    """T019a — the server is actually reachable on the platform API at `/mcp`, and refuses an
-    unauthenticated request. Before it was mounted, `POST /mcp` was a 404: a client could not
-    reach the gateway at all. No database: this exercises the transport and auth wrapper, which
-    answer before any tool opens a session."""
-    from starlette.testclient import TestClient
+def test_the_mcp_server_is_mounted_at_slash_mcp(settings_env: None) -> None:
+    """T019a — the server is actually mounted on the platform API at `/mcp`. Before this, the
+    server was built but never mounted, so `POST /mcp` was a 404 and no client could reach the
+    gateway. Assert the mount at the route level, so this needs no app lifespan (and so no
+    database or redis)."""
+    from starlette.routing import Mount
 
     from src.main import create_app
 
     app = create_app(run_startup_checks=False)
-    with TestClient(app) as client:
-        response = client.post(
+    mounts = [route for route in app.routes if isinstance(route, Mount) and route.path == "/mcp"]
+    assert len(mounts) == 1, "the MCP server must be mounted at exactly /mcp"
+    assert getattr(app.state, "mcp_app", None) is mounts[0].app
+
+
+@pytest.mark.asyncio
+async def test_the_mounted_mcp_server_refuses_an_unauthed_request(settings_env: None) -> None:
+    """Reachable *and* gated: an unauthenticated `/mcp` request is a 401, never served. The
+    auth wrapper rejects before any tool opens a session, so this drives the ASGI app through a
+    transport without starting the session-manager lifespan — no database or redis, and none of
+    the full-app teardown that is loop-fragile under a sync test client."""
+    from httpx import ASGITransport, AsyncClient
+
+    from src.main import create_app
+
+    app = create_app(run_startup_checks=False)
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://testserver") as client:
+        response = await client.post(
             "/mcp",
             json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
             headers={
                 "Accept": "application/json, text/event-stream",
                 "Content-Type": "application/json",
             },
+            follow_redirects=True,
         )
-    # Reachable (not 404) and gated: an unauthenticated call is rejected, never served.
     assert response.status_code == 401, response.text
