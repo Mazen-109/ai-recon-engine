@@ -25,6 +25,7 @@ from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.provider import AccessToken, TokenVerifier
 from mcp.server.auth.settings import AuthSettings
 from mcp.server.fastmcp import FastMCP
+from mcp.server.transport_security import TransportSecuritySettings
 
 from src.core import db
 from src.core.config import get_settings
@@ -65,6 +66,16 @@ class MCPTokenVerifier(TokenVerifier):
         )
 
 
+def _uuid(value: str, field: str) -> UUID:
+    """Parse a client-supplied id, with a clean message instead of the raw stdlib
+    "badly formed hexadecimal UUID string". A model client reads this back and corrects the
+    call, rather than seeing an internal error."""
+    try:
+        return UUID(value)
+    except ValueError as exc:
+        raise ValueError(f"{field} must be a UUID, got {value!r}") from exc
+
+
 def _principal() -> MCPPrincipal:
     """The principal of the authenticated request. Built from the verified token's claims,
     never from anything the tool call carries."""
@@ -87,7 +98,10 @@ async def _run_scan(fn: Any, project_id: str, target_id: str) -> dict[str, Any]:
     async with maker() as session:
         await db.set_org_context(session, principal.organization_id)
         result: dict[str, Any] = await fn(
-            session, principal, project_id=UUID(project_id), target_id=UUID(target_id)
+            session,
+            principal,
+            project_id=_uuid(project_id, "project_id"),
+            target_id=_uuid(target_id, "target_id"),
         )
         await session.commit()
         return result
@@ -122,7 +136,7 @@ async def _generate_payload(
         result = await mcp_tools.generate_payload(
             session,
             principal,
-            engagement_target_id=UUID(engagement_target_id),
+            engagement_target_id=_uuid(engagement_target_id, "engagement_target_id"),
             payload=payload,
             output_format=output_format,
             options=options,
@@ -148,7 +162,7 @@ async def _set_scan_bridge(
         result = await mcp_tools.set_scan_bridge(
             session,
             principal,
-            scan_id=UUID(scan_id),
+            scan_id=_uuid(scan_id, "scan_id"),
             upstream_endpoint=upstream_endpoint,
             kind=kind,
             enabled=enabled,
@@ -169,7 +183,10 @@ async def _list_generated_artifacts(
     async with maker() as session:
         await db.set_org_context(session, principal.organization_id)
         return await mcp_tools.list_generated_artifacts(
-            session, principal, engagement_target_id=UUID(engagement_target_id), limit=limit
+            session,
+            principal,
+            engagement_target_id=_uuid(engagement_target_id, "engagement_target_id"),
+            limit=limit,
         )
 
 
@@ -179,7 +196,7 @@ async def _get_scan(scan_id: str) -> dict[str, Any]:
     maker = db.get_sessionmaker()
     async with maker() as session:
         await db.set_org_context(session, principal.organization_id)
-        return await mcp_tools.get_scan(session, principal, scan_id=UUID(scan_id))
+        return await mcp_tools.get_scan(session, principal, scan_id=_uuid(scan_id, "scan_id"))
 
 
 async def _list_observations(scan_id: str, limit: int = 200) -> list[dict[str, Any]]:
@@ -189,7 +206,7 @@ async def _list_observations(scan_id: str, limit: int = 200) -> list[dict[str, A
     async with maker() as session:
         await db.set_org_context(session, principal.organization_id)
         return await mcp_tools.list_observations(
-            session, principal, scan_id=UUID(scan_id), limit=limit
+            session, principal, scan_id=_uuid(scan_id, "scan_id"), limit=limit
         )
 
 
@@ -217,6 +234,14 @@ def build_mcp_server() -> FastMCP:
         # `/mcp` on the platform API serves the endpoint at exactly `POST /mcp` (the contract
         # path) rather than `/mcp/mcp`.
         streamable_http_path="/",
+        # DNS-rebinding protection stays ON, but the SDK's default allows only loopback Host
+        # headers, so a valid token reached by any real hostname got a 421. Name the hosts and
+        # origins the deployment is reached by (loopback + public_app_url + configured extras),
+        # so a hosted instance works while the check still refuses a rebinding attempt.
+        transport_security=TransportSecuritySettings(
+            allowed_hosts=settings.mcp_allowed_hosts,
+            allowed_origins=settings.mcp_allowed_origins,
+        ),
         token_verifier=MCPTokenVerifier(),
         auth=AuthSettings(
             issuer_url=base_url,

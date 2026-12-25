@@ -111,3 +111,37 @@ async def test_slash_mcp_is_served_directly_and_gated_without_a_redirect(
         )
     assert not response.is_redirect, f"/mcp must be served directly, got {response.status_code}"
     assert response.status_code == 401, response.text
+
+
+def test_the_server_allows_the_public_host_but_keeps_rebinding_protection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """DNS-rebinding protection stays on, but the public host is allowed. The SDK's default
+    allowed only loopback, so a valid token reached by any real hostname got a 421; a hosted
+    deployment names its host through `public_app_url`."""
+    from src.core.config import get_settings
+    from src.services.mcp.server import build_mcp_server
+
+    for key, value in _REQUIRED_ENV.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setenv("PUBLIC_APP_URL", "https://platform.example.com")
+    get_settings.cache_clear()
+    try:
+        security = build_mcp_server().settings.transport_security
+        assert security is not None
+        assert security.enable_dns_rebinding_protection is True
+        assert "platform.example.com" in security.allowed_hosts
+        assert "127.0.0.1" in security.allowed_hosts  # a local client still works
+    finally:
+        get_settings.cache_clear()
+
+
+def test_a_malformed_id_is_a_clean_message_not_the_raw_uuid_error() -> None:
+    """A client that passes a non-UUID id reads back a correctable message, not the stdlib
+    'badly formed hexadecimal UUID string'."""
+    from src.services.mcp.server import _uuid
+
+    assert _uuid("00000000-0000-0000-0000-000000000000", "scan_id")
+    with pytest.raises(ValueError, match="scan_id must be a UUID") as caught:
+        _uuid("not-a-uuid", "scan_id")
+    assert "hexadecimal" not in str(caught.value)
