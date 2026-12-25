@@ -27,7 +27,9 @@ from src.api.errors import AppError
 from src.repositories.artifact import GeneratedArtifactRepository
 from src.repositories.base import OrganizationContext
 from src.repositories.observation import ObservationRepository
+from src.repositories.project import ProjectRepository
 from src.repositories.scan import ScanRepository
+from src.repositories.target import TargetRepository
 from src.services import payloads
 from src.services.scans.backends.hexstrike.profiles import ScanProfile
 from src.services.scans.bridge import configure_scan_bridge
@@ -45,6 +47,12 @@ class MCPPrincipal:
 
 def _context(principal: MCPPrincipal) -> OrganizationContext:
     return OrganizationContext(organization_id=principal.organization_id)
+
+
+def _capped(limit: int, maximum: int) -> int:
+    """A client-supplied page size, clamped to 1..maximum — a model may ask for 0 or a huge
+    number, and neither should reach the repository."""
+    return max(1, min(limit, maximum))
 
 
 def _refusal(error: AppError) -> dict[str, Any]:
@@ -165,6 +173,59 @@ def _tool_outcomes(entries: Any) -> list[dict[str, Any]]:
         {"tool": str(entry["tool"]), "ok": bool(entry["ok"])}
         for entry in entries
         if isinstance(entry, dict) and "tool" in entry and "ok" in entry
+    ]
+
+
+async def list_projects(
+    session: AsyncSession, principal: MCPPrincipal, *, limit: int = 100
+) -> list[dict[str, Any]]:
+    """The caller's active projects, newest first — so a client can find the `project_id` the
+    scan tools take without knowing it in advance. Tenant-scoped through the repository (RLS);
+    another organization's projects are not returned."""
+    rows = await ProjectRepository(session, _context(principal)).list_page(
+        status="active", limit=_capped(limit, 200)
+    )
+    return [
+        {"id": str(row.id), "name": row.name, "status": str(row.status.value)} for row in rows
+    ]
+
+
+async def list_targets(
+    session: AsyncSession, principal: MCPPrincipal, *, project_id: UUID, limit: int = 100
+) -> list[dict[str, Any]]:
+    """The targets in one of the caller's projects, newest first — so a client can find the
+    `target_id` a scan tool needs. Tenant- and project-scoped through the repository (RLS); a
+    project in another organization yields nothing, never a cross-tenant confirmation."""
+    rows = await TargetRepository(session, _context(principal)).list_page(
+        project_id=project_id, limit=_capped(limit, 200)
+    )
+    return [
+        {
+            "id": str(row.id),
+            "value": row.raw_value,
+            "kind": str(row.kind.value),
+            "status": str(row.status.value),
+        }
+        for row in rows
+    ]
+
+
+async def list_scans(
+    session: AsyncSession, principal: MCPPrincipal, *, target_id: UUID, limit: int = 50
+) -> list[dict[str, Any]]:
+    """A target's scans, newest first — so a client can find a `scan_id` to pass to `get_scan`
+    or `list_observations`. Tenant-scoped through the repository (RLS)."""
+    rows = await ScanRepository(session, _context(principal)).list_for_target(
+        target_id, limit=_capped(limit, 200)
+    )
+    return [
+        {
+            "id": str(row.id),
+            "state": row.state,
+            "profile": row.profile,
+            "created_at": row.created_at.isoformat(),
+        }
+        for row in rows
     ]
 
 
@@ -334,6 +395,9 @@ async def list_generated_artifacts(
 #: set, so a new tool cannot be added without the test naming it and no free-form path can hide
 #: among them.
 CATALOGUE: tuple[Any, ...] = (
+    list_projects,
+    list_targets,
+    list_scans,
     start_recon_scan,
     start_web_scan,
     start_exploit_scan,

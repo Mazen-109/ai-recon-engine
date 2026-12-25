@@ -56,6 +56,23 @@ async def test_the_dispatch_tool_takes_a_project_and_target(settings_env: None) 
     assert params == {"project_id", "target_id"}
 
 
+@pytest.mark.asyncio
+async def test_the_discovery_tools_take_the_ids_that_scope_them(settings_env: None) -> None:
+    """A client finds ids top-down: projects need nothing, targets take a project_id, scans take
+    a target_id — so a client can walk to a scan_id without knowing one in advance."""
+    from src.services.mcp.server import build_mcp_server
+
+    server = build_mcp_server()
+    by_name = {tool.name: tool for tool in await server.list_tools()}
+
+    def props(name: str) -> set[str]:
+        return set((by_name[name].inputSchema or {}).get("properties", {}))
+
+    assert props("list_projects") == {"limit"}
+    assert props("list_targets") == {"project_id", "limit"}
+    assert props("list_scans") == {"target_id", "limit"}
+
+
 def test_the_server_authenticates_with_our_verifier() -> None:
     """Not an anonymous endpoint: the verifier is ours, resolving tokens through the pre-auth,
     fail-closed `auth.authenticate` rather than trusting anything the client sends."""

@@ -190,6 +190,37 @@ async def _list_generated_artifacts(
         )
 
 
+async def _list_projects(limit: int = 100) -> list[dict[str, Any]]:
+    """List your organization's active projects, to find a project_id."""
+    principal = _principal()
+    maker = db.get_sessionmaker()
+    async with maker() as session:
+        await db.set_org_context(session, principal.organization_id)
+        return await mcp_tools.list_projects(session, principal, limit=limit)
+
+
+async def _list_targets(project_id: str, limit: int = 100) -> list[dict[str, Any]]:
+    """List the targets in one of your organization's projects, to find a target_id."""
+    principal = _principal()
+    maker = db.get_sessionmaker()
+    async with maker() as session:
+        await db.set_org_context(session, principal.organization_id)
+        return await mcp_tools.list_targets(
+            session, principal, project_id=_uuid(project_id, "project_id"), limit=limit
+        )
+
+
+async def _list_scans(target_id: str, limit: int = 50) -> list[dict[str, Any]]:
+    """List a target's scans, newest first, to find a scan_id."""
+    principal = _principal()
+    maker = db.get_sessionmaker()
+    async with maker() as session:
+        await db.set_org_context(session, principal.organization_id)
+        return await mcp_tools.list_scans(
+            session, principal, target_id=_uuid(target_id, "target_id"), limit=limit
+        )
+
+
 async def _get_scan(scan_id: str) -> dict[str, Any]:
     """Read one scan your organization owns."""
     principal = _principal()
@@ -213,6 +244,9 @@ async def _list_observations(scan_id: str, limit: int = 200) -> list[dict[str, A
 #: Each catalogue function paired with the thin transport wrapper that supplies it a
 #: tenant-bound session. The names are the tool names the client sees.
 _REGISTRY: tuple[tuple[str, Any], ...] = (
+    ("list_projects", _list_projects),
+    ("list_targets", _list_targets),
+    ("list_scans", _list_scans),
     ("start_recon_scan", _start_recon_scan),
     ("start_web_scan", _start_web_scan),
     ("start_exploit_scan", _start_exploit_scan),
