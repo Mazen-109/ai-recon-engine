@@ -60,7 +60,7 @@ describe('ObservationsList', () => {
 });
 
 describe('summarize', () => {
-  it('joins the first fields of data', () => {
+  it('joins the fields of data', () => {
     expect(summarize(observation())).toBe('port: 443 · service: https');
   });
 
@@ -72,8 +72,31 @@ describe('summarize', () => {
     expect(summarize(observation({ data: { host: null, name: 'web' } }))).toBe('name: web');
   });
 
-  it('caps the summary at three fields', () => {
-    const summary = summarize(observation({ data: { a: 1, b: 2, c: 3, d: 4 } }));
-    expect(summary).toBe('a: 1 · b: 2 · c: 3');
+  it('caps the summary at four fields', () => {
+    const summary = summarize(observation({ data: { x1: 1, x2: 2, x3: 3, x4: 4, x5: 5 } }));
+    expect(summary).toBe('x1: 1 · x2: 2 · x3: 3 · x4: 4');
+  });
+
+  it('surfaces the distinguishing fields of a web finding even when the store reordered data', () => {
+    // A jsonb column hands keys back by length then lexically, not in the tool's order — so
+    // `url, host, name` lead and `severity`/`matcher_name` would fall outside a blind window.
+    const summary = summarize(
+      observation({
+        kind: 'web_finding',
+        tool: 'nuclei',
+        data: {
+          url: 'http://t/a',
+          host: 't',
+          name: 'HTTP Missing Security Headers',
+          type: 'http',
+          severity: 'info',
+          matched_at: 'http://t/a',
+          template_id: 'http-missing-security-headers',
+          matcher_name: 'content-security-policy',
+        },
+      }),
+    );
+    expect(summary).toContain('severity: info');
+    expect(summary).toContain('matcher_name: content-security-policy');
   });
 });
