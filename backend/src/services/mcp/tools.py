@@ -185,9 +185,7 @@ async def list_projects(
     rows = await ProjectRepository(session, _context(principal)).list_page(
         status="active", limit=_capped(limit, 200)
     )
-    return [
-        {"id": str(row.id), "name": row.name, "status": str(row.status.value)} for row in rows
-    ]
+    return [{"id": str(row.id), "name": row.name, "status": str(row.status.value)} for row in rows]
 
 
 async def list_targets(

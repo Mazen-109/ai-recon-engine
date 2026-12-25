@@ -98,9 +98,7 @@ async def test_discovery_never_crosses_the_tenant_boundary(
     owner, project_id = await _principal_and_project(target_id)
 
     await set_org_context(app_session, owner.organization_id)
-    await tools.start_recon_scan(
-        app_session, owner, project_id=project_id, target_id=target_id
-    )
+    await tools.start_recon_scan(app_session, owner, project_id=project_id, target_id=target_id)
 
     stranger = MCPPrincipal(organization_id=uuid4(), user_id=uuid4())
     await set_org_context(app_session, stranger.organization_id)
