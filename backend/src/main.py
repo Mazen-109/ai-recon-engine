@@ -15,6 +15,7 @@ from __future__ import annotations
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AsyncExitStack, asynccontextmanager
+from typing import Any
 
 import structlog
 from fastapi import FastAPI, Request, Response
@@ -190,13 +191,37 @@ def create_app(*, run_startup_checks: bool = True) -> FastAPI:
     return app
 
 
+class _McpTrailingSlashShim:
+    """Serve `POST /mcp` directly, with no redirect.
+
+    The MCP server is a sub-app mounted at `/mcp` whose handler sits at the sub-app root, so
+    Starlette's mount matching redirects a slash-less `/mcp` to `/mcp/` (a 307 carrying an
+    absolute URL built from the request — which, behind a TLS-terminating proxy that does not
+    forward the scheme, can even point at `http://`). An MCP client that does not follow a
+    redirect on POST would then fail at `/mcp`. This outermost ASGI shim rewrites the exact
+    path `/mcp` to `/mcp/` in-process before routing, so the request reaches the handler
+    without any HTTP redirect; every other path is untouched.
+    """
+
+    def __init__(self, app: Any) -> None:
+        self._app = app
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] == "http" and scope.get("path") == "/mcp":
+            scope = dict(scope)
+            scope["path"] = "/mcp/"
+            scope["raw_path"] = b"/mcp/"
+        await self._app(scope, receive, send)
+
+
 def _mount_mcp_server(app: FastAPI) -> None:
     """Mount the Spec 007 MCP server at `/mcp`, if the module is present.
 
     Imported lazily and tolerantly, like the v1 routers, so earlier phases stay runnable
     before Spec 007 lands. The server authenticates every request with its own bearer-token
     verifier (`MCPTokenVerifier`); it reaches the backend only through the gated Spec 006
-    services, never HexStrike's stock bridge.
+    services, never HexStrike's stock bridge. `_McpTrailingSlashShim` (added last, so
+    outermost) makes `POST /mcp` reach the handler without a redirect.
     """
     from importlib import import_module
 
@@ -207,6 +232,7 @@ def _mount_mcp_server(app: FastAPI) -> None:
     mcp_app = server_module.build_mcp_server().streamable_http_app()
     app.state.mcp_app = mcp_app
     app.mount("/mcp", mcp_app)
+    app.add_middleware(_McpTrailingSlashShim)
 
 
 def _include_v1_routers(app: FastAPI) -> None:

@@ -81,17 +81,25 @@ def test_the_mcp_server_is_mounted_at_slash_mcp(settings_env: None) -> None:
 
 
 @pytest.mark.asyncio
-async def test_the_mounted_mcp_server_refuses_an_unauthed_request(settings_env: None) -> None:
-    """Reachable *and* gated: an unauthenticated `/mcp` request is a 401, never served. The
-    auth wrapper rejects before any tool opens a session, so this drives the ASGI app through a
-    transport without starting the session-manager lifespan — no database or redis, and none of
-    the full-app teardown that is loop-fragile under a sync test client."""
+async def test_slash_mcp_is_served_directly_and_gated_without_a_redirect(
+    settings_env: None,
+) -> None:
+    """`POST /mcp` is answered directly (a 401 for an unauthenticated call), with no redirect.
+
+    A slash-less `/mcp` would otherwise 307 to `/mcp/` — an absolute URL built from the request,
+    which behind a TLS-terminating proxy can point at `http://`, and which a client that does not
+    follow a redirect on POST never reaches. So this asserts the status is the gate's 401 and is
+    *not* a redirect. The auth wrapper rejects before any tool opens a session, so this drives
+    the ASGI app through a transport without the session-manager lifespan — no redis or database,
+    and none of the full-app teardown that is loop-fragile under a sync test client.
+    """
     from httpx import ASGITransport, AsyncClient
 
     from src.main import create_app
 
     app = create_app(run_startup_checks=False)
     transport = ASGITransport(app=app)
+    # follow_redirects stays False (httpx's default) so a 307 would surface as the status.
     async with AsyncClient(transport=transport, base_url="http://testserver") as client:
         response = await client.post(
             "/mcp",
@@ -100,6 +108,6 @@ async def test_the_mounted_mcp_server_refuses_an_unauthed_request(settings_env: 
                 "Accept": "application/json, text/event-stream",
                 "Content-Type": "application/json",
             },
-            follow_redirects=True,
         )
+    assert not response.is_redirect, f"/mcp must be served directly, got {response.status_code}"
     assert response.status_code == 401, response.text
