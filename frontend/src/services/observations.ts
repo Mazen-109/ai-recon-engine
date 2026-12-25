@@ -14,6 +14,7 @@ import { useEffect, useState } from 'react';
 import { z } from 'zod';
 
 import { ApiError, api, request } from './api';
+import { SCAN_POLL_MS } from './scans';
 
 /** The normalized kinds a tool can produce, mirrored from `schemas/observation.py`. */
 export const observationKinds = [
@@ -54,9 +55,35 @@ export async function fetchObservations(
 }
 
 /**
- * A one-line, human summary of a row's `data` — the first few non-null fields — falling back
- * to the humanized kind when `data` carries nothing. Kept here, beside the type, so the list
- * component stays a pure render of already-shaped text.
+ * The fields that most distinguish one finding from another, bubbled to the front of a
+ * summary. `data` reaches us from a jsonb column whose key order is the store's (by length,
+ * then lexical), not the producing tool's — so a blind "first three" dropped exactly the
+ * fields that tell two findings apart: a nuclei "Missing Security Headers" row surfaced as
+ * `url · host · name` (identical across headers) while `severity` and `matcher_name` fell
+ * outside the window. Listing the discriminating keys here makes the order intentional.
+ */
+const SUMMARY_KEY_ORDER: readonly string[] = [
+  'name',
+  'severity',
+  'matcher_name',
+  'template_id',
+  'title',
+  'status_code',
+  'port',
+  'service',
+  'record',
+  'value',
+  'host',
+  'url',
+  'address',
+  'ip',
+];
+
+/**
+ * A one-line, human summary of a row's `data` — the most telling non-null fields first (see
+ * `SUMMARY_KEY_ORDER`), then any others — falling back to the humanized kind when `data`
+ * carries nothing. Kept here, beside the type, so the list component stays a pure render of
+ * already-shaped text.
  */
 export function summarize(observation: Observation): string {
   const entries = Object.entries(observation.data).filter(([, value]) => value != null);
@@ -64,8 +91,13 @@ export function summarize(observation: Observation): string {
     const [head, ...rest] = observation.kind.split('_');
     return [head ? head.charAt(0).toUpperCase() + head.slice(1) : '', ...rest].join(' ').trim();
   }
-  return entries
-    .slice(0, 3)
+  const rank = (key: string): number => {
+    const i = SUMMARY_KEY_ORDER.indexOf(key);
+    return i === -1 ? SUMMARY_KEY_ORDER.length : i;
+  };
+  return [...entries]
+    .sort(([a], [b]) => rank(a) - rank(b))
+    .slice(0, 4)
     .map(([key, value]) => `${key}: ${String(value)}`)
     .join(' · ');
 }
@@ -76,11 +108,13 @@ export interface ObservationsState {
 }
 
 /**
- * Load a scan's observations once per scan id. Unlike the scan itself these do not poll:
- * they are written as tools complete and the page is already re-read on any scan change, so
- * a fetch on mount (and on scan-id change) is enough for this minimal surface.
+ * Load a scan's observations, and — while the scan is still running (`live`) — re-read them on
+ * the same cadence as the scan itself, because a recon scan writes observations as its tools
+ * complete: a one-shot fetch left the list frozen at whatever had landed on mount until the
+ * page was reloaded. Polling stops the moment the caller reports the scan terminal, so a
+ * finished scan is read exactly once.
  */
-export function useObservations(scanId: string | null): ObservationsState {
+export function useObservations(scanId: string | null, live = false): ObservationsState {
   const [observations, setObservations] = useState<Observation[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -91,29 +125,35 @@ export function useObservations(scanId: string | null): ObservationsState {
       return undefined;
     }
     const controller = new AbortController();
-    let live = true;
+    let mounted = true;
 
-    void fetchObservations(scanId, controller.signal)
-      .then((rows) => {
-        if (!live) return;
-        setObservations(rows);
-        setError(null);
-      })
-      .catch((caught: unknown) => {
-        if (!live) return;
-        if (caught instanceof DOMException && caught.name === 'AbortError') return;
-        setError(
-          caught instanceof ApiError && caught.status === 404
-            ? 'That scan does not exist, or it belongs to another organization.'
-            : 'The observations could not be loaded.',
-        );
-      });
+    const load = (): void => {
+      void fetchObservations(scanId, controller.signal)
+        .then((rows) => {
+          if (!mounted) return;
+          setObservations(rows);
+          setError(null);
+        })
+        .catch((caught: unknown) => {
+          if (!mounted) return;
+          if (caught instanceof DOMException && caught.name === 'AbortError') return;
+          setError(
+            caught instanceof ApiError && caught.status === 404
+              ? 'That scan does not exist, or it belongs to another organization.'
+              : 'The observations could not be loaded.',
+          );
+        });
+    };
+
+    load();
+    const timer = live ? setInterval(load, SCAN_POLL_MS) : undefined;
 
     return () => {
-      live = false;
+      mounted = false;
       controller.abort();
+      if (timer !== undefined) clearInterval(timer);
     };
-  }, [scanId]);
+  }, [scanId, live]);
 
   return { observations, error };
 }

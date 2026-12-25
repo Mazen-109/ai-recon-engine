@@ -18,6 +18,7 @@ import { ScanState } from '../../components/ScanState';
 import { ScanTimeline } from '../../components/ScanTimeline';
 import { Skeleton } from '../../components/Skeleton';
 import { formatWhen } from '../../lib/format';
+import { isTerminal } from '../../lib/scanReasons';
 import { useObservations } from '../../services/observations';
 import type { ScanAttempt, ScanDetail as ScanDetailData } from '../../services/scans';
 import { useScan } from '../../services/scans';
@@ -64,7 +65,8 @@ function ScanBody({
   scan: ScanDetailData;
   onChanged: () => void;
 }): JSX.Element {
-  const { observations, error: observationsError } = useObservations(scan.id);
+  const live = !isTerminal(scan.state);
+  const { observations, error: observationsError } = useObservations(scan.id, live);
   return (
     <>
       <section aria-labelledby="scan-status-heading" className={styles.panel}>
@@ -121,7 +123,14 @@ function ScanBody({
         <p className={styles.prose}>
           Route this scan&rsquo;s proxy-aware traffic through a Burp upstream you control.
         </p>
-        <BridgeToggle scanId={scan.id} />
+        {live ? (
+          <BridgeToggle scanId={scan.id} />
+        ) : (
+          <p className={styles.prose}>
+            This scan has ended, so a bridge set now would not change its traffic. Set one on a
+            new scan instead.
+          </p>
+        )}
       </section>
 
       <section aria-labelledby="scan-attempts-heading" className={styles.panel}>
@@ -155,6 +164,10 @@ const OUTCOME_WORDS: Record<NonNullable<ScanAttempt['outcome']>, string> = {
 };
 
 function AttemptRow({ attempt }: { attempt: ScanAttempt }): JSX.Element {
+  const ran = attempt.tool_outcomes.filter((outcome) => outcome.ok).map((outcome) => outcome.tool);
+  const failed = attempt.tool_outcomes
+    .filter((outcome) => !outcome.ok)
+    .map((outcome) => outcome.tool);
   return (
     <li className={styles.detailRow}>
       <span className={styles.detailLabel}>Attempt {attempt.number}</span>
@@ -165,6 +178,16 @@ function AttemptRow({ attempt }: { attempt: ScanAttempt }): JSX.Element {
           <span className={styles.rowNote}>
             Resolved to{' '}
             <span className={styles.technical}>{attempt.resolved_addresses.join(', ')}</span>
+          </span>
+        )}
+        {ran.length > 0 && (
+          <span className={styles.rowNote}>
+            Tools run: <span className={styles.technical}>{ran.join(', ')}</span>
+          </span>
+        )}
+        {failed.length > 0 && (
+          <span className={styles.rowNote}>
+            Tools failed: <span className={styles.technical}>{failed.join(', ')}</span>
           </span>
         )}
       </span>
