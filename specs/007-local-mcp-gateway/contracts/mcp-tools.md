@@ -13,8 +13,7 @@ valid basis is refused with a structured reason and audited; nothing is dispatch
 
 A target is named by its `project_id` and `target_id` (the ids the platform already assigns),
 not a free-form host string — the gate resolves authority from the stored target, so the
-tool addresses one. (A discovery tool that lists a tenant's projects/targets/scans, so a
-client can find those ids, is a planned follow-up.)
+tool addresses one. The discovery tools below let a client find those ids by itself.
 
 | Tool | Maps to | Input | Returns |
 |------|---------|-------|---------|
@@ -31,6 +30,18 @@ client can find those ids, is a planned follow-up.)
 | `get_scan` | scan detail read | state, transitions, attempts for a scan **in the caller's org**; not-found otherwise |
 | `list_observations` | observations read | the scan's normalized observations with provenance |
 | `list_generated_artifacts` | artifacts read | payload artifact metadata (no bytes unless a detail tool is called) |
+
+## Discovery tools (tenant-scoped, read, no dispatch)
+
+So a client can walk from nothing to a `scan_id` without being told the ids in advance. Each is
+tenant-scoped through its repository (RLS); a resource in another organization yields nothing,
+never a cross-tenant confirmation.
+
+| Tool | Input | Returns |
+|------|-------|---------|
+| `list_projects` | `limit` (≤200, default 100) | the caller's active projects — `id`, `name`, `status` |
+| `list_targets` | `project_id`, `limit` (≤200, default 100) | the project's targets — `id`, `value`, `kind`, `status` |
+| `list_scans` | `target_id`, `limit` (≤200, default 50) | the target's scans, newest first — `id`, `state`, `profile`, `created_at` |
 
 ## Explicitly absent
 

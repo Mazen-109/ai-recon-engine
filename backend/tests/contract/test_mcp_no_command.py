@@ -27,6 +27,9 @@ pytestmark = pytest.mark.contract
 #: payload generation, the proxy bridge, and artifact listing. Each maps to an
 #: already-gated Spec 006 capability; none is a free-form command.
 _ALLOWED_TOOLS = {
+    "list_projects",
+    "list_targets",
+    "list_scans",
     "start_recon_scan",
     "start_web_scan",
     "start_exploit_scan",

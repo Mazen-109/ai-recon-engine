@@ -56,6 +56,23 @@ async def test_the_dispatch_tool_takes_a_project_and_target(settings_env: None) 
     assert params == {"project_id", "target_id"}
 
 
+@pytest.mark.asyncio
+async def test_the_discovery_tools_take_the_ids_that_scope_them(settings_env: None) -> None:
+    """A client finds ids top-down: projects need nothing, targets take a project_id, scans take
+    a target_id — so a client can walk to a scan_id without knowing one in advance."""
+    from src.services.mcp.server import build_mcp_server
+
+    server = build_mcp_server()
+    by_name = {tool.name: tool for tool in await server.list_tools()}
+
+    def props(name: str) -> set[str]:
+        return set((by_name[name].inputSchema or {}).get("properties", {}))
+
+    assert props("list_projects") == {"limit"}
+    assert props("list_targets") == {"project_id", "limit"}
+    assert props("list_scans") == {"target_id", "limit"}
+
+
 def test_the_server_authenticates_with_our_verifier() -> None:
     """Not an anonymous endpoint: the verifier is ours, resolving tokens through the pre-auth,
     fail-closed `auth.authenticate` rather than trusting anything the client sends."""
@@ -111,6 +128,51 @@ async def test_slash_mcp_is_served_directly_and_gated_without_a_redirect(
         )
     assert not response.is_redirect, f"/mcp must be served directly, got {response.status_code}"
     assert response.status_code == 401, response.text
+
+
+def test_the_server_is_stateless_so_any_worker_can_serve_any_request(
+    settings_env: None,
+) -> None:
+    """The shipped image runs uvicorn with several workers. A stateful MCP session lives in one
+    worker's memory, so a follow-up request load-balanced to another worker got 404 'Session
+    terminated'. `stateless_http=True` removes the per-session state, so every worker serves
+    every request. This is the construction-time guarantee that makes that true."""
+    from src.services.mcp.server import build_mcp_server
+
+    assert build_mcp_server().settings.stateless_http is True
+
+
+@pytest.mark.asyncio
+async def test_two_separate_app_instances_each_serve_the_endpoint(
+    settings_env: None,
+) -> None:
+    """Two independent `create_app()` instances stand in for two uvicorn workers: a request to
+    one, then a follow-up to the other, are each answered the same way (the gate's 401) — never a
+    404 'Session terminated' from a session the second instance never held. Driven without the
+    session-manager lifespan, so no redis or database."""
+    from httpx import ASGITransport, AsyncClient
+
+    from src.main import create_app
+
+    worker_a = create_app(run_startup_checks=False)
+    worker_b = create_app(run_startup_checks=False)
+    request = {
+        "json": {"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+        "headers": {
+            "Accept": "application/json, text/event-stream",
+            "Content-Type": "application/json",
+            # A session id a stateful second worker would reject as unknown; a stateless one
+            # ignores it.
+            "mcp-session-id": "00000000000000000000000000000000",
+        },
+    }
+    for app in (worker_a, worker_b):
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://testserver"
+        ) as client:
+            response = await client.post("/mcp", **request)
+        assert response.status_code == 401, response.text
+        assert response.status_code != 404, "a worker must not 404 a session it never held"
 
 
 def test_the_server_allows_the_public_host_but_keeps_rebinding_protection(

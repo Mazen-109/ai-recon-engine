@@ -15,16 +15,38 @@ live offensive host is contacted; the backend is the Spec 006 transport double.
 # As the signed-in user:
 curl -sS -X POST "$API/api/v1/mcp-tokens" \
   -H "Authorization: Bearer $ACCESS_TOKEN" \
-  -d '{"name":"Claude Desktop (laptop)","ttl_days":30}'
-# → { "id": "...", "token": "mcp_live_...", "token_prefix": "mcp_live_ab", "expires_at": "..." }
-# The token is shown once. Store it; the server keeps only its hash.
+  -d '{"name":"Claude Desktop (laptop)","expires_in_days":30}'
+# → { "id": "...", "name": "...", "secret": "mcp_...", "prefix": "mcp_...",
+#     "created_at": "...", "expires_at": "...", "revoked_at": null, "last_used_at": null }
+# The secret is shown once (field `secret`). Store it; the server keeps only its hash.
+# The request field is `expires_in_days` (1–365); unknown fields are rejected with a 400, so a
+# misspelled lifetime cannot be silently dropped to the default.
 ```
 
 ## 2. Point an MCP client at the server
 
-Configure the client (e.g. Claude Desktop, or any MCP client) with the streamable-HTTP MCP
-endpoint and the token as a bearer credential. Listing tools shows the set in
-`contracts/mcp-tools.md` and **no** free-form command tool.
+The server speaks **streamable HTTP** and takes the token as an `Authorization: Bearer`
+credential. How a given client reaches that endpoint depends on the client:
+
+- **Any MCP client that connects over HTTP** — point it at the endpoint (`$API/mcp`) and set
+  the bearer token. Listing tools shows the set in `contracts/mcp-tools.md` and **no** free-form
+  command tool.
+- **Claude Desktop** — per the official docs, the desktop config file
+  (`claude_desktop_config.json`, the `mcpServers` block) supports only **local stdio** servers
+  (`command`/`args`/`env`); it has no HTTP transport and no Authorization-header field.
+  ([modelcontextprotocol.io](https://modelcontextprotocol.io/docs/develop/connect-local-servers))
+  Remote HTTP MCP servers are instead added through Claude's **custom-connector** settings
+  (API-key sign-in, "Authorization: Bearer"), but that connection originates from Anthropic's
+  cloud, so the server must be publicly reachable on HTTPS port 443 — it cannot reach a
+  localhost / private-network instance.
+  ([support.claude.com](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp))
+
+  So for a **local** deployment (this spec's whole premise), Claude Desktop needs a small
+  stdio↔HTTP **bridge** run as a local `command` (e.g. a tool such as `mcp-remote`) that forwards
+  stdio to `$API/mcp` and adds the bearer header. That bridge is a client-side convenience and is
+  **not** part of this product — do not build or ship one here; document it and let the operator
+  choose. A truly local stdio alternative (running the gateway as a stdio MCP server) is a
+  possible future option, not built yet.
 
 ## 3. Gated recon against an authorized target
 

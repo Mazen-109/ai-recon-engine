@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 #: Bounds on a client-requested lifetime. Expiry is mandatory (FR-005); the cap keeps a
 #: leaked token's blast radius finite even when the client asks for the longest life.
@@ -21,6 +21,11 @@ _MAX_TTL_DAYS = 365
 class MCPTokenCreateRequest(BaseModel):
     """Issue a token for the calling user. `name` is a human label to tell tokens apart;
     `expires_in_days` is optional and defaults (server-side) to the standard lifetime."""
+
+    # Reject unknown fields rather than silently ignore them: a client that misspells
+    # `expires_in_days` (e.g. `ttl_days`) would otherwise get the default lifetime, not the one
+    # it asked for, with no error — a surprising, security-relevant mismatch for a credential.
+    model_config = ConfigDict(extra="forbid")
 
     name: str = Field(min_length=1, max_length=120)
     expires_in_days: int | None = Field(default=None, ge=_MIN_TTL_DAYS, le=_MAX_TTL_DAYS)
