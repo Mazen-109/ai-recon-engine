@@ -319,6 +319,11 @@ class Settings(BaseSettings):
 
     public_app_url: str = "http://localhost:5173"
     cors_allowed_origins: str = "http://localhost:5173"
+    #: Extra Host header values the mounted MCP server accepts, comma-separated, beyond the
+    #: loopback names and the host of `public_app_url`. DNS-rebinding protection stays on; this
+    #: is how a hosted deployment names the public host(s) it is reached by (a bare name matches
+    #: that name with any port). Empty is correct for a loopback-only (local-client) deployment.
+    mcp_extra_allowed_hosts: str = ""
 
     @field_validator("secret_key")
     @classmethod
@@ -434,6 +439,35 @@ class Settings(BaseSettings):
     @property
     def cors_origins(self) -> list[str]:
         return [o.strip() for o in self.cors_allowed_origins.split(",") if o.strip()]
+
+    @property
+    def mcp_allowed_hosts(self) -> list[str]:
+        """Host header values the MCP server accepts (DNS-rebinding protection stays on).
+
+        Always the loopback names (so a local client keeps working) plus the host of
+        `public_app_url` — bare and with any port (`host:*`) — plus `mcp_extra_allowed_hosts`.
+        Without this the SDK's default allows only loopback, so a valid token reached by any
+        real hostname got a 421 'Invalid Host header'.
+        """
+        from urllib.parse import urlsplit
+
+        hosts = ["localhost", "localhost:*", "127.0.0.1", "127.0.0.1:*"]
+        netloc = urlsplit(self.public_app_url).netloc.rsplit("@", 1)[-1]
+        if netloc:
+            bare = netloc.rsplit(":", 1)[0] if ":" in netloc and "]" not in netloc else netloc
+            hosts += [netloc, bare, f"{bare}:*"]
+        hosts += [h.strip() for h in self.mcp_extra_allowed_hosts.split(",") if h.strip()]
+        return list(dict.fromkeys(hosts))
+
+    @property
+    def mcp_allowed_origins(self) -> list[str]:
+        """Origin header values the MCP server accepts. A desktop MCP client usually sends no
+        Origin (then the check passes); a browser client must send an allowed one. The web
+        CORS origins plus `public_app_url`."""
+        origins = list(self.cors_origins)
+        if self.public_app_url not in origins:
+            origins.append(self.public_app_url)
+        return origins
 
     @property
     def is_production(self) -> bool:

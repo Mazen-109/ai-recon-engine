@@ -36,7 +36,7 @@ from src.core.ids import new_id
 
 
 class AuditAction(enum.StrEnum):
-    """The 58 auditable actions.
+    """The 61 auditable actions.
 
     Items 1-16 are Spec 001's CR-Audit table, in its order. The next fourteen are Spec
     003's, then Spec 004's seven, Spec 005's fifteen, and Spec 006's six — each in the
@@ -115,6 +115,10 @@ class AuditAction(enum.StrEnum):
     PAYLOAD_REQUESTED = "payload.requested"
     PAYLOAD_GENERATED = "payload.generated"
     PAYLOAD_FAILED = "payload.failed"
+    # Spec 007 — the MCP access path. Token lifecycle and session authentication.
+    MCP_TOKEN_ISSUED = "mcp_token.issued"
+    MCP_TOKEN_REVOKED = "mcp_token.revoked"
+    MCP_SESSION_AUTHENTICATED = "mcp.session.authenticated"
 
 
 #: The subset surfaced by `GET /me/security-activity` and asserted by T066.
@@ -234,6 +238,18 @@ PAYLOAD_ACTIONS: frozenset[AuditAction] = frozenset(
     }
 )
 
+#: Spec 007. The MCP access path's own events: a token issued or revoked (written by the
+#: token web API) and a session authenticating with one (written when an MCP client connects).
+#: A group of their own — they are identity/credential events for the MCP path, not scan
+#: traffic or artifact generation, so the partition stays honest when each names what it is.
+MCP_ACTIONS: frozenset[AuditAction] = frozenset(
+    {
+        AuditAction.MCP_TOKEN_ISSUED,
+        AuditAction.MCP_TOKEN_REVOKED,
+        AuditAction.MCP_SESSION_AUTHENTICATED,
+    }
+)
+
 #: The groups, for the partition assertion. Named here so a group added later has one
 #: place to register rather than three tests to remember.
 ACTION_GROUPS: frozenset[frozenset[AuditAction]] = frozenset(
@@ -246,6 +262,7 @@ ACTION_GROUPS: frozenset[frozenset[AuditAction]] = frozenset(
         FACTOR_ACTIONS,
         EXECUTION_ACTIONS,
         PAYLOAD_ACTIONS,
+        MCP_ACTIONS,
     }
 )
 

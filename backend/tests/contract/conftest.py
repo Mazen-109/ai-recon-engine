@@ -37,6 +37,9 @@ CONTRACT_PATHS: tuple[Path, ...] = (
     # Spec 006 (T018): the observations read surface, and the `profile` additions to scan
     # creation and the `Scan` body (documented here, not by editing Spec 004 — additive).
     _SPECS / "006-hexstrike-integration" / "contracts" / "openapi.yaml",
+    # Spec 007 (US2): the MCP access-token web API (issue/list/revoke). The MCP tool surface
+    # itself is not an /api/v1 operation and is documented in that spec's mcp-tools.md.
+    _SPECS / "007-local-mcp-gateway" / "contracts" / "openapi.yaml",
 )
 
 HTTP_METHODS = frozenset({"get", "post", "put", "patch", "delete"})

@@ -48,6 +48,7 @@ from src.schemas.scan import (
     ToolOutcomeResponse,
 )
 from src.services.audit import AuditService
+from src.services.scans.bridge import configure_scan_bridge
 from src.services.scans.dispatch import ScanDispatcher
 from src.services.scans.history import ScanHistory
 from src.services.scans.views import render_scan, render_scans, user_refs
@@ -250,28 +251,15 @@ async def set_scan_bridge(
     an off for this scan, not a fall-through to the default. The scan must exist in this
     organization; a foreign scan is `404`, never `403` (FR-012).
     """
-    context = _context(principal)
-    endpoint = _valid_endpoint(body.upstream_endpoint)
-    scan = await ScanRepository(session, context).get(scan_id)
-    if scan is None:
-        raise NotFoundError(_NO_SCAN)
-    bridges = BridgeConfigRepository(session, context)
-    bridge = await bridges.for_scan(scan_id, body.kind)
-    if bridge is None:
-        bridge = bridges.add_bridge(
-            BridgeConfig(
-                scope=BridgeScope.SCAN.value,
-                scan_id=scan_id,
-                kind=body.kind,
-                upstream_endpoint=endpoint,
-                enabled=body.enabled,
-            )
-        )
-    else:
-        bridge.upstream_endpoint = endpoint
-        bridge.enabled = body.enabled
-    await session.flush()
-    await _audit_bridge(session, context, principal.user_id, bridge)
+    bridge = await configure_scan_bridge(
+        session,
+        _context(principal),
+        actor_user_id=principal.user_id,
+        scan_id=scan_id,
+        kind=body.kind,
+        upstream_endpoint=body.upstream_endpoint,
+        enabled=body.enabled,
+    )
     return _render_bridge(bridge)
 
 

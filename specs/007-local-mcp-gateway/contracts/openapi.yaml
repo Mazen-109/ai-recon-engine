@@ -1,0 +1,87 @@
+openapi: 3.1.0
+
+info:
+  title: AI Recon Engine API — Local MCP Gateway
+  version: 1.0.0-spec007
+  description: |
+    Contract for Spec 007, the local MCP gateway. It is additive to `1.0.0-spec006`; no
+    operation, schema, or status code defined in earlier specs changes.
+
+    ## What this version adds
+
+    - **MCP access tokens.** A user issues, lists and revokes the bearer tokens an MCP client
+      presents to authenticate as them. Issuance is an ordinary authenticated action: a token
+      is bound to the calling user and organization and grants no authority the user does not
+      already have (FR-004). The secret is returned exactly once, on creation, and stored only
+      as a keyed hash; every other representation carries just the non-secret prefix. Tokens are
+      tenant-scoped — another organization's token is not found, never forbidden (FR-012) — and
+      expiry is mandatory (FR-005): a default lifetime, or a client-requested 1–365 days.
+
+    The MCP tool surface itself (the streamable-HTTP endpoint and its tools) is not an HTTP
+    operation under `/api/v1`; it is documented in `contracts/mcp-tools.md`.
+
+paths:
+  /mcp-tokens:
+    post:
+      tags: [mcp-tokens]
+      summary: Issue an MCP access token for the calling user
+      description: |
+        Mint a token bound to the caller's user and organization. The secret is returned once,
+        here, and never again. `expires_in_days` is optional (1–365); absent, a default lifetime
+        applies. A value outside the range is a request-shape `400` validation error.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 120 }
+                expires_in_days: { type: integer, minimum: 1, maximum: 365, nullable: true }
+      responses:
+        '201':
+          description: The created token, including its secret (shown only here).
+          content:
+            application/json:
+              schema: { type: object }
+        '400':
+          description: The request body is invalid (e.g. expires_in_days out of range).
+          content:
+            application/problem+json:
+              schema: { type: object }
+        '401':
+          description: Unauthenticated.
+    get:
+      tags: [mcp-tokens]
+      summary: List the calling organization's MCP access tokens
+      description: |
+        The organization's tokens, newest first — metadata only (name, prefix, timestamps,
+        expiry, revocation). The secret is never included.
+      responses:
+        '200':
+          description: The organization's tokens.
+          content:
+            application/json:
+              schema: { type: array, items: { type: object } }
+        '401':
+          description: Unauthenticated.
+  /mcp-tokens/{token_id}:
+    parameters:
+      - name: token_id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    delete:
+      tags: [mcp-tokens]
+      summary: Revoke an MCP access token
+      description: |
+        Revoke a token the caller's organization owns. Idempotent: revoking an already-revoked
+        token still succeeds. A token in another organization is `404`, never `403` (FR-012).
+      responses:
+        '204':
+          description: The token is revoked (or was already).
+        '401':
+          description: Unauthenticated.
+        '404':
+          description: No such token in this organization.
