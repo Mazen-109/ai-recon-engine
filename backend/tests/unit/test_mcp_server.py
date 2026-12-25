@@ -63,3 +63,26 @@ def test_the_server_authenticates_with_our_verifier() -> None:
 
     assert TokenVerifier in MCPTokenVerifier.__mro__
     assert authenticate.__module__ == "src.services.mcp.auth"
+
+
+def test_the_mcp_server_is_mounted_and_auth_gated(settings_env: None) -> None:
+    """T019a — the server is actually reachable on the platform API at `/mcp`, and refuses an
+    unauthenticated request. Before it was mounted, `POST /mcp` was a 404: a client could not
+    reach the gateway at all. No database: this exercises the transport and auth wrapper, which
+    answer before any tool opens a session."""
+    from starlette.testclient import TestClient
+
+    from src.main import create_app
+
+    app = create_app(run_startup_checks=False)
+    with TestClient(app) as client:
+        response = client.post(
+            "/mcp",
+            json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+            headers={
+                "Accept": "application/json, text/event-stream",
+                "Content-Type": "application/json",
+            },
+        )
+    # Reachable (not 404) and gated: an unauthenticated call is rejected, never served.
+    assert response.status_code == 401, response.text

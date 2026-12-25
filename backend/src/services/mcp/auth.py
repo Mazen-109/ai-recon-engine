@@ -94,11 +94,22 @@ async def authenticate(
     happen afterwards under the resolved tenant's own context, where the audit belongs.
     """
     now = now or datetime.now(UTC)
+    # Select only the columns migration 0022 grants `recon_auth` — selecting the whole ORM
+    # entity (`select(MCPAccessToken)`) reads every column, and the pre-auth role has SELECT
+    # on just these six, so the mapped read raised "permission denied for table
+    # mcp_access_tokens" and every token login 500'd. The `where` on `token_hash` is covered
+    # by the same grant. Keep this list a subset of 0022's grant.
     row = (
         await session.execute(
-            select(MCPAccessToken).where(MCPAccessToken.token_hash == hash_token(presented))
+            select(
+                MCPAccessToken.id,
+                MCPAccessToken.organization_id,
+                MCPAccessToken.user_id,
+                MCPAccessToken.expires_at,
+                MCPAccessToken.revoked_at,
+            ).where(MCPAccessToken.token_hash == hash_token(presented))
         )
-    ).scalar_one_or_none()
+    ).one_or_none()
     if row is None or row.revoked_at is not None or row.expires_at <= now:
         return None
     return AuthenticatedToken(

@@ -213,6 +213,10 @@ def build_mcp_server() -> FastMCP:
     base_url = settings.public_app_url
     server = FastMCP(
         name=_SERVER_NAME,
+        # The streamable-HTTP handler sits at the sub-app's root, so mounting the sub-app at
+        # `/mcp` on the platform API serves the endpoint at exactly `POST /mcp` (the contract
+        # path) rather than `/mcp/mcp`.
+        streamable_http_path="/",
         token_verifier=MCPTokenVerifier(),
         auth=AuthSettings(
             issuer_url=base_url,

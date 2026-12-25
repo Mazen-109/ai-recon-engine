@@ -157,14 +157,29 @@ async def start_exploit_scan(
     )
 
 
+def _tool_outcomes(entries: Any) -> list[dict[str, Any]]:
+    """The attempt's per-tool run/fail list, defensively shaped (the column is JSON)."""
+    if not isinstance(entries, list):
+        return []
+    return [
+        {"tool": str(entry["tool"]), "ok": bool(entry["ok"])}
+        for entry in entries
+        if isinstance(entry, dict) and "tool" in entry and "ok" in entry
+    ]
+
+
 async def get_scan(
     session: AsyncSession, principal: MCPPrincipal, *, scan_id: UUID
 ) -> dict[str, Any]:
-    """Read one scan the caller's organization owns. A scan in another tenant is not found
-    (RLS makes it indistinguishable from a non-existent one)."""
-    scan = await ScanRepository(session, _context(principal)).get(scan_id)
+    """Read one scan the caller's organization owns, with its state transitions and attempts —
+    the shape the contract (`mcp-tools.md`) promises a client for progress. A scan in another
+    tenant is not found (RLS makes it indistinguishable from a non-existent one)."""
+    repo = ScanRepository(session, _context(principal))
+    scan = await repo.get(scan_id)
     if scan is None:
         return {"status": "not_found"}
+    transitions = await repo.transitions_for(scan_id)
+    attempts = await repo.attempts_for(scan_id)
     return {
         "status": "ok",
         "scan_id": str(scan.id),
@@ -173,6 +188,28 @@ async def get_scan(
         "basis": scan.basis,
         "target_value": scan.target_value,
         "profile": scan.profile,
+        "transitions": [
+            {
+                "from_state": row.from_state,
+                "to_state": row.to_state,
+                "reason": row.reason,
+                "attempt": row.attempt,
+                "occurred_at": row.occurred_at.isoformat(),
+            }
+            for row in transitions
+        ],
+        "attempts": [
+            {
+                "number": row.number,
+                "outcome": row.outcome,
+                "error_code": row.error_code,
+                "started_at": row.started_at.isoformat(),
+                "ended_at": row.ended_at.isoformat() if row.ended_at is not None else None,
+                "resolved_addresses": [str(address) for address in row.resolved_addresses],
+                "tool_outcomes": _tool_outcomes(row.tool_outcomes),
+            }
+            for row in attempts
+        ],
     }
 
 

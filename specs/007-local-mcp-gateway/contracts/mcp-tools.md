@@ -11,11 +11,16 @@ authorization basis, the reserved-range denylist (regardless of basis), DNS reso
 rate/intensity limits all apply before any request reaches the backend. A target without a
 valid basis is refused with a structured reason and audited; nothing is dispatched.
 
+A target is named by its `project_id` and `target_id` (the ids the platform already assigns),
+not a free-form host string — the gate resolves authority from the stored target, so the
+tool addresses one. (A discovery tool that lists a tenant's projects/targets/scans, so a
+client can find those ids, is a planned follow-up.)
+
 | Tool | Maps to | Input | Returns |
 |------|---------|-------|---------|
-| `start_recon_scan` | `create_scan(profile=recon)` | `target` (string) | scan id + initial state, or a structured refusal (`no_basis`, `denylisted`, `rate_limited`, `already_active`) |
-| `start_web_scan` | `create_scan(profile=web)` | `target` | as above; selection is the backend's intelligence layer, recorded |
-| `start_exploit_scan` | `create_scan(profile=exploit)` | `target` | as above |
+| `start_recon_scan` | `create_scan(profile=recon)` | `project_id`, `target_id` | scan id + initial state, or a structured refusal (`no_basis`, `denylisted`, `rate_limited`, `already_active`) |
+| `start_web_scan` | `create_scan(profile=web)` | `project_id`, `target_id` | as above; selection is the backend's intelligence layer, recorded |
+| `start_exploit_scan` | `create_scan(profile=exploit)` | `project_id`, `target_id` | as above |
 | `generate_payload` | `generate_payload(...)` | `engagement_target_id`, `payload`, `format`, `options` | artifact summary, or `no_basis` / `backend_unavailable` |
 | `set_scan_bridge` | the bridge config service | `scan_id`, `upstream_endpoint`, `enabled` | bridge config, or `bridge_endpoint_invalid` |
 

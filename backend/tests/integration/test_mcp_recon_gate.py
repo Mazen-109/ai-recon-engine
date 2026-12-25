@@ -136,3 +136,32 @@ async def test_an_authorized_target_creates_a_basis_attributed_enqueued_scan(
     )
     assert [row["kind"] for row in instructions] == ["scan.run"], "the scan must be enqueued"
     assert hexstrike.requests == [], "dispatch only enqueues; no tool has run yet"
+
+
+async def test_get_scan_returns_state_transitions_and_attempts(
+    api_client: Any,
+    app_session: AsyncSession,
+    hexstrike: HexStrikeDouble,
+    scan_eligible_target: Any,
+) -> None:
+    """`get_scan` returns the shape the contract (`mcp-tools.md`) promises a client for
+    progress — state plus its transitions and attempts — not just the bare state. A freshly
+    created scan already carries its queue transition; the trial found only `state`."""
+    target = await scan_eligible_target("ownership")
+    principal, project_id = await _principal_and_project(UUID(target["id"]))
+
+    await set_org_context(app_session, principal.organization_id)
+    created = await tools.start_recon_scan(
+        app_session, principal, project_id=project_id, target_id=UUID(target["id"])
+    )
+    assert created["status"] == "created", created
+
+    detail = await tools.get_scan(app_session, principal, scan_id=UUID(created["scan_id"]))
+    assert detail["status"] == "ok", detail
+    assert detail["state"] == "queued"
+    assert isinstance(detail["transitions"], list)
+    assert detail["transitions"], "a created scan already has its queue transition"
+    assert {"to_state", "occurred_at"} <= set(detail["transitions"][0])
+    assert isinstance(detail["attempts"], list)
+    # Every attempt entry carries the per-tool outcome list the UI and a client read.
+    assert all("tool_outcomes" in attempt for attempt in detail["attempts"])
