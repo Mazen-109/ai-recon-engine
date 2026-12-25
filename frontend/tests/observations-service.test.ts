@@ -18,6 +18,7 @@ import {
   observationSchema,
   bridgeConfigSchema,
 } from '../src/services/observations';
+import { SCAN_POLL_MS } from '../src/services/scans';
 
 vi.mock('../src/services/api', async () => {
   const actual = await vi.importActual<typeof apiModule>('../src/services/api');
@@ -174,5 +175,32 @@ describe('useObservations', () => {
     await waitFor(() => {
       expect(result.current.error).toMatch(/could not be loaded/i);
     });
+  });
+
+  it('fetches once and does not poll when the scan is not live', async () => {
+    vi.useFakeTimers();
+    try {
+      request.mockResolvedValue([OBSERVATION]);
+      renderHook(() => useObservations(SCAN_ID, false));
+      await vi.advanceTimersByTimeAsync(SCAN_POLL_MS * 3);
+      expect(request).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('re-reads the rows on each poll while the scan is live', async () => {
+    vi.useFakeTimers();
+    try {
+      request.mockResolvedValue([OBSERVATION]);
+      renderHook(() => useObservations(SCAN_ID, true));
+      expect(request).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(SCAN_POLL_MS);
+      expect(request).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(SCAN_POLL_MS);
+      expect(request).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
