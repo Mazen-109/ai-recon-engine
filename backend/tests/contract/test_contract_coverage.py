@@ -309,15 +309,22 @@ def _is_spec_004_target_addition(line: str) -> bool:
 
 
 def _is_spec_006_scan_addition(line: str) -> bool:
-    """Spec 006 adds `profile` to every scan body, documented in its own contract's footer.
+    """Spec 006 adds fields to the scan bodies, documented in its own contract's prose.
 
-    Mirrors `_is_spec_004_target_addition`: the one served-but-undocumented field this gate
-    accepts on a scan body is `profile`, on any scan operation. Anything else — a different
-    field, or `profile` documented-but-not-served — still fails.
+    Mirrors `_is_spec_004_target_addition`: the served-but-undocumented fields this gate
+    accepts are Spec 006's additive scan-body fields, documented in 006's contract (additive,
+    no spec004 version bump). Two are accepted: `profile` on any scan body, and
+    `tool_outcomes` on an attempt (per-tool HexStrike run/fail, FR: a partial result is
+    visible via the API). Anything else — a different field, or one documented-but-not-served
+    — still fails.
     """
     operation, _, detail = line.partition(" .")
     field, _, verdict = detail.rpartition(".")[2].partition(": ")
-    return "/scans" in operation and field == "profile" and verdict == "served, not documented"
+    return (
+        "/scans" in operation
+        and field in {"profile", "tool_outcomes"}
+        and verdict == "served, not documented"
+    )
 
 
 @pytest.mark.contract
@@ -328,9 +335,9 @@ def test_spec_004_success_bodies_have_the_documented_shape() -> None:
     promises and the API does not send is a screen that silently renders nothing.
     """
     drift = _body_drift(CONTRACT_PATHS_BY_SPEC["004"], minimum=6)
-    # Spec 006 adds `profile` to the scan body and documents it in its own contract (FR:
-    # additive, no spec004 version bump), as Spec 004 did for Target. It is the only
-    # served-but-undocumented drift this gate accepts, and only `profile` on a scan body.
+    # Spec 006 adds `profile` to the scan body and `tool_outcomes` to the attempt, documenting
+    # both in its own contract (FR: additive, no spec004 version bump), as Spec 004 did for
+    # Target. Those are the only served-but-undocumented drifts this gate accepts.
     drift = [line for line in drift if not _is_spec_006_scan_addition(line)]
     assert not drift, "contract and served bodies disagree:\n" + "\n".join(drift)
 

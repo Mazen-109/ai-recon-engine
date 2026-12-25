@@ -45,6 +45,7 @@ from src.schemas.scan import (
     ScanResponse,
     ScanStateLiteral,
     ScanTransitionResponse,
+    ToolOutcomeResponse,
 )
 from src.services.audit import AuditService
 from src.services.scans.bridge import configure_scan_bridge
@@ -94,6 +95,11 @@ def _render_attempt(row: ScanAttempt) -> ScanAttemptResponse:
         outcome=row.outcome,
         error_code=row.error_code,
         resolved_addresses=[str(address) for address in row.resolved_addresses],
+        tool_outcomes=[
+            ToolOutcomeResponse(tool=str(entry["tool"]), ok=bool(entry["ok"]))
+            for entry in row.tool_outcomes
+            if isinstance(entry, dict) and "tool" in entry and "ok" in entry
+        ],
     )
 
 

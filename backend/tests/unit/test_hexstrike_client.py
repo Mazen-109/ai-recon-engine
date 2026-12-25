@@ -105,6 +105,99 @@ async def test_server_error_becomes_failed_tool_result_not_exception() -> None:
     assert result.ok is False  # mapped to a failed tool, caller decides retry/partial
 
 
+async def test_a_4xx_is_a_failed_tool_not_a_success() -> None:
+    """The silent-false-success at its root: a tool rejecting its parameters with 400 was
+    counted as a successful run because only >=500 raised. A 4xx is now a failed tool."""
+    rec = _Recorder(lambda request: httpx.Response(400, json={"error": "missing domain"}))
+    c = _client(rec)
+    result = await c.run_tool(ToolRoute("subfinder", "/api/tools/subfinder"), "example.com")
+    assert result.ok is False
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"success": False, "return_code": 0, "stdout": ""},
+        {"success": True, "return_code": 2, "stdout": "boom"},
+        {"success": True, "return_code": 0, "timed_out": True},
+    ],
+)
+async def test_a_200_reporting_tool_failure_is_not_a_run(body: dict[str, object]) -> None:
+    """HexStrike returns 200 with the tool's own {success, return_code, timed_out}; a tool
+    that reports failure, a non-zero exit, or a timeout is not a usable run."""
+    rec = _Recorder(lambda request: httpx.Response(200, json=body))
+    c = _client(rec)
+    result = await c.run_tool(ToolRoute("nuclei", "/api/tools/nuclei"), "example.com")
+    assert result.ok is False
+    assert result.payload == body  # the raw body is kept for diagnosis
+
+
+async def test_a_200_reporting_tool_success_is_a_run() -> None:
+    body = {"success": True, "return_code": 0, "stdout": "host.example.com"}
+    rec = _Recorder(lambda request: httpx.Response(200, json=body))
+    c = _client(rec)
+    result = await c.run_tool(ToolRoute("subfinder", "/api/tools/subfinder"), "example.com")
+    assert result.ok is True
+
+
+def test_recon_and_web_tools_use_their_handler_target_fields() -> None:
+    """subfinder expects `domain`, katana expects `url`; sending a generic `target` is a 400
+    (the wrong-parameter-name bug)."""
+    routes = {route.tool: route for route in tools_for(ScanProfile.WEB)}
+    assert routes["subfinder"].target_param == "domain"
+    assert routes["katana"].target_param == "url"
+    # nuclei is given headroom for its first-run template install, and the JSON-output flag.
+    assert routes["nuclei"].timeout_seconds == 300.0
+    assert "-jsonl" in routes["nuclei"].extra_args["additional_args"]
+    assert "-ni" in routes["nuclei"].extra_args["additional_args"]  # no public OOB server
+    assert routes["katana"].extra_args["additional_args"] == "-or -ob"
+
+
+async def test_run_tool_sends_a_routes_extra_args() -> None:
+    """The per-route extra_args (the JSON-output flag) are placed in the request body, so the
+    tool emits parseable JSONL rather than human text."""
+    captured: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        import json
+
+        captured.update(json.loads(request.content))
+        return httpx.Response(200, json={"success": True, "return_code": 0, "stdout": ""})
+
+    rec = _Recorder(handler)
+    c = _client(rec)
+    route = ToolRoute("nuclei", "/api/tools/nuclei", extra_args={"additional_args": "-jsonl -ni"})
+    await c.run_tool(route, "http://target")
+    assert captured["additional_args"] == "-jsonl -ni"
+    assert captured["target"] == "http://target"
+
+
+async def test_url_target_tool_gets_a_default_http_scheme() -> None:
+    """katana takes a `url`; given a bare host/IP it assumed https and crawled nothing. The
+    client adds a default http:// scheme when the gated value carries none, and leaves a value
+    that already names a scheme untouched. Non-url tools (subfinder's `domain`) are unchanged."""
+    captured: dict[str, dict[str, object]] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        import json
+
+        captured[request.url.path] = json.loads(request.content)
+        return httpx.Response(200, json={"success": True, "return_code": 0, "stdout": ""})
+
+    rec = _Recorder(handler)
+    c = _client(rec)
+    katana = ToolRoute("katana", "/api/tools/katana", target_param="url")
+    await c.run_tool(katana, "31.220.42.163")
+    assert captured["/api/tools/katana"]["url"] == "http://31.220.42.163"
+    await c.run_tool(katana, "https://already.example.com")
+    assert captured["/api/tools/katana"]["url"] == "https://already.example.com"
+    # A non-url target field keeps the bare value.
+    await c.run_tool(
+        ToolRoute("subfinder", "/api/tools/subfinder", target_param="domain"), "ex.com"
+    )
+    assert captured["/api/tools/subfinder"]["domain"] == "ex.com"
+
+
 def test_no_profile_route_is_the_command_path() -> None:
     for profile in ScanProfile:
         for route in tools_for(profile):

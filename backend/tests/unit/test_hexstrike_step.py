@@ -119,6 +119,39 @@ async def test_clear_gate_runs_profile_and_normalizes() -> None:
     assert len(result.normalized) == 4
 
 
+async def test_subfinder_is_skipped_for_an_address_target() -> None:
+    """subfinder enumerates a domain's subdomains; against an IP it only ever runs to an empty
+    result (observed: 40s, no output). For an ADDRESS target it is dropped before dispatch, so
+    the recon profile runs dnsx/httpx/naabu only — and subfinder is never even requested."""
+    rec = _Recorder()
+    result = await run_recon(
+        TargetKind.ADDRESS,
+        "93.184.216.34",
+        _Resolver(Resolved(addresses=[ip_address("93.184.216.34")])),
+        profile="recon",
+        settings=_settings(),
+        client_factory=_factory(rec),
+    )
+    assert isinstance(result, ReconResult)
+    assert [o.tool for o in result.tool_outcomes] == ["dnsx", "httpx", "naabu"]
+    assert "/api/tools/subfinder" not in rec.paths
+
+
+async def test_subfinder_runs_for_a_domain_target() -> None:
+    """The complement: a DOMAIN target keeps subfinder (it has subdomains to enumerate)."""
+    rec = _Recorder()
+    result = await run_recon(
+        TargetKind.DOMAIN,
+        "example.com",
+        _Resolver(Resolved(addresses=[ip_address("93.184.216.34")])),
+        profile="recon",
+        settings=_settings(),
+        client_factory=_factory(rec),
+    )
+    assert isinstance(result, ReconResult)
+    assert next(o.tool for o in result.tool_outcomes) == "subfinder"
+
+
 async def test_web_profile_runs_only_the_selected_tools() -> None:
     """US2 — the web profile narrows to the intelligence layer's selection.
 

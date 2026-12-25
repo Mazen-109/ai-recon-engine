@@ -51,6 +51,40 @@ def _forbidden(path: str) -> bool:
     return path == FORBIDDEN_COMMAND_PATH or path.startswith(FORBIDDEN_COMMAND_PATH)
 
 
+def _tool_target(route: ToolRoute, target: str) -> str:
+    """The value to send for this route's target field.
+
+    A URL-target tool (katana) needs a scheme: given a bare host or address it otherwise
+    assumes `https://` and never tries plain HTTP, so a plain-HTTP target is crawled as
+    nothing (the katana "got nothing" bug). The gate has already cleared the host; we only
+    add a default `http://` scheme when the value carries none. A value that already names a
+    scheme (`http://`/`https://`) is sent unchanged.
+    """
+    if route.target_param == "url" and "://" not in target:
+        return f"http://{target}"
+    return target
+
+
+def _tool_succeeded(payload: dict[str, Any]) -> bool:
+    """Whether a tool's HTTP 200 body reports the tool itself actually ran to a usable result.
+
+    HexStrike runs the tool as a subprocess and returns `{stdout, stderr, return_code,
+    success, timed_out}`: a 200 means the *API* handled the request, not that the tool
+    succeeded. A reported failure, a non-zero exit code, or a timeout is not a usable result,
+    so the caller must not count it as a run (that was the silent-false-success bug). A body
+    that carries none of these fields (e.g. an endpoint returning structured results) is taken
+    as successful.
+    """
+    if payload.get("success") is False:
+        return False
+    if payload.get("timed_out") is True:
+        return False
+    return_code = payload.get("return_code")
+    # `bool` is an `int` subclass; a stray boolean here is not an exit code.
+    is_exit_code = isinstance(return_code, int) and not isinstance(return_code, bool)
+    return not (is_exit_code and return_code != 0)
+
+
 class HexStrikeClient:
     """A thin, typed wrapper over the allow-listed HexStrike endpoints.
 
@@ -71,7 +105,10 @@ class HexStrikeClient:
             response = await self._http.post(path, json=body, timeout=timeout)
         except httpx.HTTPError as exc:  # timeout, connect error, etc.
             raise HexStrikeError(f"backend call failed: {type(exc).__name__}") from exc
-        if response.status_code >= 500:
+        # Any non-2xx is a failed call, not a result. A 4xx (e.g. a tool rejecting its
+        # parameters with 400) was previously treated as success because only >=500 raised —
+        # the silent-false-success at its root (the caller then counted a failed tool as ok).
+        if response.status_code >= 400:
             raise HexStrikeError(f"backend {response.status_code} on {path}")
         try:
             data = response.json()
@@ -121,14 +158,27 @@ class HexStrikeClient:
         target string.
         """
         body: dict[str, Any] = dict(params or {})
-        body[route.target_param] = target
+        if route.extra_args:
+            body.update(route.extra_args)
+        body[route.target_param] = _tool_target(route, target)
         if proxy is not None and route.proxy_aware:
             body["proxy"] = proxy
+        timeout = route.timeout_seconds or self._tool_timeout
         try:
-            payload = await self._post(route.path, body, timeout=self._tool_timeout)
+            payload = await self._post(route.path, body, timeout=timeout)
         except HexStrikeError as exc:
             log.warning("hexstrike.tool_failed", tool=route.tool, error=str(exc))
             return ToolResult(tool=route.tool, ok=False, status_code=0, payload={})
+        if not _tool_succeeded(payload):
+            # The HTTP call succeeded but the tool reported failure/non-zero exit/timeout.
+            log.warning(
+                "hexstrike.tool_unsuccessful",
+                tool=route.tool,
+                success=payload.get("success"),
+                return_code=payload.get("return_code"),
+                timed_out=payload.get("timed_out"),
+            )
+            return ToolResult(tool=route.tool, ok=False, status_code=200, payload=payload)
         return ToolResult(tool=route.tool, ok=True, status_code=200, payload=payload)
 
     async def generate_payload(self, parameters: dict[str, Any]) -> dict[str, Any]:

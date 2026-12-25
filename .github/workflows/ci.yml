@@ -249,6 +249,10 @@ jobs:
           # host found /tmp/gitleaks.tmp already there and failed before scanning. The
           # job's own temp directory is emptied after every job.
           TMPDIR: ${{ runner.temp }}
+          # The SARIF report was uploaded as an artifact on every run. When the account's
+          # artifact storage quota is full, that upload fails the job after a clean scan.
+          # Findings still fail the step and show in its log.
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"
       - uses: astral-sh/setup-uv@v4
       - name: Python dependency audit
         # Audit the exported lockfile, not the installed environment.

@@ -99,6 +99,10 @@ async def test_authorized_recon_stores_attributed_observations(
         "naabu",
     ]
     assert all(o["ok"] for o in outcomes[0]["tool_outcomes"])
+    # The GET scan response exposes the same per-tool outcomes, so an API client (not only a
+    # direct DB reader) can see which tools ran and which failed within a succeeded scan.
+    assert [o["tool"] for o in attempt["tool_outcomes"]] == ["subfinder", "dnsx", "httpx", "naabu"]
+    assert all(o["ok"] for o in attempt["tool_outcomes"])
 
     [dispatched] = await _owner(
         "SELECT actor_user_id, metadata FROM audit_entries"
