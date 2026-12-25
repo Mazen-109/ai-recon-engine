@@ -13,9 +13,10 @@ docker compose -f docker-compose.yml -f deploy/hexstrike/docker-compose.yml \
   --profile engine up -d
 ```
 
-Set `HEXSTRIKE_IMAGE` to the HexStrike AI image you built, and point the worker at it with
-`HEXSTRIKE_BASE_URL=http://hexstrike:8888` (the overlay sets this). An optional
-`HEXSTRIKE_TOKEN` is sent as a bearer header and is never logged.
+Set `HEXSTRIKE_IMAGE` to the HexStrike AI image you built (see `BUILD.md` — upstream ships
+no image and installs no tools, so the backend image is ours to build), and point the
+worker at it with `HEXSTRIKE_BASE_URL=http://hexstrike:8888` (the overlay sets this). An
+optional `HEXSTRIKE_TOKEN` is sent as a bearer header and is never logged.
 
 ## What the overlay guarantees
 
