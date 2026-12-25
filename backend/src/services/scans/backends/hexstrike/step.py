@@ -88,6 +88,20 @@ ReconStepResult = PreflightResult | ReconResult
 ClientFactory = Callable[[], AbstractAsyncContextManager[HexStrikeClient]]
 
 
+#: Tools whose target is a registrable domain name, not an address or range. subfinder
+#: enumerates a domain's subdomains; pointed at an IP it can only run to an empty result
+#: (observed: 40s, no output). Skipped for non-domain targets so it neither wastes the scan's
+#: intensity budget nor records a vacuous run.
+_DOMAIN_ONLY_TOOLS: frozenset[str] = frozenset({"subfinder"})
+
+
+def _tool_applies(route: ToolRoute, kind: TargetKind) -> bool:
+    """Whether this tool is meaningful for a target of this kind."""
+    if route.tool in _DOMAIN_ONLY_TOOLS:
+        return kind == TargetKind.DOMAIN
+    return True
+
+
 def capped_tools(profile: ScanProfile, settings: Settings) -> tuple[ToolRoute, ...]:
     """The profile's tools, truncated to the per-scan intensity cap (T017, FR-019).
 
@@ -169,6 +183,7 @@ async def _select_routes(
 async def _run_profile(
     client: HexStrikeClient,
     profile: ScanProfile,
+    kind: TargetKind,
     target: str,
     addresses: tuple[str, ...],
     settings: Settings,
@@ -178,7 +193,8 @@ async def _run_profile(
         log.warning("hexstrike.health_down", profile=profile.value)
         return ReconResult(profile=profile.value, addresses=addresses, backend_unavailable=True)
 
-    routes, refused = await _select_routes(client, profile, target, capped_tools(profile, settings))
+    candidates = tuple(r for r in capped_tools(profile, settings) if _tool_applies(r, kind))
+    routes, refused = await _select_routes(client, profile, target, candidates)
 
     normalized: list[Normalized] = []
     outcomes: list[ToolOutcome] = []
@@ -242,4 +258,6 @@ async def run_recon(
 
     scan_profile = ScanProfile(profile)
     async with client_factory() as client:
-        return await _run_profile(client, scan_profile, value, gate.addresses, settings, proxy)
+        return await _run_profile(
+            client, scan_profile, kind, value, gate.addresses, settings, proxy
+        )

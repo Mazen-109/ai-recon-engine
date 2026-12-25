@@ -95,6 +95,13 @@ class ScanTransitionResponse(BaseModel):
     occurred_at: datetime
 
 
+class ToolOutcomeResponse(BaseModel):
+    """One named tool's run/fail within an attempt (Spec 006)."""
+
+    tool: str
+    ok: bool
+
+
 class ScanAttemptResponse(BaseModel):
     number: int = Field(ge=1)
     started_at: datetime
@@ -102,6 +109,9 @@ class ScanAttemptResponse(BaseModel):
     outcome: AttemptOutcomeLiteral | None = None
     error_code: str | None = None
     resolved_addresses: list[str] = Field(default_factory=list, max_length=64)
+    #: Spec 006 — per-tool run/fail, so a client can see that an attempt which succeeded
+    #: overall still had some tools fail (a partial result). Empty for a preflight-only attempt.
+    tool_outcomes: list[ToolOutcomeResponse] = Field(default_factory=list)
 
 
 class ScanDetailResponse(ScanResponse):

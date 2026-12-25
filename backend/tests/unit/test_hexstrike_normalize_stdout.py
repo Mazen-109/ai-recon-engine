@@ -78,6 +78,31 @@ def test_nuclei_jsonl_stdout_becomes_web_findings() -> None:
     assert first["matched_at"].endswith("/swagger.json")
 
 
+def test_nuclei_keeps_matcher_name_so_header_findings_stay_distinct() -> None:
+    """ "HTTP Missing Security Headers" emits one finding per header, distinguished only by
+    `matcher-name`. Dropping it collapsed them into identical rows; keep it so each header's
+    finding is its own observation."""
+    lines = [
+        {
+            "template-id": "http-missing-security-headers",
+            "info": {"name": "HTTP Missing Security Headers", "severity": "info"},
+            "type": "http",
+            "host": "172.29.0.3:3000",
+            "url": "http://172.29.0.3:3000",
+            "matched-at": "http://172.29.0.3:3000",
+            "matcher-name": name,
+        }
+        for name in ("content-security-policy", "strict-transport-security")
+    ]
+    out = normalize(
+        "nuclei", _stdout_payload(lines), evidence_cap=100_000, target="http://172.29.0.3:3000"
+    )
+    matchers = [o.data["matcher_name"] for o in out.observations]
+    assert matchers == ["content-security-policy", "strict-transport-security"]
+    # The two rows are genuinely different now, not identical.
+    assert out.observations[0].data != out.observations[1].data
+
+
 def test_katana_keeps_on_target_entries_and_drops_the_rest() -> None:
     out = normalize(
         "katana",

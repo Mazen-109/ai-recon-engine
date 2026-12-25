@@ -172,6 +172,32 @@ async def test_run_tool_sends_a_routes_extra_args() -> None:
     assert captured["target"] == "http://target"
 
 
+async def test_url_target_tool_gets_a_default_http_scheme() -> None:
+    """katana takes a `url`; given a bare host/IP it assumed https and crawled nothing. The
+    client adds a default http:// scheme when the gated value carries none, and leaves a value
+    that already names a scheme untouched. Non-url tools (subfinder's `domain`) are unchanged."""
+    captured: dict[str, dict[str, object]] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        import json
+
+        captured[request.url.path] = json.loads(request.content)
+        return httpx.Response(200, json={"success": True, "return_code": 0, "stdout": ""})
+
+    rec = _Recorder(handler)
+    c = _client(rec)
+    katana = ToolRoute("katana", "/api/tools/katana", target_param="url")
+    await c.run_tool(katana, "31.220.42.163")
+    assert captured["/api/tools/katana"]["url"] == "http://31.220.42.163"
+    await c.run_tool(katana, "https://already.example.com")
+    assert captured["/api/tools/katana"]["url"] == "https://already.example.com"
+    # A non-url target field keeps the bare value.
+    await c.run_tool(
+        ToolRoute("subfinder", "/api/tools/subfinder", target_param="domain"), "ex.com"
+    )
+    assert captured["/api/tools/subfinder"]["domain"] == "ex.com"
+
+
 def test_no_profile_route_is_the_command_path() -> None:
     for profile in ScanProfile:
         for route in tools_for(profile):

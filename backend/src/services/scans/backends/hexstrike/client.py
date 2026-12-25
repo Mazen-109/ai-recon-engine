@@ -51,6 +51,20 @@ def _forbidden(path: str) -> bool:
     return path == FORBIDDEN_COMMAND_PATH or path.startswith(FORBIDDEN_COMMAND_PATH)
 
 
+def _tool_target(route: ToolRoute, target: str) -> str:
+    """The value to send for this route's target field.
+
+    A URL-target tool (katana) needs a scheme: given a bare host or address it otherwise
+    assumes `https://` and never tries plain HTTP, so a plain-HTTP target is crawled as
+    nothing (the katana "got nothing" bug). The gate has already cleared the host; we only
+    add a default `http://` scheme when the value carries none. A value that already names a
+    scheme (`http://`/`https://`) is sent unchanged.
+    """
+    if route.target_param == "url" and "://" not in target:
+        return f"http://{target}"
+    return target
+
+
 def _tool_succeeded(payload: dict[str, Any]) -> bool:
     """Whether a tool's HTTP 200 body reports the tool itself actually ran to a usable result.
 
@@ -146,7 +160,7 @@ class HexStrikeClient:
         body: dict[str, Any] = dict(params or {})
         if route.extra_args:
             body.update(route.extra_args)
-        body[route.target_param] = target
+        body[route.target_param] = _tool_target(route, target)
         if proxy is not None and route.proxy_aware:
             body["proxy"] = proxy
         timeout = route.timeout_seconds or self._tool_timeout

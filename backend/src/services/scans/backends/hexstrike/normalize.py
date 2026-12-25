@@ -99,6 +99,10 @@ def _nuclei(obj: dict[str, Any]) -> dict[str, Any]:
         info = {}
     return {
         "template_id": obj.get("template-id"),
+        # The matcher that fired within the template. Templates like "HTTP Missing Security
+        # Headers" emit one finding per header and distinguish them *only* by matcher-name, so
+        # dropping it collapsed several real findings into identical rows — keep it.
+        "matcher_name": obj.get("matcher-name"),
         "name": info.get("name"),
         "severity": info.get("severity"),
         "type": obj.get("type"),
