@@ -130,6 +130,51 @@ async def test_slash_mcp_is_served_directly_and_gated_without_a_redirect(
     assert response.status_code == 401, response.text
 
 
+def test_the_server_is_stateless_so_any_worker_can_serve_any_request(
+    settings_env: None,
+) -> None:
+    """The shipped image runs uvicorn with several workers. A stateful MCP session lives in one
+    worker's memory, so a follow-up request load-balanced to another worker got 404 'Session
+    terminated'. `stateless_http=True` removes the per-session state, so every worker serves
+    every request. This is the construction-time guarantee that makes that true."""
+    from src.services.mcp.server import build_mcp_server
+
+    assert build_mcp_server().settings.stateless_http is True
+
+
+@pytest.mark.asyncio
+async def test_two_separate_app_instances_each_serve_the_endpoint(
+    settings_env: None,
+) -> None:
+    """Two independent `create_app()` instances stand in for two uvicorn workers: a request to
+    one, then a follow-up to the other, are each answered the same way (the gate's 401) — never a
+    404 'Session terminated' from a session the second instance never held. Driven without the
+    session-manager lifespan, so no redis or database."""
+    from httpx import ASGITransport, AsyncClient
+
+    from src.main import create_app
+
+    worker_a = create_app(run_startup_checks=False)
+    worker_b = create_app(run_startup_checks=False)
+    request = {
+        "json": {"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+        "headers": {
+            "Accept": "application/json, text/event-stream",
+            "Content-Type": "application/json",
+            # A session id a stateful second worker would reject as unknown; a stateless one
+            # ignores it.
+            "mcp-session-id": "00000000000000000000000000000000",
+        },
+    }
+    for app in (worker_a, worker_b):
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://testserver"
+        ) as client:
+            response = await client.post("/mcp", **request)
+        assert response.status_code == 401, response.text
+        assert response.status_code != 404, "a worker must not 404 a session it never held"
+
+
 def test_the_server_allows_the_public_host_but_keeps_rebinding_protection(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

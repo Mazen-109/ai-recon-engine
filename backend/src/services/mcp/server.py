@@ -268,6 +268,13 @@ def build_mcp_server() -> FastMCP:
         # `/mcp` on the platform API serves the endpoint at exactly `POST /mcp` (the contract
         # path) rather than `/mcp/mcp`.
         streamable_http_path="/",
+        # No per-session state, so every request is served independently. The shipped image runs
+        # uvicorn with several workers, and a stateful session lives in one worker's memory: a
+        # follow-up request load-balanced to another worker got 404 "Session terminated". Each of
+        # our tools reads the principal from the request's verified token and opens its own DB
+        # session (nothing is kept between requests), so statelessness costs us nothing and makes
+        # the endpoint correct behind multiple workers.
+        stateless_http=True,
         # DNS-rebinding protection stays ON, but the SDK's default allows only loopback Host
         # headers, so a valid token reached by any real hostname got a 421. Name the hosts and
         # origins the deployment is reached by (loopback + public_app_url + configured extras),

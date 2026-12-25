@@ -78,3 +78,16 @@ async def test_expiry_is_bounded_and_authentication_is_required(
 
     anonymous = await api_client.post("/api/v1/mcp-tokens", json={"name": "x"})
     assert anonymous.status_code == 401, anonymous.text
+
+
+async def test_an_unknown_field_is_rejected_not_silently_ignored(
+    api_client: Any, scan_tenant: dict[str, Any]
+) -> None:
+    """A misspelled lifetime field (e.g. `ttl_days` for `expires_in_days`) must be refused, not
+    dropped — otherwise a client asking for 30 days silently gets the default lifetime for a
+    credential it believes is short-lived."""
+    headers = scan_tenant["headers"]
+    misspelled = await api_client.post(
+        "/api/v1/mcp-tokens", headers=headers, json={"name": "x", "ttl_days": 30}
+    )
+    assert misspelled.status_code == 400, misspelled.text
