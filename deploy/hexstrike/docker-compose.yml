@@ -1,0 +1,56 @@
+# Spec 006 (T001) — the isolated HexStrike execution backend.
+#
+# An overlay composed ON TOP OF the repo-root docker-compose.yml:
+#
+#     docker compose -f docker-compose.yml -f deploy/hexstrike/docker-compose.yml \
+#       --profile engine up -d
+#
+# The one security property this file exists to enforce (constitution Principle II, FR-013):
+# the HexStrike backend is reachable ONLY from the worker, over an internal, ingress-less
+# network. It publishes no port, sits on a network declared `internal: true` (Docker gives it
+# no gateway to the host or the outside), and the worker is the only other member. Nothing the
+# platform serves ever proxies to it, and no `/api/command` route is configured — the client
+# cannot construct that path and the profiles name no such route.
+#
+# It also runs hardened: non-root, read-only root filesystem, all Linux capabilities dropped,
+# a pids cap, and CPU/memory limits — a tool-execution host is the one container most worth
+# treating as hostile to its own host.
+
+services:
+  hexstrike:
+    image: ${HEXSTRIKE_IMAGE:-hexstrike-ai:local}
+    # No `ports:` — deliberately. The backend is never published to the host. The worker
+    # reaches it by service name over the internal network only (HEXSTRIKE_BASE_URL =
+    # http://hexstrike:8888).
+    networks: [hexstrike_internal]
+    user: "10001:10001"
+    read_only: true
+    tmpfs: ["/tmp"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    pids_limit: 256
+    deploy:
+      resources:
+        limits: { cpus: "2.0", memory: 2048M }
+    healthcheck:
+      # The same readiness probe the worker's client calls before a dispatch.
+      test: ["CMD", "curl", "-fsS", "http://localhost:8888/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+
+  # Re-declaration (merged with the root file's `worker`) so the worker — and only the
+  # worker — joins the internal network. The platform API and relay are intentionally absent
+  # from it: they must not be able to reach the backend.
+  worker:
+    networks: [default, hexstrike_internal]
+    environment:
+      HEXSTRIKE_BASE_URL: "http://hexstrike:8888"
+    depends_on:
+      hexstrike: { condition: service_healthy }
+
+networks:
+  hexstrike_internal:
+    internal: true

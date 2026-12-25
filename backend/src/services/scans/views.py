@@ -48,6 +48,7 @@ def render_scan(scan: Scan, users: dict[UUID, UserRef]) -> ScanResponse:
         project_id=scan.project_id,
         target_id=scan.target_id,
         target_value=scan.target_value,
+        profile=scan.profile,
         state=scan.state,  # CHECK-constrained to the literal set
         reason=scan.reason,
         eligibility_reason=scan.eligibility_reason,

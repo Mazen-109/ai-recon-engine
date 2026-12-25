@@ -4,10 +4,10 @@ What an operator needs at 3am. Written for someone who did not build this and is
 it under pressure, so each section leads with the decision, not the background.
 
 Scope is Spec 001 — identity, projects, the dashboard, account settings, and the
-operational surface — plus Spec 003's target management: targets, ownership verification,
-authorization grants and exclusions. There are no workers, no queue, and no scan tooling
-yet — if a symptom points at one of those, you are reading the wrong runbook for the wrong
-release.
+operational surface — plus Spec 003's target management (targets, ownership verification,
+authorization grants and exclusions), the Spec 004 scan engine, and the Spec 006 HexStrike
+execution backend (§10). For the scan lifecycle itself (queue, leases, retries) see Spec
+004's runbook material; this file covers the HexStrike backend's deploy, isolation and config.
 
 ---
 
@@ -361,7 +361,58 @@ df -h / /opt
   instead without a commit, set the repository variable `CI_RUNS_ON` to `"ubuntu-latest"`
   (Settings -> Secrets and variables -> Actions -> Variables).
 
-## 10. Quick reference
+## 10. HexStrike execution backend (Spec 006)
+
+The recon and offensive-tooling execution backend. The worker runs named tools on it only
+after the gate (DNS resolve + denylist) clears a target for an engagement with a valid
+authorization basis. **Nothing else may reach it.**
+
+### Deploy and isolation
+
+Run the backend with the overlay in `deploy/hexstrike/`:
+
+```bash
+docker compose -f docker-compose.yml -f deploy/hexstrike/docker-compose.yml \
+  --profile engine up -d
+```
+
+The overlay puts the backend on an `internal: true` network with no published port, joined
+only by the worker. The API and relay are not members — a request that reaches the platform
+can never be proxied through to the backend. The container runs non-root, read-only, caps
+dropped, with a pids cap and CPU/memory limits. Full operator isolation check:
+`deploy/hexstrike/README.md`.
+
+### Config keys (operator configuration; never a tenant preference, never logged)
+
+| Key | Meaning |
+|---|---|
+| `HEXSTRIKE_BASE_URL` | The backend's internal URL (e.g. `http://hexstrike:8888`). Empty **disables** the backend — the recon step then fails closed rather than running. |
+| `HEXSTRIKE_TOKEN` | Optional bearer token the backend may require. Sent as a header, **never logged**. |
+| `HEXSTRIKE_TOOL_TIMEOUT_SECONDS` | Per-tool call timeout (default 120). |
+| `HEXSTRIKE_HEALTH_TIMEOUT_SECONDS` | `/health` probe timeout before a dispatch (default 5). |
+| `HEXSTRIKE_EVIDENCE_MAX_BYTES` | Hard cap on one stored evidence blob; larger output is truncated and flagged (default 1 MiB). |
+| `HEXSTRIKE_MAX_TOOLS_PER_SCAN` | Per-scan intensity cap, enforced by the worker before dispatch (default 25). |
+| `HEXSTRIKE_PAYLOAD_MAX_BYTES` | Hard cap on one generated payload artifact; a larger result is rejected, not truncated (default 5 MiB). |
+
+### `/api/command` is excluded, permanently, and why
+
+HexStrike exposes a free-form `POST /api/command`. The platform **never** calls it: it is in
+no scan profile, and the typed client has no method that can construct the path — a
+build-failing contract test (`test_hexstrike_client_no_command.py`) asserts this. Free-form
+command execution would be an un-gated capability behind the authorization layer, which is
+exactly what Principle II forbids. If you see any evidence the platform reached `/api/command`,
+treat it as a security incident, not a feature gap.
+
+### What to watch
+
+- `hexstrike_tool_outcomes_total{tool,outcome}` — a tool suddenly all `failed` is a backend
+  regression the scan lifecycle would otherwise only surface as retries.
+- `hexstrike_tool_duration_ms{tool}` — rising latency means the isolated host is under load.
+- `hexstrike_payload_outcomes_total{outcome}` — `refused` rising is authorization-shaped
+  (engagements with no live basis); `unavailable` is backend health.
+- Audit `scan.dispatched`, `bridge.configured`, `payload.requested|generated|failed`.
+
+## 11. Quick reference
 
 ```bash
 docker compose up -d

@@ -48,13 +48,30 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import get_settings
 from src.core.db import get_sessionmaker, set_org_context
+from src.models.audit_entry import AuditAction
+from src.models.bridge_config import BridgeKind
+from src.models.evidence_blob import EvidenceBlob
+from src.models.observation import Observation
 from src.models.outbox import InstructionKind, OutboxInstruction
 from src.models.scan import AttemptOutcome, Scan, ScanAttempt, ScanReason, ScanState
 from src.models.target import TargetKind
+from src.repositories.artifact import BridgeConfigRepository
 from src.repositories.base import OrganizationContext
+from src.repositories.observation import EvidenceBlobRepository, ObservationRepository
 from src.repositories.outbox import OutboxRepository
 from src.repositories.scan import ScanRepository
 from src.repositories.target import TargetRepository
+from src.services.audit import AuditService
+from src.services.scans.backends.hexstrike.step import (
+    BACKEND_UNAVAILABLE_CODE as BACKEND_UNAVAILABLE_ERROR,
+)
+from src.services.scans.backends.hexstrike.step import (
+    ClientFactory,
+    ReconResult,
+    default_client_factory,
+    get_client_factory,
+    run_recon,
+)
 from src.services.scans.dispatch import target_value
 from src.services.scans.lifecycle import Lost, apply_transition, resolve_stop
 from src.services.scans.preflight import (
@@ -63,10 +80,13 @@ from src.services.scans.preflight import (
     NoAddresses,
     PreflightResult,
     TryAgain,
-    preflight,
 )
 from src.services.scans.resolver import PreflightResolver, get_resolver
 from src.services.targets.eligibility import EligibilityResolver
+
+#: What the worker's step returns: the preflight gate's result, or the recon it ran after a
+#: clear gate (Spec 006). The caller records either in its own transaction.
+StepResult = PreflightResult | ReconResult
 
 log = structlog.get_logger(__name__)
 
@@ -157,6 +177,33 @@ async def _block(session: AsyncSession, scan: Scan, stop: Stop, *, lease_owner: 
         scan_id=str(scan.id),
         reason=stop.reason.value,
         eligibility_reason=stop.eligibility_reason,
+    )
+
+
+async def _record_expiry_stopped(session: AsyncSession, scan: Scan, stop: Stop) -> None:
+    """T016 — `scan.expiry_stopped`, when authority lapsed between the take and the step.
+
+    Only for an eligibility stop (`target_no_longer_eligible`): a changed target value is a
+    different stop, not an expiry. Additional to the terminal `scan.blocked` the block
+    writes — this entry is the one that says the scan was cleared to start and stopped
+    mid-flight, which a block recorded at creation does not distinguish.
+    """
+    if stop.reason is not ScanReason.TARGET_NO_LONGER_ELIGIBLE:
+        return
+    await AuditService(session).record(
+        action=AuditAction.SCAN_EXPIRY_STOPPED,
+        organization_id=scan.organization_id,
+        resource_type="scan",
+        resource_id=scan.id,
+        correlation_id=scan.correlation_id,
+        metadata={
+            "target_id": str(scan.target_id),
+            "project_id": str(scan.project_id),
+            "basis": scan.basis,
+            "basis_grant_id": str(scan.basis_grant_id) if scan.basis_grant_id else None,
+            "originating_user_id": str(scan.created_by_user_id),
+            "eligibility_reason": stop.eligibility_reason,
+        },
     )
 
 
@@ -370,8 +417,8 @@ async def _with_lease(
     context: OrganizationContext,
     scan_id: UUID,
     worker: str,
-    step: Coroutine[Any, Any, PreflightResult],
-) -> PreflightResult | _LeaseGone:
+    step: Coroutine[Any, Any, StepResult],
+) -> StepResult | _LeaseGone:
     """Run `step`, renewing the lease on every tick until it ends.
 
     The tick is the shorter of the renewal interval and `CANCEL_CHECK_SECONDS`, because
@@ -400,15 +447,175 @@ async def _with_lease(
 # ── 3. The outcome ──────────────────────────────────────────────────────────────
 
 
+async def _persist_recon(
+    session: AsyncSession,
+    context: OrganizationContext,
+    scan: Scan,
+    result: ReconResult,
+) -> None:
+    """Store a clear recon's normalized observations and their bounded evidence.
+
+    Each tool's raw output becomes at most one `evidence_blob`; its normalized findings
+    become `observations` that reference it and carry the scan's basis (Principle II: "what
+    authorized this observation" stays answerable). Both tables are tenant-scoped by the
+    repositories, so the `organization_id` is stamped on the way in and RLS is the backstop.
+    """
+    blobs = EvidenceBlobRepository(session, context)
+    observations = ObservationRepository(session, context)
+    for normalized in result.normalized:
+        evidence_id: UUID | None = None
+        if normalized.evidence is not None:
+            blob = blobs.add(
+                EvidenceBlob(
+                    scan_id=scan.id,
+                    tool=normalized.tool,
+                    content=normalized.evidence.content,
+                    byte_size=normalized.evidence.byte_size,
+                    truncated=normalized.evidence.truncated,
+                )
+            )
+            await session.flush()
+            evidence_id = blob.id
+        for observation in normalized.observations:
+            observations.add(
+                Observation(
+                    project_id=scan.project_id,
+                    scan_id=scan.id,
+                    target_id=scan.target_id,
+                    kind=observation.kind.value,
+                    tool=normalized.tool,
+                    data=observation.data,
+                    basis=scan.basis,
+                    basis_grant_id=scan.basis_grant_id,
+                    evidence_blob_id=evidence_id,
+                )
+            )
+    await session.flush()
+
+
+async def _record_recon(
+    session: AsyncSession,
+    context: OrganizationContext,
+    scans: ScanRepository,
+    outbox: OutboxRepository,
+    scan: Scan,
+    now: datetime,
+    worker: str,
+    result: ReconResult,
+) -> bool:
+    """Record a HexStrike recon result (T014-T016). Returns True if the instruction is dead.
+
+    A backend that could not be used at all is a transient failure, so the Spec 004 retry
+    lifecycle governs — never a silent success that stored nothing. Otherwise the clear
+    recon's observations are persisted, the per-tool outcomes land on the attempt, and
+    `scan.dispatched` is written before the scan reaches `succeeded`.
+    """
+    if result.backend_unavailable:
+        await _set_tool_outcomes(scans, scan, result)
+        return await _transient(
+            session, context, scans, outbox, scan, now, worker, BACKEND_UNAVAILABLE_ERROR
+        )
+
+    await _persist_recon(session, context, scan, result)
+    await _end_attempt(scans, scan, now, AttemptOutcome.SUCCEEDED, addresses=result.addresses)
+    await _set_tool_outcomes(scans, scan, result)
+    ran = sum(1 for outcome in result.tool_outcomes if outcome.ok)
+    failed = sum(1 for outcome in result.tool_outcomes if not outcome.ok)
+    await AuditService(session).record(
+        action=AuditAction.SCAN_DISPATCHED,
+        organization_id=scan.organization_id,
+        resource_type="scan",
+        resource_id=scan.id,
+        correlation_id=scan.correlation_id,
+        metadata={
+            "target_id": str(scan.target_id),
+            "project_id": str(scan.project_id),
+            "basis": scan.basis,
+            "basis_grant_id": str(scan.basis_grant_id) if scan.basis_grant_id else None,
+            "originating_user_id": str(scan.created_by_user_id),
+            "profile": result.profile,
+            "tools_ran": ran,
+            "tools_failed": failed,
+            "tools_selected": len(result.selected_tools),
+            "tools_refused": len(result.refused_selections),
+        },
+    )
+    await apply_transition(
+        session, scan, ScanState.SUCCEEDED, lease_owner=worker, attempt=scan.attempt_count
+    )
+    log.info(
+        "scan_dispatched",
+        scan_id=str(scan.id),
+        profile=result.profile,
+        tools_ran=ran,
+        tools_failed=failed,
+    )
+    return False
+
+
+async def _set_tool_outcomes(scans: ScanRepository, scan: Scan, result: ReconResult) -> None:
+    """Write the per-tool run/fail list onto the current attempt (T015)."""
+    attempt = await scans.current_attempt(scan)
+    if attempt is not None:
+        attempt.tool_outcomes = [
+            {"tool": outcome.tool, "ok": outcome.ok} for outcome in result.tool_outcomes
+        ]
+
+
+async def _transient(
+    session: AsyncSession,
+    context: OrganizationContext,
+    scans: ScanRepository,
+    outbox: OutboxRepository,
+    scan: Scan,
+    now: datetime,
+    worker: str,
+    code: str,
+) -> bool:
+    """A retryable failure: back to Queued with a scheduled retry, or Failed when spent.
+
+    Returns True when the instruction should be marked dead (retries exhausted). Shared by
+    the resolver's `TryAgain` and the HexStrike step's backend-unavailable result, which
+    fail the same way so the FR-024 backoff governs both.
+    """
+    settings = get_settings()
+    await _end_attempt(scans, scan, now, AttemptOutcome.TRANSIENT_ERROR, error_code=code)
+    if scan.attempt_count <= settings.scan_max_retries:
+        attempt = scan.attempt_count
+        await apply_transition(
+            session,
+            scan,
+            ScanState.QUEUED,
+            ScanReason.RETRY_SCHEDULED,
+            lease_owner=worker,
+            attempt=attempt,
+        )
+        outbox.enqueue(
+            InstructionKind.SCAN_RUN,
+            scan.id,
+            available_at=now + retry_delay(attempt),
+            correlation_id=scan.correlation_id,
+        )
+        return False
+    await apply_transition(
+        session,
+        scan,
+        ScanState.FAILED,
+        ScanReason.RETRIES_EXHAUSTED,
+        lease_owner=worker,
+        attempt=scan.attempt_count,
+    )
+    return True
+
+
 async def _record(
     session: AsyncSession,
     context: OrganizationContext,
     instruction: OutboxInstruction,
     scan_id: UUID,
     worker: str,
-    result: PreflightResult | _LeaseGone,
+    result: StepResult | _LeaseGone,
 ) -> None:
-    settings = get_settings()
     scans = ScanRepository(session, context)
     outbox = OutboxRepository(session, context)
     now = await _now(session)
@@ -427,6 +634,12 @@ async def _record(
         return
     if isinstance(result, _LeaseGone) or scan.state != ScanState.RUNNING.value:
         await outbox.finish(instruction.id)
+        return
+
+    if isinstance(result, ReconResult):
+        dead = await _record_recon(session, context, scans, outbox, scan, now, worker, result)
+        error = BACKEND_UNAVAILABLE_ERROR if dead else None
+        await outbox.finish(instruction.id, dead=dead, error=error)
         return
 
     dead = False
@@ -467,33 +680,7 @@ async def _record(
         )
     else:
         assert isinstance(result, TryAgain)
-        await _end_attempt(scans, scan, now, AttemptOutcome.TRANSIENT_ERROR, error_code=result.code)
-        if scan.attempt_count <= settings.scan_max_retries:
-            attempt = scan.attempt_count
-            await apply_transition(
-                session,
-                scan,
-                ScanState.QUEUED,
-                ScanReason.RETRY_SCHEDULED,
-                lease_owner=worker,
-                attempt=attempt,
-            )
-            outbox.enqueue(
-                InstructionKind.SCAN_RUN,
-                scan.id,
-                available_at=now + retry_delay(attempt),
-                correlation_id=scan.correlation_id,
-            )
-        else:
-            await apply_transition(
-                session,
-                scan,
-                ScanState.FAILED,
-                ScanReason.RETRIES_EXHAUSTED,
-                lease_owner=worker,
-                attempt=scan.attempt_count,
-            )
-            dead = True
+        dead = await _transient(session, context, scans, outbox, scan, now, worker, result.code)
     error = result.code if dead and isinstance(result, TryAgain) else None
     await outbox.finish(instruction.id, dead=dead, error=error)
 
@@ -501,10 +688,35 @@ async def _record(
 # ── The handlers ────────────────────────────────────────────────────────────────
 
 
+async def _effective_proxy(
+    session: AsyncSession, context: OrganizationContext, scan_id: UUID
+) -> str | None:
+    """US3 — the upstream of the Burp bridge that applies to this scan, if enabled.
+
+    The scan's own bridge wins over the tenant default; a disabled bridge yields None (an
+    explicit off, read before the step so the decision is made once, inside the guard's
+    transaction, not mid-flight). None means proxy-aware tools run direct — which is correct
+    only because no enabled bridge applies, never a silent fallback from one that does.
+    """
+    bridge = await BridgeConfigRepository(session, context).effective(
+        scan_id, BridgeKind.BURP.value
+    )
+    if bridge is None or not bridge.enabled:
+        return None
+    return bridge.upstream_endpoint
+
+
 @dataclass(frozen=True, slots=True)
 class _StepInput:
     kind: TargetKind
     value: str
+    #: Spec 006 — the HexStrike profile to run after the gate clears; None keeps the
+    #: pre-006 preflight-only path.
+    profile: str | None
+    #: US3 — the effective Burp bridge's upstream, passed to proxy-aware tools. None when no
+    #: bridge applies or the applicable one is disabled (an explicit off, not a direct-run
+    #: fallback: the worker never silently runs a proxy-aware tool direct when a bridge is on).
+    proxy: str | None = None
 
 
 async def handle_run(
@@ -513,9 +725,16 @@ async def handle_run(
     *,
     worker: str | None = None,
     resolver: PreflightResolver | None = None,
+    client_factory: ClientFactory | None = None,
 ) -> None:
-    """The `scan.run` task body (T043)."""
+    """The `scan.run` task body (T043, Spec 006 T013).
+
+    `client_factory` is the HexStrike client seam: the default builds a real client bound to
+    the isolated backend, and tests inject a transport double so no live host is contacted.
+    """
     me = worker or worker_identity()
+    settings = get_settings()
+    make_client = client_factory or get_client_factory() or default_client_factory(settings)
     async with tenant_transaction(context) as session:
         taken = await _take(session, context, instruction, me)
     if taken is None:
@@ -538,7 +757,12 @@ async def handle_run(
         elif scan is not None and scan.state == ScanState.RUNNING.value and scan.lease_owner == me:
             stop = await guard(session, context, scan)
             if stop is None:
-                step_input = _StepInput(scan.target_kind, scan.target_value)
+                step_input = _StepInput(
+                    scan.target_kind,
+                    scan.target_value,
+                    scan.profile,
+                    proxy=await _effective_proxy(session, context, scan.id),
+                )
             else:
                 await _end_attempt(
                     ScanRepository(session, context),
@@ -547,6 +771,10 @@ async def handle_run(
                     AttemptOutcome.BLOCKED,
                     error_code=stop.reason.value,
                 )
+                # T016 — authority lapsed between the take and the step, so the step does
+                # not run. Recorded distinctly from a block at creation: this scan was
+                # cleared to start and was stopped by expiry mid-flight.
+                await _record_expiry_stopped(session, scan, stop)
                 await _block(session, scan, stop, lease_owner=me)
         if step_input is None:
             await OutboxRepository(session, context).finish(instruction.id)
@@ -556,7 +784,15 @@ async def handle_run(
         context,
         taken.scan_id,
         me,
-        preflight(step_input.kind, step_input.value, resolver or get_resolver()),
+        run_recon(
+            step_input.kind,
+            step_input.value,
+            resolver or get_resolver(),
+            profile=step_input.profile,
+            settings=settings,
+            client_factory=make_client,
+            proxy=step_input.proxy,
+        ),
     )
     async with tenant_transaction(context) as session:
         await _record(session, context, instruction, taken.scan_id, me, result)

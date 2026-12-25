@@ -46,6 +46,9 @@ DATA_MODEL_MD = SPEC_DIR / "data-model.md"
 SPEC_003_DATA_MODEL_MD = BACKEND_ROOT.parent / "specs" / "003-target-management" / "data-model.md"
 SPEC_004_DATA_MODEL_MD = BACKEND_ROOT.parent / "specs" / "004-scan-engine" / "data-model.md"
 SPEC_005_DATA_MODEL_MD = BACKEND_ROOT.parent / "specs" / "005-mfa" / "data-model.md"
+SPEC_006_DATA_MODEL_MD = (
+    BACKEND_ROOT.parent / "specs" / "006-hexstrike-integration" / "data-model.md"
+)
 
 #: The CR-Audit table in `spec.md` names actions in prose; the enum names them as
 #: machine values. Neither is derivable from the other, so the correspondence is
@@ -134,6 +137,11 @@ def parse_spec_005_actions() -> set[str]:
     return _first_column_actions(SPEC_005_DATA_MODEL_MD)
 
 
+def parse_spec_006_actions() -> set[str]:
+    """The six Spec 006 actions from its `## Audit actions` table (3 execution + 3 payload)."""
+    return _first_column_actions(SPEC_006_DATA_MODEL_MD)
+
+
 def _first_column_actions(path: Path) -> set[str]:
     text_content = path.read_text(encoding="utf-8")
     start = text_content.index("## Audit actions")
@@ -180,6 +188,7 @@ class TestTheEnumMatchesTheSpecification:
             | parse_spec_003_actions()
             | parse_spec_004_actions()
             | parse_spec_005_actions()
+            | parse_spec_006_actions()
         )
         orphaned = {a.value for a in AuditAction} - authorised
 
@@ -194,6 +203,7 @@ class TestTheEnumMatchesTheSpecification:
             | parse_spec_003_actions()
             | parse_spec_004_actions()
             | parse_spec_005_actions()
+            | parse_spec_006_actions()
         )
         implemented = {a.value for a in AuditAction}
 
@@ -230,6 +240,14 @@ class TestTheEnumMatchesTheSpecification:
         actions = parse_spec_005_actions()
         assert len(actions) == 15, (
             f"parsed {len(actions)} actions out of {SPEC_005_DATA_MODEL_MD}, expected 15: "
+            f"{sorted(actions)}"
+        )
+
+    def test_spec_006_still_enumerates_its_six(self) -> None:
+        """Same guard for the fifth authority (Spec 006's data model): 3 execution + 3 payload."""
+        actions = parse_spec_006_actions()
+        assert len(actions) == 6, (
+            f"parsed {len(actions)} actions out of {SPEC_006_DATA_MODEL_MD}, expected 6: "
             f"{sorted(actions)}"
         )
 

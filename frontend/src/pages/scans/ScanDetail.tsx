@@ -18,9 +18,12 @@ import { ScanState } from '../../components/ScanState';
 import { ScanTimeline } from '../../components/ScanTimeline';
 import { Skeleton } from '../../components/Skeleton';
 import { formatWhen } from '../../lib/format';
+import { useObservations } from '../../services/observations';
 import type { ScanAttempt, ScanDetail as ScanDetailData } from '../../services/scans';
 import { useScan } from '../../services/scans';
+import { BridgeToggle } from './BridgeToggle';
 import { CancelScan } from './CancelScan';
+import { ObservationsList } from './ObservationsList';
 import { RetryScan } from './RetryScan';
 import styles from '../workspace.module.css';
 
@@ -61,6 +64,7 @@ function ScanBody({
   scan: ScanDetailData;
   onChanged: () => void;
 }): JSX.Element {
+  const { observations, error: observationsError } = useObservations(scan.id);
   return (
     <>
       <section aria-labelledby="scan-status-heading" className={styles.panel}>
@@ -101,6 +105,23 @@ function ScanBody({
           retryOfScanId={scan.retry_of_scan_id}
           retriedByScanId={scan.retried_by_scan_id}
         />
+      </section>
+
+      <section aria-labelledby="scan-observations-heading" className={styles.panel}>
+        <h2 id="scan-observations-heading" className={styles.panelTitle}>
+          Observations
+        </h2>
+        <ObservationsList observations={observations} error={observationsError} />
+      </section>
+
+      <section aria-labelledby="scan-bridge-heading" className={styles.panel}>
+        <h2 id="scan-bridge-heading" className={styles.panelTitle}>
+          Proxy bridge
+        </h2>
+        <p className={styles.prose}>
+          Route this scan&rsquo;s proxy-aware traffic through a Burp upstream you control.
+        </p>
+        <BridgeToggle scanId={scan.id} />
       </section>
 
       <section aria-labelledby="scan-attempts-heading" className={styles.panel}>

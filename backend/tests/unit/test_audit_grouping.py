@@ -21,9 +21,11 @@ from __future__ import annotations
 
 from src.models.audit_entry import (
     ACTION_GROUPS,
+    EXECUTION_ACTIONS,
     FACTOR_ACTIONS,
     GRANT_ACTIONS,
     IDENTITY_ACTIONS,
+    PAYLOAD_ACTIONS,
     PROJECT_ACTIONS,
     SCAN_ACTIONS,
     TARGET_ACTIONS,
@@ -56,7 +58,7 @@ class TestTheGroupsPartitionTheEnum:
         """An empty group passes the partition check by contributing nothing."""
         assert all(group for group in ACTION_GROUPS)
 
-    def test_the_groups_are_the_six_named_ones(self) -> None:
+    def test_the_groups_are_the_eight_named_ones(self) -> None:
         """`ACTION_GROUPS` is what the partition is checked over, so it has to be
         complete: a group left out of it is a group whose members read as ungrouped."""
         assert (
@@ -68,6 +70,8 @@ class TestTheGroupsPartitionTheEnum:
                     GRANT_ACTIONS,
                     SCAN_ACTIONS,
                     FACTOR_ACTIONS,
+                    EXECUTION_ACTIONS,
+                    PAYLOAD_ACTIONS,
                 }
             )
             == ACTION_GROUPS
@@ -75,7 +79,7 @@ class TestTheGroupsPartitionTheEnum:
 
     def test_the_sizes_are_the_ones_the_documents_state(self) -> None:
         """11 + 5 from Spec 001's CR-Audit table, 9 + 5 from Spec 003's, 7 from Spec 004's,
-        15 from Spec 005's data-model.md.
+        15 from Spec 005's data-model.md, and Spec 006's six — 3 execution + 3 payload.
 
         Sizes rather than membership, which `test_audit_completeness.py` checks against
         the documents themselves. This catches the narrower mistake of moving an action
@@ -87,4 +91,6 @@ class TestTheGroupsPartitionTheEnum:
         assert len(GRANT_ACTIONS) == 5
         assert len(SCAN_ACTIONS) == 7
         assert len(FACTOR_ACTIONS) == 15
-        assert len(AuditAction) == 52
+        assert len(EXECUTION_ACTIONS) == 3
+        assert len(PAYLOAD_ACTIONS) == 3
+        assert len(AuditAction) == 58

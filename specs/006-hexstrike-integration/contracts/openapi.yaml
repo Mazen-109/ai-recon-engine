@@ -1,0 +1,304 @@
+openapi: 3.1.0
+
+info:
+  title: AI Recon Engine API — HexStrike Integration
+  version: 1.0.0-spec006
+  description: |
+    Contract for Spec 006, the HexStrike recon backend. It is additive to `1.0.0-spec004`.
+    No operation, schema, or status code defined there changes.
+
+    ## What this version adds
+
+    - **A scan may name a `profile`.** `POST /projects/{project_id}/targets/{target_id}/scans`
+      accepts an optional body `{ "profile": "recon" | "web" | "exploit" }`. Absent (or no body)
+      is the pre-006 preflight-only path: the scan resolves and denylist-checks its target and
+      stores nothing. An unknown profile is `422` with `rule: scan_profile_unknown`, decided at
+      creation, never a worker crash later. The gate still runs first for every profile — a tool
+      is only ever pointed at a target whose resolved addresses cleared the denylist (constitution
+      Principle II). The free-form command path is in no profile and cannot be requested.
+
+    - **`Scan` (spec004) gains `profile`.** Every scan body now carries `profile`
+      (`recon` | `web` | `exploit` | `null`), echoing what the scan was created to run. This is
+      documented here rather than by editing Spec 004's contract (additive, no version bump),
+      exactly as Spec 004 added `active_scan`/`last_scan` to Spec 003's `Target`.
+
+    - **A scan attempt gains `tool_outcomes`.** Each attempt in `GET /scans/{scan_id}` now
+      carries `tool_outcomes`, a list of `{ "tool": string, "ok": boolean }` — one entry per
+      named tool the attempt dispatched. A scan can be `succeeded` with some tools failed (a
+      partial result); this makes that visible to an API client, not only to a database reader.
+      Empty for a preflight-only (profile-less) attempt. Documented here rather than by editing
+      Spec 004's contract (additive, no version bump), as with `profile` above.
+
+    - **A scan's observations are readable.** `GET /scans/{scan_id}/observations` lists the
+      normalized findings a recon scan stored, each carrying the authorization **basis** in force
+      when its traffic was dispatched, so "what authorized this observation" is answerable per row
+      (constitution Principle II). A scan of another organization is `404`, never `403` (FR-012);
+      a scan that ran no profile, or stored nothing, is an empty list.
+
+    ## Conventions inherited and binding here
+
+    - Cross-tenant access returns `404`, never `403`.
+    - Every response carries `X-Request-ID`.
+    - Errors use RFC 9457 `application/problem+json`; a machine-readable `rule` names the refusal.
+
+servers:
+  - url: https://api.example.com/api/v1
+    description: Versioned application API
+
+tags:
+  - name: scans
+    description: Scan profiles and stored observations (authenticated)
+  - name: payloads
+    description: MSFVenom payload generation and retrieval (authenticated, US4)
+
+security:
+  - bearerAuth: []
+
+paths:
+
+  /bridge-default:
+    put:
+      tags: [scans]
+      summary: Set the organization's default proxy bridge
+      description: |
+        The Burp bridge every scan inherits unless it names its own (US3). Writes
+        `bridge.configured`. The upstream endpoint is operator infrastructure, not a scan
+        target, so it is not denylist-checked, but it must be a well-formed http(s) proxy URL.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BridgeConfigRequest' }
+      responses:
+        '200':
+          description: The tenant-default bridge, created or updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BridgeConfig' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '422':
+          description: The upstream endpoint is not a valid http(s) proxy URL.
+          content:
+            application/problem+json:
+              schema: { type: object }
+
+  /scans/{scan_id}/bridge:
+    parameters:
+      - name: scan_id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    put:
+      tags: [scans]
+      summary: Set the proxy bridge for a single scan
+      description: |
+        Route one scan's proxy-aware traffic through a Burp upstream (US3). A scan-scoped
+        bridge overrides the tenant default; `enabled=false` is an explicit off for this
+        scan, not a fall-through. Writes `bridge.configured`. A foreign scan is `404`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BridgeConfigRequest' }
+      responses:
+        '200':
+          description: The scan's bridge, created or updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BridgeConfig' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422':
+          description: The upstream endpoint is not a valid http(s) proxy URL.
+          content:
+            application/problem+json:
+              schema: { type: object }
+
+  /scans/{scan_id}/observations:
+    parameters:
+      - name: scan_id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [scans]
+      summary: List the observations a recon scan stored
+      description: |
+        The scan's normalized findings, oldest first, each with its producing tool and the basis
+        in force at dispatch. A scan of another organization is not found; a scan that stored
+        nothing is an empty list.
+      responses:
+        '200':
+          description: The scan's observations, oldest first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Observation' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /payloads:
+    post:
+      tags: [payloads]
+      summary: Generate an MSFVenom payload for an authorized engagement
+      description: |
+        Generate a payload for an engagement — a target that resolves, at the instant of the
+        request, to a valid, in-scope, unexpired basis (US4, constitution Principle II). The
+        basis is checked before the backend is called and retained on the artifact, so "what
+        authorized this payload" is answerable per row. An engagement with no live basis is
+        `422` with `rule: payload_basis_invalid` and nothing is generated (audited
+        `payload.failed`); a foreign engagement is `404`. The isolated backend being
+        unreachable is `503` with `rule: payload_backend_unavailable`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PayloadGenerateRequest' }
+      responses:
+        '201':
+          description: The generated payload artifact (metadata; the bytes are the download).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Payload' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422':
+          description: The engagement has no valid authorization basis.
+          content:
+            application/problem+json:
+              schema: { type: object }
+        '503':
+          description: The isolated payload backend is unavailable.
+          content:
+            application/problem+json:
+              schema: { type: object }
+    get:
+      tags: [payloads]
+      summary: List the organization's generated payloads
+      description: The organization's retained payload artifacts, newest first, without bytes.
+      responses:
+        '200':
+          description: The organization's payload artifacts, newest first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Payload' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /payloads/{payload_id}:
+    parameters:
+      - name: payload_id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [payloads]
+      summary: Download one generated payload
+      description: |
+        One artifact with its generated bytes — the org-scoped download. An artifact of
+        another organization is not found (`404`, never `403`).
+      responses:
+        '200':
+          description: The artifact and its generated content.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PayloadDetail' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+components:
+
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+
+  responses:
+    Unauthenticated:
+      description: No valid bearer token.
+      content:
+        application/problem+json:
+          schema: { type: object }
+    NotFound:
+      description: No such scan in this organization (cross-tenant access is `404`, never `403`).
+      content:
+        application/problem+json:
+          schema: { type: object }
+
+  schemas:
+    BridgeConfigRequest:
+      type: object
+      required: [upstream_endpoint]
+      properties:
+        kind: { type: string, enum: [burp] }
+        upstream_endpoint: { type: string, description: An http(s) proxy URL. }
+        enabled: { type: boolean }
+
+    BridgeConfig:
+      type: object
+      description: A configured proxy bridge, scan-scoped or the tenant default.
+      properties:
+        id: { type: string, format: uuid }
+        scope: { type: string, enum: [tenant_default, scan] }
+        scan_id: { type: string, format: uuid }
+        kind: { type: string, enum: [burp] }
+        upstream_endpoint: { type: string }
+        enabled: { type: boolean }
+        created_at: { type: string, format: date-time }
+
+    PayloadGenerateRequest:
+      type: object
+      required: [engagement_target_id, payload, format]
+      properties:
+        engagement_target_id: { type: string, format: uuid }
+        payload: { type: string, description: The MSFVenom payload type. }
+        format: { type: string, description: The MSFVenom output format. }
+        options:
+          type: object
+          additionalProperties: { type: string }
+          description: Remaining MSFVenom options (LHOST, LPORT, …) as a flat map.
+
+    Payload:
+      type: object
+      description: A retained MSFVenom payload artifact, attributed to its engagement and basis.
+      properties:
+        id: { type: string, format: uuid }
+        engagement_target_id: { type: string, format: uuid }
+        project_id: { type: string, format: uuid }
+        kind: { type: string, enum: [msfvenom_payload] }
+        format: { type: string }
+        basis: { type: string, enum: [ownership, grant] }
+        basis_grant_id: { type: string, format: uuid }
+        byte_size: { type: integer }
+        created_at: { type: string, format: date-time }
+
+    PayloadDetail:
+      description: A payload artifact with its generated bytes (the download).
+      allOf:
+        - $ref: '#/components/schemas/Payload'
+        - type: object
+          properties:
+            content: { type: string }
+
+    Observation:
+      type: object
+      description: One normalized finding a tool produced during a scan, with its provenance.
+      properties:
+        id: { type: string, format: uuid }
+        scan_id: { type: string, format: uuid }
+        target_id: { type: string, format: uuid }
+        kind:
+          type: string
+          enum: [asset, host, dns_record, technology, open_port, web_finding, other]
+        tool: { type: string }
+        basis:
+          type: string
+          enum: [ownership, grant]
+        basis_grant_id: { type: string, format: uuid }
+        evidence_blob_id: { type: string, format: uuid }
+        data:
+          type: object
+          description: Tool- and kind-shaped payload; opaque to this contract.
+        created_at: { type: string, format: date-time }

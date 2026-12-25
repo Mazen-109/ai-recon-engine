@@ -36,11 +36,11 @@ from src.core.ids import new_id
 
 
 class AuditAction(enum.StrEnum):
-    """The 37 auditable actions.
+    """The 58 auditable actions.
 
     Items 1-16 are Spec 001's CR-Audit table, in its order. The next fourteen are Spec
-    003's and the last seven Spec 004's, each in the order its `data-model.md` §Audit
-    actions lists them.
+    003's, then Spec 004's seven, Spec 005's fifteen, and Spec 006's six — each in the
+    order its `data-model.md` §Audit actions lists them.
     """
 
     # Identity — CR-Audit items 1-11
@@ -106,6 +106,15 @@ class AuditAction(enum.StrEnum):
     RECOVERY_REMINDED = "recovery.reminded"
     RECOVERY_CANCELLED = "recovery.cancelled"
     RECOVERY_COMPLETED = "recovery.completed"
+
+    # HexStrike execution backend — Spec 006, data-model.md §Audit actions
+    SCAN_DISPATCHED = "scan.dispatched"
+    SCAN_EXPIRY_STOPPED = "scan.expiry_stopped"
+    BRIDGE_CONFIGURED = "bridge.configured"
+    # US4 — MSFVenom payload generation. The attempt, the artifact, and the refusal.
+    PAYLOAD_REQUESTED = "payload.requested"
+    PAYLOAD_GENERATED = "payload.generated"
+    PAYLOAD_FAILED = "payload.failed"
 
 
 #: The subset surfaced by `GET /me/security-activity` and asserted by T066.
@@ -198,6 +207,33 @@ FACTOR_ACTIONS: frozenset[AuditAction] = frozenset(
     }
 )
 
+#: Spec 006. The HexStrike execution backend's own events, written by the worker's step
+#: rather than by a state transition or an API endpoint — a group of their own so the
+#: partition stays honest and `SCAN_ACTIONS` keeps meaning "Spec 004's seven terminal/
+#: creation events" that the scan-audit coverage tests drive through the API.
+EXECUTION_ACTIONS: frozenset[AuditAction] = frozenset(
+    {
+        AuditAction.SCAN_DISPATCHED,
+        AuditAction.SCAN_EXPIRY_STOPPED,
+        # US3 — a Burp proxy bridge was set for a scan or as the tenant default. Written by
+        # the API endpoint, not a worker step, but it belongs with the execution backend's
+        # events: it governs how a scan's traffic is routed.
+        AuditAction.BRIDGE_CONFIGURED,
+    }
+)
+
+#: Spec 006 US4. MSFVenom payload generation, written by the payloads API endpoint. A group
+#: of their own rather than part of `EXECUTION_ACTIONS`: those are scan-traffic events, these
+#: are offensive-artifact generation, and the partition stays honest when each names what it
+#: is. The three are the attempt, the retained artifact, and the no-basis refusal.
+PAYLOAD_ACTIONS: frozenset[AuditAction] = frozenset(
+    {
+        AuditAction.PAYLOAD_REQUESTED,
+        AuditAction.PAYLOAD_GENERATED,
+        AuditAction.PAYLOAD_FAILED,
+    }
+)
+
 #: The groups, for the partition assertion. Named here so a group added later has one
 #: place to register rather than three tests to remember.
 ACTION_GROUPS: frozenset[frozenset[AuditAction]] = frozenset(
@@ -208,6 +244,8 @@ ACTION_GROUPS: frozenset[frozenset[AuditAction]] = frozenset(
         GRANT_ACTIONS,
         SCAN_ACTIONS,
         FACTOR_ACTIONS,
+        EXECUTION_ACTIONS,
+        PAYLOAD_ACTIONS,
     }
 )
 

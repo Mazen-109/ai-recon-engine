@@ -149,30 +149,49 @@ it was established with.
 
 # Phase 6 — Scanner Execution & Recon Pipeline
 
-## Spec 006 - Recon Pipeline
+## Spec 006 - HexStrike Execution Backend
 
 ### Objective
 
-Execute the reconnaissance pipeline through isolated scanner adapters while preserving the
-authorization, denylist, and eligibility rules established by Spec 003.
+Execute reconnaissance and web-security tooling through **HexStrike AI** (MIT-licensed) as an
+isolated execution backend, instead of through first-party per-tool adapters. The platform's
+scan engine (Spec 004) keeps the job lifecycle; HexStrike provides the tool catalog and
+intelligent tool selection. Every dispatch stays behind the Spec 003 authorization, denylist,
+and eligibility rules, and HexStrike — which performs no authorization of its own — is reachable
+only by the platform and never exposed to the internet.
 
-### Initial Tools
+> This supersedes the earlier adapter-based Spec 006 (subfinder/httpx/dnsx/naabu/katana/nuclei
+> run as six first-party adapters). The decision to integrate HexStrike rather than build and
+> maintain each adapter was made 2026-12-01.
 
-- subfinder
-- httpx
-- dnsx
-- naabu
-- katana
-- nuclei
+### v1 Scope
+
+HexStrike is deployed whole, and its **full named-tool catalog** is available — reconnaissance,
+web, network, cloud, and binary/exploitation tooling — each dispatch gated by Spec 003. This
+includes:
+
+- Reconnaissance workflows (subdomain, host liveness, DNS, related discovery)
+- Web-vulnerability workflows using HexStrike's intelligence tool-selection
+- Burp Suite bridge (proxy integration) for authorized web scans
+- Metasploit MSFVenom payload generation for authorized engagements
+- Binary/exploitation tooling (angr, pwntools, ROP tooling, debuggers) as gated named tools
+- Normalization of results into the platform's evidence/observation model
+
+### Explicitly Deferred (one capability only)
+
+- The free-form **arbitrary-command** endpoint (`/api/command`) and any fully-unattended
+  autonomous mode built on it. A free-form command exposes no structured target, so the dispatch
+  layer cannot enforce the constitution's denylist on it (Principle II). Deferred to a later phase
+  that adds command inspection and target extraction.
 
 ### Pipeline
 
 ```text
-Eligible Target
+Eligible Target  (Spec 003 basis + denylist + rate limits)
     ↓
-Recon Orchestrator
+Recon Orchestrator  (Spec 004 job lifecycle)
     ↓
-Scanner Workers
+HexStrike Execution Backend  (isolated host, full tool catalog minus the free-form command path)
     ↓
 Normalize Results
     ↓
@@ -181,7 +200,9 @@ Store Evidence and Observations
 
 ### Deliverable
 
-An end-to-end, retryable reconnaissance pipeline with isolated external-tool execution.
+An end-to-end, retryable reconnaissance and web-assessment pipeline that executes on an isolated
+HexStrike backend behind the platform's authorization gate, with Burp and MSFVenom bridges, and
+the dangerous surface area of the backend left unexposed.
 
 ---
 

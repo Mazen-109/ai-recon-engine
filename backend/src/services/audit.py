@@ -124,6 +124,79 @@ METADATA_ALLOWLIST: Final[dict[AuditAction, frozenset[str]]] = {
             AuditAction.SCAN_BLOCKED,
         )
     },
+    # ── Spec 006 (T016) ────────────────────────────────────────────────────────────
+    #
+    # The HexStrike step's own events. They carry the same basis-bearing scan keys as the
+    # Spec 004 entries — so `scan.dispatched` alone answers "which basis authorized this
+    # traffic" — plus the descriptors of *what ran*: the `profile` and the run/fail counts.
+    # No tool output, no target value, no payload: those live in `observations` and
+    # `evidence_blobs`, not in a permanent append-only record.
+    AuditAction.SCAN_DISPATCHED: frozenset(
+        {
+            "target_id",
+            "project_id",
+            "basis",
+            "basis_grant_id",
+            "originating_user_id",
+            "profile",
+            "tools_ran",
+            "tools_failed",
+            # US2: how many tools the intelligence layer selected to run, and how many names
+            # it returned that the profile refused (outside its list — the command path
+            # among them). Counts only; the tool names live in the attempt, not this record.
+            "tools_selected",
+            "tools_refused",
+        }
+    ),
+    AuditAction.SCAN_EXPIRY_STOPPED: frozenset(
+        {
+            "target_id",
+            "project_id",
+            "basis",
+            "basis_grant_id",
+            "originating_user_id",
+            "eligibility_reason",
+        }
+    ),
+    # US3 — who set which bridge, where, and whether it is on. The upstream endpoint is
+    # operator infrastructure, not a secret, but it is not recorded here: the audit says a
+    # bridge was configured, not its address (that lives on `bridge_configs`).
+    AuditAction.BRIDGE_CONFIGURED: frozenset(
+        {
+            "scope",
+            "scan_id",
+            "kind",
+            "enabled",
+        }
+    ),
+    # US4 — MSFVenom payload generation. The authorization basis rides on every entry for
+    # the same reason it does on a scan: FR-034 requires the record to say what authorized
+    # the artifact even after the artifact row is gone. `engagement_target_id` and
+    # `project_id` correlate; `kind` and `payload_format` say what shape it was; `byte_size`
+    # is the retained size. No payload content, no msfvenom options (an option such as LHOST
+    # is operator infrastructure, but the permanent record does not need it), no target
+    # value. `payload_format` rather than `format` only for clarity; neither is credential-
+    # shaped. `reason`/`eligibility_reason` carry a refusal's cause on `payload.failed`.
+    **{
+        action: frozenset(
+            {
+                "engagement_target_id",
+                "project_id",
+                "kind",
+                "payload_format",
+                "basis",
+                "basis_grant_id",
+                "byte_size",
+                "reason",
+                "eligibility_reason",
+            }
+        )
+        for action in (
+            AuditAction.PAYLOAD_REQUESTED,
+            AuditAction.PAYLOAD_GENERATED,
+            AuditAction.PAYLOAD_FAILED,
+        )
+    },
     # Spec 005, data-model.md §Audit actions. No code, secret, phone number or digest.
     AuditAction.MFA_ENROLLMENT_STARTED: frozenset({"kind"}),
     AuditAction.MFA_FACTOR_ACTIVATED: frozenset({"kind", "sessions_revoked"}),

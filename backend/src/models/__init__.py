@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from src.models.audit_entry import (
     ACTION_GROUPS,
+    EXECUTION_ACTIONS,
     FACTOR_ACTIONS,
     GRANT_ACTIONS,
     IDENTITY_ACTIONS,
@@ -33,7 +34,11 @@ from src.models.authorization_grant import (
     GrantKind,
     GrantScopeEntry,
 )
+from src.models.bridge_config import BridgeConfig, BridgeKind, BridgeScope
 from src.models.derived_target import DerivedTarget
+from src.models.evidence_blob import EvidenceBlob
+from src.models.generated_artifact import ArtifactKind, GeneratedArtifact
+from src.models.observation import Observation, ObservationKind
 from src.models.one_time_token import OneTimeToken, TokenPurpose
 from src.models.organization import Organization
 from src.models.outbound_message import Channel, MessageKind, MessageState, OutboundMessage
@@ -65,29 +70,38 @@ from src.models.user import User
 
 __all__ = [
     "ACTION_GROUPS",
+    "EXECUTION_ACTIONS",
     "FACTOR_ACTIONS",
     "GRANT_ACTIONS",
     "IDENTITY_ACTIONS",
     "PROJECT_ACTIONS",
     "SCAN_ACTIONS",
     "TARGET_ACTIONS",
+    "ArtifactKind",
     "AttemptOutcome",
     "AuditAction",
     "AuditEntry",
     "AuditOutcome",
     "AuthorizationGrant",
+    "BridgeConfig",
+    "BridgeKind",
+    "BridgeScope",
     "CancelledBy",
     "Channel",
     "DerivedTarget",
+    "EvidenceBlob",
     "EvidenceKind",
     "FactorKind",
     "FactorStatus",
+    "GeneratedArtifact",
     "GrantKind",
     "GrantScopeEntry",
     "InstructionKind",
     "InstructionStatus",
     "MessageKind",
     "MessageState",
+    "Observation",
+    "ObservationKind",
     "OneTimeToken",
     "Organization",
     "OutboundMessage",

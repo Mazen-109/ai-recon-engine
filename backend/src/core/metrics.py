@@ -215,3 +215,20 @@ MFA_CHALLENGES = "mfa_challenges_total"
 #: Counter: second-factor checks by `method` (a closed set) and `outcome` (`success`,
 #: `failure`, `throttled`). Failures against challenges show guessing as it happens.
 MFA_OUTCOMES = "mfa_challenge_outcomes_total"
+
+# ── Spec 006 (T030) — the HexStrike execution backend ─────────────────────────
+# Observability shipped with the feature, not after an incident needs it. Labels are the
+# tool name (a closed set from the profiles) and a small outcome set — never a target value,
+# a payload, or the backend URL, which belong in neither a metric label nor a log line.
+
+#: Histogram: one named tool's call duration against the backend, by `tool`. Rising latency
+#: on one tool is the first sign the isolated host is under load or a tool is wedging.
+HEXSTRIKE_TOOL_DURATION = "hexstrike_tool_duration_ms"
+#: Counter: named-tool runs by `tool` and `outcome` (`ok`, `failed`). A tool that is
+#: suddenly all `failed` is a backend regression the scan lifecycle would otherwise only
+#: surface as retries.
+HEXSTRIKE_TOOL_OUTCOMES = "hexstrike_tool_outcomes_total"
+#: Counter: MSFVenom payload generations by `outcome` (`generated`, `refused`,
+#: `unavailable`). `refused` rising is an authorization-shaped signal (engagements without a
+#: live basis); `unavailable` is a backend-health one.
+HEXSTRIKE_PAYLOAD_OUTCOMES = "hexstrike_payload_outcomes_total"

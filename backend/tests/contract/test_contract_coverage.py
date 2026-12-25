@@ -308,6 +308,25 @@ def _is_spec_004_target_addition(line: str) -> bool:
     )
 
 
+def _is_spec_006_scan_addition(line: str) -> bool:
+    """Spec 006 adds fields to the scan bodies, documented in its own contract's prose.
+
+    Mirrors `_is_spec_004_target_addition`: the served-but-undocumented fields this gate
+    accepts are Spec 006's additive scan-body fields, documented in 006's contract (additive,
+    no spec004 version bump). Two are accepted: `profile` on any scan body, and
+    `tool_outcomes` on an attempt (per-tool HexStrike run/fail, FR: a partial result is
+    visible via the API). Anything else — a different field, or one documented-but-not-served
+    — still fails.
+    """
+    operation, _, detail = line.partition(" .")
+    field, _, verdict = detail.rpartition(".")[2].partition(": ")
+    return (
+        "/scans" in operation
+        and field in {"profile", "tool_outcomes"}
+        and verdict == "served, not documented"
+    )
+
+
 @pytest.mark.contract
 def test_spec_004_success_bodies_have_the_documented_shape() -> None:
     """T090 — the same comparison for the scan engine's six operations.
@@ -316,6 +335,21 @@ def test_spec_004_success_bodies_have_the_documented_shape() -> None:
     promises and the API does not send is a screen that silently renders nothing.
     """
     drift = _body_drift(CONTRACT_PATHS_BY_SPEC["004"], minimum=6)
+    # Spec 006 adds `profile` to the scan body and `tool_outcomes` to the attempt, documenting
+    # both in its own contract (FR: additive, no spec004 version bump), as Spec 004 did for
+    # Target. Those are the only served-but-undocumented drifts this gate accepts.
+    drift = [line for line in drift if not _is_spec_006_scan_addition(line)]
+    assert not drift, "contract and served bodies disagree:\n" + "\n".join(drift)
+
+
+@pytest.mark.contract
+def test_spec_006_success_bodies_have_the_documented_shape() -> None:
+    """T018 — the observations body against the one the app declares.
+
+    The Spec 007 workspace is written from this contract; a field it promises and the API
+    does not send is a results view that renders nothing.
+    """
+    drift = _body_drift(CONTRACT_PATHS_BY_SPEC["006"], minimum=1)
     assert not drift, "contract and served bodies disagree:\n" + "\n".join(drift)
 
 
@@ -349,10 +383,14 @@ def test_every_spec_004_rule_is_asserted_by_a_contract_test() -> None:
 #: `auth_factors` is declared `list[str]` but only ever written as `["password"]`
 #: (`SessionService.issue`), which is what the contract's `enum: [password]` documents.
 SPEC_001_FIELDLESS = frozenset({"GET /health", "GET /ready"})
+#: Spec 006 adds `profile` to the scan body (documented in Spec 006's contract, not by
+#: editing Spec 001's). The dashboard renders recent scans with the same `ScanResponse`, so
+#: the field surfaces here too; accepted on that one nested scan field alone.
 SPEC_001_ACCEPTED = frozenset(
     {
         "GET /me/sessions .items[].auth_factors[]: "
-        "documented ('enum', ('password',)), served 'string'"
+        "documented ('enum', ('password',)), served 'string'",
+        "GET /dashboard/summary .scans.recent[].profile: served, not documented",
     }
 )
 

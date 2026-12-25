@@ -72,6 +72,11 @@ TENANT_TABLES: Final[tuple[str, ...]] = (
     "recovery_codes",
     "pending_sign_ins",
     "recovery_requests",
+    # Spec 006 — HexStrike execution backend (migration 0017)
+    "observations",
+    "evidence_blobs",
+    "generated_artifacts",
+    "bridge_configs",
 )
 
 #: Transaction-local GUC compared against ``organization_id`` by every RLS policy.

@@ -617,16 +617,18 @@ class TestCancellation:
         scan = await _start(api_client, engine, target)
         if revoke:
             # An address target is never resolved, so hold the step by the dev switch's
-            # mechanism instead: a long preflight sleep.
-            import src.services.scans.preflight as preflight_module
+            # mechanism instead: a long preflight sleep. Spec 006 moved the gate inside
+            # `run_recon`, which calls `preflight` from the HexStrike step module — so the
+            # hold is installed there, where the worker now reaches it.
+            import src.services.scans.backends.hexstrike.step as step_module
 
-            original = preflight_module.preflight
+            original = step_module.preflight
 
             async def slow(*args: Any) -> Any:
                 await asyncio.sleep(30)
                 return await original(*args)
 
-            execution.preflight = slow  # type: ignore[assignment]
+            step_module.preflight = slow  # type: ignore[assignment]
         try:
             [(_, instruction_id, org)] = await engine.relay_mine()
             worker = asyncio.create_task(engine.deliver(instruction_id, org))
@@ -641,7 +643,7 @@ class TestCancellation:
             elapsed = asyncio.get_running_loop().time() - requested
         finally:
             if revoke:
-                execution.preflight = original  # type: ignore[assignment]
+                step_module.preflight = original  # type: ignore[assignment]
 
         detail = await _detail(api_client, target, scan["id"])
         assert (detail["state"], detail["reason"]) == ("cancelled", "cancelled_by_user")

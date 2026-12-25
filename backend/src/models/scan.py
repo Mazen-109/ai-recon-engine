@@ -26,10 +26,11 @@ from __future__ import annotations
 import enum
 from collections.abc import Iterable
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import CheckConstraint, ForeignKey, Index, UniqueConstraint, func, text
-from sqlalchemy.dialects.postgresql import ARRAY, INET
+from sqlalchemy.dialects.postgresql import ARRAY, INET, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import DateTime, SmallInteger, String, Text, Uuid
 
@@ -163,6 +164,9 @@ class Scan(Base):
     #: The target's value at creation. FR-018 compares it before every step.
     target_value: Mapped[str] = mapped_column(Text, nullable=False)
     target_kind: Mapped[TargetKind] = mapped_column(TARGET_KIND, nullable=False)
+    #: Spec 006 — which HexStrike profile (recon/web/exploit) this scan runs. Nullable so
+    #: scans created before the backend existed, and the preflight-only path, need no value.
+    profile: Mapped[str | None] = mapped_column(Text, nullable=True)
     state: Mapped[str] = mapped_column(Text, nullable=False, server_default=ScanState.QUEUED.value)
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     #: Spec 003's `Reason`, verbatim, when this scan was blocked for eligibility.
@@ -292,6 +296,12 @@ class ScanAttempt(Base):
     error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
     resolved_addresses: Mapped[list[str]] = mapped_column(
         ARRAY(INET), nullable=False, server_default=text("'{}'::inet[]")
+    )
+    #: Spec 006 — per-tool run/fail for a HexStrike attempt, so a partial failure stores its
+    #: successful observations and still records which tools failed. A list of
+    #: `{"tool": str, "ok": bool}`; empty for a preflight-only (profile-less) attempt.
+    tool_outcomes: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'[]'::jsonb")
     )
 
     __table_args__ = (

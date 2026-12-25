@@ -255,6 +255,31 @@ class Settings(BaseSettings):
     #: Holds the preflight step open, so a Running scan can be cancelled or killed.
     dev_preflight_hold_seconds: float = Field(default=0.0, ge=0, le=300)
 
+    # ── HexStrike execution backend (Spec 006) ───────────────────────────────
+    # The worker — never the API process (constitution V) — calls an isolated HexStrike
+    # service for tool execution. These are operator configuration; none is a tenant
+    # preference, and none is ever logged. Every value is pinned in
+    # tests/unit/test_hexstrike_settings.py.
+    #: Base URL of the isolated HexStrike service, reachable only from the worker network.
+    #: Empty disables the backend (the recon step then fails closed rather than running).
+    hexstrike_base_url: str = ""
+    #: Optional shared token the backend may require; sent as a bearer header, never logged.
+    hexstrike_token: SecretStr | None = None
+    #: Per-tool call timeout. Tool runtime is bounded here, not by the API poll.
+    hexstrike_tool_timeout_seconds: float = Field(default=120.0, gt=0)
+    #: Readiness probe timeout for GET /health before a dispatch.
+    hexstrike_health_timeout_seconds: float = Field(default=5.0, gt=0)
+    #: Hard cap on a single stored evidence blob; larger tool output is truncated and
+    #: flagged (data-model `evidence_blobs.truncated`), never stored unbounded.
+    hexstrike_evidence_max_bytes: int = Field(default=1_048_576, ge=1_024)
+    #: FR-011 — per-target intensity cap enforced by the worker, independent of tool
+    #: flags. The maximum tool invocations one scan may dispatch in a single run.
+    hexstrike_max_tools_per_scan: int = Field(default=25, ge=1)
+    #: US4 — hard cap on a single generated payload artifact; a larger result is rejected
+    #: rather than retained unbounded (T029). Separate from the evidence cap: a payload is
+    #: retained whole or not at all, never truncated into a partial binary.
+    hexstrike_payload_max_bytes: int = Field(default=5_242_880, ge=1_024)
+
     # ── Email (research.md R7) ────────────────────────────────────────────────
     email_adapter: EmailAdapter = "console"
     email_from: str = "no-reply@recon.local"
