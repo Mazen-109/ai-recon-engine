@@ -14,6 +14,8 @@ from src.services.scans.backends.hexstrike import client as client_mod
 from src.services.scans.backends.hexstrike.client import (
     HexStrikeClient,
     HexStrikeForbiddenPathError,
+    ToolResult,
+    failure_reason,
 )
 from src.services.scans.backends.hexstrike.profiles import (
     FORBIDDEN_COMMAND_PATH,
@@ -105,6 +107,17 @@ async def test_server_error_becomes_failed_tool_result_not_exception() -> None:
     assert result.ok is False  # mapped to a failed tool, caller decides retry/partial
 
 
+async def test_a_404_tool_route_is_a_missing_tool_not_a_transient_failure() -> None:
+    """A backend without a route for the tool (dnsx/naabu not installed) returns 404. The code
+    is carried through so the caller can report `tool_unavailable`, not a retryable failure."""
+    rec = _Recorder(lambda request: httpx.Response(404, text="Not Found"))
+    c = _client(rec)
+    result = await c.run_tool(ToolRoute("dnsx", "/api/tools/dnsx"), "example.com")
+    assert result.ok is False
+    assert result.status_code == 404
+    assert failure_reason(result) == "tool_unavailable"
+
+
 async def test_a_4xx_is_a_failed_tool_not_a_success() -> None:
     """The silent-false-success at its root: a tool rejecting its parameters with 400 was
     counted as a successful run because only >=500 raised. A 4xx is now a failed tool."""
@@ -138,6 +151,65 @@ async def test_a_200_reporting_tool_success_is_a_run() -> None:
     c = _client(rec)
     result = await c.run_tool(ToolRoute("subfinder", "/api/tools/subfinder"), "example.com")
     assert result.ok is True
+
+
+def test_failure_reason_distinguishes_a_missing_tool_from_a_failed_call() -> None:
+    """The call-level failures: a 404 means this backend has no route for the tool (it doesn't
+    offer it), distinct from a transient/connection failure the operator can retry."""
+    assert failure_reason(ToolResult("nuclei", ok=True, status_code=200, payload={})) is None
+    assert failure_reason(ToolResult("dnsx", ok=False, status_code=404, payload={})) == (
+        "tool_unavailable"
+    )
+    # A transport/connection error has no status; any other non-2xx is a failed call.
+    assert failure_reason(ToolResult("nuclei", ok=False, status_code=0, payload={})) == (
+        "request_failed"
+    )
+    assert failure_reason(ToolResult("nuclei", ok=False, status_code=502, payload={})) == (
+        "request_failed"
+    )
+
+
+def test_failure_reason_carries_exit_code_and_a_trimmed_stderr_line() -> None:
+    """When the tool ran (HTTP 200) but failed, the reason carries the exit code and one short,
+    trimmed stderr line — enough to tell a usage error from a real failure — never the full
+    output. This is the real httpx case: the image's `httpx` is the wrong binary and exits with
+    a usage error."""
+    httpx_usage = {
+        "success": False,
+        "return_code": 2,
+        "stderr": "Usage: httpx [OPTIONS] URL\nError: No such option: -l",
+        "stdout": "",
+    }
+    assert failure_reason(ToolResult("httpx", ok=False, status_code=200, payload=httpx_usage)) == (
+        "exit_code_2: Error: No such option: -l"
+    )
+
+    # A timeout is its own category, before any exit code.
+    timed_out = {"success": True, "return_code": 0, "timed_out": True, "stdout": "secret host"}
+    assert failure_reason(ToolResult("x", ok=False, status_code=200, payload=timed_out)) == (
+        "timed_out"
+    )
+
+    # success:false with no exit code is a reported failure; the stderr line is appended.
+    reported = {"success": False, "stderr": "boom"}
+    assert failure_reason(ToolResult("x", ok=False, status_code=200, payload=reported)) == (
+        "tool_reported_failure: boom"
+    )
+
+
+def test_failure_reason_stderr_is_one_capped_line_not_the_whole_stream() -> None:
+    """The stderr snippet is a single trimmed line, capped — a tool's full output (which can echo
+    the target) is never dumped into the stored reason."""
+    noisy = {
+        "success": False,
+        "return_code": 1,
+        "stderr": "scanning 203.0.113.9\n" + ("x" * 500),
+    }
+    reason = failure_reason(ToolResult("x", ok=False, status_code=200, payload=noisy))
+    assert reason is not None and reason.startswith("exit_code_1: ")
+    assert "\n" not in reason
+    snippet = reason.split(": ", 1)[1]
+    assert len(snippet) <= 160
 
 
 def test_recon_and_web_tools_use_their_handler_target_fields() -> None:

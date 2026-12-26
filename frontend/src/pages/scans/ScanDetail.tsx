@@ -167,7 +167,11 @@ function AttemptRow({ attempt }: { attempt: ScanAttempt }): JSX.Element {
   const ran = attempt.tool_outcomes.filter((outcome) => outcome.ok).map((outcome) => outcome.tool);
   const failed = attempt.tool_outcomes
     .filter((outcome) => !outcome.ok)
-    .map((outcome) => outcome.tool);
+    // Show why each tool failed, not just that it did. The reason is a short category code; a
+    // missing one (an older scan) falls back to the bare tool name.
+    .map((outcome) =>
+      outcome.reason ? `${outcome.tool} (${outcome.reason.replace(/_/g, ' ')})` : outcome.tool,
+    );
   return (
     <li className={styles.detailRow}>
       <span className={styles.detailLabel}>Attempt {attempt.number}</span>

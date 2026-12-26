@@ -96,7 +96,11 @@ def _render_attempt(row: ScanAttempt) -> ScanAttemptResponse:
         error_code=row.error_code,
         resolved_addresses=[str(address) for address in row.resolved_addresses],
         tool_outcomes=[
-            ToolOutcomeResponse(tool=str(entry["tool"]), ok=bool(entry["ok"]))
+            ToolOutcomeResponse(
+                tool=str(entry["tool"]),
+                ok=bool(entry["ok"]),
+                reason=str(entry["reason"]) if entry.get("reason") else None,
+            )
             for entry in row.tool_outcomes
             if isinstance(entry, dict) and "tool" in entry and "ok" in entry
         ],

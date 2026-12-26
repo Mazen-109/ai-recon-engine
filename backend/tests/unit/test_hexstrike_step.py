@@ -251,6 +251,8 @@ async def test_every_tool_failing_is_backend_unavailable() -> None:
     assert isinstance(result, ReconResult)
     assert result.backend_unavailable
     assert all(not o.ok for o in result.tool_outcomes)
+    # Each failure records *why*: a non-2xx from the backend is a failed call, not a result.
+    assert all(o.reason == "request_failed" for o in result.tool_outcomes)
 
 
 async def test_unresolvable_gate_short_circuits() -> None:

@@ -70,7 +70,10 @@ export const scanAttemptSchema = z.object({
   error_code: z.string().nullable().optional(),
   resolved_addresses: z.array(z.string()),
   /** Per-tool run result for the attempt (Spec 006): which tools ran and which failed. */
-  tool_outcomes: z.array(z.object({ tool: z.string(), ok: z.boolean() })).optional().default([]),
+  tool_outcomes: z
+    .array(z.object({ tool: z.string(), ok: z.boolean(), reason: z.string().nullish() }))
+    .optional()
+    .default([]),
 });
 export type ScanAttempt = z.infer<typeof scanAttemptSchema>;
 

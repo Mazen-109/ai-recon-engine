@@ -32,7 +32,11 @@ import structlog
 from src.core import metrics
 from src.core.config import Settings
 from src.models.target import TargetKind
-from src.services.scans.backends.hexstrike.client import HexStrikeClient, HexStrikeError
+from src.services.scans.backends.hexstrike.client import (
+    HexStrikeClient,
+    HexStrikeError,
+    failure_reason,
+)
 from src.services.scans.backends.hexstrike.normalize import Normalized, normalize
 from src.services.scans.backends.hexstrike.profiles import (
     ScanProfile,
@@ -56,6 +60,9 @@ class ToolOutcome:
 
     tool: str
     ok: bool
+    #: A short, safe category for *why* it failed when `ok` is False (never raw tool output);
+    #: `None` when it succeeded.
+    reason: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -207,7 +214,7 @@ async def _run_profile(
             metrics.HEXSTRIKE_TOOL_OUTCOMES,
             labels={"tool": route.tool, "outcome": "ok" if result.ok else "failed"},
         )
-        outcomes.append(ToolOutcome(tool=route.tool, ok=result.ok))
+        outcomes.append(ToolOutcome(tool=route.tool, ok=result.ok, reason=failure_reason(result)))
         if result.ok:
             normalized.append(
                 normalize(

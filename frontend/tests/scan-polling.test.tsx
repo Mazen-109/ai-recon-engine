@@ -133,6 +133,36 @@ describe('scan polling', () => {
     expect(scanRequests()).toBe(3);
   });
 
+  it('shows why a tool failed in a succeeded scan, not just that it did', async () => {
+    const withFailure = {
+      ...SUCCEEDED,
+      attempts: [
+        {
+          number: 1,
+          started_at: '2026-10-18T09:00:00Z',
+          ended_at: '2026-10-18T09:00:09Z',
+          outcome: 'succeeded',
+          error_code: null,
+          resolved_addresses: [],
+          tool_outcomes: [
+            { tool: 'httpx', ok: true },
+            { tool: 'nuclei', ok: false, reason: 'timed_out' },
+          ],
+        },
+      ],
+    };
+    routeScanDetail([withFailure]);
+    render(
+      <MemoryRouter initialEntries={[`/scans?id=${SCAN_ID}`]}>
+        <ScanDetailPage />
+      </MemoryRouter>,
+    );
+    await flush();
+    // The failed tool carries its reason, rendered as readable text; the ran tool does not.
+    expect(screen.getByText(/nuclei \(timed out\)/)).toBeInTheDocument();
+    expect(screen.getByText(/httpx/)).toBeInTheDocument();
+  });
+
   it('reads a finished scan once and never again', async () => {
     routeScanDetail([SUCCEEDED]);
     render(
