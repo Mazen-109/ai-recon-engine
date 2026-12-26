@@ -170,7 +170,12 @@ def _tool_outcomes(entries: Any) -> list[dict[str, Any]]:
     if not isinstance(entries, list):
         return []
     return [
-        {"tool": str(entry["tool"]), "ok": bool(entry["ok"])}
+        {
+            "tool": str(entry["tool"]),
+            "ok": bool(entry["ok"]),
+            # Why it failed, when the stored entry carries a reason; null for a tool that ran.
+            "reason": str(entry["reason"]) if entry.get("reason") else None,
+        }
         for entry in entries
         if isinstance(entry, dict) and "tool" in entry and "ok" in entry
     ]

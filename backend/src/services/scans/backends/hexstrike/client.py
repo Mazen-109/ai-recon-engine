@@ -37,6 +37,15 @@ class HexStrikeForbiddenPathError(HexStrikeError):
     raised instead of sent, so the guard is observable in tests and logs."""
 
 
+class HexStrikeStatusError(HexStrikeError):
+    """A backend call returned a non-2xx status. Carries the code so the caller can tell a
+    missing tool route (404) from any other failed call."""
+
+    def __init__(self, status_code: int, path: str) -> None:
+        super().__init__(f"backend {status_code} on {path}")
+        self.status_code = status_code
+
+
 @dataclass(frozen=True, slots=True)
 class ToolResult:
     """One tool invocation's raw outcome, before normalization."""
@@ -85,6 +94,69 @@ def _tool_succeeded(payload: dict[str, Any]) -> bool:
     return not (is_exit_code and return_code != 0)
 
 
+#: The longest stderr snippet kept on a failure reason — a diagnostic line, never the tool's
+#: full output.
+_STDERR_SNIPPET_MAX = 160
+
+
+def _stderr_snippet(payload: dict[str, Any]) -> str | None:
+    """One short, trimmed line of the tool's stderr for a diagnostic — the explicit error line
+    when there is one, else the last non-empty line — collapsed to a single line and capped.
+
+    Deliberately one short line, not the whole stream: enough to tell a usage error (e.g.
+    `No such option: -l` from the wrong `httpx` binary) from a real failure, without dumping the
+    tool's output (which can carry target data) into the stored record.
+    """
+    raw = payload.get("stderr")
+    if not isinstance(raw, str):
+        return None
+    lines = [line.strip() for line in raw.splitlines() if line.strip()]
+    if not lines:
+        return None
+    chosen = next((line for line in lines if line.lower().startswith("error")), lines[-1])
+    snippet = " ".join(chosen.split())[:_STDERR_SNIPPET_MAX]
+    return snippet or None
+
+
+def failure_reason(result: ToolResult) -> str | None:
+    """A short label for *why* a tool failed, for the attempt's record — so a client can see a
+    partial result's cause, not just that one tool failed.
+
+    Two sources, as the failure dictates: the HTTP status when the call itself failed (a missing
+    tool route vs a transient error), and the tool's exit code plus a short, trimmed stderr line
+    when the tool ran but failed. Never the tool's full stdout/stderr, which can carry target
+    data; the stderr is one capped line. `None` for a tool that succeeded.
+    """
+    if result.ok:
+        return None
+    if result.status_code == 404:
+        # The backend has no route for this tool — it doesn't offer it (e.g. dnsx/naabu not
+        # installed on this image). Distinct from a transient failure the operator can retry.
+        return "tool_unavailable"
+    if result.status_code == 0:
+        # A transport/connection error — no response came back at all.
+        return "request_failed"
+    if result.status_code >= 400:
+        # Any other non-2xx: the backend answered, but not with a usable result.
+        return "request_failed"
+    # The tool ran (HTTP 200) but did not produce a usable result.
+    payload = result.payload
+    if payload.get("timed_out") is True:
+        return "timed_out"
+    return_code = payload.get("return_code")
+    has_exit_code = (
+        isinstance(return_code, int) and not isinstance(return_code, bool) and return_code != 0
+    )
+    if has_exit_code:
+        base = f"exit_code_{return_code}"
+    elif payload.get("success") is False:
+        base = "tool_reported_failure"
+    else:
+        base = "failed"
+    snippet = _stderr_snippet(payload)
+    return f"{base}: {snippet}" if snippet else base
+
+
 class HexStrikeClient:
     """A thin, typed wrapper over the allow-listed HexStrike endpoints.
 
@@ -109,7 +181,7 @@ class HexStrikeClient:
         # parameters with 400) was previously treated as success because only >=500 raised —
         # the silent-false-success at its root (the caller then counted a failed tool as ok).
         if response.status_code >= 400:
-            raise HexStrikeError(f"backend {response.status_code} on {path}")
+            raise HexStrikeStatusError(response.status_code, path)
         try:
             data = response.json()
         except ValueError as exc:
@@ -168,7 +240,10 @@ class HexStrikeClient:
             payload = await self._post(route.path, body, timeout=timeout)
         except HexStrikeError as exc:
             log.warning("hexstrike.tool_failed", tool=route.tool, error=str(exc))
-            return ToolResult(tool=route.tool, ok=False, status_code=0, payload={})
+            # Carry a non-2xx code through (a transport error has none, so stays 0), so the
+            # caller can tell a 404 "this backend has no route for the tool" from a connect error.
+            status = exc.status_code if isinstance(exc, HexStrikeStatusError) else 0
+            return ToolResult(tool=route.tool, ok=False, status_code=status, payload={})
         if not _tool_succeeded(payload):
             # The HTTP call succeeded but the tool reported failure/non-zero exit/timeout.
             log.warning(

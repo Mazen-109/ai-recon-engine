@@ -558,7 +558,10 @@ async def _set_tool_outcomes(scans: ScanRepository, scan: Scan, result: ReconRes
     attempt = await scans.current_attempt(scan)
     if attempt is not None:
         attempt.tool_outcomes = [
-            {"tool": outcome.tool, "ok": outcome.ok} for outcome in result.tool_outcomes
+            # `reason` is written only for a failed tool, so a success stays a bare {tool, ok}.
+            {"tool": outcome.tool, "ok": outcome.ok}
+            | ({"reason": outcome.reason} if outcome.reason else {})
+            for outcome in result.tool_outcomes
         ]
 
 

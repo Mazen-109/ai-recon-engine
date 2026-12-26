@@ -100,6 +100,8 @@ class ToolOutcomeResponse(BaseModel):
 
     tool: str
     ok: bool
+    #: A short, safe category for why the tool failed (never raw tool output); null when it ran.
+    reason: str | None = None
 
 
 class ScanAttemptResponse(BaseModel):
